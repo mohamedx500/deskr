@@ -14,6 +14,8 @@ pub enum Command {
     Guard {
         /// Optional host process ID to monitor.
         pid: Option<u32>,
+        /// Optional explicit path to `journal.json`.
+        journal: Option<String>,
     },
     /// Run one-off background worker (`--worker`).
     Worker {
@@ -21,7 +23,10 @@ pub enum Command {
         job: Option<String>,
     },
     /// Restore journaled Windows defaults (`--restore-defaults`).
-    RestoreDefaults,
+    RestoreDefaults {
+        /// Optional explicit path to `journal.json`.
+        journal: Option<String>,
+    },
     /// Extension SDK subcommands (`ext new|validate|pack`).
     Ext(ExtCommand),
     /// Print help text (`--help` / `-h`).
@@ -62,10 +67,7 @@ where
         }
         "--guard" => parse_guard_args(iter),
         "--worker" => parse_worker_args(iter),
-        "--restore-defaults" => {
-            reject_trailing(iter, "--restore-defaults")?;
-            Ok(Command::RestoreDefaults)
-        }
+        "--restore-defaults" => parse_restore_args(iter),
         "ext" => parse_ext_args(iter),
         "--help" | "-h" => {
             reject_trailing(iter, &first)?;
@@ -94,18 +96,44 @@ where
     I: Iterator<Item = String>,
 {
     let mut pid = None;
-    if let Some(flag) = iter.next() {
-        if flag == "--pid" {
-            let Some(val) = iter.next() else {
-                bail!("--guard --pid requires a numeric process id");
-            };
-            pid = Some(val.parse::<u32>()?);
-        } else {
-            bail!("unexpected --guard argument '{flag}'");
+    let mut journal = None;
+    while let Some(flag) = iter.next() {
+        match flag.as_str() {
+            "--pid" if pid.is_none() => {
+                let Some(val) = iter.next() else {
+                    bail!("--guard --pid requires a numeric process id");
+                };
+                pid = Some(val.parse::<u32>()?);
+            }
+            "--journal" if journal.is_none() => {
+                let Some(val) = iter.next() else {
+                    bail!("--guard --journal requires a file path");
+                };
+                journal = Some(val);
+            }
+            other => bail!("unexpected --guard argument '{other}'"),
         }
     }
-    reject_trailing(iter, "--guard")?;
-    Ok(Command::Guard { pid })
+    Ok(Command::Guard { pid, journal })
+}
+
+fn parse_restore_args<I>(mut iter: I) -> anyhow::Result<Command>
+where
+    I: Iterator<Item = String>,
+{
+    let mut journal = None;
+    if let Some(flag) = iter.next() {
+        if flag == "--journal" {
+            let Some(val) = iter.next() else {
+                bail!("--restore-defaults --journal requires a file path");
+            };
+            journal = Some(val);
+        } else {
+            bail!("unexpected trailing argument '{flag}' for --restore-defaults");
+        }
+    }
+    reject_trailing(iter, "--restore-defaults")?;
+    Ok(Command::RestoreDefaults { journal })
 }
 
 fn parse_worker_args<I>(mut iter: I) -> anyhow::Result<Command>
@@ -156,9 +184,9 @@ pub fn help_text() -> String {
          Usage:\n\
          \x20 {PRODUCT_NAME} --host\n\
          \x20 {PRODUCT_NAME} --center\n\
-         \x20 {PRODUCT_NAME} --guard [--pid <PID>]\n\
+         \x20 {PRODUCT_NAME} --guard [--pid <PID>] [--journal <PATH>]\n\
          \x20 {PRODUCT_NAME} --worker [--job <JOB>]\n\
-         \x20 {PRODUCT_NAME} --restore-defaults\n\
+         \x20 {PRODUCT_NAME} --restore-defaults [--journal <PATH>]\n\
          \x20 {PRODUCT_NAME} ext <new|validate|pack> <TARGET>\n\
          \x20 {PRODUCT_NAME} --help | --version",
         version = env!("CARGO_PKG_VERSION"),
@@ -183,6 +211,7 @@ mod tests {
             &["--worker", "--job", "matte", "--bogus"],
             &["--worker", "--bogus"],
             &["--restore-defaults", "--bogus"],
+            &["--restore-defaults", "--journal", "j.json", "--bogus"],
             &["ext", "new", "demo", "--bogus"],
             &["ext", "validate", "demo", "--bogus"],
             &["ext", "pack", "demo", "--bogus"],

@@ -1,11 +1,12 @@
 #![forbid(unsafe_code)]
-//! Resident `--host` mode entrypoint for `deskr`.
+//! Resident `--host` mode entrypoint and session lifecycle for `deskr`.
 
 use deskr_anim::SpringParams;
 use deskr_core::brand::PRODUCT_NAME;
+use deskr_core::{DesktopIconSnapshot, IconHideMechanism, StateJournal};
 use deskr_features::FeatureError;
 use deskr_ipc::PROTOCOL_VERSION;
-use deskr_platform::{DesktopHost, PlatformError};
+use deskr_platform::{DesktopHost, JournalStore, PlatformError};
 use deskr_plugin_api::PLUGIN_API_VERSION;
 use deskr_plugin_host::PluginHost;
 use deskr_ui_kit::LayoutDirection;
@@ -38,14 +39,88 @@ pub fn run(host: &mut dyn DesktopHost, dry_run: bool) -> Result<(), HostError> {
     Ok(())
 }
 
+/// Performs startup self-heal if an existing `journal.json` indicates an unclean exit.
+///
+/// Returns `Ok(true)` if restoration ran, `Ok(false)` otherwise.
+pub fn startup_self_heal(journal_store: &dyn JournalStore) -> Result<bool, HostError> {
+    let Some(existing) = journal_store.load()? else {
+        return Ok(false);
+    };
+    if existing.needs_recovery() {
+        tracing::warn!(
+            previous_pid = existing.host_pid,
+            session_id = existing.session_id,
+            "unclean previous session detected; executing startup self-heal"
+        );
+        journal_store.restore_defaults()?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Captures baseline icon state, writes an active `journal.json`, and optionally hides icons.
+pub fn begin_session(
+    host: &mut dyn DesktopHost,
+    journal_store: &dyn JournalStore,
+    session_id: u64,
+    host_pid: u32,
+    started_at_epoch_secs: u64,
+    hide_icons: bool,
+) -> Result<StateJournal, HostError> {
+    let _healed = startup_self_heal(journal_store)?;
+    let baseline = host.desktop_icon_state()?;
+    let should_hide = hide_icons && baseline.defview_visible;
+
+    let mut journal = StateJournal::new(session_id, host_pid, started_at_epoch_secs);
+    journal.desktop_icons = Some(DesktopIconSnapshot {
+        original_registry_hide_icons: baseline.registry_hide_icons,
+        original_f_hide_icons: baseline.shell_hide_icons,
+        original_defview_visible: baseline.defview_visible,
+        original_listview_visible: baseline.listview_visible,
+        mechanism: if should_hide {
+            IconHideMechanism::WindowVisibility
+        } else {
+            IconHideMechanism::None
+        },
+        modified_by_deskr: should_hide,
+    });
+    journal_store.save(&journal)?;
+
+    if should_hide {
+        host.set_desktop_icons_visible(false)?;
+    }
+    Ok(journal)
+}
+
+/// Gracefully restores desktop icons modified by this session and marks `clean_exit = true`.
+pub fn end_session(
+    host: &mut dyn DesktopHost,
+    journal_store: &dyn JournalStore,
+    journal: &mut StateJournal,
+) -> Result<(), HostError> {
+    if let Some(ref icons) = journal.desktop_icons
+        && icons.modified_by_deskr
+        && icons.original_defview_visible
+    {
+        host.set_desktop_icons_visible(true)?;
+    }
+    journal.clean_exit = true;
+    journal_store.save(journal)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use deskr_core::BoxId;
+    use deskr_platform::DesktopIconState;
+    use std::cell::RefCell;
 
-    struct StubHost;
+    struct MockHost {
+        defview_visible: bool,
+    }
 
-    impl DesktopHost for StubHost {
+    impl DesktopHost for MockHost {
         fn backend_name(&self) -> &'static str {
             "test-host"
         }
@@ -53,11 +128,88 @@ mod tests {
         fn register_box_surface(&mut self, _box_id: BoxId) -> Result<(), PlatformError> {
             Ok(())
         }
+
+        fn desktop_icon_state(&self) -> Result<DesktopIconState, PlatformError> {
+            Ok(DesktopIconState {
+                registry_hide_icons: Some(0),
+                shell_hide_icons: false,
+                defview_visible: self.defview_visible,
+                listview_visible: self.defview_visible,
+            })
+        }
+
+        fn set_desktop_icons_visible(&mut self, visible: bool) -> Result<(), PlatformError> {
+            self.defview_visible = visible;
+            Ok(())
+        }
+    }
+
+    struct MockJournalStore<'a> {
+        host: RefCell<&'a mut MockHost>,
+        saved: RefCell<Option<StateJournal>>,
+    }
+
+    impl JournalStore for MockJournalStore<'_> {
+        fn load(&self) -> Result<Option<StateJournal>, PlatformError> {
+            Ok(self.saved.borrow().clone())
+        }
+
+        fn save(&self, journal: &StateJournal) -> Result<(), PlatformError> {
+            *self.saved.borrow_mut() = Some(journal.clone());
+            Ok(())
+        }
+
+        fn mark_clean(&self) -> Result<(), PlatformError> {
+            if let Some(ref mut j) = *self.saved.borrow_mut() {
+                j.clean_exit = true;
+            }
+            Ok(())
+        }
+
+        fn restore_defaults(&self) -> Result<(), PlatformError> {
+            if let Some(ref mut j) = *self.saved.borrow_mut() {
+                if let Some(ref icons) = j.desktop_icons
+                    && icons.modified_by_deskr
+                    && icons.original_defview_visible
+                {
+                    self.host.borrow_mut().defview_visible = true;
+                }
+                j.clean_exit = true;
+            }
+            Ok(())
+        }
     }
 
     #[test]
     fn host_run_succeeds_in_dry_run() {
-        let mut stub = StubHost;
+        let mut stub = MockHost {
+            defview_visible: true,
+        };
         assert!(run(&mut stub, true).is_ok());
+    }
+
+    #[test]
+    fn startup_self_heal_restores_before_new_session_snapshot() {
+        let mut crashed = StateJournal::new(1, 99, 10);
+        crashed.desktop_icons = Some(DesktopIconSnapshot {
+            original_registry_hide_icons: Some(0),
+            original_f_hide_icons: false,
+            original_defview_visible: true,
+            original_listview_visible: true,
+            mechanism: IconHideMechanism::WindowVisibility,
+            modified_by_deskr: true,
+        });
+
+        let mut heal_host = MockHost {
+            defview_visible: false,
+        };
+        let store = MockJournalStore {
+            host: RefCell::new(&mut heal_host),
+            saved: RefCell::new(Some(crashed)),
+        };
+
+        assert_eq!(startup_self_heal(&store).ok(), Some(true));
+        assert!(store.host.borrow().defview_visible);
+        assert!(store.saved.borrow().as_ref().is_some_and(|j| j.clean_exit));
     }
 }

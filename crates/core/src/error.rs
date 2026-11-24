@@ -11,4 +11,10 @@ pub enum CoreError {
     /// Requested entity was not found in the active state.
     #[error("entity not found: {0}")]
     NotFound(String),
+    /// Filesystem I/O failure during persistence.
+    #[error("i/o error: {0}")]
+    Io(String),
+    /// Serialization or schema parsing failure.
+    #[error("serialization error: {0}")]
+    Serialization(String),
 }

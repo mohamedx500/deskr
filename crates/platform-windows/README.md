@@ -10,7 +10,7 @@ Windows-only platform implementation crate for Win32, COM, and WinRT integration
 
 ## Dependencies
 - Workspace crates: `deskr-core`, `deskr-platform`, `deskr-ipc`.
-- External crates: none in M0.1 (`windows` bindings added in Spike S1 / M0.2).
+- External crates: `windows` (`0.62`, Windows target only).
 
 ## Verification
 ```powershell

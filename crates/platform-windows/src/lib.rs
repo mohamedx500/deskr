@@ -1,20 +1,38 @@
 //! Windows platform backend for `deskr`.
 //!
 //! This crate is the exclusive boundary for Win32, COM, and WinRT integration.
-//! Every `unsafe` block introduced in subsequent spikes and phases must document
-//! invariants with a `// SAFETY:` comment behind a safe wrapper API, and any
-//! `SetWinEventHook` usage must strictly specify `WINEVENT_OUTOFCONTEXT`.
+//! Every `unsafe` block documents invariants with an adjacent `// SAFETY:` comment
+//! behind a safe wrapper API, and every `SetWinEventHook` call strictly specifies
+//! `WINEVENT_OUTOFCONTEXT`.
+
+#[cfg(windows)]
+pub mod desktop_attach;
+#[cfg(windows)]
+pub mod desktop_hierarchy;
+#[cfg(windows)]
+pub mod desktop_surface;
+#[cfg(windows)]
+pub mod desktop_window;
+#[cfg(windows)]
+pub mod icon_visibility;
+#[cfg(windows)]
+pub mod journal_store;
+#[cfg(windows)]
+pub mod shell_watcher;
 
 use deskr_core::BoxId;
 use deskr_core::brand::PRODUCT_NAME;
 use deskr_ipc::PROTOCOL_VERSION;
-use deskr_platform::{DesktopHost, PlatformError};
+use deskr_platform::{DesktopHierarchyInfo, DesktopHost, DesktopIconState, PlatformError};
 
-/// Windows desktop host placeholder prior to Spike S1 (M0.2).
+/// Windows desktop host adapter implementing hierarchy detection and reversible icon control.
 #[derive(Debug, Default)]
-pub struct WindowsPlatformStub;
+pub struct WindowsDesktopHost;
 
-impl WindowsPlatformStub {
+/// Backward-compatible alias for [`WindowsDesktopHost`].
+pub type WindowsPlatformStub = WindowsDesktopHost;
+
+impl WindowsDesktopHost {
     /// Returns the expected Windows named-pipe endpoint prefix for diagnostics.
     #[must_use]
     pub fn pipe_endpoint(&self, sid: &str) -> String {
@@ -28,13 +46,28 @@ impl WindowsPlatformStub {
     }
 }
 
-impl DesktopHost for WindowsPlatformStub {
+impl DesktopHost for WindowsDesktopHost {
     fn backend_name(&self) -> &'static str {
-        "windows-stub"
+        "windows-win32"
     }
 
     fn register_box_surface(&mut self, _box_id: BoxId) -> Result<(), PlatformError> {
         Ok(())
+    }
+
+    #[cfg(windows)]
+    fn detect_desktop_hierarchy(&self) -> Result<DesktopHierarchyInfo, PlatformError> {
+        desktop_hierarchy::detect_desktop_hierarchy()
+    }
+
+    #[cfg(windows)]
+    fn desktop_icon_state(&self) -> Result<DesktopIconState, PlatformError> {
+        icon_visibility::read_desktop_icon_state()
+    }
+
+    #[cfg(windows)]
+    fn set_desktop_icons_visible(&mut self, visible: bool) -> Result<(), PlatformError> {
+        icon_visibility::set_desktop_icons_visible(visible)
     }
 }
 
@@ -43,9 +76,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn windows_stub_formats_pipe_and_registers_box() {
-        let mut host = WindowsPlatformStub;
-        assert_eq!(host.backend_name(), "windows-stub");
+    fn windows_host_formats_pipe_and_registers_box() {
+        let mut host = WindowsDesktopHost;
+        assert_eq!(host.backend_name(), "windows-win32");
         assert_eq!(host.product_name(), "deskr");
         assert_eq!(
             host.pipe_endpoint("S-1-5-21-1"),

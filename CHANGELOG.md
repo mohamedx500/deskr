@@ -11,3 +11,4 @@ All notable changes to `deskr` are documented in this file. The format follows K
 - `xtask` CLI supporting `run`, `perf-gate` (Phase 0 release size baseline), and `lint-deps` (workspace DAG validation, `#![forbid(unsafe_code)]` enforcement, forbidden WinEvent flag checks, and Win32 import isolation).
 - GitHub Actions CI workflow (`.github/workflows/ci.yml`) covering Windows x64, Windows ARM64 cross-check, and Linux platform-agnostic crate verification.
 - `ASSETS.md` and `docs/DEPENDENCIES.md` provenance and dependency ledgers.
+- Phase 0 (M0.2) Spike S1 desktop-layer window (`deskr-platform-windows`), R4 `WINEVENT_OUTOFCONTEXT` shell watcher, atomic `StateJournal` (`deskr-core::journal`), `deskr --guard` / `--restore-defaults` / `--host` self-heal wiring, live `s1_spike` R3 5-scenario matrix verification, and `docs/adr/0001-s1-desktop-layer-and-icon-restoration.md`.
