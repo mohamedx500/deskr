@@ -1,5 +1,8 @@
 use super::*;
-use deskr_ui_kit::{LayoutDirection, Rect, TextDirection, TextStyle};
+use deskr_ui_kit::{
+    LayoutDirection, NativeSurfaceHandle, Rect, RendererBackend, SurfaceConfig, TextDirection,
+    TextMeasurer, TextRequest, TextStyle,
+};
 
 #[test]
 fn renderer_validates_scene_node() {
@@ -374,4 +377,21 @@ fn draw_bitmap_reports_bitmap_not_found_even_when_zero_opacity_or_zero_size() {
         );
         assert!(matches!(res, Err(UiError::BitmapNotFound(999_999))));
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn deferred_frame_and_commit_batch_behavior() {
+    let mut renderer = match D2dRenderer::new_warp() {
+        Ok(r) => r,
+        Err(err) => panic!("D2dRenderer::new_warp failed: {err}"),
+    };
+    assert!(!renderer.pending_commit);
+    assert!(renderer.commit_batch().is_ok());
+    let scene = deskr_ui_kit::FrameScene::with_capacity(64.0, 64.0, LayoutDirection::Ltr, 0);
+    assert!(matches!(
+        renderer.render_frame_deferred(999, &scene),
+        Err(UiError::SurfaceNotFound(999))
+    ));
+    assert!(!renderer.pending_commit);
 }

@@ -1,6 +1,5 @@
 //! Per-window DirectComposition target, visual, and `IDCompositionVirtualSurface`.
 
-use std::collections::BTreeMap;
 use std::time::Instant;
 
 use deskr_ui_kit::{FrameScene, FrameStats, NativeSurfaceHandle, SurfaceConfig, UiError};
@@ -139,6 +138,7 @@ impl D2dCompSurface {
         fmt_cache: &mut TextFormatCache,
         bitmaps: &BitmapStore,
         scene: &FrameScene,
+        commit: bool,
     ) -> Result<FrameStats, SurfaceRenderErr> {
         let dirty_px = match compute_dirty_rect_px(scene, &self.config) {
             DirtyPx::Full => None,
@@ -157,10 +157,14 @@ impl D2dCompSurface {
         )?;
         let encode_us = t_encode.elapsed().as_micros() as u64;
 
-        let t_commit = Instant::now();
-        // SAFETY: Commits updated surface visual tree atomically to DWM.
-        unsafe { device.dcomp_device.Commit() }.map_err(map_dcomp_err)?;
-        let commit_us = t_commit.elapsed().as_micros() as u64;
+        let commit_us = if commit {
+            let t_commit = Instant::now();
+            // SAFETY: Commits updated surface visual tree atomically to DWM.
+            unsafe { device.dcomp_device.Commit() }.map_err(map_dcomp_err)?;
+            t_commit.elapsed().as_micros() as u64
+        } else {
+            0
+        };
 
         let dirty_area_px = dirty_px.map_or_else(
             || u64::from(self.config.width) * u64::from(self.config.height),
@@ -266,122 +270,10 @@ fn compute_dirty_rect_px(scene: &FrameScene, cfg: &SurfaceConfig) -> DirtyPx {
     }
 }
 
-fn map_dcomp_err(err: windows::core::Error) -> SurfaceRenderErr {
+pub(crate) fn map_dcomp_err(err: windows::core::Error) -> SurfaceRenderErr {
     if is_device_lost_error(&err) {
         SurfaceRenderErr::DeviceLost(err.to_string())
     } else {
         SurfaceRenderErr::Other(UiError::Backend(format!("DirectComposition: {err}")))
-    }
-}
-
-pub(crate) fn rebuild_surfaces(
-    device: &mut Option<D2dSharedDevice>,
-    surfaces: &mut BTreeMap<u64, D2dCompSurface>,
-    fmt_cache: &mut TextFormatCache,
-    bitmaps: &mut BitmapStore,
-    prefer_hardware: bool,
-    recreate_count: &mut u32,
-) -> Result<(), UiError> {
-    let specs: Vec<(u64, NativeSurfaceHandle, SurfaceConfig)> = surfaces
-        .iter()
-        .map(|(&id, s)| (id, s.handle, s.config))
-        .collect();
-    surfaces.clear();
-    fmt_cache.clear();
-    bitmaps.on_device_lost_rebuild();
-    let new_dev = D2dSharedDevice::new(prefer_hardware)?;
-    *recreate_count = recreate_count.saturating_add(1);
-    for (id, handle, cfg) in specs {
-        let rebuilt = D2dCompSurface::create(&new_dev, handle, cfg)?;
-        surfaces.insert(id, rebuilt);
-    }
-    *device = Some(new_dev);
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn resize_surface_with_retry(
-    device: &mut Option<D2dSharedDevice>,
-    surfaces: &mut BTreeMap<u64, D2dCompSurface>,
-    fmt_cache: &mut TextFormatCache,
-    bitmaps: &mut BitmapStore,
-    prefer_hardware: bool,
-    recreate_count: &mut u32,
-    surface_id: u64,
-    width: u32,
-    height: u32,
-    dpi: f32,
-) -> Result<(), UiError> {
-    let dev = device
-        .as_ref()
-        .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
-    let surf = surfaces
-        .get_mut(&surface_id)
-        .ok_or(UiError::SurfaceNotFound(surface_id))?;
-    match surf.resize(dev, width, height, dpi) {
-        Ok(()) => Ok(()),
-        Err(SurfaceRenderErr::DeviceLost(_)) => {
-            rebuild_surfaces(
-                device,
-                surfaces,
-                fmt_cache,
-                bitmaps,
-                prefer_hardware,
-                recreate_count,
-            )?;
-            let dev = device
-                .as_ref()
-                .ok_or_else(|| UiError::Backend("device unavailable".into()))?;
-            surfaces
-                .get_mut(&surface_id)
-                .ok_or(UiError::SurfaceNotFound(surface_id))?
-                .resize(dev, width, height, dpi)
-                .map_err(SurfaceRenderErr::into_ui_error)
-        }
-        Err(SurfaceRenderErr::Other(e)) => Err(e),
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn render_frame_with_retry(
-    device: &mut Option<D2dSharedDevice>,
-    surfaces: &mut BTreeMap<u64, D2dCompSurface>,
-    fmt_cache: &mut TextFormatCache,
-    bitmaps: &mut BitmapStore,
-    prefer_hardware: bool,
-    recreate_count: &mut u32,
-    surface_id: u64,
-    scene: &FrameScene,
-) -> Result<FrameStats, UiError> {
-    let first = {
-        let dev = device
-            .as_ref()
-            .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
-        surfaces
-            .get_mut(&surface_id)
-            .ok_or(UiError::SurfaceNotFound(surface_id))?
-            .render_frame(dev, fmt_cache, bitmaps, scene)
-    };
-    match first {
-        Ok(stats) => Ok(stats),
-        Err(SurfaceRenderErr::DeviceLost(_)) => {
-            rebuild_surfaces(
-                device,
-                surfaces,
-                fmt_cache,
-                bitmaps,
-                prefer_hardware,
-                recreate_count,
-            )?;
-            let dev = device
-                .as_ref()
-                .ok_or_else(|| UiError::Backend("device unavailable".into()))?;
-            surfaces
-                .get_mut(&surface_id)
-                .ok_or(UiError::SurfaceNotFound(surface_id))?
-                .render_frame(dev, fmt_cache, bitmaps, scene)
-                .map_err(SurfaceRenderErr::into_ui_error)
-        }
-        Err(SurfaceRenderErr::Other(e)) => Err(e),
     }
 }

@@ -132,6 +132,23 @@ pub trait RendererBackend {
     /// Renders `scene` into `surface_id` and commits any updated dirty region.
     fn render_frame(&mut self, surface_id: u64, scene: &FrameScene) -> Result<FrameStats, UiError>;
 
+    /// Renders `scene` into `surface_id` without immediately committing the composition batch.
+    ///
+    /// Callers updating multiple surfaces in one frame should invoke this for each surface and
+    /// then call [`RendererBackend::commit_batch`] once to commit all updates atomically.
+    fn render_frame_deferred(
+        &mut self,
+        surface_id: u64,
+        scene: &FrameScene,
+    ) -> Result<FrameStats, UiError> {
+        self.render_frame(surface_id, scene)
+    }
+
+    /// Commits any pending updates recorded via [`RendererBackend::render_frame_deferred`].
+    fn commit_batch(&mut self) -> Result<(), UiError> {
+        Ok(())
+    }
+
     /// Releases resources associated with `surface_id`.
     fn destroy_surface(&mut self, surface_id: u64) -> Result<(), UiError>;
 

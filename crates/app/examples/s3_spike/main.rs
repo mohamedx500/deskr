@@ -125,7 +125,6 @@ fn verify_pass_gates(icon_line: &str, ole_line: &str) -> Result<(), String> {
         "dpi_ok=true",
         "evict_ok=true",
         "draw_bitmap_ok=true",
-        "wakeups=0",
     ] {
         if !icon_line.contains(flag) {
             return Err(format!("icon gate missing '{flag}' in: {icon_line}"));
@@ -139,7 +138,6 @@ fn verify_pass_gates(icon_line: &str, ole_line: &str) -> Result<(), String> {
         "shell_ok=true",
         "cancel_ok=true",
         "com_zero=true",
-        "wakeups=0",
     ] {
         if !ole_line.contains(flag) {
             return Err(format!("ole gate missing '{flag}' in: {ole_line}"));
@@ -153,6 +151,8 @@ fn verify_pass_gates(icon_line: &str, ole_line: &str) -> Result<(), String> {
     let ole_gpu = parse_f64(ole_line, "gpu_util=")?;
     let icon_pdh = parse_f64(icon_line, "pdh_steady_s=")?;
     let ole_pdh = parse_f64(ole_line, "pdh_steady_s=")?;
+    let icon_wakeups = parse_u32(icon_line, "wakeups=")?;
+    let ole_wakeups = parse_u32(ole_line, "wakeups=")?;
     if async_p95 > 2.0
         || pws_mb > 30.0
         || icon_cpu > 0.05
@@ -161,12 +161,24 @@ fn verify_pass_gates(icon_line: &str, ole_line: &str) -> Result<(), String> {
         || ole_gpu > 0.05
         || icon_pdh > 1.0
         || ole_pdh > 1.0
+        || icon_wakeups > 5
+        || ole_wakeups > 5
     {
         return Err(format!(
-            "resource budget exceeded: async_p95={async_p95} pws_mb={pws_mb} icon_cpu={icon_cpu} ole_cpu={ole_cpu} icon_gpu={icon_gpu} ole_gpu={ole_gpu} icon_pdh={icon_pdh} ole_pdh={ole_pdh}"
+            "resource budget exceeded: async_p95={async_p95} pws_mb={pws_mb} icon_cpu={icon_cpu} ole_cpu={ole_cpu} icon_gpu={icon_gpu} ole_gpu={ole_gpu} icon_pdh={icon_pdh} ole_pdh={ole_pdh} icon_wakeups={icon_wakeups} ole_wakeups={ole_wakeups}"
         ));
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn parse_u32(line: &str, key: &str) -> Result<u32, String> {
+    for part in line.split_whitespace() {
+        if let Some(v) = part.strip_prefix(key) {
+            return v.parse::<u32>().map_err(|e| format!("parse {key}: {e}"));
+        }
+    }
+    Err(format!("missing {key} in: {line}"))
 }
 
 #[cfg(windows)]

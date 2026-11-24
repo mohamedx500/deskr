@@ -167,3 +167,20 @@ fn draw_bitmap_scene_validation_rejects_bad_opacity() {
         Err(UiError::InvalidMetric(_))
     ));
 }
+
+#[test]
+fn noop_renderer_deferred_frame_and_commit_batch_succeed() {
+    let mut renderer = NoopRenderer::default();
+    let id = match renderer.create_surface(NativeSurfaceHandle(1), SurfaceConfig::default()) {
+        Ok(id) => id,
+        Err(err) => panic!("create_surface failed: {err}"),
+    };
+    let mut scene = FrameScene::with_capacity(420.0, 320.0, LayoutDirection::Ltr, 1);
+    scene.dirty_rect = Some(Rect::new(0.0, 0.0, 50.0, 40.0));
+    let stats = match renderer.render_frame_deferred(id, &scene) {
+        Ok(s) => s,
+        Err(err) => panic!("render_frame_deferred failed: {err}"),
+    };
+    assert_eq!(stats.dirty_area_px, 2_000);
+    assert!(renderer.commit_batch().is_ok());
+}

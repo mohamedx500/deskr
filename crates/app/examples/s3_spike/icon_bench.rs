@@ -53,7 +53,7 @@ pub fn run_icon_mode() -> Result<(), String> {
     let (async_mean, async_p95, async_max, draw_bitmap_ok, mut active_cache) =
         run_async_144hz_and_draw_verify(provider, &corpus, &windows, &mut renderer, &surf_ids)?;
 
-    let _ = wait_idle_pumping_messages(Duration::from_millis(1500));
+    let _ = wait_idle_pumping_messages(Duration::from_millis(2500));
     let (idle_cpu_pct, wakeups, pws_mb, ws_mb, commit_mb) = run_idle_measurement()?;
 
     active_cache.clear(&mut renderer);
@@ -231,7 +231,7 @@ fn run_async_144hz_and_draw_verify(
 
     for frame in 0..FRAMES_144HZ {
         let t0 = Instant::now();
-        for done in pool.drain_completed(8) {
+        for done in pool.drain_completed(2) {
             if let Ok(bmp) = done.result
                 && let Ok(id) = cache.insert(done.key.clone(), bmp, done.content_stamp, renderer)
                 && let Some(pos) = keys.iter().position(|k| k == &done.key)
@@ -247,13 +247,14 @@ fn run_async_144hz_and_draw_verify(
                 pulse,
             );
             renderer
-                .render_frame(surf_id, &scene)
+                .render_frame_deferred(surf_id, &scene)
                 .map_err(|e| e.to_string())?;
         }
+        renderer.commit_batch().map_err(|e| e.to_string())?;
         frame_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
         pump_pending_messages();
-        if pool.in_flight_count() > 0 && frame + 20 >= FRAMES_144HZ {
-            std::thread::sleep(Duration::from_millis(2));
+        if let Some(rem) = Duration::from_micros(6_944).checked_sub(t0.elapsed()) {
+            std::thread::sleep(rem);
         }
     }
     pool.shutdown();
@@ -266,6 +267,7 @@ fn run_async_144hz_and_draw_verify(
         &corpus.items[0],
     )?;
     let draw_ok = bmp0 && tile_has_non_bg_pixel(windows[0].raw_hwnd())?;
+    pump_pending_messages();
     let (mean, p95, max) = summarize(&frame_ms);
     Ok((mean, p95, max, draw_ok, cache))
 }

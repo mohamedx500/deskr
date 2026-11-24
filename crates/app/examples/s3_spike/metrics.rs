@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::time::{Duration, Instant};
 
+use deskr_platform_windows::desktop_window::pump_pending_messages;
 use deskr_platform_windows::desktop_window_state::{
     current_os_thread_id, wait_idle_pumping_messages,
 };
@@ -11,6 +12,7 @@ use deskr_platform_windows::process_metrics::{
 };
 
 pub fn run_idle_measurement() -> Result<(f64, u32, f64, f64, f64), String> {
+    pump_pending_messages();
     let pid = std::process::id();
     let tid = current_os_thread_id();
     println!("IDLE_START pid={pid} tid={tid}");

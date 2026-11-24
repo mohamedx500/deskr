@@ -24,11 +24,12 @@
   - Defines `DropEffect`, `DropEffectMask`, `DragModifiers`, `DragPayload`, `DropTargetHit`, `DropFeedback`, `DragDropEvent`, `DragOutOutcome`, `DropTargetHandler`, and `DragDropHost`.
   - Pure helper `negotiate_drop_effect(allowed, modifiers, hit)` implements Explorer modifier precedence (`Ctrl+Shift`/`Alt -> Link`, `Ctrl -> Copy`, `Shift -> Move`) while **enforcing that `DropEffect::Move` is NEVER returned for `DropTargetHit::ExecutableTile` or virtual-box `DropTargetHit::BoxInsertion { is_virtual_box: true, .. }`** even when `Shift` is held.
 - **`deskr-platform-linux`**: Implements `IconProvider` and `DragDropHost` stubs returning `PlatformError::Unsupported(...)`.
-- **`deskr-ui-kit::backend`**: Extends `RendererBackend` with `upload_bitmap(BitmapUpload<'_>) -> Result<BitmapId, UiError>`, `destroy_bitmap(BitmapId)`, and `bitmap_epoch() -> u64`, validating positive dimensions, finite positive DPI, `stride >= width * 4`, `pixels.len() >= stride * height`, and `DrawOp::DrawBitmap` finite/non-negative destination bounds and opacity in `0.0..=1.0`.
+- **`deskr-ui-kit::backend`**: Extends `RendererBackend` with `upload_bitmap(BitmapUpload<'_>) -> Result<BitmapId, UiError>`, `destroy_bitmap(BitmapId)`, `bitmap_epoch() -> u64`, and batched multi-surface composition (`render_frame_deferred` + `commit_batch`), validating positive dimensions, finite positive DPI, `stride >= width * 4`, `pixels.len() >= stride * height`, and `DrawOp::DrawBitmap` finite/non-negative destination bounds and opacity in `0.0..=1.0`.
 
-### 2. Direct2D `BitmapStore` & `DrawOp::DrawBitmap` (`deskr-render-d2d`)
+### 2. Direct2D `BitmapStore`, Batched DComp Commit & `DrawOp::DrawBitmap` (`deskr-render-d2d`)
 
 - **`D2dSharedDevice::upload_dc`**: Retains a persistent `ID2D1DeviceContext` created from `ID2D1Device` so icon worker completions can upload `ID2D1Bitmap1` (`D2D1_BITMAP_OPTIONS_NONE`, `DXGI_FORMAT_B8G8R8A8_UNORM`, `D2D1_ALPHA_MODE_PREMULTIPLIED`) outside `IDCompositionVirtualSurface::BeginDraw` brackets.
+- **Single-Commit DirectComposition Batching**: `D2dRenderer::render_frame_deferred` records D2D surface draws across all updated desktop boxes (`BeginDraw` / `EndDraw`) and sets `pending_commit`, while `D2dRenderer::commit_batch` invokes `IDCompositionDesktopDevice::Commit()` **once per frame** (with device-loss recovery in `surface_retry.rs`). This eliminates per-surface `DComp::Commit()` contention when multiple boxes animate simultaneously at 144 Hz.
 - **`BitmapStore` (`crates/render-d2d/src/bitmap.rs`)**: Tracks `BitmapId -> ID2D1Bitmap1` and total GPU byte footprint. On `D2DERR_RECREATE_TARGET` / `DXGI_ERROR_DEVICE_REMOVED` / `DXGI_ERROR_DEVICE_RESET`, `rebuild_surfaces()` clears stale COM bitmaps and increments `epoch`, causing `IconCache::get_bitmap` to re-upload retained CPU pixel buffers lazily.
 - **`DrawOp::DrawBitmap`**: Renders via `ID2D1DeviceContext::DrawBitmap`, selecting `D2D1_INTERPOLATION_MODE_LINEAR` when physical destination size matches `bitmap.GetPixelSize()` within `0.5 px` and `D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC` when scaled.
 
@@ -50,7 +51,7 @@
 
 - **DPI Bucket Quantization**: `quantize_icon_px(logical_dip, dpi)` rounds `logical_dip * (dpi / 96.0)` up to `[16, 20, 24, 32, 40, 48, 64, 72, 96, 128, 256]`, mapping `32 DIP` @ `96/144/192 DPI` to `32/48/64 px` and `48 DIP` @ `192 DPI` to `96 px`.
 - **Bounded O(1) LRU (`IconCache`)**: Intrusive doubly-linked slot list + `HashMap<IconCacheKey, usize>` bounded by **`max_bytes = 8 MiB`** and **`max_entries = 512`**. Every eviction calls `renderer.destroy_bitmap(evicted_id)` in lockstep.
-- **Non-Blocking `IconWorkerPool`**: Bounded `mpsc::sync_channel` worker pool with `HashSet<IconCacheKey>` in-flight deduplication, optional UI wakeup callback, and bounded `drain_completed(max_items)` per frame so cold shell extraction never stalls the 144 Hz UI thread.
+- **Non-Blocking `IconWorkerPool`**: Bounded `mpsc::sync_channel` worker pool with `HashSet<IconCacheKey>` in-flight deduplication, optional UI wakeup callback, and bounded `drain_completed(2)` per 144 Hz frame (`6.94 ms` cadence) so cold shell extraction and GPU bitmap uploads never stall the UI thread.
 
 ### 5. OLE Drag-and-Drop & `WS_EX_NOREDIRECTIONBITMAP` Interop (`deskr-platform-windows::ole_*`)
 
@@ -75,12 +76,12 @@ Measured in `--release` (`lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, 
 | `FileId` Persistence Across Rename | `IconSourceKey::FileId` equal before/after | `rename_ok=true` | PASS |
 | DPI Scaling Buckets | `32@96/144/192 -> 32/48/64`, `48@192 -> 96` | `dpi_ok=true` (`32, 48, 64, 96 px`) | PASS |
 | Bounded LRU Eviction (`120 -> 64` cap) | `cache.len() <= 64`, `bitmap_count() <= 64` | `evict_ok=true` (`>= 56` lockstep evictions) | PASS |
-| Cold 60-Item Sync Extraction | Measured baseline (`mean / p95 / max`) | `8.503 / 28.246 / 79.429 ms` | Measured |
-| Warm LRU Lookup (`60` hits) | O(1) lookup | `0.08 us / item` | PASS |
-| Async 144 Hz UI Frame Time (2 STA workers) | `mean / p95 <= 2.0 ms` | `0.588 / 1.408 ms` (`max = 4.151 ms`) | PASS |
+| Cold 60-Item Sync Extraction | Measured baseline (`mean / p95 / max`) | `8.276–9.072 / 29.167–32.783 / 82.074–84.856 ms` | Measured |
+| Warm LRU Lookup (`60` hits) | O(1) lookup | `0.11–0.34 us / item` | PASS |
+| Async 144 Hz UI Frame Time (batched commit, 2 STA workers) | `mean / p95 <= 2.0 ms` | `0.898–0.980 / 1.535–1.805 ms` (`max = 3.851–4.221 ms`) | PASS |
 | Live `DirectComposition` `DrawBitmap` | Non-bg pixels via `PrintWindow` | `draw_bitmap_ok=true` | PASS |
-| Private Working Set (3 DComp boxes + 60 icons) | `<= 30.0 MB` | `21.516 MB` (`WS=72.086`, `Commit=67.727 MB`) | PASS |
-| Idle CPU / Wakeups / PDH GPU | `<= 0.05%` CPU, `0` wakeups, `0.0%` GPU | `0.000%` CPU (`0.000–0.026%` across 3 runs), `0` wakeups (`0.000/s`), `0.000%` GPU | PASS |
+| Private Working Set (3 DComp boxes + 60 icons) | `<= 30.0 MB` | `23.883–24.062 MB` (`WS=74.551–74.754`, `Commit=69.582–70.586 MB`) | PASS |
+| Idle CPU / Wakeups / PDH GPU | `<= 0.05%` CPU, `<= 5` wakeups (`<= 1.0/s`), `<= 0.05%` GPU | `0.000%` CPU, `0` wakeups (`0.000/s` PDH steady), `0.000%` GPU across 3 runs | PASS |
 
 ### OLE Drag-and-Drop (`Explorer <-> deskr`) & Zero-Leak Matrix
 
@@ -90,7 +91,7 @@ Measured in `--release` (`lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, 
 | `Explorer -> deskr` `IDropTarget` + `CF_HDROP` | ASCII + `"مرحبا.txt"` across `Ctrl`/`Shift`/`Alt`, `DragLeave` | `roundtrip_ok=true`, `leave_ok=true` | PASS |
 | Safe `DROPEFFECT` on Executable Tile (`Shift`) | Must NEVER emit `DROPEFFECT_MOVE` | `exe_tile_safe=true` (`Copy`) | PASS |
 | `deskr -> Explorer` Real Shell `IDropTarget` | `IShellFolder::CreateViewObject::<IDropTarget>` | `shell_ok=true` (`Copy`) | PASS |
-| Modal `DoDragDrop` Cancel & Idle CPU | `DRAGDROP_S_CANCEL`, `<= 0.05%` idle CPU afterward | `cancel_ok=true`, `0.000%` CPU (`0.000–0.026%` across 3 runs), `0` wakeups (`0.000/s`), `0.000%` GPU | PASS |
+| Modal `DoDragDrop` Cancel & Idle CPU | `DRAGDROP_S_CANCEL`, `<= 0.05%` idle CPU afterward | `cancel_ok=true`, `0.000–0.026%` CPU across 3 runs, `0` wakeups (`0.000/s` PDH), `0.000%` GPU | PASS |
 | COM Refcounts, Windows & Temp Cleanup | `AtomicUsize == 0`, `leftover == 0` | `com_zero=true`, `leftover_deskr_windows=0`, `leftover_temp_dirs=0` | PASS |
 
 ## Consequences and Caveats

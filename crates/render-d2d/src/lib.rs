@@ -2,6 +2,7 @@
 //!
 //! Selected by Spike S2 (M0.3) and documented in `docs/adr/0002-s2-renderer-selection.md`.
 
+mod backend_impl;
 #[cfg(windows)]
 mod bitmap;
 #[cfg(windows)]
@@ -11,28 +12,29 @@ mod draw;
 #[cfg(windows)]
 mod surface;
 #[cfg(windows)]
+mod surface_retry;
+#[cfg(windows)]
 mod text;
 
 use std::collections::BTreeMap;
 
 use deskr_core::ThemeTokens;
 use deskr_platform::PlatformError;
-use deskr_ui_kit::{
-    BitmapId, BitmapUpload, FrameScene, FrameStats, NativeSurfaceHandle, RendererBackend,
-    SceneNode, SurfaceConfig, TextMeasurer, TextMetrics, TextRequest, UiError,
-};
+#[cfg(not(windows))]
+use deskr_ui_kit::SurfaceConfig;
+use deskr_ui_kit::{SceneNode, UiError};
 use thiserror::Error;
 
 #[cfg(windows)]
 use bitmap::BitmapStore;
 #[cfg(windows)]
 use device::D2dSharedDevice;
+#[cfg(windows)]
+use surface::D2dCompSurface;
 #[cfg(all(windows, test))]
-use surface::rebuild_surfaces;
+use surface_retry::rebuild_surfaces;
 #[cfg(windows)]
-use surface::{D2dCompSurface, render_frame_with_retry, resize_surface_with_retry};
-#[cfg(windows)]
-use text::{TextFormatCache, measure_text_layout};
+use text::TextFormatCache;
 
 /// Errors raised during renderer initialization or frame submission.
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -45,25 +47,27 @@ pub enum RenderError {
     Platform(#[from] PlatformError),
 }
 
-/// Direct2D + DirectWrite + DirectComposition implementation of [`RendererBackend`].
+/// Direct2D + DirectWrite + DirectComposition implementation of [`deskr_ui_kit::RendererBackend`].
 #[derive(Default)]
 pub struct D2dRenderer {
     #[cfg(windows)]
-    device: Option<D2dSharedDevice>,
+    pub(crate) device: Option<D2dSharedDevice>,
     #[cfg(windows)]
-    surfaces: BTreeMap<u64, D2dCompSurface>,
+    pub(crate) surfaces: BTreeMap<u64, D2dCompSurface>,
     #[cfg(windows)]
-    fmt_cache: TextFormatCache,
+    pub(crate) fmt_cache: TextFormatCache,
     #[cfg(windows)]
-    bitmaps: BitmapStore,
+    pub(crate) bitmaps: BitmapStore,
     #[cfg(windows)]
-    next_id: u64,
+    pub(crate) next_id: u64,
     #[cfg(windows)]
-    prefer_hardware: bool,
+    pub(crate) prefer_hardware: bool,
     #[cfg(windows)]
-    recreate_count: u32,
+    pub(crate) recreate_count: u32,
+    #[cfg(windows)]
+    pub(crate) pending_commit: bool,
     #[cfg(not(windows))]
-    _surfaces: BTreeMap<u64, SurfaceConfig>,
+    pub(crate) _surfaces: BTreeMap<u64, SurfaceConfig>,
 }
 
 /// Backward-compatible alias for [`D2dRenderer`].
@@ -97,6 +101,8 @@ impl D2dRenderer {
             prefer_hardware,
             #[cfg(windows)]
             recreate_count: 0,
+            #[cfg(windows)]
+            pending_commit: false,
             #[cfg(not(windows))]
             _surfaces: BTreeMap::new(),
         }
@@ -172,7 +178,7 @@ impl D2dRenderer {
     }
 
     #[cfg(windows)]
-    fn ensure_device(&mut self) -> Result<&D2dSharedDevice, UiError> {
+    pub(crate) fn ensure_device(&mut self) -> Result<&D2dSharedDevice, UiError> {
         if self.device.is_none() {
             self.device = Some(D2dSharedDevice::new(self.prefer_hardware)?);
         }
@@ -183,7 +189,9 @@ impl D2dRenderer {
 
     #[cfg(not(windows))]
     fn ensure_device(&mut self) -> Result<(), UiError> {
-        win_only_err()
+        Err(UiError::Backend(
+            "Direct2D/DirectComposition requires Windows".into(),
+        ))
     }
 
     #[cfg(all(windows, test))]
@@ -197,194 +205,6 @@ impl D2dRenderer {
             &mut self.recreate_count,
         )
     }
-}
-
-impl RendererBackend for D2dRenderer {
-    fn backend_name(&self) -> &'static str {
-        "direct2d-dcomp"
-    }
-
-    fn create_surface(
-        &mut self,
-        handle: NativeSurfaceHandle,
-        config: SurfaceConfig,
-    ) -> Result<u64, UiError> {
-        if handle.0 == 0
-            || config.width == 0
-            || config.height == 0
-            || !config.dpi.is_finite()
-            || config.dpi <= 0.0
-        {
-            return Err(UiError::InvalidMetric(
-                "HWND, dimensions, and dpi must be valid, finite, and positive",
-            ));
-        }
-        #[cfg(windows)]
-        {
-            let _ = self.ensure_device()?;
-            let dev = self
-                .device
-                .as_ref()
-                .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
-            let surf = D2dCompSurface::create(dev, handle, config)?;
-            self.next_id += 1;
-            let id = self.next_id;
-            self.surfaces.insert(id, surf);
-            Ok(id)
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (handle, config);
-            win_only_err()
-        }
-    }
-
-    fn resize_surface(
-        &mut self,
-        surface_id: u64,
-        width: u32,
-        height: u32,
-        dpi: f32,
-    ) -> Result<(), UiError> {
-        if width == 0 || height == 0 || !dpi.is_finite() || dpi <= 0.0 {
-            return Err(UiError::InvalidMetric(
-                "surface dimensions and dpi must be finite and positive",
-            ));
-        }
-        #[cfg(windows)]
-        {
-            let _ = self.ensure_device()?;
-            resize_surface_with_retry(
-                &mut self.device,
-                &mut self.surfaces,
-                &mut self.fmt_cache,
-                &mut self.bitmaps,
-                self.prefer_hardware,
-                &mut self.recreate_count,
-                surface_id,
-                width,
-                height,
-                dpi,
-            )
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (surface_id, width, height, dpi);
-            win_only_err()
-        }
-    }
-
-    fn render_frame(&mut self, surface_id: u64, scene: &FrameScene) -> Result<FrameStats, UiError> {
-        scene.validate()?;
-        #[cfg(windows)]
-        {
-            let _ = self.ensure_device()?;
-            render_frame_with_retry(
-                &mut self.device,
-                &mut self.surfaces,
-                &mut self.fmt_cache,
-                &mut self.bitmaps,
-                self.prefer_hardware,
-                &mut self.recreate_count,
-                surface_id,
-                scene,
-            )
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (surface_id, scene);
-            win_only_err()
-        }
-    }
-
-    fn destroy_surface(&mut self, surface_id: u64) -> Result<(), UiError> {
-        #[cfg(windows)]
-        {
-            self.surfaces
-                .remove(&surface_id)
-                .map(|_| ())
-                .ok_or(UiError::SurfaceNotFound(surface_id))
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = surface_id;
-            win_only_err()
-        }
-    }
-
-    fn upload_bitmap(&mut self, upload: BitmapUpload<'_>) -> Result<BitmapId, UiError> {
-        upload.validate()?;
-        #[cfg(windows)]
-        {
-            let _ = self.ensure_device()?;
-            let dev = self
-                .device
-                .as_ref()
-                .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
-            self.bitmaps.upload(&dev.upload_dc, upload)
-        }
-        #[cfg(not(windows))]
-        {
-            win_only_err()
-        }
-    }
-
-    fn destroy_bitmap(&mut self, bitmap: BitmapId) -> Result<(), UiError> {
-        #[cfg(windows)]
-        {
-            self.bitmaps.destroy(bitmap)
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = bitmap;
-            win_only_err()
-        }
-    }
-
-    fn bitmap_epoch(&self) -> u64 {
-        #[cfg(windows)]
-        {
-            self.bitmaps.epoch()
-        }
-        #[cfg(not(windows))]
-        {
-            0
-        }
-    }
-}
-
-impl TextMeasurer for D2dRenderer {
-    fn measure_text(&mut self, req: &TextRequest, dpi: f32) -> Result<TextMetrics, UiError> {
-        if !dpi.is_finite() || dpi <= 0.0 {
-            return Err(UiError::InvalidMetric("dpi must be finite and positive"));
-        }
-        if !req.style.font_size.is_finite() || req.style.font_size <= 0.0 {
-            return Err(UiError::InvalidMetric(
-                "font_size must be finite and positive",
-            ));
-        }
-        #[cfg(windows)]
-        {
-            let _ = self.ensure_device()?;
-            let dev = self
-                .device
-                .as_ref()
-                .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
-            measure_text_layout(&dev.dwrite_factory, &mut self.fmt_cache, req)
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = req;
-            win_only_err()
-        }
-    }
-}
-
-#[cfg(not(windows))]
-fn win_only_err<T>() -> Result<T, UiError> {
-    Err(UiError::Backend(
-        "Direct2D/DirectComposition requires Windows".into(),
-    ))
 }
 
 #[cfg(test)]
