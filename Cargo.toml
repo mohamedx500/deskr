@@ -1,0 +1,85 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/anim",
+    "crates/ui-kit",
+    "crates/platform",
+    "crates/platform-windows",
+    "crates/platform-linux",
+    "crates/render-d2d",
+    "crates/features",
+    "crates/plugin-api",
+    "crates/plugin-host",
+    "crates/ipc",
+    "crates/host",
+    "crates/center",
+    "crates/guard",
+    "crates/worker",
+    "crates/app",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/mohamedx500/deskr"
+
+[workspace.metadata.deskr]
+product_name = "deskr"
+license = "MIT OR Apache-2.0"
+default_locale = "en"
+first_translation = "ar"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "warn"
+dbg_macro = "warn"
+
+[workspace.dependencies]
+thiserror = "2"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+
+deskr-core = { version = "0.1.0", path = "crates/core" }
+deskr-anim = { version = "0.1.0", path = "crates/anim" }
+deskr-ui-kit = { version = "0.1.0", path = "crates/ui-kit" }
+deskr-platform = { version = "0.1.0", path = "crates/platform" }
+deskr-platform-windows = { version = "0.1.0", path = "crates/platform-windows" }
+deskr-platform-linux = { version = "0.1.0", path = "crates/platform-linux" }
+deskr-render-d2d = { version = "0.1.0", path = "crates/render-d2d" }
+deskr-features = { version = "0.1.0", path = "crates/features" }
+deskr-plugin-api = { version = "0.1.0", path = "crates/plugin-api" }
+deskr-plugin-host = { version = "0.1.0", path = "crates/plugin-host" }
+deskr-ipc = { version = "0.1.0", path = "crates/ipc" }
+deskr-host = { version = "0.1.0", path = "crates/host" }
+deskr-center = { version = "0.1.0", path = "crates/center" }
+deskr-guard = { version = "0.1.0", path = "crates/guard" }
+deskr-worker = { version = "0.1.0", path = "crates/worker" }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[profile.release.package.deskr-core]
+opt-level = 3
+
+[profile.release.package.deskr-anim]
+opt-level = 3
+
+[profile.release.package.deskr-ui-kit]
+opt-level = 3
+
+[profile.release.package.deskr-render-d2d]
+opt-level = 3

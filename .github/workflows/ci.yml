@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTDOCFLAGS: -D warnings
+
+jobs:
+  windows-x64:
+    name: Windows x64 (fmt, clippy, lint-deps, test, doc, deny, audit, perf-gate)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Dependency and safety boundary lint
+        run: cargo xtask lint-deps
+
+      - name: Build and test workspace
+        run: cargo test --workspace --locked
+
+      - name: Doc check
+        run: cargo doc --workspace --no-deps --locked
+
+      - name: Check duplicate dependencies
+        run: cargo tree -d
+
+      - name: Install cargo-deny and cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit
+
+      - name: cargo-deny check
+        run: cargo deny check
+
+      - name: cargo-audit check
+        run: cargo audit
+
+      - name: Release build and perf-gate
+        run: cargo xtask perf-gate --ci
+
+  windows-arm64:
+    name: Windows ARM64 cross-check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with ARM64 target
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          targets: aarch64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check workspace for aarch64-pc-windows-msvc
+        run: cargo check --workspace --target aarch64-pc-windows-msvc --locked
+
+  linux-agnostic:
+    name: Linux platform-agnostic crates check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check platform-agnostic crates on Linux
+        run: >
+          cargo check
+          -p deskr-core
+          -p deskr-anim
+          -p deskr-ui-kit
+          -p deskr-plugin-api
+          -p deskr-platform
+          -p deskr-platform-linux
+          -p deskr-ipc
+          -p deskr-features
+          -p deskr-plugin-host
+          --target x86_64-unknown-linux-gnu
+          --locked
+
+      - name: Test platform-agnostic crates on Linux
+        run: >
+          cargo test
+          -p deskr-core
+          -p deskr-anim
+          -p deskr-ui-kit
+          -p deskr-plugin-api
+          -p deskr-platform
+          -p deskr-platform-linux
+          -p deskr-ipc
+          -p deskr-features
+          -p deskr-plugin-host
+          --locked

@@ -1,0 +1,39 @@
+#![forbid(unsafe_code)]
+//! Workspace automation CLI (`cargo xtask <command>`).
+
+mod lint_deps;
+mod lint_rules;
+mod perf_gate;
+mod run;
+
+use anyhow::bail;
+
+fn main() -> anyhow::Result<()> {
+    let mut args = std::env::args().skip(1);
+    let Some(sub) = args.next() else {
+        print_usage();
+        return Ok(());
+    };
+    let rest: Vec<String> = args.collect();
+    match sub.as_str() {
+        "run" => run::execute(&rest),
+        "perf-gate" => perf_gate::execute(&rest),
+        "lint-deps" => lint_deps::execute(&rest),
+        "--help" | "-h" => {
+            print_usage();
+            Ok(())
+        }
+        other => bail!("unknown xtask subcommand '{other}'; run 'cargo xtask --help'"),
+    }
+}
+
+fn print_usage() {
+    println!(
+        "deskr workspace xtask\n\
+         \n\
+         Commands:\n\
+         \x20 cargo xtask run [args...]      Build and run deskr\n\
+         \x20 cargo xtask perf-gate [--ci]   Verify release binary budget (S6 baseline)\n\
+         \x20 cargo xtask lint-deps          Enforce crate DAG, unsafe, and WinEvent rules"
+    );
+}

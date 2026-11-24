@@ -1,0 +1,28 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+!crates/**/*.pdb
+
+# Runtime / Crash / Logs / Portable state
+*.dmp
+*.mdmp
+*.log
+*.log.*
+portable.flag
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Build / Packaging outputs
+/dist/
+/artifacts/
+*.msi
+*.zip

@@ -1,0 +1,16 @@
+[package]
+name = "deskr-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+deskr-core.workspace = true
+deskr-ipc.workspace = true
+deskr-platform.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
