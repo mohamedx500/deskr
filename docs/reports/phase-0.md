@@ -56,7 +56,7 @@ All local workspace, safety, licensing, Linux cross-check, and performance gates
 | `cargo fmt --all -- --check` | All 17 workspace crates | PASS (exit `0`) | Zero formatting diffs |
 | `cargo clippy --workspace --all-targets -- -D warnings` | All targets, examples, tests | PASS (exit `0`) | `unwrap_used`/`expect_used` denied outside tests |
 | `cargo xtask lint-deps` | DAG, `unsafe`, `// SAFETY:`, Win32 isolation, file/fn caps, docs hook scan | PASS (exit `0`) | All non-platform crates `#![forbid(unsafe_code)]`; `0` banned hook hits |
-| `cargo test --workspace --locked` | Workspace unit, integration, and spike tests | PASS (exit `0`) | All workspace test targets green (`101` tests across 19 binaries) |
+| `cargo test --workspace --locked` | Workspace unit, integration, and spike tests | PASS (exit `0`) | All workspace test targets green (`107` tests across 19 binaries) |
 | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked` | All 17 workspace crates | PASS (exit `0`) | Zero doc warnings across 17 crates |
 | `cargo deny check` | Advisories, bans, `MIT OR Apache-2.0` + `Unicode-3.0`, sources | PASS (exit `0`) | Non-fatal duplicate notice for build-time `syn v2.0.119`/`v3.0.10` |
 | `cargo tree -d` | Duplicate dependency audit | PASS (exit `0`) | Only proc-macro `syn v2.0.119` (`tracing`/`windows`) vs `v3.0.10` (`serde`/`thiserror`) |
@@ -75,17 +75,17 @@ All performance measurements were collected in `--release` (`opt-level = "s"`, `
 | §2 / §7 Budget Criterion | Target | Spike S1 + R3 | Spike S2 (Option A: D2D/DComp) | Spike S3 (60 Icons + OLE D&D) | Spike S6 (`cargo xtask perf-gate`) | Status |
 |---|---|---|---|---|---|---|
 | Core executable size (stripped) | `<= 12.00 MB` | — | `0.24 MiB` (`250,368 B`) | — | `250,880 B` (`0.251 MB` / `0.239 MiB`) | PASS |
-| Cold / Warm launch (`deskr --host` stub) | `<= 1000 / <= 500 ms` | — | — | — | `10.49 ms` cold / `9.22 ms` warm | PASS |
-| First box visible (3 DComp boxes) | `<= 1000 / <= 500 ms` | `4.84 ms` (`ULW` window) | — | — | `189.61 ms` cold / `184.88 ms` warm med (`185.30 ms` max) | PASS |
+| Cold / Warm launch (`deskr --host` stub) | `<= 1000 / <= 500 ms` | — | — | — | `11.25 ms` cold / `9.12 ms` warm | PASS |
+| First box visible (3 DComp boxes) | `<= 1000 / <= 500 ms` | `4.84 ms` (`ULW` window) | — | — | `203.54 ms` cold / `185.95 ms` warm med (`193.98 ms` max) | PASS |
 | Idle CPU (`GetProcessTimes`) | `0.0%` (`<= 0.05%`) | — | `0.000%` | `0.000%` (5 runs) | `0.0000%` (5 s idle) | PASS |
-| Idle wakeups (`MsgWait` / PDH steady) | `<= 1.0 / s` | — | `0` / `0.000/s` | `0` / `0.000/s` (5 runs) | `0/5` (`0.000/s`) / `0.000/s` PDH steady | PASS |
+| Idle wakeups (`MsgWait` / PDH mean & steady) | `<= 1.0 / s` | — | `0` / `0.000/s` | `0` / `0.000/s` (5 runs) | `0/5` (`0.000/s`) / `0.000/s` mean & steady (`pdh_ok=true`) | PASS |
 | Idle GPU (`PDH \GPU Engine`) | `0%` (`<= 0.05%`) | — | `0.000%` | `0.000%` (5 runs) | `0.0000%` | PASS |
 | Idle disk write ops (`GetProcessIoCounters`) | `0` ops | — | — | — | `0` ops | PASS |
-| Private Working Set (boxes-only) | `<= 30.0 MB` | — | `16.012 MB` (`WS 49.9`, `Commit 59.0`) | `20.539–21.195 MB` | `23,629,824 B` (`23.630 MB` / `22.535 MiB`, `WS 70.930`, `Commit 67.871 MiB`) | PASS |
-| 144 Hz Frame CPU (`mean` / `p95`) | `<= 2.0 ms` | — | `0.591 / 1.506 ms` (3 boxes + RTL) | `0.398–0.453 / 0.810–1.107 ms` | `0.577 / 1.111 ms` (`max 6.003 ms`) | PASS |
-| 100 surface open/close cycles | Bounded PWS, `0` leaks | — | — | — | `13.770 -> 14.031 MiB` (`+0.262 MiB`), `mean 3.26 ms`, `p95 3.93 ms`, `0` leaks | PASS |
-| 1,000-item box + `IconCache` (`512`, `8 MiB`) | `p95 <= 2.0 ms`, `PWS <= 30.0 MB` | — | — | — | `mean 0.566 ms`, `p95 0.783 ms`, `evictions 316`, `PWS 29.110 MB` (`27.762 MiB`) | PASS |
-| Headless `--ci` micro + WARP smoke | `p95 <= 2.0 ms`, `PWS <= 30.0 MB` | — | — | — | `mean 0.011 ms`, `p95 0.012 ms`, `warp_smoke_ok=true`, `PWS 9.695 MB` (`9.246 MiB`) | PASS |
+| Private Working Set (boxes-only) | `<= 30.0 MB` | — | `16.012 MB` (`WS 49.9`, `Commit 59.0`) | `20.539–21.195 MB` | `23,019,520 B` (`23.020 MB` / `21.953 MiB`, `WS 70.352`, `Commit 68.047 MiB`) | PASS |
+| 144 Hz Frame CPU (`mean` / `p95`) | `<= 2.0 ms` | — | `0.591 / 1.506 ms` (3 boxes + RTL) | `0.398–0.453 / 0.810–1.107 ms` | `0.555 / 1.065 ms` (`max 6.075 ms`, `draw_ok=true`) | PASS |
+| 100 surface open/close cycles | Bounded PWS, `0` leaks | — | — | — | `13.824 -> 14.160 MiB` (`+0.336 MiB`), `mean 3.52 ms`, `p95 4.62 ms`, `0` leaks | PASS |
+| 1,000-item box + `IconCache` (`512`, `8 MiB`) | `p95 <= 2.0 ms`, `PWS <= 30.0 MB`, `20/20` tiles, `evictions > 0` | — | — | — | `mean 0.653 ms`, `p95 0.887 ms`, `evictions 143`, `20/20` tiles (`0` blank), `PWS 29.168 MB` (`27.816 MiB`) | PASS |
+| Headless `--ci` micro + WARP smoke | `p95 <= 2.0 ms`, `PWS <= 30.0 MB` | — | — | — | `mean 0.012 ms`, `p95 0.013 ms`, `warp_smoke_ok=true`, `PWS 9.503 MB` (`9.062 MiB`) | PASS |
 | R3 Desktop Icon Restoration (5 scenarios) | 5/5 PASS, `0` lost settings | 5/5 PASS (`25.1 ms` guard, `HideIcons=0`) | — | — | Desktop files, `HideIcons=0`, Cursors untouched | PASS |
 | Bidirectional OLE D&D & Arabic RTL | Native Explorer D&D + BiDi RTL | — | RTL `218.62 DIPs` | `roundtrip_ok`, `exe_tile_safe`, `shell_ok`, `com_zero` | English LTR + Arabic RTL headers rendered | PASS |
 
@@ -119,7 +119,7 @@ Phase 0 delivers foundation spikes rather than end-user Control Center or Deskto
 
 1. **Single-Monitor / Dedicated GPU Hardware Baseline (`RSK-09`)**: Phase 0 live tests ran on a single `1920x1080 @ 96 DPI` monitor with an NVIDIA RTX 3060. Integrated GPUs (`<= 2.0 ms` frame time), physical multi-monitor mixed-DPI dragging, Virtual Desktops, and Windows 10 22H2 `Win10SplitWorkerW` remain scheduled in `docs/QA.md` and Phase 1/6 testing.
 2. **R7 CI-Delegated Targets**: `aarch64-pc-windows-msvc` cross-compile, `cargo-audit`, `cargo-bloat`, and `ubuntu-latest` `cargo test` could not run locally due to absent targets/tools (`RSK-07`) and rely on `.github/workflows/ci.yml` once pushed to GitHub.
-3. **`box-1000` PWS Headroom**: At `512` simultaneous `48x48` `ID2D1Bitmap1` uploads, `box-1000` reached `29.110 MB` (`27.762 MiB`) PWS against the `30.0 MB` boxes-only target. Phase 1 should evaluate a tighter default active GPU bitmap budget (e.g. `256` entries or viewport-only GPU residency) before adding Box UI chrome.
+3. **`box-1000` PWS Headroom**: At `512` simultaneous `48x48` `ID2D1Bitmap1` uploads, `box-1000` reached `29.168 MB` (`27.816 MiB`) PWS against the `30.0 MB` boxes-only target. Phase 1 should evaluate a tighter default active GPU bitmap budget (e.g. `256` entries or viewport-only GPU residency) before adding Box UI chrome.
 4. **Deferred Phase 1 Architecture Decisions**: Embedded store selection (`SQLite` vs Rust KV) and IPC framing (`JSON` vs binary) remain open for Phase 1 ADRs.
 5. **Build-Time `syn` Duplication**: `cargo tree -d` shows `syn v2.0.119` (`tracing`/`windows`) and `syn v3.0.10` (`serde`/`thiserror`), adding zero bytes to compiled binaries.
 

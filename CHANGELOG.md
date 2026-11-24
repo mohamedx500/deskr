@@ -18,3 +18,4 @@ All notable changes to `deskr` are documented in this file. The format follows K
 
 ### Fixed
 - Handled transient `E_PENDING` (`0x8000000A`) results in `deskr-platform-windows::icon_extract::get_image` by pumping STA messages and retrying before failing cold concurrent `IconWorkerPool` extractions.
+- Hardened `s6_spike` and `xtask perf-gate`: verified rendered icon pixels against both surface and tile-card backgrounds across all 3 boxes, ensured `box-1000` scroll renders 20/20 non-blank tiles while exercising LRU eviction, propagated PDH monitor initialization/sampling errors instead of falling back to `0.0`, and enforced `pdh_wakeups_mean_per_sec`, `ci_mode` consistency, and structural/unit bounds in `perf_budget`.

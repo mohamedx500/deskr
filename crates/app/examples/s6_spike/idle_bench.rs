@@ -8,7 +8,6 @@ use deskr_features::icon_cache::{CompletedIcon, IconCache, IconCacheKey, IconWor
 use deskr_platform::{DesktopHost, IconProvider, IconRequest, IconRequestKind, IconSourceKey};
 use deskr_platform_windows::WindowsDesktopHost;
 use deskr_platform_windows::desktop_attach::ensure_default_desktop_on_current_thread;
-use deskr_platform_windows::desktop_surface::capture_window_pixel_rgba;
 use deskr_platform_windows::desktop_window::{DesktopLayerWindow, pump_pending_messages};
 use deskr_platform_windows::desktop_window_state::{
     current_os_thread_id, wait_idle_pumping_messages,
@@ -26,7 +25,7 @@ use deskr_ui_kit::{BitmapId, FrameScene, LayoutDirection, RendererBackend};
 use crate::report::{Idle3BoxReport, bytes_to_mb, bytes_to_mib, summarize_ms};
 use crate::scene_helper::{
     BOX_H, BOX_W, S6Corpus, build_box_scene, create_s6_corpus, create_three_boxes,
-    init_d2d_surfaces,
+    init_d2d_surfaces, verify_box_tiles_drawn,
 };
 
 const FRAMES_144HZ: usize = 288;
@@ -93,7 +92,7 @@ pub(crate) fn run_idle_3box(idle_secs: u64) -> Result<(), String> {
     backfill_missing_icons(&*provider, &corpus, &mut renderer, &mut state)?;
     redraw_dirty_boxes(&mut renderer, &surf_ids, &mut state, 1.0)?;
     renderer.commit_batch().map_err(|e| e.to_string())?;
-    let draw_ok = verify_boxes_rendered(&windows, &state.tile_bitmaps)?;
+    let draw_ok = verify_boxes_rendered(&windows, &state.tile_bitmaps, state.spring.value * 0.25)?;
 
     let report = measure_steady_idle(idle_secs, &frame_times, draw_ok)?;
     let json = serde_json::to_string(&report).map_err(|e| e.to_string())?;
@@ -304,13 +303,14 @@ fn redraw_dirty_boxes(
 fn verify_boxes_rendered(
     windows: &[DesktopLayerWindow],
     tile_bitmaps: &[Option<BitmapId>],
+    box0_anim_y: f32,
 ) -> Result<bool, String> {
-    if !tile_bitmaps.iter().all(Option::is_some) {
+    if tile_bitmaps.len() != 60 || !tile_bitmaps.iter().all(Option::is_some) {
         return Ok(false);
     }
-    for win in windows {
-        let px = capture_window_pixel_rgba(win.raw_hwnd(), 200, 200).map_err(|e| e.to_string())?;
-        if px.3 == 0 {
+    for (box_idx, win) in windows.iter().enumerate() {
+        let anim_y = if box_idx == 0 { box0_anim_y } else { 0.0 };
+        if !verify_box_tiles_drawn(win.raw_hwnd(), box_idx, anim_y)? {
             return Ok(false);
         }
     }
@@ -362,6 +362,7 @@ fn measure_steady_idle(
         pdh_wakeups_steady_per_sec: 0.0,
         pdh_wakeups_mean_per_sec: 0.0,
         gpu_util_pct: 0.0,
+        pdh_ok: false,
         idle_disk_write_ops: io1.write_ops.saturating_sub(io0.write_ops),
         idle_disk_write_bytes: io1.write_bytes.saturating_sub(io0.write_bytes),
         draw_ok,

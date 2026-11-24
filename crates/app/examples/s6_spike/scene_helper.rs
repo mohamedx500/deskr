@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use deskr_platform::SurfacePresentationMode;
+use deskr_platform_windows::desktop_surface::capture_window_pixel_rgba;
 use deskr_platform_windows::desktop_window::{DesktopLayerWindow, DesktopWindowConfig};
 use deskr_platform_windows::icon_extract::create_shell_shortcut;
 use deskr_render_d2d::D2dRenderer;
@@ -317,4 +318,57 @@ fn push_tiles(
             });
         }
     }
+}
+
+pub(crate) fn verify_box_tiles_drawn(
+    hwnd: isize,
+    box_idx: usize,
+    anim_y: f32,
+) -> Result<bool, String> {
+    let dir = if box_idx > 0 {
+        LayoutDirection::Rtl
+    } else {
+        LayoutDirection::Ltr
+    };
+    let surface_px = capture_window_pixel_rgba(hwnd, 210, 314).map_err(|e| e.to_string())?;
+    if surface_px.3 == 0 {
+        return Err("empty-box surface background pixel at (210, 314) has zero alpha".to_owned());
+    }
+    let dest0 = mirror_rect(BOX_W, tile_rect(0, anim_y), dir);
+    let card_x = (dest0.x.round() as i32 - 2).clamp(0, BOX_W as i32 - 1);
+    let card_y = (dest0.y.round() as i32 + 24).clamp(0, BOX_H as i32 - 1);
+    let card_px = capture_window_pixel_rgba(hwnd, card_x, card_y).map_err(|e| e.to_string())?;
+    if card_px.3 == 0 {
+        return Err("tile card background pixel has zero alpha".to_owned());
+    }
+    let surface_rgb = (surface_px.0, surface_px.1, surface_px.2);
+    let card_rgb = (card_px.0, card_px.1, card_px.2);
+    for tile_idx in [0usize, 5, 19] {
+        let dest = mirror_rect(BOX_W, tile_rect(tile_idx, anim_y), dir);
+        if !tile_interior_differs(hwnd, dest, surface_rgb, card_rgb)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn tile_interior_differs(
+    hwnd: isize,
+    dest: Rect,
+    surface_rgb: (u8, u8, u8),
+    card_rgb: (u8, u8, u8),
+) -> Result<bool, String> {
+    let x0 = dest.x.round() as i32;
+    let y0 = dest.y.round() as i32;
+    for dy in [8, 16, 24, 32, 40] {
+        for dx in [8, 16, 24, 32, 40] {
+            let px =
+                capture_window_pixel_rgba(hwnd, x0 + dx, y0 + dy).map_err(|e| e.to_string())?;
+            let rgb = (px.0, px.1, px.2);
+            if px.3 > 0 && rgb != surface_rgb && rgb != card_rgb {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }

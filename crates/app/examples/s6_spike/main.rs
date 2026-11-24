@@ -8,6 +8,8 @@ mod idle_bench;
 mod report;
 #[cfg(windows)]
 mod scene_helper;
+#[cfg(all(test, windows))]
+mod scene_tests;
 #[cfg(windows)]
 mod stress_bench;
 
@@ -229,12 +231,19 @@ fn run_idle_suite(exe: &Path, idle_secs: u64) -> Result<Idle3BoxReport, String> 
     let stdout = child.stdout.take().ok_or("missing idle-3box stdout")?;
     let mut gpu_samples = Vec::new();
     let mut wakeup_samples = Vec::new();
+    let mut pdh_result: Option<Result<(), String>> = None;
     let mut report: Option<Idle3BoxReport> = None;
 
     for line_res in BufReader::new(stdout).lines() {
         let line = line_res.map_err(|e| e.to_string())?;
         if let Some((pid, tid)) = parse_idle_start(&line) {
-            sample_pdh_idle_window(pid, tid, idle_secs, &mut gpu_samples, &mut wakeup_samples);
+            pdh_result = Some(sample_pdh_idle_window(
+                pid,
+                tid,
+                idle_secs,
+                &mut gpu_samples,
+                &mut wakeup_samples,
+            ));
         } else if let Some(raw) = line.strip_prefix("S6_IDLE_CHILD=") {
             let parsed: Idle3BoxReport =
                 serde_json::from_str(raw).map_err(|e| format!("parse S6_IDLE_CHILD: {e}"))?;
@@ -245,10 +254,14 @@ fn run_idle_suite(exe: &Path, idle_secs: u64) -> Result<Idle3BoxReport, String> 
     if !status.success() {
         return Err(format!("idle-3box exited with {status}"));
     }
+    pdh_result.ok_or_else(|| "idle-3box never emitted IDLE_START".to_owned())??;
     let mut report = report.ok_or_else(|| "idle-3box produced no S6_IDLE_CHILD".to_owned())?;
-    report.gpu_util_pct = avg(&gpu_samples);
-    report.pdh_wakeups_mean_per_sec = avg(&wakeup_samples);
-    report.pdh_wakeups_steady_per_sec = wakeup_samples.last().copied().unwrap_or(0.0);
+    report.gpu_util_pct = checked_avg(&gpu_samples, "PDH GPU")?;
+    report.pdh_wakeups_mean_per_sec = checked_avg(&wakeup_samples, "PDH wakeups")?;
+    report.pdh_wakeups_steady_per_sec = *wakeup_samples
+        .last()
+        .ok_or_else(|| "PDH steady wakeups missing".to_owned())?;
+    report.pdh_ok = true;
     Ok(report)
 }
 
@@ -259,11 +272,13 @@ fn sample_pdh_idle_window(
     idle_secs: u64,
     gpu_samples: &mut Vec<f64>,
     wakeup_samples: &mut Vec<f64>,
-) {
+) -> Result<(), String> {
     use deskr_platform_windows::process_metrics::{GpuEngineMonitor, ThreadWakeupMonitor};
 
-    let mut gpu_mon = GpuEngineMonitor::for_pid(pid).ok();
-    let mut wake_mon = ThreadWakeupMonitor::for_thread("s6_spike", tid).ok();
+    let mut gpu_mon = GpuEngineMonitor::for_pid(pid)
+        .map_err(|e| format!("PDH GpuEngineMonitor init failed for pid {pid}: {e}"))?;
+    let mut wake_mon = ThreadWakeupMonitor::for_thread("s6_spike", tid)
+        .map_err(|e| format!("PDH ThreadWakeupMonitor init failed for tid {tid}: {e}"))?;
     let (count, step) = if idle_secs <= 1 {
         (1usize, Duration::from_millis(700))
     } else {
@@ -274,13 +289,13 @@ fn sample_pdh_idle_window(
     };
     for _ in 0..count {
         std::thread::sleep(step);
-        if let Some(m) = gpu_mon.as_mut() {
-            gpu_samples.push(m.sample_pct());
-        }
-        if let Some(m) = wake_mon.as_mut() {
-            wakeup_samples.push(m.sample_wakeups_per_sec());
-        }
+        gpu_samples.push(gpu_mon.sample_pct());
+        wakeup_samples.push(wake_mon.sample_wakeups_per_sec());
     }
+    if gpu_samples.is_empty() || wakeup_samples.is_empty() {
+        return Err("PDH idle sampling collected 0 samples".to_owned());
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -325,12 +340,11 @@ fn parse_idle_start(line: &str) -> Option<(u32, u32)> {
 }
 
 #[cfg(windows)]
-fn avg(xs: &[f64]) -> f64 {
+fn checked_avg(xs: &[f64], label: &str) -> Result<f64, String> {
     if xs.is_empty() {
-        0.0
-    } else {
-        xs.iter().sum::<f64>() / xs.len() as f64
+        return Err(format!("{label} collected 0 samples"));
     }
+    Ok(xs.iter().sum::<f64>() / xs.len() as f64)
 }
 
 #[cfg(test)]
@@ -359,5 +373,12 @@ mod tests {
         );
         assert!(parse_cli_args(["--idle-secs".to_owned(), "0".to_owned()]).is_err());
         assert!(parse_cli_args(["--unknown".to_owned()]).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn checked_avg_rejects_empty_pdh_samples() {
+        assert!(checked_avg(&[], "PDH GPU").is_err());
+        assert_eq!(checked_avg(&[0.0, 0.5], "PDH GPU"), Ok(0.25));
     }
 }

@@ -21,6 +21,7 @@ fn sample_idle_3box() -> Idle3BoxReport {
         pdh_wakeups_steady_per_sec: 0.0,
         pdh_wakeups_mean_per_sec: 0.0,
         gpu_util_pct: 0.0,
+        pdh_ok: true,
         idle_disk_write_ops: 0,
         idle_disk_write_bytes: 0,
         draw_ok: true,
@@ -59,6 +60,8 @@ fn sample_live_report() -> FullPerfGateReport {
                 cache_len: 512,
                 cache_bytes: 512 * 48 * 48 * 4,
                 cache_evictions: 28,
+                min_rendered_tiles: 20,
+                total_blank_tiles: 0,
                 frame_mean_ms: 0.35,
                 frame_p95_ms: 0.85,
                 frame_max_ms: 1.80,
@@ -224,5 +227,108 @@ fn rejects_frame_cycle_box1000_nan_and_leaks() {
 
     let mut r = sample_ci_report();
     r.s6_report.leftover_temp_dirs = 1;
+    assert!(validate_report(&r, &budgets).is_err());
+}
+
+#[test]
+fn rejects_pdh_mean_and_pdh_flag_and_idle_secs_bypasses() {
+    let budgets = PerfBudgets::default();
+
+    let mut r = sample_live_report();
+    if let Some(ref mut idle) = r.s6_report.idle_3box {
+        idle.pdh_wakeups_mean_per_sec = 42.0;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_live_report();
+    if let Some(ref mut idle) = r.s6_report.idle_3box {
+        idle.pdh_ok = false;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_live_report();
+    if let Some(ref mut idle) = r.s6_report.idle_3box {
+        idle.idle_secs = 0;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_live_report();
+    if let Some(ref mut idle) = r.s6_report.idle_3box {
+        idle.pws_bytes = 1;
+        idle.pws_mb = 999.0;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+}
+
+#[test]
+fn rejects_launch_sample_cycle_count_ci_mode_and_ci_micro_bypasses() {
+    let budgets = PerfBudgets::default();
+
+    let mut r = sample_live_report();
+    r.s6_report.ci_mode = true;
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_ci_report();
+    r.s6_report.ci_mode = false;
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_live_report();
+    if let Some(ref mut lp) = r.s6_report.launch_probe {
+        lp.warm_launch_samples_ms.clear();
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_live_report();
+    if let Some(ref mut lp) = r.s6_report.launch_probe {
+        lp.warm_launch_samples_ms = vec![9999.0];
+        lp.warm_launch_max_ms = 190.0;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_live_report();
+    if let Some(ref mut c) = r.s6_report.cycles_100 {
+        c.cycles = 0;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_ci_report();
+    if let Some(ref mut ci) = r.s6_report.ci_micro {
+        ci.item_count = 0;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_ci_report();
+    if let Some(ref mut ci) = r.s6_report.ci_micro {
+        ci.frames = 0;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_ci_report();
+    if let Some(ref mut ci) = r.s6_report.ci_micro {
+        ci.cache_len = 99_999;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+}
+
+#[test]
+fn rejects_box1000_blank_tiles_and_zero_evictions() {
+    let budgets = PerfBudgets::default();
+
+    let mut r = sample_live_report();
+    if let Some(ref mut b) = r.s6_report.box_1000 {
+        b.min_rendered_tiles = 2;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_live_report();
+    if let Some(ref mut b) = r.s6_report.box_1000 {
+        b.total_blank_tiles = 1;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_live_report();
+    if let Some(ref mut b) = r.s6_report.box_1000 {
+        b.cache_evictions = 0;
+    }
     assert!(validate_report(&r, &budgets).is_err());
 }

@@ -82,6 +82,13 @@ pub fn validate_report(report: &FullPerfGateReport, budgets: &PerfBudgets) -> an
             report.s6_report.leftover_temp_dirs
         );
     }
+    if report.ci_mode != report.s6_report.ci_mode {
+        bail!(
+            "ci_mode mismatch: full.ci_mode={} vs s6_report.ci_mode={}",
+            report.ci_mode,
+            report.s6_report.ci_mode
+        );
+    }
     if report.ci_mode {
         let Some(ci) = report.s6_report.ci_micro.as_ref() else {
             bail!("ci_mode report missing ci_micro section");
@@ -98,6 +105,23 @@ fn validate_ci_micro(ci: &CiMicroReport, budgets: &PerfBudgets) -> anyhow::Resul
     check_non_neg("ci.anim_frame_max_ms", ci.anim_frame_max_ms)?;
     check_non_neg("ci.pws_mb", ci.pws_mb)?;
     check_non_neg("ci.pws_mib", ci.pws_mib)?;
+    if ci.item_count < 1000 || ci.frames < 144 {
+        bail!(
+            "ci_micro coverage too small (item_count={}, frames={})",
+            ci.item_count,
+            ci.frames
+        );
+    }
+    if ci.cache_len == 0
+        || ci.cache_len > MAX_ICON_CACHE_ENTRIES
+        || ci.cache_bytes > MAX_ICON_CACHE_BYTES
+    {
+        bail!(
+            "ci_micro cache bounds invalid (len={}, bytes={})",
+            ci.cache_len,
+            ci.cache_bytes
+        );
+    }
     if !ci.warp_smoke_ok {
         bail!("WARP smoke render failed in --ci mode");
     }
@@ -115,7 +139,7 @@ fn validate_ci_micro(ci: &CiMicroReport, budgets: &PerfBudgets) -> anyhow::Resul
             budgets.max_pws_bytes
         );
     }
-    Ok(())
+    check_bytes_mb_consistency("ci.pws", ci.pws_bytes, ci.pws_mb, ci.pws_mib)
 }
 
 fn validate_live_report(s6: &S6Report, budgets: &PerfBudgets) -> anyhow::Result<()> {
@@ -141,8 +165,23 @@ fn validate_launch(launch: &LaunchReport, budgets: &PerfBudgets) -> anyhow::Resu
     check_non_neg("launch.cold_launch_ms", launch.cold_launch_ms)?;
     check_non_neg("launch.warm_launch_median_ms", launch.warm_launch_median_ms)?;
     check_non_neg("launch.warm_launch_max_ms", launch.warm_launch_max_ms)?;
+    if launch.warm_launch_samples_ms.is_empty() {
+        bail!("launch_probe warm_launch_samples_ms is empty");
+    }
     for &sample in &launch.warm_launch_samples_ms {
         check_non_neg("launch.warm_sample", sample)?;
+        if sample > budgets.max_warm_launch_ms {
+            bail!(
+                "warm launch sample {sample:.2} ms exceeds {:.1} ms",
+                budgets.max_warm_launch_ms
+            );
+        }
+        if sample > launch.warm_launch_max_ms + 1e-6 {
+            bail!(
+                "warm launch sample {sample:.2} ms exceeds reported warm_launch_max_ms {:.2} ms",
+                launch.warm_launch_max_ms
+            );
+        }
     }
     if launch.cold_launch_ms > budgets.max_cold_launch_ms {
         bail!(
@@ -165,10 +204,7 @@ fn validate_launch(launch: &LaunchReport, budgets: &PerfBudgets) -> anyhow::Resu
 }
 
 fn validate_idle_3box(idle: &Idle3BoxReport, budgets: &PerfBudgets) -> anyhow::Result<()> {
-    validate_idle_3box_finiteness(idle)?;
-    if !idle.draw_ok {
-        bail!("idle_3box draw_ok is false");
-    }
+    validate_idle_3box_preconditions(idle)?;
     if idle.anim_frame_p95_ms > budgets.max_frame_p95_ms {
         bail!(
             "idle_3box 144Hz p95 {:.3} ms exceeds {:.1} ms",
@@ -192,11 +228,13 @@ fn validate_idle_3box(idle: &Idle3BoxReport, budgets: &PerfBudgets) -> anyhow::R
     }
     if idle.idle_loop_wakeups_per_sec > budgets.max_idle_wakeups_per_sec
         || idle.pdh_wakeups_steady_per_sec > budgets.max_idle_wakeups_per_sec
+        || idle.pdh_wakeups_mean_per_sec > budgets.max_idle_wakeups_per_sec
     {
         bail!(
-            "idle_3box wakeups/s (loop={:.3}/s, pdh_steady={:.3}/s) exceeds {:.2}/s",
+            "idle_3box wakeups/s (loop={:.3}/s, pdh_steady={:.3}/s, pdh_mean={:.3}/s) exceeds {:.2}/s",
             idle.idle_loop_wakeups_per_sec,
             idle.pdh_wakeups_steady_per_sec,
+            idle.pdh_wakeups_mean_per_sec,
             budgets.max_idle_wakeups_per_sec
         );
     }
@@ -215,6 +253,20 @@ fn validate_idle_3box(idle: &Idle3BoxReport, budgets: &PerfBudgets) -> anyhow::R
         );
     }
     Ok(())
+}
+
+fn validate_idle_3box_preconditions(idle: &Idle3BoxReport) -> anyhow::Result<()> {
+    validate_idle_3box_finiteness(idle)?;
+    if idle.idle_secs < 1 {
+        bail!("idle_3box idle_secs {} < 1", idle.idle_secs);
+    }
+    if !idle.draw_ok {
+        bail!("idle_3box draw_ok is false");
+    }
+    if !idle.pdh_ok {
+        bail!("idle_3box pdh_ok is false");
+    }
+    check_bytes_mb_consistency("idle.pws", idle.pws_bytes, idle.pws_mb, idle.pws_mib)
 }
 
 fn validate_idle_3box_finiteness(idle: &Idle3BoxReport) -> anyhow::Result<()> {
@@ -252,6 +304,9 @@ fn validate_cycles_100(cycles: &Cycles100Report, budgets: &PerfBudgets) -> anyho
     check_non_neg("cycles.cycle_mean_ms", cycles.cycle_mean_ms)?;
     check_non_neg("cycles.cycle_p95_ms", cycles.cycle_p95_ms)?;
     check_non_neg("cycles.cycle_max_ms", cycles.cycle_max_ms)?;
+    if cycles.cycles < 100 {
+        bail!("cycles_100 cycles {} < 100", cycles.cycles);
+    }
     if !cycles.pws_delta_mib.is_finite() {
         bail!("non-finite cycles.pws_delta_mib");
     }
@@ -284,11 +339,24 @@ fn validate_box_1000(box1k: &Box1000Report, budgets: &PerfBudgets) -> anyhow::Re
     if box1k.item_count != 1000 {
         bail!("box_1000 item_count {} != 1000", box1k.item_count);
     }
-    if box1k.cache_len > MAX_ICON_CACHE_ENTRIES || box1k.cache_bytes > MAX_ICON_CACHE_BYTES {
+    if box1k.cache_len == 0
+        || box1k.cache_len > MAX_ICON_CACHE_ENTRIES
+        || box1k.cache_bytes > MAX_ICON_CACHE_BYTES
+    {
         bail!(
-            "box_1000 cache bounds exceeded (len={}, bytes={})",
+            "box_1000 cache bounds invalid (len={}, bytes={})",
             box1k.cache_len,
             box1k.cache_bytes
+        );
+    }
+    if box1k.cache_evictions == 0 {
+        bail!("box_1000 cache_evictions == 0 (LRU eviction not exercised)");
+    }
+    if box1k.min_rendered_tiles != 20 || box1k.total_blank_tiles != 0 {
+        bail!(
+            "box_1000 rendered blank viewport tiles (min_rendered_tiles={}, total_blank_tiles={})",
+            box1k.min_rendered_tiles,
+            box1k.total_blank_tiles
         );
     }
     if box1k.frame_p95_ms > budgets.max_frame_p95_ms {
@@ -303,6 +371,17 @@ fn validate_box_1000(box1k: &Box1000Report, budgets: &PerfBudgets) -> anyhow::Re
             "box_1000 PWS {} bytes exceeds {} bytes",
             box1k.pws_bytes,
             budgets.max_pws_bytes
+        );
+    }
+    check_bytes_mb_consistency("box1k.pws", box1k.pws_bytes, box1k.pws_mb, box1k.pws_mib)
+}
+
+fn check_bytes_mb_consistency(name: &str, bytes: u64, mb: f64, mib: f64) -> anyhow::Result<()> {
+    let expected_mb = bytes as f64 / 1_000_000.0;
+    let expected_mib = bytes as f64 / (1024.0 * 1024.0);
+    if (mb - expected_mb).abs() > 0.05 || (mib - expected_mib).abs() > 0.05 {
+        bail!(
+            "{name} unit mismatch: bytes={bytes} vs mb={mb:.3} (expected {expected_mb:.3}), mib={mib:.3} (expected {expected_mib:.3})"
         );
     }
     Ok(())

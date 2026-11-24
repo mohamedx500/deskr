@@ -134,9 +134,9 @@ pub(crate) fn run_box_1000() -> Result<(), String> {
         max_bytes: 8 * 1024 * 1024,
         max_entries: 512,
     });
-    seed_cache(&mut cache, &items, &bitmaps, &mut renderer, 540)?;
+    seed_cache(&mut cache, &items, &bitmaps, &mut renderer, 512)?;
 
-    let frame_times =
+    let (frame_times, min_rendered_tiles, total_blank_tiles) =
         run_1000_scroll_frames(&items, &bitmaps, &mut cache, &mut renderer, surf_ids[0])?;
     let mem = sample_current_process_metrics().map_err(|e| e.to_string())?;
     let timing = summarize_ms(&frame_times);
@@ -145,6 +145,8 @@ pub(crate) fn run_box_1000() -> Result<(), String> {
         cache_len: cache.len(),
         cache_bytes: cache.total_bytes(),
         cache_evictions: cache.evictions(),
+        min_rendered_tiles,
+        total_blank_tiles,
         frame_mean_ms: timing.mean_ms,
         frame_p95_ms: timing.p95_ms,
         frame_max_ms: timing.max_ms,
@@ -213,23 +215,29 @@ pub(crate) fn seed_cache(
     Ok(())
 }
 
+pub(crate) fn box_1000_scroll_offset(frame: usize) -> usize {
+    (492 + frame).min(BOX_1000_ITEMS - 20)
+}
+
 fn run_1000_scroll_frames(
     items: &[LogicalItem],
     bitmaps: &[DecodedBitmap],
     cache: &mut IconCache,
     renderer: &mut D2dRenderer,
     surf_id: u64,
-) -> Result<Vec<f64>, String> {
+) -> Result<(Vec<f64>, usize, usize), String> {
     let mut times = Vec::with_capacity(VIEWPORT_FRAMES);
     let mut spring = SpringState::settled(0.0);
     let params = SpringParams::default();
     let mut scene = FrameScene::with_capacity(BOX_W, BOX_H, LayoutDirection::Rtl, 48);
     let mut tiles: [Option<BitmapId>; 20] = [None; 20];
+    let mut min_rendered_tiles = 20usize;
+    let mut total_blank_tiles = 0usize;
 
     for frame in 0..VIEWPORT_FRAMES {
         let t0 = Instant::now();
         step_viewport_spring(&mut spring, params, frame);
-        let offset = (frame * 2) % (BOX_1000_ITEMS - 20);
+        let offset = box_1000_scroll_offset(frame);
         populate_viewport_tiles_budgeted(
             &items[offset..offset + 20],
             bitmaps,
@@ -238,6 +246,9 @@ fn run_1000_scroll_frames(
             &mut tiles,
             t0,
         )?;
+        let present = tiles.iter().filter(|t| t.is_some()).count();
+        min_rendered_tiles = min_rendered_tiles.min(present);
+        total_blank_tiles += 20usize.saturating_sub(present);
         build_box_scene(&mut scene, 1, &tiles, spring.value * 0.25, 1.0);
         renderer
             .render_frame_deferred(surf_id, &scene)
@@ -249,10 +260,10 @@ fn run_1000_scroll_frames(
             std::thread::sleep(rem);
         }
     }
-    Ok(times)
+    Ok((times, min_rendered_tiles, total_blank_tiles))
 }
 
-fn populate_viewport_tiles_budgeted(
+pub(crate) fn populate_viewport_tiles_budgeted(
     slice: &[LogicalItem],
     bitmaps: &[DecodedBitmap],
     cache: &mut IconCache,
@@ -264,7 +275,10 @@ fn populate_viewport_tiles_budgeted(
     for (slot, item) in slice.iter().enumerate() {
         let id = match cache.get_bitmap(&item.key, renderer) {
             Ok(Some(existing)) => Some(existing),
-            Ok(None) if uploads < 2 && frame_start.elapsed() < Duration::from_micros(450) => {
+            Ok(None)
+                if uploads == 0
+                    || (uploads < 2 && frame_start.elapsed() < Duration::from_micros(450)) =>
+            {
                 uploads += 1;
                 Some(
                     cache

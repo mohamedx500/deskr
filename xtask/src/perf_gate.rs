@@ -280,29 +280,7 @@ fn print_live_summary(s6: &S6Report) {
         );
     }
     if let Some(idle) = s6.idle_3box.as_ref() {
-        println!(
-            "idle_3box ({}s): anim_mean={:.3} ms anim_p95={:.3} ms (<= 2.0) anim_max={:.3} ms draw_ok={}",
-            idle.idle_secs,
-            idle.anim_frame_mean_ms,
-            idle.anim_frame_p95_ms,
-            idle.anim_frame_max_ms,
-            idle.draw_ok
-        );
-        println!(
-            "idle_3box_mem_io: pws={} B ({:.3} MB / {:.3} MiB <= 30.0) ws={:.3} MiB commit={:.3} MiB idle_cpu={:.4}% loop_wakeups={}/{} ({:.3}/s) pdh_steady={:.3}/s gpu={:.4}% disk_write_ops={}",
-            idle.pws_bytes,
-            idle.pws_mb,
-            idle.pws_mib,
-            idle.ws_mib,
-            idle.commit_mib,
-            idle.idle_cpu_pct,
-            idle.idle_loop_wakeups,
-            idle.idle_secs,
-            idle.idle_loop_wakeups_per_sec,
-            idle.pdh_wakeups_steady_per_sec,
-            idle.gpu_util_pct,
-            idle.idle_disk_write_ops
-        );
+        print_idle_summary(idle);
     }
     if let Some(c) = s6.cycles_100.as_ref() {
         println!(
@@ -317,11 +295,13 @@ fn print_live_summary(s6: &S6Report) {
     }
     if let Some(b) = s6.box_1000.as_ref() {
         println!(
-            "box_1000: items={} cache_len={} cache_bytes={} evictions={} mean={:.3} ms p95={:.3} ms (<= 2.0) max={:.3} ms pws={} B ({:.3} MB / {:.3} MiB)",
+            "box_1000: items={} cache_len={} cache_bytes={} evictions={} min_tiles={}/20 blank_tiles={} mean={:.3} ms p95={:.3} ms (<= 2.0) max={:.3} ms pws={} B ({:.3} MB / {:.3} MiB)",
             b.item_count,
             b.cache_len,
             b.cache_bytes,
             b.cache_evictions,
+            b.min_rendered_tiles,
+            b.total_blank_tiles,
             b.frame_mean_ms,
             b.frame_p95_ms,
             b.frame_max_ms,
@@ -330,4 +310,32 @@ fn print_live_summary(s6: &S6Report) {
             b.pws_mib
         );
     }
+}
+
+fn print_idle_summary(idle: &crate::perf_report::Idle3BoxReport) {
+    println!(
+        "idle_3box ({}s): anim_mean={:.3} ms anim_p95={:.3} ms (<= 2.0) anim_max={:.3} ms draw_ok={}",
+        idle.idle_secs,
+        idle.anim_frame_mean_ms,
+        idle.anim_frame_p95_ms,
+        idle.anim_frame_max_ms,
+        idle.draw_ok
+    );
+    println!(
+        "idle_3box_mem_io: pws={} B ({:.3} MB / {:.3} MiB <= 30.0) ws={:.3} MiB commit={:.3} MiB idle_cpu={:.4}% loop_wakeups={}/{} ({:.3}/s) pdh_mean={:.3}/s pdh_steady={:.3}/s gpu={:.4}% pdh_ok={} disk_write_ops={}",
+        idle.pws_bytes,
+        idle.pws_mb,
+        idle.pws_mib,
+        idle.ws_mib,
+        idle.commit_mib,
+        idle.idle_cpu_pct,
+        idle.idle_loop_wakeups,
+        idle.idle_secs,
+        idle.idle_loop_wakeups_per_sec,
+        idle.pdh_wakeups_mean_per_sec,
+        idle.pdh_wakeups_steady_per_sec,
+        idle.gpu_util_pct,
+        idle.pdh_ok,
+        idle.idle_disk_write_ops
+    );
 }
