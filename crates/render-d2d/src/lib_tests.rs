@@ -209,7 +209,10 @@ fn create_warp_offscreen_dc(
 }
 
 #[cfg(windows)]
-fn render_ops_offscreen_warp(renderer: &mut D2dRenderer, ops: &[deskr_ui_kit::DrawOp]) {
+fn render_ops_offscreen_warp_result(
+    renderer: &mut D2dRenderer,
+    ops: &[deskr_ui_kit::DrawOp],
+) -> Result<(), UiError> {
     let Some(dev) = renderer.device.as_ref() else {
         panic!("device initialized");
     };
@@ -230,8 +233,14 @@ fn render_ops_offscreen_warp(renderer: &mut D2dRenderer, ops: &[deskr_ui_kit::Dr
     );
     // SAFETY: Ends the draw session opened above before checking result.
     let end_res = unsafe { dc.EndDraw(None, None) };
-    assert!(draw_res.is_ok(), "render_ops failed: {draw_res:?}");
     assert!(end_res.is_ok(), "EndDraw failed: {end_res:?}");
+    draw_res
+}
+
+#[cfg(windows)]
+fn render_ops_offscreen_warp(renderer: &mut D2dRenderer, ops: &[deskr_ui_kit::DrawOp]) {
+    let draw_res = render_ops_offscreen_warp_result(renderer, ops);
+    assert!(draw_res.is_ok(), "render_ops failed: {draw_res:?}");
 }
 
 #[cfg(windows)]
@@ -339,5 +348,30 @@ fn d2d_warp_rejects_invalid_bitmap_uploads() {
             renderer.upload_bitmap(bad),
             Err(UiError::InvalidMetric(_))
         ));
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn draw_bitmap_reports_bitmap_not_found_even_when_zero_opacity_or_zero_size() {
+    use deskr_ui_kit::{BitmapId, DrawOp};
+
+    let mut renderer = match D2dRenderer::new_warp() {
+        Ok(r) => r,
+        Err(err) => panic!("D2dRenderer::new_warp failed: {err}"),
+    };
+    for (dest, opacity) in [
+        (Rect::new(0.0, 0.0, 16.0, 16.0), 0.0),
+        (Rect::new(0.0, 0.0, 0.0, 16.0), 1.0),
+    ] {
+        let res = render_ops_offscreen_warp_result(
+            &mut renderer,
+            &[DrawOp::DrawBitmap {
+                bitmap: BitmapId(999_999),
+                dest,
+                opacity,
+            }],
+        );
+        assert!(matches!(res, Err(UiError::BitmapNotFound(999_999))));
     }
 }

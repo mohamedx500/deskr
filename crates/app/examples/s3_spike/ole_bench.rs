@@ -13,6 +13,7 @@ use deskr_platform_windows::desktop_attach::ensure_default_desktop_on_current_th
 use deskr_platform_windows::desktop_window::{
     DesktopLayerWindow, DesktopWindowConfig, pump_pending_messages,
 };
+use deskr_platform_windows::desktop_window_state::wait_idle_pumping_messages;
 use deskr_platform_windows::ole_drag_drop::{
     OleStaGuard, WindowsDragDropHost, com_live_object_counts, probe_shell_folder_drop_target,
     probe_window_nchittest, run_self_canceling_do_drag_drop,
@@ -155,6 +156,7 @@ pub fn run_ole_mode() -> Result<(), String> {
     drop(win);
     drop(corpus);
     pump_pending_messages();
+    let _ = wait_idle_pumping_messages(std::time::Duration::from_millis(1500));
 
     let (idle_cpu_pct, wakeups, _, _, _) = run_idle_measurement()?;
     let com_zero = com_live_object_counts().all_zero();

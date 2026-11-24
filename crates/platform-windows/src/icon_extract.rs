@@ -135,6 +135,11 @@ impl IconProvider for WindowsIconProvider {
     }
 
     fn extract_icon(&self, req: &IconRequest) -> Result<DecodedBitmap, PlatformError> {
+        if req.path.as_os_str().is_empty() {
+            return Err(PlatformError::OperationFailed(
+                "icon request path must not be empty".into(),
+            ));
+        }
         if req.target_px == 0 || req.target_px > 1024 {
             return Err(PlatformError::OperationFailed(
                 "target_px must be within 1..=1024".into(),
@@ -330,65 +335,5 @@ pub fn create_shell_shortcut(target: &Path, lnk_path: &Path) -> Result<(), Platf
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalize_bgra_handles_zero_alpha_straight_and_premul() {
-        let mut zero_alpha = vec![10, 20, 30, 0, 0, 0, 0, 0];
-        normalize_bgra_premul(&mut zero_alpha);
-        assert_eq!(zero_alpha, vec![10, 20, 30, 255, 0, 0, 0, 255]);
-
-        let mut straight = vec![255, 128, 0, 128];
-        normalize_bgra_premul(&mut straight);
-        assert_eq!(straight, vec![128, 64, 0, 128]);
-
-        let mut premul = vec![64, 32, 0, 128];
-        normalize_bgra_premul(&mut premul);
-        assert_eq!(premul, vec![64, 32, 0, 128]);
-    }
-
-    #[test]
-    fn extracts_real_windows_icons_and_tracks_file_id_across_rename() {
-        let dir = std::env::temp_dir().join(format!("deskr_icon_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        assert!(std::fs::create_dir_all(&dir).is_ok());
-
-        let txt = dir.join("sample.txt");
-        let url = dir.join("site.url");
-        let lnk = dir.join("note.lnk");
-        assert!(std::fs::write(&txt, "hello").is_ok());
-        assert!(std::fs::write(&url, "[InternetShortcut]\r\nURL=https://example.com\r\n").is_ok());
-        assert!(create_shell_shortcut(Path::new(r"C:\Windows\notepad.exe"), &lnk).is_ok());
-
-        let provider = WindowsIconProvider;
-        let key1 = provider.resolve_source_key(&txt);
-        let renamed = dir.join("renamed.txt");
-        assert!(std::fs::rename(&txt, &renamed).is_ok());
-        let key2 = provider.resolve_source_key(&renamed);
-        assert_eq!(key1, key2);
-
-        for target in [
-            &renamed,
-            &url,
-            &lnk,
-            &dir,
-            Path::new(r"C:\Windows\notepad.exe"),
-        ] {
-            let bmp = match provider.extract_icon(&IconRequest {
-                path: target.to_path_buf(),
-                source_hint: None,
-                target_px: 48,
-                kind: IconRequestKind::IconOrThumbnail,
-                crop_square: false,
-            }) {
-                Ok(b) => b,
-                Err(err) => panic!("extract_icon({}) failed: {err}", target.display()),
-            };
-            assert!(bmp.width > 0 && bmp.height > 0);
-            assert!(bmp.is_valid_premultiplied());
-            assert!(bmp.pixels.as_chunks::<4>().0.iter().any(|px| px[3] > 0));
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+#[path = "icon_extract_tests.rs"]
+mod tests;

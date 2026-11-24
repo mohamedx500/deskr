@@ -15,6 +15,7 @@ use deskr_platform_windows::desktop_surface::capture_window_pixel_rgba;
 use deskr_platform_windows::desktop_window::{
     DesktopLayerWindow, DesktopWindowConfig, pump_pending_messages,
 };
+use deskr_platform_windows::desktop_window_state::wait_idle_pumping_messages;
 use deskr_platform_windows::icon_extract::WindowsIconProvider;
 use deskr_platform_windows::ole_drag_drop::OleStaGuard;
 use deskr_render_d2d::D2dRenderer;
@@ -52,7 +53,7 @@ pub fn run_icon_mode() -> Result<(), String> {
     let (async_mean, async_p95, async_max, draw_bitmap_ok, mut active_cache) =
         run_async_144hz_and_draw_verify(provider, &corpus, &windows, &mut renderer, &surf_ids)?;
 
-    windows[0].pump_messages_for(Duration::from_millis(300));
+    let _ = wait_idle_pumping_messages(Duration::from_millis(1500));
     let (idle_cpu_pct, wakeups, pws_mb, ws_mb, commit_mb) = run_idle_measurement()?;
 
     active_cache.clear(&mut renderer);

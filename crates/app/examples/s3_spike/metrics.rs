@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use deskr_platform_windows::desktop_window_state::{
     current_os_thread_id, wait_idle_pumping_messages,
 };
-use deskr_platform_windows::process_metrics::sample_current_process_metrics;
+use deskr_platform_windows::process_metrics::{
+    sample_current_process_cpu_100ns, sample_current_process_metrics,
+};
 
 pub fn run_idle_measurement() -> Result<(f64, u32, f64, f64, f64), String> {
     let pid = std::process::id();
@@ -15,13 +17,12 @@ pub fn run_idle_measurement() -> Result<(f64, u32, f64, f64, f64), String> {
     let _ = std::io::stdout().flush();
 
     let t0 = Instant::now();
-    let m0 = sample_current_process_metrics().map_err(|e| e.to_string())?;
-    let wakeups = wait_idle_pumping_messages(Duration::from_secs(2));
-    let m1 = sample_current_process_metrics().map_err(|e| e.to_string())?;
+    let cpu0 = sample_current_process_cpu_100ns().map_err(|e| e.to_string())?;
+    let wakeups = wait_idle_pumping_messages(Duration::from_secs(5));
+    let cpu1 = sample_current_process_cpu_100ns().map_err(|e| e.to_string())?;
     let elapsed_100ns = t0.elapsed().as_secs_f64() * 10_000_000.0;
-    let delta_cpu = m1
-        .total_cpu_time_100ns()
-        .saturating_sub(m0.total_cpu_time_100ns()) as f64;
+    let delta_cpu = cpu1.saturating_sub(cpu0) as f64;
+    let mem = sample_current_process_metrics().map_err(|e| e.to_string())?;
     let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get) as f64;
     let cpu_pct = if elapsed_100ns > 0.0 {
         (delta_cpu / (elapsed_100ns * cpus)) * 100.0
@@ -32,9 +33,9 @@ pub fn run_idle_measurement() -> Result<(f64, u32, f64, f64, f64), String> {
     Ok((
         cpu_pct,
         wakeups,
-        m1.private_working_set_bytes as f64 / mib,
-        m1.working_set_bytes as f64 / mib,
-        m1.commit_bytes as f64 / mib,
+        mem.private_working_set_bytes as f64 / mib,
+        mem.working_set_bytes as f64 / mib,
+        mem.commit_bytes as f64 / mib,
     ))
 }
 

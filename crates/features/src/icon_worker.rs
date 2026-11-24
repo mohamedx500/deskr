@@ -129,12 +129,22 @@ impl IconWorkerPool {
 
     /// Closes the job queue and joins all worker threads cleanly.
     pub fn shutdown(mut self) {
+        self.shutdown_inner();
+    }
+
+    fn shutdown_inner(&mut self) {
         if let Ok(mut guard) = self.tx.lock() {
             *guard = None;
         }
         for handle in self.handles.drain(..) {
             let _ = handle.join();
         }
+    }
+}
+
+impl Drop for IconWorkerPool {
+    fn drop(&mut self) {
+        self.shutdown_inner();
     }
 }
 

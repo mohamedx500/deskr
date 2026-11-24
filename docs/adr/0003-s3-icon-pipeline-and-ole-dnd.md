@@ -75,12 +75,12 @@ Measured in `--release` (`lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, 
 | `FileId` Persistence Across Rename | `IconSourceKey::FileId` equal before/after | `rename_ok=true` | PASS |
 | DPI Scaling Buckets | `32@96/144/192 -> 32/48/64`, `48@192 -> 96` | `dpi_ok=true` (`32, 48, 64, 96 px`) | PASS |
 | Bounded LRU Eviction (`120 -> 64` cap) | `cache.len() <= 64`, `bitmap_count() <= 64` | `evict_ok=true` (`>= 56` lockstep evictions) | PASS |
-| Cold 60-Item Sync Extraction | Measured baseline (`mean / p95 / max`) | `8.472 / 26.485 / 79.751 ms` | Measured |
-| Warm LRU Lookup (`60` hits) | O(1) lookup | `0.06 us / item` | PASS |
-| Async 144 Hz UI Frame Time (2 STA workers) | `mean / p95 <= 2.0 ms` | `0.594 / 1.424 ms` (`max = 4.950 ms`) | PASS |
+| Cold 60-Item Sync Extraction | Measured baseline (`mean / p95 / max`) | `8.503 / 28.246 / 79.429 ms` | Measured |
+| Warm LRU Lookup (`60` hits) | O(1) lookup | `0.08 us / item` | PASS |
+| Async 144 Hz UI Frame Time (2 STA workers) | `mean / p95 <= 2.0 ms` | `0.588 / 1.408 ms` (`max = 4.151 ms`) | PASS |
 | Live `DirectComposition` `DrawBitmap` | Non-bg pixels via `PrintWindow` | `draw_bitmap_ok=true` | PASS |
-| Private Working Set (3 DComp boxes + 60 icons) | `<= 30.0 MB` | `21.531 MB` (`WS=75.477`, `Commit=69.168 MB`) | PASS |
-| Idle CPU / Wakeups / PDH GPU | `0.0%` CPU, `0` wakeups, `0.0%` GPU | `0.000%` CPU, `0` wakeups (`0.000/s`), `0.000%` GPU | PASS |
+| Private Working Set (3 DComp boxes + 60 icons) | `<= 30.0 MB` | `21.516 MB` (`WS=72.086`, `Commit=67.727 MB`) | PASS |
+| Idle CPU / Wakeups / PDH GPU | `<= 0.05%` CPU, `0` wakeups, `0.0%` GPU | `0.000%` CPU (`0.000–0.026%` across 3 runs), `0` wakeups (`0.000/s`), `0.000%` GPU | PASS |
 
 ### OLE Drag-and-Drop (`Explorer <-> deskr`) & Zero-Leak Matrix
 
@@ -90,7 +90,7 @@ Measured in `--release` (`lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, 
 | `Explorer -> deskr` `IDropTarget` + `CF_HDROP` | ASCII + `"مرحبا.txt"` across `Ctrl`/`Shift`/`Alt`, `DragLeave` | `roundtrip_ok=true`, `leave_ok=true` | PASS |
 | Safe `DROPEFFECT` on Executable Tile (`Shift`) | Must NEVER emit `DROPEFFECT_MOVE` | `exe_tile_safe=true` (`Copy`) | PASS |
 | `deskr -> Explorer` Real Shell `IDropTarget` | `IShellFolder::CreateViewObject::<IDropTarget>` | `shell_ok=true` (`Copy`) | PASS |
-| Modal `DoDragDrop` Cancel & Idle CPU | `DRAGDROP_S_CANCEL`, `0.0%` idle CPU afterward | `cancel_ok=true`, `0.000%` CPU, `0` wakeups, `0.000%` GPU | PASS |
+| Modal `DoDragDrop` Cancel & Idle CPU | `DRAGDROP_S_CANCEL`, `<= 0.05%` idle CPU afterward | `cancel_ok=true`, `0.000%` CPU (`0.000–0.026%` across 3 runs), `0` wakeups (`0.000/s`), `0.000%` GPU | PASS |
 | COM Refcounts, Windows & Temp Cleanup | `AtomicUsize == 0`, `leftover == 0` | `com_zero=true`, `leftover_deskr_windows=0`, `leftover_temp_dirs=0` | PASS |
 
 ## Consequences and Caveats

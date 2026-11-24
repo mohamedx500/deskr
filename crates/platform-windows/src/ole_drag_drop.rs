@@ -170,7 +170,11 @@ impl DragDropHost for WindowsDragDropHost {
         if hwnd == 0 {
             return Err(PlatformError::OperationFailed("null HWND".into()));
         }
-        self.targets.remove(&hwnd);
+        if self.targets.contains_key(&hwnd) {
+            return Err(PlatformError::OperationFailed(format!(
+                "drop target already registered for hwnd {hwnd}"
+            )));
+        }
         let raw_hwnd = HWND(hwnd as *mut std::ffi::c_void);
         let guard = OleDropTargetGuard::register(raw_hwnd, handler)?;
         self.targets.insert(hwnd, guard);

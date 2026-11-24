@@ -15,6 +15,12 @@ pub struct S3Corpus {
 
 impl Drop for S3Corpus {
     fn drop(&mut self) {
+        for _ in 0..10 {
+            if !self.root.exists() || std::fs::remove_dir_all(&self.root).is_ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

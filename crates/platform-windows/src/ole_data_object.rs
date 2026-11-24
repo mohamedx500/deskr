@@ -19,7 +19,7 @@ use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
-use windows::Win32::System::Ole::{CF_HDROP, DROPEFFECT};
+use windows::Win32::System::Ole::{CF_HDROP, DROPEFFECT, ReleaseStgMedium};
 use windows::Win32::UI::Shell::{CFSTR_PREFERREDDROPEFFECT, DROPFILES};
 use windows_core::{BOOL, Error, HRESULT, Ref, Result as CoreResult, implement};
 
@@ -183,8 +183,11 @@ impl IDataObject_Impl for FileDropDataObject_Impl {
         let hglobal = unsafe { medium.u.hGlobal };
         let bytes = read_hglobal_bytes(hglobal)?;
         if frelease.as_bool() {
-            // SAFETY: Caller transferred ownership of `hglobal` via `frelease = TRUE`.
-            let _ = unsafe { GlobalFree(Some(hglobal)) };
+            // SAFETY: Caller transferred ownership of `*pmedium` via `frelease = TRUE`.
+            unsafe {
+                let mut owned = std::ptr::read(pmedium);
+                ReleaseStgMedium(&raw mut owned);
+            }
         }
         let mut extra = self.extra_set_data.borrow_mut();
         if let Some(existing) = extra.iter_mut().find(|(f, _)| f.cfFormat == fmt.cfFormat) {

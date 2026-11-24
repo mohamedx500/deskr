@@ -15,6 +15,14 @@ use windows::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::core::PCWSTR;
 
+/// Samples cumulative kernel + user CPU time in 100ns units without memory/working-set queries.
+pub fn sample_current_process_cpu_100ns() -> Result<u64, PlatformError> {
+    // SAFETY: `GetCurrentProcess` returns a pseudo-handle requiring no closing.
+    let proc_handle = unsafe { GetCurrentProcess() };
+    let (kernel, user) = read_process_times(proc_handle)?;
+    Ok(kernel.saturating_add(user))
+}
+
 /// Samples working set, private working set (`QueryWorkingSet`), commit, and CPU time.
 pub fn sample_current_process_metrics() -> Result<ProcessMetricsSnapshot, PlatformError> {
     // SAFETY: `GetCurrentProcess` returns a pseudo-handle requiring no closing.
@@ -226,8 +234,8 @@ impl ThreadWakeupMonitor {
                 "PdhOpenQueryW failed: {open_rc:#x}"
             )));
         }
-        let id_path = utf16_z(&format!("\\Thread({stem}*/*)\\ID Thread"));
-        let csw_path = utf16_z(&format!("\\Thread({stem}*/*)\\Context Switches/sec"));
+        let id_path = utf16_z(&format!("\\Thread({stem}/*)\\ID Thread"));
+        let csw_path = utf16_z(&format!("\\Thread({stem}/*)\\Context Switches/sec"));
         let mut id_counter = PDH_HCOUNTER::default();
         let mut csw_counter = PDH_HCOUNTER::default();
         // SAFETY: `query` is open and counter paths are null-terminated UTF-16 strings.
@@ -262,23 +270,25 @@ impl ThreadWakeupMonitor {
             return 0.0;
         }
         let ids = read_pdh_array(self.id_counter, PDH_FMT_LONG);
-        let target_name = ids.iter().find_map(|item| {
+        let Some((target_idx, target_name)) = ids.iter().enumerate().find_map(|(idx, item)| {
             // SAFETY: `longValue` is active because `PDH_FMT_LONG` was requested.
             let tid = unsafe { item.FmtValue.Anonymous.longValue };
-            (tid as u32 == self.target_tid).then(|| unsafe_pwstr_to_string(item.szName))
-        });
-        let Some(name) = target_name else {
+            (tid as u32 == self.target_tid).then(|| (idx, unsafe_pwstr_to_string(item.szName)))
+        }) else {
             return 0.0;
         };
+        let occ = ids[..target_idx]
+            .iter()
+            .filter(|item| unsafe_pwstr_to_string(item.szName) == target_name)
+            .count();
         let csws = read_pdh_array(self.csw_counter, PDH_FMT_DOUBLE);
         csws.iter()
-            .find_map(|item| {
-                (unsafe_pwstr_to_string(item.szName) == name).then(|| {
-                    // SAFETY: `doubleValue` is active because `PDH_FMT_DOUBLE` was requested.
-                    unsafe { item.FmtValue.Anonymous.doubleValue }.max(0.0)
-                })
+            .filter(|item| unsafe_pwstr_to_string(item.szName) == target_name)
+            .nth(occ)
+            .map_or(0.0, |item| {
+                // SAFETY: `doubleValue` is active because `PDH_FMT_DOUBLE` was requested.
+                unsafe { item.FmtValue.Anonymous.doubleValue }.max(0.0)
             })
-            .unwrap_or(0.0)
     }
 }
 

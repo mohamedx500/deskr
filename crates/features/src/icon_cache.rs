@@ -163,13 +163,19 @@ impl IconCache {
         content_stamp: Option<(u64, u64)>,
         renderer: &mut impl RendererBackend,
     ) -> Result<BitmapId, UiError> {
+        if !bitmap.is_valid_premultiplied() {
+            return Err(UiError::InvalidMetric("invalid premultiplied icon bitmap"));
+        }
+        let new_bytes = bitmap.byte_len();
+        if self.config.max_entries == 0 || new_bytes > self.config.max_bytes {
+            return Err(UiError::InvalidMetric("icon exceeds cache capacity bounds"));
+        }
+        let gpu_id = upload_decoded(renderer, &bitmap)?;
         if let Some(old_idx) = self.index.get(&key).copied() {
             self.remove_slot(old_idx, renderer);
         }
-        let new_bytes = bitmap.byte_len();
         self.evict_until_fits(new_bytes, renderer);
 
-        let gpu_id = upload_decoded(renderer, &bitmap)?;
         let gpu_epoch = renderer.bitmap_epoch();
         let slot = LruSlot {
             key: key.clone(),

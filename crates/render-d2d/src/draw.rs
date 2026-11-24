@@ -210,12 +210,12 @@ fn draw_bitmap_op(
             "DrawBitmap opacity must be finite in 0.0..=1.0",
         ));
     }
-    if dest.width == 0.0 || dest.height == 0.0 || opacity == 0.0 {
-        return Ok(());
-    }
     let bmp = bitmaps
         .get(bitmap)
         .ok_or(UiError::BitmapNotFound(bitmap.0))?;
+    if dest.width == 0.0 || dest.height == 0.0 || opacity == 0.0 {
+        return Ok(());
+    }
     // SAFETY: `bmp` is a live `ID2D1Bitmap1` owned by `BitmapStore` on the same `ID2D1Device`.
     let px_size = unsafe { bmp.GetPixelSize() };
     let scale = dpi / 96.0;

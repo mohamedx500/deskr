@@ -90,8 +90,8 @@ fn run_child_with_pdh(exe: &std::path::Path, mode: &str) -> Result<String, Strin
         if let Some((pid, tid)) = parse_idle_start(&line) {
             let mut gpu_mon = GpuEngineMonitor::for_pid(pid).ok();
             let mut wake_mon = ThreadWakeupMonitor::for_thread("s3_spike", tid).ok();
-            for _ in 0..2 {
-                std::thread::sleep(Duration::from_millis(850));
+            for _ in 0..3 {
+                std::thread::sleep(Duration::from_millis(1000));
                 if let Some(m) = gpu_mon.as_mut() {
                     gpu_samples.push(m.sample_pct());
                 }
@@ -149,9 +149,21 @@ fn verify_pass_gates(icon_line: &str, ole_line: &str) -> Result<(), String> {
     let pws_mb = parse_f64(icon_line, "pws_mb=")?;
     let icon_cpu = parse_f64(icon_line, "idle_cpu_pct=")?;
     let ole_cpu = parse_f64(ole_line, "idle_cpu_pct=")?;
-    if async_p95 > 2.0 || pws_mb > 30.0 || icon_cpu > 0.05 || ole_cpu > 0.05 {
+    let icon_gpu = parse_f64(icon_line, "gpu_util=")?;
+    let ole_gpu = parse_f64(ole_line, "gpu_util=")?;
+    let icon_pdh = parse_f64(icon_line, "pdh_steady_s=")?;
+    let ole_pdh = parse_f64(ole_line, "pdh_steady_s=")?;
+    if async_p95 > 2.0
+        || pws_mb > 30.0
+        || icon_cpu > 0.05
+        || ole_cpu > 0.05
+        || icon_gpu > 0.05
+        || ole_gpu > 0.05
+        || icon_pdh > 1.0
+        || ole_pdh > 1.0
+    {
         return Err(format!(
-            "resource budget exceeded: async_p95={async_p95} pws_mb={pws_mb} icon_cpu={icon_cpu} ole_cpu={ole_cpu}"
+            "resource budget exceeded: async_p95={async_p95} pws_mb={pws_mb} icon_cpu={icon_cpu} ole_cpu={ole_cpu} icon_gpu={icon_gpu} ole_gpu={ole_gpu} icon_pdh={icon_pdh} ole_pdh={ole_pdh}"
         ));
     }
     Ok(())

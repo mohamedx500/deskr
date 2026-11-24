@@ -167,3 +167,95 @@ fn worker_pool_deduplicates_in_flight_keys_and_fires_wakeup() {
     assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
     pool.shutdown();
 }
+
+#[test]
+fn insert_enforces_bounds_and_preserves_cache_on_invalid_or_oversized_bitmap() {
+    let mut renderer = NoopRenderer::default();
+    let k_valid = make_key(1, 32);
+    let k_big = make_key(2, 32);
+    let k_bad = make_key(3, 32);
+
+    let mut zero_cap = IconCache::new(IconCacheConfig {
+        max_bytes: 1024,
+        max_entries: 0,
+    });
+    assert!(
+        zero_cap
+            .insert(k_valid.clone(), make_bitmap(4, 100), None, &mut renderer)
+            .is_err()
+    );
+    assert!(zero_cap.is_empty());
+    assert_eq!(renderer.bitmap_count(), 0);
+
+    let mut cache = IconCache::new(IconCacheConfig {
+        max_bytes: 100,
+        max_entries: 4,
+    });
+    assert!(
+        cache
+            .insert(k_valid.clone(), make_bitmap(4, 100), None, &mut renderer)
+            .is_ok()
+    );
+    // Oversized (8x8 = 256 bytes > max_bytes=100) must fail without evicting k_valid.
+    assert!(
+        cache
+            .insert(k_big, make_bitmap(8, 120), None, &mut renderer)
+            .is_err()
+    );
+    assert_eq!(cache.len(), 1);
+    assert_eq!(cache.total_bytes(), 64);
+    assert_eq!(renderer.bitmap_count(), 1);
+    assert!(cache.contains(&k_valid));
+
+    // Invalid 0x0 bitmap must fail without evicting k_valid.
+    let zero_bmp = DecodedBitmap {
+        width: 0,
+        height: 0,
+        pixels: Vec::new(),
+        is_thumbnail: false,
+    };
+    assert!(cache.insert(k_bad, zero_bmp, None, &mut renderer).is_err());
+    assert_eq!(cache.len(), 1);
+    assert_eq!(renderer.bitmap_count(), 1);
+    assert!(cache.contains(&k_valid));
+}
+
+#[test]
+fn dropping_worker_pool_without_shutdown_joins_worker_threads() {
+    struct DropCounterProvider {
+        live: Arc<AtomicUsize>,
+    }
+    impl Drop for DropCounterProvider {
+        fn drop(&mut self) {
+            self.live.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    impl IconProvider for DropCounterProvider {
+        fn resolve_source_key(&self, path: &Path) -> Result<IconSourceKey, PlatformError> {
+            Ok(IconSourceKey::Path(path.to_string_lossy().into_owned()))
+        }
+        fn extract_icon(&self, req: &IconRequest) -> Result<DecodedBitmap, PlatformError> {
+            std::thread::sleep(Duration::from_millis(20));
+            Ok(make_bitmap(req.target_px.min(8), 180))
+        }
+    }
+
+    let live = Arc::new(AtomicUsize::new(1));
+    let provider: Arc<dyn IconProvider> = Arc::new(DropCounterProvider {
+        live: Arc::clone(&live),
+    });
+    let pool = IconWorkerPool::new(provider, 1, 8, None);
+    for idx in 0..3u128 {
+        let key = make_key(idx + 10, 32);
+        let req = IconRequest {
+            path: PathBuf::from(format!("item_{idx}.txt")),
+            source_hint: Some(key.source.clone()),
+            target_px: 32,
+            kind: IconRequestKind::IconOrThumbnail,
+            crop_square: false,
+        };
+        assert!(pool.submit(key, req, None));
+    }
+    drop(pool);
+    assert_eq!(live.load(Ordering::SeqCst), 0);
+}
