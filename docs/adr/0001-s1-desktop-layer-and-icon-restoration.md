@@ -48,30 +48,30 @@ We adopt **Mechanism A: Ephemeral `ShowWindowAsync(SHELLDLL_DefView, SW_HIDE / S
 
 ## Measured Spike S1 + R3 Results (`WinSta0\Default`, Windows 11 Pro `26300.9711`)
 
-Measured via `cargo run -p deskr-platform-windows --example s1_spike -- --run-all` against live `deskr.exe` (`--guard`, `--restore-defaults`, `--host`) on code commit `a56ade2`:
+Measured via `cargo run -p deskr-platform-windows --example s1_spike -- --run-all` against live `deskr.exe` (`--guard`, `--restore-defaults`, `--host`) on code commit `8a70df2` (re-verified on final HEAD):
 
 ### S1 Desktop-Layer Measurements
 
 | Check | Measured Result | Notes |
 |---|---|---|
 | Thread Desktop Attachment | `exebox-*` -> `Default` | Clean-thread `OpenDesktopW("Default")` + `SetThreadDesktop` succeeded |
-| Runtime Hierarchy | `Win11RaisedProgman` | `Progman` (`0x290914`) -> `SHELLDLL_DefView` (`2100288`) + `WorkerW` (`2820414`), `SysListView32` (`1508128`) |
-| Layered Window Creation | `2.63 ms` | `WS_POPUP \| WS_EX_LAYERED \| WS_EX_TOOLWINDOW \| WS_EX_NOACTIVATE`, `UpdateLayeredWindow` premultiplied ARGB |
-| Z-Order Placement | `Valid` | Window index `20` < `Progman` (`21`) and > normal app (`13`) |
+| Runtime Hierarchy | `Win11RaisedProgman` | `Progman` (`0x180a22`) -> `SHELLDLL_DefView` (`2425174`) + `WorkerW` (`2753324`), `SysListView32` (`7078294`) |
+| Layered Window Creation | `4.84 ms` | `WS_POPUP \| WS_EX_LAYERED \| WS_EX_TOOLWINDOW \| WS_EX_NOACTIVATE`, `UpdateLayeredWindow` premultiplied ARGB |
+| Z-Order Placement | `Valid` | Window index `17` < `Progman` (`18`) and > normal app (`11`) |
 | Taskbar / Alt+Tab / Cloak | `Excluded`, `Not Cloaked` | `WS_EX_TOOLWINDOW`, `!WS_EX_APPWINDOW`, `DWMWA_CLOAKED == 0` |
 | `Win+D` (`ToggleDesktop`) | `Survived` (`z_valid = true`) | Remained visible and pinned above `Progman` across Show Desktop toggle and restore |
-| `WINEVENT_OUTOFCONTEXT` | `45` events delivered | `WINEVENT_OUTOFCONTEXT \| WINEVENT_SKIPOWNPROCESS` via `ShellWatcherWindow` |
+| `WINEVENT_OUTOFCONTEXT` | `23` events delivered | `WINEVENT_OUTOFCONTEXT \| WINEVENT_SKIPOWNPROCESS` via `ShellWatcherWindow` |
 | `WM_DPICHANGED` | `count = 1`, `dpi = 144` | Resized cleanly to OS-suggested rect and restored to `96 DPI` |
 
 ### R3 5-Scenario Restoration Matrix
 
 | Scenario | Result | Measured Timing | Verified Invariants |
 |---|---|---|---|
-| 1. Normal shutdown | PASS | `40.2 ms` | `defview` hidden -> restored (`true`), `clean_exit = true`, `HideIcons = 0`, Desktop/Cursors hashes unchanged |
-| 2. Forced termination (`TerminateProcess` + `deskr.exe --guard`) | PASS | `33.0 ms` (<= 2000 ms) | `deskr.exe --guard` restored `defview`/`listview = true`, `clean_exit = true`, exited `0` |
-| 3. Explorer restart (3a host alive + 3b host dead) | PASS | `4822.3 ms` (`explorer` restart `2032 ms`, `pid 25368->31824`) | `TaskbarCreated = 1`, new shell started visible (`HideIcons = 0`), host re-attached, re-hid, and restored cleanly |
-| 4. Guard recovery & `deskr.exe --restore-defaults` | PASS | `269.7 ms` | Both `--guard` and `--restore-defaults` restored `defview = true` and `clean_exit = true` |
-| 5. Subsequent launch (`deskr.exe --host` startup self-heal) | PASS | `63.6 ms` | Healed dirty `journal.json` and restored `defview = true` before new session snapshot |
+| 1. Normal shutdown | PASS | `39.7 ms` | `defview` hidden -> restored (`true`), `clean_exit = true`, `HideIcons = 0`, Desktop/Cursors hashes unchanged |
+| 2. Forced termination (`TerminateProcess` + `deskr.exe --guard`) | PASS | `25.1 ms` (<= 2000 ms) | `deskr.exe --guard` restored `defview`/`listview = true`, `clean_exit = true`, exited `0` |
+| 3. Explorer restart (3a host alive + 3b host dead) | PASS | `12385.9 ms` (`explorer` restart `2040 ms`, `pid 35472->17972`) | `TaskbarCreated = 1`, new shell started visible (`HideIcons = 0`), host re-attached, re-hid, and restored cleanly |
+| 4. Guard recovery & `deskr.exe --restore-defaults` | PASS | `277.5 ms` | Both `--guard` and `--restore-defaults` restored `defview = true` and `clean_exit = true` |
+| 5. Subsequent launch (`deskr.exe --host` startup self-heal) | PASS | `49.0 ms` | Healed dirty `journal.json` and restored `defview = true` before new session snapshot |
 
 ## Consequences and Caveats
 
