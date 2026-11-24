@@ -41,6 +41,13 @@ pub fn run_idle_measurement() -> Result<(f64, u32, f64, f64, f64), String> {
     ))
 }
 
+pub fn p95_index(len: usize) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    (len * 95).div_ceil(100).saturating_sub(1).min(len - 1)
+}
+
 pub fn summarize(samples: &[f64]) -> (f64, f64, f64) {
     if samples.is_empty() {
         return (0.0, 0.0, 0.0);
@@ -48,8 +55,30 @@ pub fn summarize(samples: &[f64]) -> (f64, f64, f64) {
     let mut sorted = samples.to_vec();
     sorted.sort_by(f64::total_cmp);
     let mean = sorted.iter().sum::<f64>() / sorted.len() as f64;
-    let p95_idx = ((sorted.len() as f64) * 0.95).ceil() as usize;
-    let p95 = sorted[p95_idx.min(sorted.len() - 1)];
+    let p95 = sorted[p95_index(sorted.len())];
     let max = sorted.last().copied().unwrap_or(0.0);
     (mean, p95, max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nearest_rank_p95_index_matches_standard_definition() {
+        assert_eq!(p95_index(0), 0);
+        assert_eq!(p95_index(1), 0);
+        assert_eq!(p95_index(60), 56);
+        assert_eq!(p95_index(144), 136);
+
+        let s144: Vec<f64> = (0..144).map(|i| i as f64).collect();
+        let (_, p95_144, max_144) = summarize(&s144);
+        assert!((p95_144 - 136.0).abs() < f64::EPSILON);
+        assert!((max_144 - 143.0).abs() < f64::EPSILON);
+
+        let s60: Vec<f64> = (0..60).map(|i| i as f64).collect();
+        let (_, p95_60, _) = summarize(&s60);
+        assert!((p95_60 - 56.0).abs() < f64::EPSILON);
+        assert_eq!(summarize(&[]), (0.0, 0.0, 0.0));
+    }
 }

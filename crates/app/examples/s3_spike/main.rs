@@ -2,6 +2,8 @@
 //! Spike S3 release benchmark and OLE drag-and-drop interop harness for `deskr`.
 
 #[cfg(windows)]
+mod box_scene;
+#[cfg(windows)]
 mod fixture;
 #[cfg(windows)]
 mod icon_bench;

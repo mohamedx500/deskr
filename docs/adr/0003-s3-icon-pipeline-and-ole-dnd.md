@@ -51,7 +51,11 @@
 
 - **DPI Bucket Quantization**: `quantize_icon_px(logical_dip, dpi)` rounds `logical_dip * (dpi / 96.0)` up to `[16, 20, 24, 32, 40, 48, 64, 72, 96, 128, 256]`, mapping `32 DIP` @ `96/144/192 DPI` to `32/48/64 px` and `48 DIP` @ `192 DPI` to `96 px`.
 - **Bounded O(1) LRU (`IconCache`)**: Intrusive doubly-linked slot list + `HashMap<IconCacheKey, usize>` bounded by **`max_bytes = 8 MiB`** and **`max_entries = 512`**. Every eviction calls `renderer.destroy_bitmap(evicted_id)` in lockstep.
-- **Non-Blocking `IconWorkerPool`**: Bounded `mpsc::sync_channel` worker pool with `HashSet<IconCacheKey>` in-flight deduplication, optional UI wakeup callback, and bounded `drain_completed(2)` per 144 Hz frame (`6.94 ms` cadence) so cold shell extraction and GPU bitmap uploads never stall the UI thread.
+- **Non-Blocking `IconWorkerPool` & Frame-Budgeted Upload/Dirty-Redraw Scheduling**:
+  - Bounded `mpsc::sync_channel` worker pool with `HashSet<IconCacheKey>` in-flight deduplication and optional UI wakeup callback so cold shell extraction never runs on the UI thread.
+  - Per-frame upload budgeting drains 1 completed icon (`pool.drain_completed(1)`) on the 144 Hz (`6.94 ms`) loop and uploads at most 1 additional icon only while frame elapsed time remains `< 450 us`, spreading GPU uploads evenly without spiking frame budgets.
+  - Per-box dirty-region tracking (`BoxDirty::Clean | Rect(Rect) | Full`) redraws only surfaces whose tiles were newly uploaded (unioning tile bounds into `FrameScene::dirty_rect`) plus the active animated tile at 144 Hz, skipping clean boxes and issuing a single `D2dRenderer::commit_batch()` per frame.
+  - Frame and cold-extraction `p95` percentiles use standard nearest-rank indexing: `(len * 95).div_ceil(100).saturating_sub(1).min(len - 1)` (`136` for `N=144`, `56` for `N=60`).
 
 ### 5. OLE Drag-and-Drop & `WS_EX_NOREDIRECTIONBITMAP` Interop (`deskr-platform-windows::ole_*`)
 
@@ -76,12 +80,12 @@ Measured in `--release` (`lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, 
 | `FileId` Persistence Across Rename | `IconSourceKey::FileId` equal before/after | `rename_ok=true` | PASS |
 | DPI Scaling Buckets | `32@96/144/192 -> 32/48/64`, `48@192 -> 96` | `dpi_ok=true` (`32, 48, 64, 96 px`) | PASS |
 | Bounded LRU Eviction (`120 -> 64` cap) | `cache.len() <= 64`, `bitmap_count() <= 64` | `evict_ok=true` (`>= 56` lockstep evictions) | PASS |
-| Cold 60-Item Sync Extraction | Measured baseline (`mean / p95 / max`) | `8.276–9.072 / 29.167–32.783 / 82.074–84.856 ms` | Measured |
-| Warm LRU Lookup (`60` hits) | O(1) lookup | `0.11–0.34 us / item` | PASS |
-| Async 144 Hz UI Frame Time (batched commit, 2 STA workers) | `mean / p95 <= 2.0 ms` | `0.898–0.980 / 1.535–1.805 ms` (`max = 3.851–4.221 ms`) | PASS |
-| Live `DirectComposition` `DrawBitmap` | Non-bg pixels via `PrintWindow` | `draw_bitmap_ok=true` | PASS |
-| Private Working Set (3 DComp boxes + 60 icons) | `<= 30.0 MB` | `23.883–24.062 MB` (`WS=74.551–74.754`, `Commit=69.582–70.586 MB`) | PASS |
-| Idle CPU / Wakeups / PDH GPU | `<= 0.05%` CPU, `<= 5` wakeups (`<= 1.0/s`), `<= 0.05%` GPU | `0.000%` CPU, `0` wakeups (`0.000/s` PDH steady), `0.000%` GPU across 3 runs | PASS |
+| Cold 60-Item Sync Extraction | Measured baseline (`mean / p95 / max`) | `8.405–9.437 / 22.444–27.710 / 83.803–106.016 ms` | Measured |
+| Warm LRU Lookup (`60` hits) | O(1) lookup | `0.06–0.07 us / item` | PASS |
+| Async 144 Hz UI Frame Time (frame-budgeted upload, dirty-rect redraw, batched commit) | `mean / p95 <= 2.0 ms` | `0.398–0.453 / 0.810–1.107 ms` (`max = 2.873–4.497 ms`) across 5 consecutive runs | PASS |
+| Live `DirectComposition` `DrawBitmap` | Non-bg pixels across all 3 boxes via `PrintWindow` | `draw_bitmap_ok=true` | PASS |
+| Private Working Set (3 DComp boxes + 60 icons) | `<= 30.0 MB` | `20.539–21.195 MB` (`WS=71.164–75.117`, `Commit=65.461–67.613 MB`) | PASS |
+| Idle CPU / Wakeups / PDH GPU | `<= 0.05%` CPU, `<= 5` wakeups (`<= 1.0/s`), `<= 0.05%` GPU | `0.000%` CPU, `0` wakeups (`0.000/s` PDH steady), `0.000%` GPU across 5 runs | PASS |
 
 ### OLE Drag-and-Drop (`Explorer <-> deskr`) & Zero-Leak Matrix
 
@@ -91,7 +95,7 @@ Measured in `--release` (`lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, 
 | `Explorer -> deskr` `IDropTarget` + `CF_HDROP` | ASCII + `"مرحبا.txt"` across `Ctrl`/`Shift`/`Alt`, `DragLeave` | `roundtrip_ok=true`, `leave_ok=true` | PASS |
 | Safe `DROPEFFECT` on Executable Tile (`Shift`) | Must NEVER emit `DROPEFFECT_MOVE` | `exe_tile_safe=true` (`Copy`) | PASS |
 | `deskr -> Explorer` Real Shell `IDropTarget` | `IShellFolder::CreateViewObject::<IDropTarget>` | `shell_ok=true` (`Copy`) | PASS |
-| Modal `DoDragDrop` Cancel & Idle CPU | `DRAGDROP_S_CANCEL`, `<= 0.05%` idle CPU afterward | `cancel_ok=true`, `0.000–0.026%` CPU across 3 runs, `0` wakeups (`0.000/s` PDH), `0.000%` GPU | PASS |
+| Modal `DoDragDrop` Cancel & Idle CPU | `DRAGDROP_S_CANCEL`, `<= 0.05%` idle CPU afterward | `cancel_ok=true`, `0.000%` CPU across 5 runs, `0` wakeups (`0.000/s` PDH), `0.000%` GPU | PASS |
 | COM Refcounts, Windows & Temp Cleanup | `AtomicUsize == 0`, `leftover == 0` | `com_zero=true`, `leftover_deskr_windows=0`, `leftover_temp_dirs=0` | PASS |
 
 ## Consequences and Caveats

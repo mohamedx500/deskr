@@ -6,30 +6,26 @@ use std::time::{Duration, Instant};
 use deskr_features::icon_cache::{
     IconCache, IconCacheConfig, IconCacheKey, IconWorkerPool, quantize_icon_px,
 };
-use deskr_platform::{
-    DesktopHost, IconProvider, IconRequest, IconRequestKind, IconSourceKey, SurfacePresentationMode,
-};
+use deskr_platform::DesktopHost;
+use deskr_platform::{IconProvider, IconRequest, IconRequestKind, IconSourceKey};
 use deskr_platform_windows::WindowsDesktopHost;
 use deskr_platform_windows::desktop_attach::ensure_default_desktop_on_current_thread;
-use deskr_platform_windows::desktop_surface::capture_window_pixel_rgba;
-use deskr_platform_windows::desktop_window::{
-    DesktopLayerWindow, DesktopWindowConfig, pump_pending_messages,
-};
+use deskr_platform_windows::desktop_window::{DesktopLayerWindow, pump_pending_messages};
 use deskr_platform_windows::desktop_window_state::wait_idle_pumping_messages;
 use deskr_platform_windows::icon_extract::WindowsIconProvider;
 use deskr_platform_windows::ole_drag_drop::OleStaGuard;
 use deskr_render_d2d::D2dRenderer;
-use deskr_ui_kit::{
-    BitmapId, Color, DrawOp, FrameScene, LayoutDirection, NativeSurfaceHandle, Rect,
-    RendererBackend, SurfaceConfig,
-};
+use deskr_ui_kit::{BitmapId, FrameScene, LayoutDirection, RendererBackend};
 
+use crate::box_scene::{
+    BOX_H, BOX_W, BoxDirty, create_three_boxes, ensure_boxes_drawn, init_d2d_surfaces,
+    render_dirty_boxes, tile_has_non_bg_pixel, tile_rect,
+};
 use crate::fixture::{S3Corpus, create_s3_corpus};
 use crate::metrics::{run_idle_measurement, summarize};
 
-const BOX_W: f32 = 420.0;
-const BOX_H: f32 = 320.0;
 const FRAMES_144HZ: usize = 144;
+const FRAME_UPLOAD_BUDGET_US: u64 = 450;
 
 pub fn run_icon_mode() -> Result<(), String> {
     let _desk = ensure_default_desktop_on_current_thread().map_err(|e| e.to_string())?;
@@ -215,6 +211,14 @@ fn verify_lru_eviction_and_warm(
     ))
 }
 
+struct AsyncFrameState {
+    cache: IconCache,
+    keys: Vec<IconCacheKey>,
+    tile_bitmaps: Vec<Option<BitmapId>>,
+    dirty: [BoxDirty; 3],
+    scene: FrameScene,
+}
+
 fn run_async_144hz_and_draw_verify(
     provider: Arc<dyn IconProvider>,
     corpus: &S3Corpus,
@@ -223,53 +227,97 @@ fn run_async_144hz_and_draw_verify(
     surf_ids: &[u64],
 ) -> Result<(f64, f64, f64, bool, IconCache), String> {
     let pool = IconWorkerPool::new(provider, 2, 128, None);
-    let mut cache = IconCache::default();
-    let keys = submit_all_icons(&pool, corpus);
+    let mut state = AsyncFrameState {
+        cache: IconCache::default(),
+        keys: submit_all_icons(&pool, corpus),
+        tile_bitmaps: vec![None; 60],
+        dirty: [BoxDirty::Full; 3],
+        scene: FrameScene::with_capacity(BOX_W, BOX_H, LayoutDirection::Ltr, 32),
+    };
     let mut frame_ms = Vec::with_capacity(FRAMES_144HZ);
-    let mut tile_bitmaps: Vec<Option<BitmapId>> = vec![None; 60];
-    let mut scene = FrameScene::with_capacity(BOX_W, BOX_H, LayoutDirection::Ltr, 32);
-
     for frame in 0..FRAMES_144HZ {
-        let t0 = Instant::now();
-        for done in pool.drain_completed(2) {
-            if let Ok(bmp) = done.result
-                && let Ok(id) = cache.insert(done.key.clone(), bmp, done.content_stamp, renderer)
-                && let Some(pos) = keys.iter().position(|k| k == &done.key)
-            {
-                tile_bitmaps[pos] = Some(id);
-            }
-        }
-        let pulse = ((frame as f32 * 0.08).sin() * 0.5 + 0.5) * 0.1 + 0.9;
-        for (box_idx, &surf_id) in surf_ids.iter().enumerate() {
-            build_box_bitmap_scene(
-                &mut scene,
-                &tile_bitmaps[box_idx * 20..(box_idx + 1) * 20],
-                pulse,
-            );
-            renderer
-                .render_frame_deferred(surf_id, &scene)
-                .map_err(|e| e.to_string())?;
-        }
-        renderer.commit_batch().map_err(|e| e.to_string())?;
-        frame_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
-        pump_pending_messages();
-        if let Some(rem) = Duration::from_micros(6_944).checked_sub(t0.elapsed()) {
-            std::thread::sleep(rem);
-        }
+        frame_ms.push(run_one_144hz_frame(
+            frame, &pool, renderer, surf_ids, &mut state,
+        )?);
+    }
+    for done in pool.drain_completed(state.keys.len()) {
+        upload_completed_icon(done, renderer, &mut state);
     }
     pool.shutdown();
 
-    let bmp0 = ensure_tile0_drawn(
+    ensure_boxes_drawn(
         renderer,
-        surf_ids[0],
-        &mut cache,
-        &keys[0],
-        &corpus.items[0],
+        surf_ids,
+        &mut state.cache,
+        &state.keys,
+        corpus,
+        &mut state.tile_bitmaps,
+        &mut state.dirty,
+        &mut state.scene,
     )?;
-    let draw_ok = bmp0 && tile_has_non_bg_pixel(windows[0].raw_hwnd())?;
+    let mut draw_ok = true;
+    for win in windows {
+        draw_ok &= tile_has_non_bg_pixel(win.raw_hwnd())?;
+    }
     pump_pending_messages();
     let (mean, p95, max) = summarize(&frame_ms);
-    Ok((mean, p95, max, draw_ok, cache))
+    Ok((mean, p95, max, draw_ok, state.cache))
+}
+
+fn run_one_144hz_frame(
+    frame: usize,
+    pool: &IconWorkerPool,
+    renderer: &mut D2dRenderer,
+    surf_ids: &[u64],
+    state: &mut AsyncFrameState,
+) -> Result<f64, String> {
+    let t0 = Instant::now();
+    if frame > 0 {
+        for idx in 0..2 {
+            if idx > 0 && t0.elapsed() >= Duration::from_micros(FRAME_UPLOAD_BUDGET_US) {
+                break;
+            }
+            let Some(done) = pool.drain_completed(1).into_iter().next() else {
+                break;
+            };
+            upload_completed_icon(done, renderer, state);
+        }
+    }
+    let pulse = ((frame as f32 * 0.08).sin() * 0.5 + 0.5) * 0.1 + 0.9;
+    if state.tile_bitmaps[0].is_some() {
+        state.dirty[0].mark_rect(tile_rect(0));
+    }
+    render_dirty_boxes(
+        renderer,
+        surf_ids,
+        &mut state.scene,
+        &state.tile_bitmaps,
+        &mut state.dirty,
+        pulse,
+    )?;
+    renderer.commit_batch().map_err(|e| e.to_string())?;
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    pump_pending_messages();
+    if let Some(rem) = Duration::from_micros(6_944).checked_sub(t0.elapsed()) {
+        std::thread::sleep(rem);
+    }
+    Ok(elapsed_ms)
+}
+
+fn upload_completed_icon(
+    done: deskr_features::icon_cache::CompletedIcon,
+    renderer: &mut D2dRenderer,
+    state: &mut AsyncFrameState,
+) {
+    if let Ok(bmp) = done.result
+        && let Ok(id) = state
+            .cache
+            .insert(done.key.clone(), bmp, done.content_stamp, renderer)
+        && let Some(pos) = state.keys.iter().position(|k| k == &done.key)
+    {
+        state.tile_bitmaps[pos] = Some(id);
+        state.dirty[pos / 20].mark_rect(tile_rect(pos % 20));
+    }
 }
 
 fn submit_all_icons(pool: &IconWorkerPool, corpus: &S3Corpus) -> Vec<IconCacheKey> {
@@ -294,107 +342,4 @@ fn submit_all_icons(pool: &IconWorkerPool, corpus: &S3Corpus) -> Vec<IconCacheKe
         keys.push(key);
     }
     keys
-}
-
-fn tile_has_non_bg_pixel(hwnd: isize) -> Result<bool, String> {
-    for y in [58, 66, 74, 82, 90] {
-        for x in [28, 36, 44, 52, 60] {
-            let px = capture_window_pixel_rgba(hwnd, x, y).map_err(|e| e.to_string())?;
-            if (px.0 != 20 || px.1 != 24 || px.2 != 30) && px.3 > 0 {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
-}
-
-fn ensure_tile0_drawn(
-    renderer: &mut D2dRenderer,
-    surf_id: u64,
-    cache: &mut IconCache,
-    key0: &IconCacheKey,
-    path0: &std::path::Path,
-) -> Result<bool, String> {
-    let id = if let Some(id) = cache
-        .get_bitmap(key0, renderer)
-        .map_err(|e| e.to_string())?
-    {
-        id
-    } else {
-        let bmp = WindowsIconProvider
-            .extract_icon(&IconRequest {
-                path: path0.to_path_buf(),
-                source_hint: None,
-                target_px: 48,
-                kind: IconRequestKind::IconOrThumbnail,
-                crop_square: false,
-            })
-            .map_err(|e| e.to_string())?;
-        cache
-            .insert(key0.clone(), bmp, None, renderer)
-            .map_err(|e| e.to_string())?
-    };
-    let mut scene = FrameScene::with_capacity(BOX_W, BOX_H, LayoutDirection::Ltr, 4);
-    build_box_bitmap_scene(&mut scene, &[Some(id)], 1.0);
-    renderer
-        .render_frame(surf_id, &scene)
-        .map_err(|e| e.to_string())?;
-    Ok(true)
-}
-
-fn build_box_bitmap_scene(scene: &mut FrameScene, tiles: &[Option<BitmapId>], opacity: f32) {
-    scene.clear_preserving_capacity(BOX_W, BOX_H, LayoutDirection::Ltr);
-    scene.push(DrawOp::FillRoundedRect {
-        rect: Rect::new(0.0, 0.0, BOX_W, BOX_H),
-        radius: 12.0,
-        color: Color::rgba(20, 24, 30, 220),
-    });
-    for (idx, maybe_id) in tiles.iter().enumerate() {
-        if let Some(bitmap) = maybe_id {
-            let col = (idx % 4) as f32;
-            let row = (idx / 4) as f32;
-            scene.push(DrawOp::DrawBitmap {
-                bitmap: *bitmap,
-                dest: Rect::new(20.0 + col * 96.0, 50.0 + row * 52.0, 48.0, 48.0),
-                opacity,
-            });
-        }
-    }
-}
-
-fn create_three_boxes(root_hwnd: isize) -> Result<Vec<DesktopLayerWindow>, String> {
-    let mut out = Vec::with_capacity(3);
-    for (idx, x) in [100i32, 540, 980].into_iter().enumerate() {
-        let cfg = DesktopWindowConfig {
-            title: format!("deskr_s3_box_{idx}"),
-            x,
-            y: 120,
-            width: BOX_W as i32,
-            height: BOX_H as i32,
-            presentation: SurfacePresentationMode::DirectComposition,
-            corner_radius_px: 12,
-        };
-        out.push(DesktopLayerWindow::create(root_hwnd, &cfg).map_err(|e| e.to_string())?);
-    }
-    Ok(out)
-}
-
-fn init_d2d_surfaces(windows: &[DesktopLayerWindow]) -> Result<(D2dRenderer, Vec<u64>), String> {
-    let mut renderer = D2dRenderer::new().map_err(|e| e.to_string())?;
-    let mut ids = Vec::with_capacity(windows.len());
-    for win in windows {
-        let id = renderer
-            .create_surface(
-                NativeSurfaceHandle(win.raw_hwnd()),
-                SurfaceConfig {
-                    width: BOX_W as u32,
-                    height: BOX_H as u32,
-                    dpi: win.current_dpi().max(96) as f32,
-                    premultiplied_alpha: true,
-                },
-            )
-            .map_err(|e| e.to_string())?;
-        ids.push(id);
-    }
-    Ok((renderer, ids))
 }
