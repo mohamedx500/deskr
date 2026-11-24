@@ -45,7 +45,9 @@ pub fn p95_index(len: usize) -> usize {
     if len == 0 {
         return 0;
     }
-    (len * 95).div_ceil(100).saturating_sub(1).min(len - 1)
+    ((len as u128 * 95).div_ceil(100) as usize)
+        .saturating_sub(1)
+        .min(len - 1)
 }
 
 pub fn summarize(samples: &[f64]) -> (f64, f64, f64) {
@@ -70,6 +72,8 @@ mod tests {
         assert_eq!(p95_index(1), 0);
         assert_eq!(p95_index(60), 56);
         assert_eq!(p95_index(144), 136);
+        let expected_max = ((usize::MAX as u128 * 95).div_ceil(100) - 1) as usize;
+        assert_eq!(p95_index(usize::MAX), expected_max);
 
         let s144: Vec<f64> = (0..144).map(|i| i as f64).collect();
         let (_, p95_144, max_144) = summarize(&s144);

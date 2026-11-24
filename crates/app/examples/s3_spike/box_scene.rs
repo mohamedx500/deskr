@@ -80,10 +80,32 @@ pub fn build_box_bitmap_scene(
 }
 
 pub fn tile_has_non_bg_pixel(hwnd: isize) -> Result<bool, String> {
-    for y in [58, 66, 74, 82, 90] {
-        for x in [28, 36, 44, 52, 60] {
-            let px = capture_window_pixel_rgba(hwnd, x, y).map_err(|e| e.to_string())?;
-            if (px.0 != 20 || px.1 != 24 || px.2 != 30) && px.3 > 0 {
+    let bg_px = capture_window_pixel_rgba(hwnd, 300, 280).map_err(|e| e.to_string())?;
+    if bg_px.3 == 0 {
+        return Err("empty-box background pixel at (300, 280) has zero alpha".to_owned());
+    }
+    let bg_rgb = (bg_px.0, bg_px.1, bg_px.2);
+    for tile_idx in [0usize, 5, 19] {
+        if !single_tile_differs_from_bg(hwnd, tile_idx, bg_rgb)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn single_tile_differs_from_bg(
+    hwnd: isize,
+    tile_idx: usize,
+    bg_rgb: (u8, u8, u8),
+) -> Result<bool, String> {
+    let rect = tile_rect(tile_idx);
+    let x0 = rect.x as i32;
+    let y0 = rect.y as i32;
+    for dy in [8, 16, 24, 32, 40] {
+        for dx in [8, 16, 24, 32, 40] {
+            let px =
+                capture_window_pixel_rgba(hwnd, x0 + dx, y0 + dy).map_err(|e| e.to_string())?;
+            if (px.0, px.1, px.2) != bg_rgb && px.3 > 0 {
                 return Ok(true);
             }
         }
@@ -170,38 +192,55 @@ pub fn ensure_boxes_drawn(
     dirty: &mut [BoxDirty; 3],
     scene: &mut FrameScene,
 ) -> Result<(), String> {
-    for (box_idx, dirty_slot) in dirty.iter_mut().enumerate() {
-        let pos = box_idx * 20;
+    if tile_bitmaps.len() != 60 || keys.len() != 60 || corpus.items.len() != 60 {
+        return Err(format!(
+            "expected 60 tiles/keys/items, got {}/{}/{}",
+            tile_bitmaps.len(),
+            keys.len(),
+            corpus.items.len()
+        ));
+    }
+    for pos in 0..tile_bitmaps.len() {
         if tile_bitmaps[pos].is_none() {
-            let id = if let Some(id) = cache
-                .get_bitmap(&keys[pos], renderer)
-                .map_err(|e| e.to_string())?
-            {
-                id
-            } else {
-                let bmp = WindowsIconProvider
-                    .extract_icon(&IconRequest {
-                        path: corpus.items[pos].clone(),
-                        source_hint: None,
-                        target_px: 48,
-                        kind: IconRequestKind::IconOrThumbnail,
-                        crop_square: false,
-                    })
-                    .map_err(|e| e.to_string())?;
-                cache
-                    .insert(keys[pos].clone(), bmp, None, renderer)
-                    .map_err(|e| e.to_string())?
-            };
+            let id = backfill_tile_bitmap(renderer, cache, &keys[pos], &corpus.items[pos])?;
             tile_bitmaps[pos] = Some(id);
-            dirty_slot.mark_rect(tile_rect(0));
+            dirty[pos / 20].mark_rect(tile_rect(pos % 20));
         }
+    }
+    if !tile_bitmaps.iter().all(Option::is_some) {
+        return Err("all 60 tile_bitmaps must be populated before draw".to_owned());
     }
     render_dirty_boxes(renderer, surf_ids, scene, tile_bitmaps, dirty, 1.0)?;
     renderer.commit_batch().map_err(|e| e.to_string())
 }
 
+fn backfill_tile_bitmap(
+    renderer: &mut D2dRenderer,
+    cache: &mut IconCache,
+    key: &IconCacheKey,
+    path: &std::path::Path,
+) -> Result<BitmapId, String> {
+    if let Some(id) = cache.get_bitmap(key, renderer).map_err(|e| e.to_string())? {
+        return Ok(id);
+    }
+    let bmp = WindowsIconProvider
+        .extract_icon(&IconRequest {
+            path: path.to_path_buf(),
+            source_hint: None,
+            target_px: 48,
+            kind: IconRequestKind::IconOrThumbnail,
+            crop_square: false,
+        })
+        .map_err(|e| e.to_string())?;
+    cache
+        .insert(key.clone(), bmp, None, renderer)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
+    use deskr_ui_kit::{BitmapPixelFormat, BitmapUpload};
+
     use super::*;
 
     #[test]
@@ -224,5 +263,74 @@ mod tests {
         build_box_bitmap_scene(&mut scene, &tiles, 0.95, Some(r0));
         assert_eq!(scene.dirty_rect, Some(r0));
         assert_eq!(scene.ops.len(), 2);
+    }
+
+    fn create_warp_test_box() -> (DesktopLayerWindow, D2dRenderer, u64) {
+        let cfg = DesktopWindowConfig {
+            title: "deskr_s3_warp_box_test".to_owned(),
+            x: 16,
+            y: 16,
+            width: BOX_W as i32,
+            height: BOX_H as i32,
+            presentation: SurfacePresentationMode::DirectComposition,
+            corner_radius_px: 12,
+        };
+        let win = DesktopLayerWindow::create(0, &cfg)
+            .unwrap_or_else(|e| panic!("DesktopLayerWindow::create failed: {e}"));
+        let mut renderer =
+            D2dRenderer::new_warp().unwrap_or_else(|e| panic!("D2dRenderer::new_warp failed: {e}"));
+        let surf_id = renderer
+            .create_surface(
+                NativeSurfaceHandle(win.raw_hwnd()),
+                SurfaceConfig {
+                    width: BOX_W as u32,
+                    height: BOX_H as u32,
+                    dpi: 96.0,
+                    premultiplied_alpha: true,
+                },
+            )
+            .unwrap_or_else(|e| panic!("create_surface failed: {e}"));
+        (win, renderer, surf_id)
+    }
+
+    fn upload_solid_test_bitmap(renderer: &mut D2dRenderer) -> BitmapId {
+        let pixels = vec![0xFF_E0_70_20u32.to_le_bytes(); 48 * 48]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<u8>>();
+        renderer
+            .upload_bitmap(BitmapUpload {
+                width: 48,
+                height: 48,
+                stride: 48 * 4,
+                format: BitmapPixelFormat::Bgra8Premul,
+                dpi: 96.0,
+                pixels: &pixels,
+            })
+            .unwrap_or_else(|e| panic!("upload_bitmap failed: {e}"))
+    }
+
+    #[test]
+    fn tile_has_non_bg_pixel_is_false_on_empty_and_true_with_icons() {
+        let (win, mut renderer, surf_id) = create_warp_test_box();
+        let mut scene = FrameScene::with_capacity(BOX_W, BOX_H, LayoutDirection::Ltr, 32);
+
+        build_box_bitmap_scene(&mut scene, &[None; 20], 1.0, None);
+        assert!(renderer.render_frame(surf_id, &scene).is_ok());
+        assert_eq!(tile_has_non_bg_pixel(win.raw_hwnd()), Ok(false));
+
+        let bmp = upload_solid_test_bitmap(&mut renderer);
+        let mut partial_tiles = [None; 20];
+        partial_tiles[0] = Some(bmp);
+        build_box_bitmap_scene(&mut scene, &partial_tiles, 1.0, None);
+        assert!(renderer.render_frame(surf_id, &scene).is_ok());
+        assert_eq!(tile_has_non_bg_pixel(win.raw_hwnd()), Ok(false));
+
+        build_box_bitmap_scene(&mut scene, &[Some(bmp); 20], 1.0, None);
+        assert!(renderer.render_frame(surf_id, &scene).is_ok());
+        assert_eq!(tile_has_non_bg_pixel(win.raw_hwnd()), Ok(true));
+
+        drop(renderer);
+        drop(win);
     }
 }

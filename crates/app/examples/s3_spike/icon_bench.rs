@@ -217,6 +217,7 @@ struct AsyncFrameState {
     tile_bitmaps: Vec<Option<BitmapId>>,
     dirty: [BoxDirty; 3],
     scene: FrameScene,
+    completed_count: usize,
 }
 
 fn run_async_144hz_and_draw_verify(
@@ -229,10 +230,11 @@ fn run_async_144hz_and_draw_verify(
     let pool = IconWorkerPool::new(provider, 2, 128, None);
     let mut state = AsyncFrameState {
         cache: IconCache::default(),
-        keys: submit_all_icons(&pool, corpus),
+        keys: submit_all_icons(&pool, corpus)?,
         tile_bitmaps: vec![None; 60],
         dirty: [BoxDirty::Full; 3],
         scene: FrameScene::with_capacity(BOX_W, BOX_H, LayoutDirection::Ltr, 32),
+        completed_count: 0,
     };
     let mut frame_ms = Vec::with_capacity(FRAMES_144HZ);
     for frame in 0..FRAMES_144HZ {
@@ -240,9 +242,7 @@ fn run_async_144hz_and_draw_verify(
             frame, &pool, renderer, surf_ids, &mut state,
         )?);
     }
-    for done in pool.drain_completed(state.keys.len()) {
-        upload_completed_icon(done, renderer, &mut state);
-    }
+    drain_remaining_icons(&pool, renderer, &mut state, Duration::from_secs(10))?;
     pool.shutdown();
 
     ensure_boxes_drawn(
@@ -255,6 +255,10 @@ fn run_async_144hz_and_draw_verify(
         &mut state.dirty,
         &mut state.scene,
     )?;
+    assert!(
+        state.tile_bitmaps.iter().all(Option::is_some),
+        "all 60 tile_bitmaps must be uploaded"
+    );
     let mut draw_ok = true;
     for win in windows {
         draw_ok &= tile_has_non_bg_pixel(win.raw_hwnd())?;
@@ -280,7 +284,7 @@ fn run_one_144hz_frame(
             let Some(done) = pool.drain_completed(1).into_iter().next() else {
                 break;
             };
-            upload_completed_icon(done, renderer, state);
+            upload_completed_icon(done, renderer, state)?;
         }
     }
     let pulse = ((frame as f32 * 0.08).sin() * 0.5 + 0.5) * 0.1 + 0.9;
@@ -304,23 +308,58 @@ fn run_one_144hz_frame(
     Ok(elapsed_ms)
 }
 
+fn drain_remaining_icons(
+    pool: &IconWorkerPool,
+    renderer: &mut D2dRenderer,
+    state: &mut AsyncFrameState,
+    timeout: Duration,
+) -> Result<(), String> {
+    let deadline = Instant::now() + timeout;
+    while state.completed_count < state.keys.len() {
+        let batch = pool.drain_completed(state.keys.len());
+        if batch.is_empty() {
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "timed out waiting for icon workers: {}/{} completed (in_flight={})",
+                    state.completed_count,
+                    state.keys.len(),
+                    pool.in_flight_count()
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+            continue;
+        }
+        for done in batch {
+            upload_completed_icon(done, renderer, state)?;
+        }
+    }
+    Ok(())
+}
+
 fn upload_completed_icon(
     done: deskr_features::icon_cache::CompletedIcon,
     renderer: &mut D2dRenderer,
     state: &mut AsyncFrameState,
-) {
-    if let Ok(bmp) = done.result
-        && let Ok(id) = state
-            .cache
-            .insert(done.key.clone(), bmp, done.content_stamp, renderer)
-        && let Some(pos) = state.keys.iter().position(|k| k == &done.key)
-    {
-        state.tile_bitmaps[pos] = Some(id);
-        state.dirty[pos / 20].mark_rect(tile_rect(pos % 20));
-    }
+) -> Result<(), String> {
+    let bmp = done
+        .result
+        .map_err(|e| format!("worker icon extraction failed for {:?}: {e}", done.key))?;
+    let id = state
+        .cache
+        .insert(done.key.clone(), bmp, done.content_stamp, renderer)
+        .map_err(|e| format!("icon cache insert failed: {e}"))?;
+    let pos = state
+        .keys
+        .iter()
+        .position(|k| k == &done.key)
+        .ok_or_else(|| format!("unknown completed icon key {:?}", done.key))?;
+    state.tile_bitmaps[pos] = Some(id);
+    state.dirty[pos / 20].mark_rect(tile_rect(pos % 20));
+    state.completed_count += 1;
+    Ok(())
 }
 
-fn submit_all_icons(pool: &IconWorkerPool, corpus: &S3Corpus) -> Vec<IconCacheKey> {
+fn submit_all_icons(pool: &IconWorkerPool, corpus: &S3Corpus) -> Result<Vec<IconCacheKey>, String> {
     let mut keys = Vec::with_capacity(corpus.items.len());
     for (idx, path) in corpus.items.iter().enumerate() {
         let key = IconCacheKey {
@@ -328,7 +367,7 @@ fn submit_all_icons(pool: &IconWorkerPool, corpus: &S3Corpus) -> Vec<IconCacheKe
             target_px: 48,
             kind: IconRequestKind::IconOrThumbnail,
         };
-        let _ = pool.submit(
+        let submitted = pool.submit(
             key.clone(),
             IconRequest {
                 path: path.clone(),
@@ -339,7 +378,17 @@ fn submit_all_icons(pool: &IconWorkerPool, corpus: &S3Corpus) -> Vec<IconCacheKe
             },
             None,
         );
+        if !submitted {
+            return Err(format!(
+                "failed to submit icon job {idx} ({})",
+                path.display()
+            ));
+        }
         keys.push(key);
     }
-    keys
+    Ok(keys)
 }
+
+#[cfg(test)]
+#[path = "icon_bench_tests.rs"]
+mod tests;
