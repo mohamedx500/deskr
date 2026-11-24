@@ -97,9 +97,9 @@ impl RendererBackend for NoopRenderer {
         _handle: NativeSurfaceHandle,
         config: SurfaceConfig,
     ) -> Result<u64, UiError> {
-        if config.width == 0 || config.height == 0 || config.dpi <= 0.0 {
+        if config.width == 0 || config.height == 0 || !config.dpi.is_finite() || config.dpi <= 0.0 {
             return Err(UiError::InvalidMetric(
-                "surface dimensions and dpi must be positive",
+                "surface dimensions and dpi must be finite and positive",
             ));
         }
         self.next_id += 1;
@@ -115,9 +115,9 @@ impl RendererBackend for NoopRenderer {
         height: u32,
         dpi: f32,
     ) -> Result<(), UiError> {
-        if width == 0 || height == 0 || dpi <= 0.0 {
+        if width == 0 || height == 0 || !dpi.is_finite() || dpi <= 0.0 {
             return Err(UiError::InvalidMetric(
-                "surface dimensions and dpi must be positive",
+                "surface dimensions and dpi must be finite and positive",
             ));
         }
         let Some(cfg) = self.surfaces.get_mut(&surface_id) else {
@@ -156,7 +156,15 @@ impl RendererBackend for NoopRenderer {
 }
 
 impl TextMeasurer for NoopRenderer {
-    fn measure_text(&mut self, req: &TextRequest, _dpi: f32) -> Result<TextMetrics, UiError> {
+    fn measure_text(&mut self, req: &TextRequest, dpi: f32) -> Result<TextMetrics, UiError> {
+        if !dpi.is_finite() || dpi <= 0.0 {
+            return Err(UiError::InvalidMetric("dpi must be finite and positive"));
+        }
+        if !req.style.font_size.is_finite() || req.style.font_size <= 0.0 {
+            return Err(UiError::InvalidMetric(
+                "font_size must be finite and positive",
+            ));
+        }
         let chars = req.text.chars().count() as f32;
         let est_w = (chars * req.style.font_size * 0.55).min(req.bounds.width.max(1.0));
         let est_h = (req.style.font_size * 1.35).min(req.bounds.height.max(req.style.font_size));
@@ -173,6 +181,7 @@ mod tests {
     use super::*;
     use crate::LayoutDirection;
     use crate::geometry::Rect;
+    use crate::text::TextStyle;
 
     #[test]
     fn noop_renderer_tracks_surface_lifecycle() {
@@ -195,5 +204,51 @@ mod tests {
             renderer.destroy_surface(id),
             Err(UiError::SurfaceNotFound(_))
         ));
+    }
+
+    #[test]
+    fn noop_renderer_rejects_non_finite_or_non_positive_dpi_and_font_size() {
+        let mut renderer = NoopRenderer::default();
+        let valid_id =
+            match renderer.create_surface(NativeSurfaceHandle(1), SurfaceConfig::default()) {
+                Ok(id) => id,
+                Err(err) => panic!("create_surface failed: {err}"),
+            };
+
+        for bad in [0.0, -96.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let cfg = SurfaceConfig {
+                dpi: bad,
+                ..SurfaceConfig::default()
+            };
+            assert!(matches!(
+                renderer.create_surface(NativeSurfaceHandle(2), cfg),
+                Err(UiError::InvalidMetric(_))
+            ));
+            assert!(matches!(
+                renderer.resize_surface(valid_id, 420, 320, bad),
+                Err(UiError::InvalidMetric(_))
+            ));
+            let ok_req = TextRequest {
+                text: "test".to_owned(),
+                bounds: Rect::new(0.0, 0.0, 100.0, 20.0),
+                style: TextStyle::default(),
+                single_line: true,
+            };
+            assert!(matches!(
+                renderer.measure_text(&ok_req, bad),
+                Err(UiError::InvalidMetric(_))
+            ));
+            let bad_font_req = TextRequest {
+                style: TextStyle {
+                    font_size: bad,
+                    ..TextStyle::default()
+                },
+                ..ok_req
+            };
+            assert!(matches!(
+                renderer.measure_text(&bad_font_req, 96.0),
+                Err(UiError::InvalidMetric(_))
+            ));
+        }
     }
 }

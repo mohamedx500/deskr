@@ -127,6 +127,8 @@ impl FrameScene {
         if let Some(dirty) = self.dirty_rect
             && (!dirty.x.is_finite()
                 || !dirty.y.is_finite()
+                || !dirty.width.is_finite()
+                || !dirty.height.is_finite()
                 || dirty.width < 0.0
                 || dirty.height < 0.0)
         {
@@ -187,5 +189,22 @@ mod tests {
 
         scene.width = -1.0;
         assert!(matches!(scene.validate(), Err(UiError::InvalidMetric(_))));
+    }
+
+    #[test]
+    fn frame_scene_rejects_non_finite_dirty_rect_metrics() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let rects = [
+                Rect::new(bad, 0.0, 10.0, 10.0),
+                Rect::new(0.0, bad, 10.0, 10.0),
+                Rect::new(0.0, 0.0, bad, 10.0),
+                Rect::new(0.0, 0.0, 10.0, bad),
+            ];
+            for r in rects {
+                let mut scene = FrameScene::with_capacity(420.0, 320.0, LayoutDirection::Ltr, 0);
+                scene.dirty_rect = Some(r);
+                assert!(matches!(scene.validate(), Err(UiError::InvalidMetric(_))));
+            }
+        }
     }
 }

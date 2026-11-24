@@ -3,8 +3,9 @@
 use deskr_ui_kit::{Color, DrawOp, Rect, UiError};
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ROUNDED_RECT,
-    ID2D1DeviceContext, ID2D1SolidColorBrush,
+    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ROUNDED_RECT, ID2D1DeviceContext,
+    ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
 use windows_numerics::{Matrix3x2, Vector2};
@@ -151,19 +152,22 @@ fn draw_text_op(
     request: &deskr_ui_kit::TextRequest,
 ) -> Result<(), UiError> {
     let layout = build_text_layout(dwrite, fmt_cache, request)?;
+    if request.bounds.width <= 0.0 || request.bounds.height <= 0.0 {
+        return Ok(());
+    }
     let origin = Vector2 {
         X: request.bounds.x,
         Y: request.bounds.y,
     };
+    let options = if request.single_line {
+        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP
+    } else {
+        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
+    };
     // SAFETY: `layout`, `brush`, and `dc` are valid; grayscale AA was set on `dc`.
     unsafe {
         brush.SetColor(&to_d2d_color(request.style.color));
-        dc.DrawTextLayout(
-            origin,
-            &layout,
-            brush,
-            D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-        );
+        dc.DrawTextLayout(origin, &layout, brush, options);
     }
     Ok(())
 }

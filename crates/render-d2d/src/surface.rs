@@ -44,9 +44,14 @@ impl D2dCompSurface {
         handle: NativeSurfaceHandle,
         config: SurfaceConfig,
     ) -> Result<Self, UiError> {
-        if handle.0 == 0 || config.width == 0 || config.height == 0 || config.dpi <= 0.0 {
+        if handle.0 == 0
+            || config.width == 0
+            || config.height == 0
+            || !config.dpi.is_finite()
+            || config.dpi <= 0.0
+        {
             return Err(UiError::InvalidMetric(
-                "HWND, dimensions, and dpi must be valid and positive",
+                "HWND, dimensions, and dpi must be valid, finite, and positive",
             ));
         }
         let hwnd = HWND(handle.0 as *mut std::ffi::c_void);
@@ -100,9 +105,9 @@ impl D2dCompSurface {
         height: u32,
         dpi: f32,
     ) -> Result<(), SurfaceRenderErr> {
-        if width == 0 || height == 0 || dpi <= 0.0 {
+        if width == 0 || height == 0 || !dpi.is_finite() || dpi <= 0.0 {
             return Err(SurfaceRenderErr::Other(UiError::InvalidMetric(
-                "surface dimensions and dpi must be positive",
+                "surface dimensions and dpi must be finite and positive",
             )));
         }
         if width != self.config.width || height != self.config.height {

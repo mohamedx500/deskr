@@ -7,8 +7,9 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
     DWRITE_READING_DIRECTION_LEFT_TO_RIGHT, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT,
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
-    DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_NO_WRAP,
-    DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
+    DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+    DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory, IDWriteTextFormat,
+    IDWriteTextLayout,
 };
 use windows::core::PCWSTR;
 
@@ -37,7 +38,25 @@ struct LayoutKey {
     single_line: bool,
 }
 
+const MAX_CACHED_FORMATS: usize = 128;
 const MAX_CACHED_LAYOUTS: usize = 512;
+
+/// Validates text request metrics before caching or DirectWrite layout creation.
+pub(crate) fn validate_text_request(req: &TextRequest) -> Result<(), UiError> {
+    if !req.style.font_size.is_finite() || req.style.font_size <= 0.0 {
+        return Err(UiError::InvalidMetric(
+            "font_size must be finite and positive",
+        ));
+    }
+    if !req.bounds.x.is_finite()
+        || !req.bounds.y.is_finite()
+        || !req.bounds.width.is_finite()
+        || !req.bounds.height.is_finite()
+    {
+        return Err(UiError::InvalidMetric("text bounds must be finite"));
+    }
+    Ok(())
+}
 
 /// Small per-renderer cache of `IDWriteTextFormat` and `IDWriteTextLayout` instances.
 #[derive(Default)]
@@ -57,6 +76,7 @@ impl TextFormatCache {
         dwrite: &IDWriteFactory,
         req: &TextRequest,
     ) -> Result<IDWriteTextFormat, UiError> {
+        validate_text_request(req)?;
         let dir = req.style.direction.resolve(&req.text);
         let rtl = dir == LayoutDirection::Rtl;
         let align_tag = match req.style.align {
@@ -68,7 +88,7 @@ impl TextFormatCache {
             family: req.style.font_family.clone(),
             locale: req.style.locale.clone(),
             weight: req.style.weight.numeric(),
-            size_bits: req.style.font_size.max(1.0).to_bits(),
+            size_bits: req.style.font_size.to_bits(),
             rtl,
             align: align_tag,
             single_line: req.single_line,
@@ -77,8 +97,16 @@ impl TextFormatCache {
             return Ok(existing.clone());
         }
         let fmt = create_text_format(dwrite, req, rtl)?;
+        if self.formats.len() >= MAX_CACHED_FORMATS {
+            self.formats.clear();
+        }
         self.formats.insert(key, fmt.clone());
         Ok(fmt)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cached_counts(&self) -> (usize, usize) {
+        (self.formats.len(), self.layouts.len())
     }
 }
 
@@ -90,7 +118,7 @@ fn create_text_format(
     let family_w = utf16_z(&req.style.font_family);
     let locale_w = utf16_z(&req.style.locale);
     let weight = DWRITE_FONT_WEIGHT(i32::from(req.style.weight.numeric()));
-    // SAFETY: `family_w` and `locale_w` are null-terminated UTF-16 strings.
+    // SAFETY: `family_w` and `locale_w` are null-terminated UTF-16 strings; `font_size` is finite > 0.
     let fmt = unsafe {
         dwrite.CreateTextFormat(
             PCWSTR(family_w.as_ptr()),
@@ -98,12 +126,21 @@ fn create_text_format(
             weight,
             DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL,
-            req.style.font_size.max(1.0),
+            req.style.font_size,
             PCWSTR(locale_w.as_ptr()),
         )
     }
     .map_err(|e| UiError::Backend(format!("CreateTextFormat: {e}")))?;
+    configure_text_format(dwrite, &fmt, req, rtl)?;
+    Ok(fmt)
+}
 
+fn configure_text_format(
+    dwrite: &IDWriteFactory,
+    fmt: &IDWriteTextFormat,
+    req: &TextRequest,
+    rtl: bool,
+) -> Result<(), UiError> {
     let reading_dir = if rtl {
         DWRITE_READING_DIRECTION_RIGHT_TO_LEFT
     } else {
@@ -128,7 +165,20 @@ fn create_text_format(
         fmt.SetWordWrapping(wrapping)
             .map_err(|e| UiError::Backend(format!("SetWordWrapping: {e}")))?;
     }
-    Ok(fmt)
+    if req.single_line {
+        let trimming = DWRITE_TRIMMING {
+            granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+            delimiter: 0,
+            delimiterCount: 0,
+        };
+        // SAFETY: `fmt` is a live `IDWriteTextFormat` from `dwrite`.
+        let sign = unsafe { dwrite.CreateEllipsisTrimmingSign(fmt) }
+            .map_err(|e| UiError::Backend(format!("CreateEllipsisTrimmingSign: {e}")))?;
+        // SAFETY: `trimming` and `sign` are valid for `fmt`.
+        unsafe { fmt.SetTrimming(&trimming, &sign) }
+            .map_err(|e| UiError::Backend(format!("SetTrimming: {e}")))?;
+    }
+    Ok(())
 }
 
 /// Builds or reuses a cached shaped `IDWriteTextLayout` with explicit RTL/LTR direction and locale.
@@ -137,6 +187,7 @@ pub(crate) fn build_text_layout(
     cache: &mut TextFormatCache,
     req: &TextRequest,
 ) -> Result<IDWriteTextLayout, UiError> {
+    validate_text_request(req)?;
     let dir = req.style.direction.resolve(&req.text);
     let rtl = dir == LayoutDirection::Rtl;
     let align_tag = match req.style.align {
@@ -151,7 +202,7 @@ pub(crate) fn build_text_layout(
         family: req.style.font_family.clone(),
         locale: req.style.locale.clone(),
         weight: req.style.weight.numeric(),
-        size_bits: req.style.font_size.max(1.0).to_bits(),
+        size_bits: req.style.font_size.to_bits(),
         max_w_bits: max_w.to_bits(),
         max_h_bits: max_h.to_bits(),
         rtl,

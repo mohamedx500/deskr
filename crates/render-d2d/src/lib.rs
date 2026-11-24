@@ -185,6 +185,16 @@ impl RendererBackend for D2dRenderer {
         handle: NativeSurfaceHandle,
         config: SurfaceConfig,
     ) -> Result<u64, UiError> {
+        if handle.0 == 0
+            || config.width == 0
+            || config.height == 0
+            || !config.dpi.is_finite()
+            || config.dpi <= 0.0
+        {
+            return Err(UiError::InvalidMetric(
+                "HWND, dimensions, and dpi must be valid, finite, and positive",
+            ));
+        }
         #[cfg(windows)]
         {
             let _ = self.ensure_device()?;
@@ -214,6 +224,11 @@ impl RendererBackend for D2dRenderer {
         height: u32,
         dpi: f32,
     ) -> Result<(), UiError> {
+        if width == 0 || height == 0 || !dpi.is_finite() || dpi <= 0.0 {
+            return Err(UiError::InvalidMetric(
+                "surface dimensions and dpi must be finite and positive",
+            ));
+        }
         #[cfg(windows)]
         {
             let _ = self.ensure_device()?;
@@ -313,7 +328,15 @@ impl RendererBackend for D2dRenderer {
 }
 
 impl TextMeasurer for D2dRenderer {
-    fn measure_text(&mut self, req: &TextRequest, _dpi: f32) -> Result<TextMetrics, UiError> {
+    fn measure_text(&mut self, req: &TextRequest, dpi: f32) -> Result<TextMetrics, UiError> {
+        if !dpi.is_finite() || dpi <= 0.0 {
+            return Err(UiError::InvalidMetric("dpi must be finite and positive"));
+        }
+        if !req.style.font_size.is_finite() || req.style.font_size <= 0.0 {
+            return Err(UiError::InvalidMetric(
+                "font_size must be finite and positive",
+            ));
+        }
         #[cfg(windows)]
         {
             let _ = self.ensure_device()?;
@@ -340,50 +363,5 @@ fn unwrap_err(err: SurfaceRenderErr) -> UiError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use deskr_ui_kit::{LayoutDirection, Rect, TextDirection, TextStyle};
-
-    #[test]
-    fn renderer_validates_scene_node() {
-        let renderer = D2dRenderer::new_lazy(true);
-        let node = SceneNode {
-            width: 400.0,
-            height: 300.0,
-            direction: LayoutDirection::Ltr,
-            motion: Default::default(),
-        };
-        assert!(
-            renderer
-                .validate_frame(&node, &ThemeTokens::default())
-                .is_ok()
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn d2d_warp_device_and_arabic_rtl_text_measure_succeed() {
-        let mut renderer = match D2dRenderer::new_warp() {
-            Ok(r) => r,
-            Err(err) => panic!("D2dRenderer::new_warp failed: {err}"),
-        };
-        assert!(renderer.is_warp());
-        let req = TextRequest {
-            text: "مرحبا deskr 2026 - الصناديق الذكية ١٢:٣٠".to_owned(),
-            bounds: Rect::new(16.0, 12.0, 360.0, 48.0),
-            style: TextStyle {
-                direction: TextDirection::Rtl,
-                locale: "ar".to_owned(),
-                ..TextStyle::default()
-            },
-            single_line: true,
-        };
-        let metrics = match renderer.measure_text(&req, 96.0) {
-            Ok(m) => m,
-            Err(err) => panic!("Arabic RTL measure_text failed: {err}"),
-        };
-        assert!(metrics.width > 20.0);
-        assert!(metrics.height > 8.0);
-        assert_eq!(metrics.line_count, 1);
-    }
-}
+#[path = "lib_tests.rs"]
+mod tests;
