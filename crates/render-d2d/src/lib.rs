@@ -207,6 +207,8 @@ impl D2dRenderer {
     }
 }
 
+#[cfg(all(windows, test))]
+mod batch_tests;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;

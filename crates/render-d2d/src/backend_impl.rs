@@ -203,7 +203,9 @@ impl D2dRenderer {
                 commit,
             )?;
             if commit {
-                self.pending_commit = false;
+                if stats.dirty_area_px > 0 {
+                    self.pending_commit = false;
+                }
             } else if stats.dirty_area_px > 0 {
                 self.pending_commit = true;
             }

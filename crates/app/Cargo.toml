@@ -29,3 +29,8 @@ deskr-platform-linux.workspace = true
 
 [dev-dependencies]
 deskr-ui-kit.workspace = true
+
+[[example]]
+name = "s3_spike"
+path = "examples/s3_spike/main.rs"
+test = true

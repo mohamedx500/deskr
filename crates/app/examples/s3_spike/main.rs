@@ -153,14 +153,14 @@ fn verify_pass_gates(icon_line: &str, ole_line: &str) -> Result<(), String> {
     let ole_pdh = parse_f64(ole_line, "pdh_steady_s=")?;
     let icon_wakeups = parse_u32(icon_line, "wakeups=")?;
     let ole_wakeups = parse_u32(ole_line, "wakeups=")?;
-    if async_p95 > 2.0
-        || pws_mb > 30.0
-        || icon_cpu > 0.05
-        || ole_cpu > 0.05
-        || icon_gpu > 0.05
-        || ole_gpu > 0.05
-        || icon_pdh > 1.0
-        || ole_pdh > 1.0
+    if !(0.0..=2.0).contains(&async_p95)
+        || !(0.0..=30.0).contains(&pws_mb)
+        || !(0.0..=0.05).contains(&icon_cpu)
+        || !(0.0..=0.05).contains(&ole_cpu)
+        || !(0.0..=0.05).contains(&icon_gpu)
+        || !(0.0..=0.05).contains(&ole_gpu)
+        || !(0.0..=1.0).contains(&icon_pdh)
+        || !(0.0..=1.0).contains(&ole_pdh)
         || icon_wakeups > 5
         || ole_wakeups > 5
     {
@@ -185,7 +185,11 @@ fn parse_u32(line: &str, key: &str) -> Result<u32, String> {
 fn parse_f64(line: &str, key: &str) -> Result<f64, String> {
     for part in line.split_whitespace() {
         if let Some(v) = part.strip_prefix(key) {
-            return v.parse::<f64>().map_err(|e| format!("parse {key}: {e}"));
+            let val = v.parse::<f64>().map_err(|e| format!("parse {key}: {e}"))?;
+            if !val.is_finite() {
+                return Err(format!("non-finite {key} value: {v}"));
+            }
+            return Ok(val);
         }
     }
     Err(format!("missing {key} in: {line}"))
@@ -227,5 +231,30 @@ fn avg(xs: &[f64]) -> f64 {
         0.0
     } else {
         xs.iter().sum::<f64>() / xs.len() as f64
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    const BASE_ICON: &str = "S3_ICON_RESULT items=60 premul_ok=true thumbs_ok=true rename_ok=true dpi_ok=true evict_ok=true draw_bitmap_ok=true async_p95_ms=1.500 pws_mb=24.000 idle_cpu_pct=0.010 wakeups=0 gpu_util=0.000 pdh_steady_s=0.000";
+    const BASE_OLE: &str = "S3_OLE_RESULT nchittest_ok=true roundtrip_ok=true exe_tile_safe=true leave_ok=true shell_ok=true cancel_ok=true com_zero=true idle_cpu_pct=0.010 wakeups=0 gpu_util=0.000 pdh_steady_s=0.000";
+
+    #[test]
+    fn verify_pass_gates_rejects_nan_and_inf_metrics() {
+        assert!(verify_pass_gates(BASE_ICON, BASE_OLE).is_ok());
+        for bad in ["NaN", "inf", "-inf", "-0.1"] {
+            let bad_icon = BASE_ICON.replace("async_p95_ms=1.500", &format!("async_p95_ms={bad}"));
+            assert!(
+                verify_pass_gates(&bad_icon, BASE_OLE).is_err(),
+                "expected {bad} in async_p95_ms to fail gate"
+            );
+            let bad_ole = BASE_OLE.replace("gpu_util=0.000", &format!("gpu_util={bad}"));
+            assert!(
+                verify_pass_gates(BASE_ICON, &bad_ole).is_err(),
+                "expected {bad} in gpu_util to fail gate"
+            );
+        }
     }
 }
