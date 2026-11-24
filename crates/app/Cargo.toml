@@ -29,8 +29,15 @@ deskr-platform-linux.workspace = true
 
 [dev-dependencies]
 deskr-ui-kit.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [[example]]
 name = "s3_spike"
 path = "examples/s3_spike/main.rs"
+test = true
+
+[[example]]
+name = "s6_spike"
+path = "examples/s6_spike/main.rs"
 test = true

@@ -25,6 +25,8 @@ dependencies = [
  "deskr-render-d2d",
  "deskr-ui-kit",
  "deskr-worker",
+ "serde",
+ "serde_json",
  "tracing",
 ]
 

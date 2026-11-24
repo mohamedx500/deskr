@@ -23,7 +23,9 @@ use windows::Win32::UI::Shell::{
     IShellItemImageFactory, IShellLinkW, SHCreateItemFromParsingName, SIIGBF, SIIGBF_CROPTOSQUARE,
     SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT, SIIGBF_SCALEUP, SIIGBF_THUMBNAILONLY, ShellLink,
 };
-use windows::core::{HSTRING, Interface, PCWSTR};
+use windows::core::{HRESULT, HSTRING, Interface, PCWSTR};
+
+const E_PENDING_HR: HRESULT = HRESULT(0x8000_000Au32 as i32);
 
 /// RAII COM single-threaded apartment guard for worker threads and one-shot calls.
 pub struct ComApartmentGuard {
@@ -195,15 +197,30 @@ fn get_image(
     size: SIZE,
     flags: SIIGBF,
 ) -> Result<OwnedHbitmap, PlatformError> {
-    // SAFETY: `factory` is a valid COM `IShellItemImageFactory` on the current STA thread.
-    let hbmp = unsafe { factory.GetImage(size, flags) }
-        .map_err(|e| PlatformError::OperationFailed(format!("GetImage({flags:?}): {e}")))?;
-    if hbmp.is_invalid() {
-        return Err(PlatformError::OperationFailed(
-            "IShellItemImageFactory::GetImage returned null HBITMAP".into(),
-        ));
+    let mut attempt = 0u32;
+    loop {
+        // SAFETY: `factory` is a valid COM `IShellItemImageFactory` on the current STA thread.
+        match unsafe { factory.GetImage(size, flags) } {
+            Ok(hbmp) => {
+                if hbmp.is_invalid() {
+                    return Err(PlatformError::OperationFailed(
+                        "IShellItemImageFactory::GetImage returned null HBITMAP".into(),
+                    ));
+                }
+                return Ok(OwnedHbitmap(hbmp));
+            }
+            Err(err) if err.code() == E_PENDING_HR && attempt < 15 => {
+                attempt += 1;
+                crate::desktop_window_state::pump_pending_messages();
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(err) => {
+                return Err(PlatformError::OperationFailed(format!(
+                    "GetImage({flags:?}): {err}"
+                )));
+            }
+        }
     }
-    Ok(OwnedHbitmap(hbmp))
 }
 
 fn extract_hbitmap_premul_bgra(

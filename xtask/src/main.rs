@@ -3,7 +3,9 @@
 
 mod lint_deps;
 mod lint_rules;
+mod perf_budget;
 mod perf_gate;
+mod perf_report;
 mod run;
 mod rust_checks;
 mod rust_scan;
@@ -35,8 +37,8 @@ fn print_usage() {
         "deskr workspace xtask\n\
          \n\
          Commands:\n\
-         \x20 cargo xtask run [args...]      Build and run deskr\n\
-         \x20 cargo xtask perf-gate [--ci]   Verify release binary budget (S6 baseline)\n\
-         \x20 cargo xtask lint-deps          Enforce crate DAG, unsafe, and WinEvent rules"
+         \x20 cargo xtask run [args...]                                 Build and run deskr\n\
+         \x20 cargo xtask perf-gate [--ci] [--soak] [--idle-secs N] [--json PATH]  Run S6 perf-gate\n\
+         \x20 cargo xtask lint-deps                                     Enforce crate DAG, unsafe, and WinEvent rules"
     );
 }
