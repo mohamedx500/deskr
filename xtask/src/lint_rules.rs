@@ -105,6 +105,7 @@ const ALLOWED_EDGES: &[(&str, &[&str])] = &[
         "deskr",
         &[
             "deskr-core",
+            "deskr-ui-kit",
             "deskr-platform",
             "deskr-features",
             "deskr-ipc",

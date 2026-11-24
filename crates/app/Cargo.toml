@@ -26,3 +26,6 @@ deskr-render-d2d.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 deskr-platform-linux.workspace = true
+
+[dev-dependencies]
+deskr-ui-kit.workspace = true

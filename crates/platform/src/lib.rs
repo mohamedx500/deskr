@@ -71,6 +71,41 @@ impl ProcessExitStatus {
     }
 }
 
+/// Surface composition and alpha presentation strategy for a desktop-layer window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SurfacePresentationMode {
+    /// Classic `WS_EX_LAYERED` surface updated via `UpdateLayeredWindow` / `UpdateLayeredWindowIndirect`.
+    #[default]
+    LayeredBitmap,
+    /// `WS_EX_NOREDIRECTIONBITMAP` surface presented via DirectComposition (`IDCompositionSurface`).
+    DirectComposition,
+}
+
+/// Honest OS-reported memory, CPU time, and GPU utilization snapshot for a process.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ProcessMetricsSnapshot {
+    /// Total process working set in bytes.
+    pub working_set_bytes: u64,
+    /// Private (non-shared) working set in bytes.
+    pub private_working_set_bytes: u64,
+    /// Committed private bytes (`PrivateUsage` / pagefile commit).
+    pub commit_bytes: u64,
+    /// Kernel-mode CPU time accumulated in 100-nanosecond intervals.
+    pub kernel_time_100ns: u64,
+    /// User-mode CPU time accumulated in 100-nanosecond intervals.
+    pub user_time_100ns: u64,
+    /// GPU engine utilization percentage (`0.0..=100.0`).
+    pub gpu_util_pct: f64,
+}
+
+impl ProcessMetricsSnapshot {
+    /// Returns combined kernel + user CPU time in 100-nanosecond intervals.
+    #[must_use]
+    pub const fn total_cpu_time_100ns(&self) -> u64 {
+        self.kernel_time_100ns.saturating_add(self.user_time_100ns)
+    }
+}
+
 /// Abstract host integration for desktop surfaces and icon visibility restoration.
 pub trait DesktopHost {
     /// Returns the name of the active platform backend.

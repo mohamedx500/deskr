@@ -1,0 +1,191 @@
+//! Retained draw-op scene graph and surface node primitives.
+
+use deskr_anim::SpringParams;
+
+use crate::geometry::{Point, Rect};
+use crate::text::TextRequest;
+use crate::tokens::Color;
+use crate::{LayoutDirection, UiError};
+
+/// Opaque bitmap handle registered with a renderer backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BitmapId(pub u64);
+
+/// Platform-agnostic vector and text drawing operations inside a [`FrameScene`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum DrawOp {
+    /// Fills a rounded rectangle with `color`.
+    FillRoundedRect {
+        /// Target bounds in DIPs.
+        rect: Rect,
+        /// Corner radius in DIPs.
+        radius: f32,
+        /// Fill color (straight sRGBA).
+        color: Color,
+    },
+    /// Strokes a rounded rectangle outline.
+    StrokeRoundedRect {
+        /// Target bounds in DIPs.
+        rect: Rect,
+        /// Corner radius in DIPs.
+        radius: f32,
+        /// Stroke width in DIPs.
+        stroke_width: f32,
+        /// Stroke color (straight sRGBA).
+        color: Color,
+    },
+    /// Shapes and renders text using the active backend's BiDi/shaping engine.
+    DrawText {
+        /// Text payload, bounds, and typography style.
+        request: TextRequest,
+    },
+    /// Draws a pre-uploaded bitmap scaled to `dest` with `opacity` (`0.0..=1.0`).
+    DrawBitmap {
+        /// Registered bitmap identifier.
+        bitmap: BitmapId,
+        /// Destination bounds in DIPs.
+        dest: Rect,
+        /// Opacity multiplier in `0.0..=1.0`.
+        opacity: f32,
+    },
+    /// Pushes an axis-aligned clip rectangle onto the render stack.
+    PushClip {
+        /// Clip rectangle in DIPs.
+        rect: Rect,
+    },
+    /// Pops the most recent axis-aligned clip rectangle.
+    PopClip,
+    /// Pushes a 2D translation + uniform scale transform onto the render stack.
+    PushTransform {
+        /// Translation offset in DIPs.
+        offset: Point,
+        /// Uniform scale factor (`1.0` = identity).
+        scale: f32,
+    },
+    /// Pops the most recent transform.
+    PopTransform,
+}
+
+/// Reusable retained frame command list submitted to a [`crate::backend::RendererBackend`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FrameScene {
+    /// Logical surface width in DIPs.
+    pub width: f32,
+    /// Logical surface height in DIPs.
+    pub height: f32,
+    /// Active container flow direction.
+    pub direction: LayoutDirection,
+    /// Optional dirty region in DIPs (`None` redraws the full surface).
+    pub dirty_rect: Option<Rect>,
+    /// Ordered draw operations for this frame.
+    pub ops: Vec<DrawOp>,
+}
+
+impl FrameScene {
+    /// Creates an empty reusable scene with pre-allocated command capacity.
+    #[must_use]
+    pub fn with_capacity(width: f32, height: f32, direction: LayoutDirection, cap: usize) -> Self {
+        Self {
+            width,
+            height,
+            direction,
+            dirty_rect: None,
+            ops: Vec::with_capacity(cap),
+        }
+    }
+
+    /// Resets dimensions and clears `ops` without releasing the backing `Vec` allocation.
+    pub fn clear_preserving_capacity(
+        &mut self,
+        width: f32,
+        height: f32,
+        direction: LayoutDirection,
+    ) {
+        self.width = width;
+        self.height = height;
+        self.direction = direction;
+        self.dirty_rect = None;
+        self.ops.clear();
+    }
+
+    /// Appends a [`DrawOp`] to the current frame.
+    pub fn push(&mut self, op: DrawOp) {
+        self.ops.push(op);
+    }
+
+    /// Validates scene dimensions and dirty rectangle before backend submission.
+    pub fn validate(&self) -> Result<(), UiError> {
+        if !self.width.is_finite()
+            || !self.height.is_finite()
+            || self.width < 0.0
+            || self.height < 0.0
+        {
+            return Err(UiError::InvalidMetric(
+                "scene dimensions must be non-negative",
+            ));
+        }
+        if let Some(dirty) = self.dirty_rect
+            && (!dirty.x.is_finite()
+                || !dirty.y.is_finite()
+                || dirty.width < 0.0
+                || dirty.height < 0.0)
+        {
+            return Err(UiError::InvalidMetric(
+                "dirty_rect must be valid and non-negative",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Minimal retained surface node passed to a renderer backend.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SceneNode {
+    /// Logical width in DIPs.
+    pub width: f32,
+    /// Logical height in DIPs.
+    pub height: f32,
+    /// Active flow direction.
+    pub direction: LayoutDirection,
+    /// Spring profile associated with surface transitions.
+    pub motion: SpringParams,
+}
+
+impl SceneNode {
+    /// Validates node dimensions before submitting to a renderer backend.
+    pub fn validate(&self) -> Result<(), UiError> {
+        if !self.width.is_finite()
+            || !self.height.is_finite()
+            || self.width < 0.0
+            || self.height < 0.0
+        {
+            return Err(UiError::InvalidMetric("dimensions must be non-negative"));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_scene_reuses_capacity_and_validates() {
+        let mut scene = FrameScene::with_capacity(420.0, 320.0, LayoutDirection::Ltr, 16);
+        scene.push(DrawOp::FillRoundedRect {
+            rect: Rect::new(0.0, 0.0, 420.0, 320.0),
+            radius: 12.0,
+            color: Color::rgba(24, 26, 32, 208),
+        });
+        assert!(scene.validate().is_ok());
+
+        let ptr_before = scene.ops.as_ptr();
+        scene.clear_preserving_capacity(420.0, 320.0, LayoutDirection::Rtl);
+        assert!(scene.ops.is_empty());
+        assert_eq!(scene.ops.as_ptr(), ptr_before);
+        assert!(scene.validate().is_ok());
+
+        scene.width = -1.0;
+        assert!(matches!(scene.validate(), Err(UiError::InvalidMetric(_))));
+    }
+}

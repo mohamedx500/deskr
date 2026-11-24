@@ -1,16 +1,22 @@
 //! Premultiplied ARGB layered surface rendering and Z-order verification helpers.
 
-use deskr_platform::PlatformError;
+use deskr_platform::{PlatformError, SurfacePresentationMode};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC,
-    SelectObject,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetPixel,
+    HBITMAP, HDC, ReleaseDC, SelectObject,
 };
+use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::UI::Shell::{IShellDispatch4, Shell};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, ULW_ALPHA,
-    UpdateLayeredWindow, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    EnumWindows, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, IsWindowVisible,
+    PW_RENDERFULLCONTENT, ULW_ALPHA, UpdateLayeredWindow, WS_EX_APPWINDOW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
@@ -214,9 +220,107 @@ pub fn has_desktop_layer_ex_styles(hwnd: HWND) -> bool {
     let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
     let has_tool = (ex & WS_EX_TOOLWINDOW.0) != 0;
     let has_noact = (ex & WS_EX_NOACTIVATE.0) != 0;
-    let has_layered = (ex & WS_EX_LAYERED.0) != 0;
+    let has_alpha_mode = (ex & (WS_EX_LAYERED.0 | WS_EX_NOREDIRECTIONBITMAP.0)) != 0;
     let no_app = (ex & WS_EX_APPWINDOW.0) == 0;
-    has_tool && has_noact && has_layered && no_app
+    has_tool && has_noact && has_alpha_mode && no_app
+}
+
+/// Checks extended styles for an explicit [`SurfacePresentationMode`].
+#[must_use]
+pub fn has_desktop_layer_ex_styles_for(hwnd: HWND, mode: SurfacePresentationMode) -> bool {
+    // SAFETY: `GetWindowLongPtrW` safely reads extended window styles for a valid `HWND`.
+    let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+    let has_tool = (ex & WS_EX_TOOLWINDOW.0) != 0;
+    let has_noact = (ex & WS_EX_NOACTIVATE.0) != 0;
+    let no_app = (ex & WS_EX_APPWINDOW.0) == 0;
+    let mode_ok = match mode {
+        SurfacePresentationMode::LayeredBitmap => (ex & WS_EX_LAYERED.0) != 0,
+        SurfacePresentationMode::DirectComposition => {
+            (ex & WS_EX_NOREDIRECTIONBITMAP.0) != 0 && (ex & WS_EX_LAYERED.0) == 0
+        }
+    };
+    has_tool && has_noact && no_app && mode_ok
+}
+
+/// Invokes `IShellDispatch4::ToggleDesktop` (the documented COM equivalent of `Win+D`).
+pub fn toggle_desktop_win_d() -> Result<(), PlatformError> {
+    // SAFETY: Initializes COM STA on the current thread; balanced by `CoUninitialize` below.
+    let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let should_uninit = hr.is_ok();
+    let res = (|| -> Result<(), PlatformError> {
+        // SAFETY: `Shell` is the documented shell automation coclass implementing `IShellDispatch4`.
+        let dispatch: IShellDispatch4 = unsafe { CoCreateInstance(&Shell, None, CLSCTX_ALL) }
+            .map_err(|e| PlatformError::OperationFailed(format!("CoCreateInstance(Shell): {e}")))?;
+        // SAFETY: `ToggleDesktop` toggles the desktop show/restore state safely.
+        unsafe { dispatch.ToggleDesktop() }
+            .map_err(|e| PlatformError::OperationFailed(format!("ToggleDesktop failed: {e}")))
+    })();
+    if should_uninit {
+        // SAFETY: Matches successful `CoInitializeEx` on this thread.
+        unsafe { CoUninitialize() };
+    }
+    res
+}
+
+/// Samples a single screen pixel `(r, g, b)` at `(x, y)` on the active thread desktop.
+pub fn sample_screen_pixel_rgb(x: i32, y: i32) -> Result<(u8, u8, u8), PlatformError> {
+    // SAFETY: `GetDC(None)` acquires the screen DC; released via `ReleaseDC` below.
+    let hdc = unsafe { GetDC(None) };
+    if hdc.is_invalid() {
+        return Err(PlatformError::OperationFailed("GetDC(None) failed".into()));
+    }
+    // SAFETY: `hdc` is a valid screen DC.
+    let raw = unsafe { GetPixel(hdc, x, y) };
+    // SAFETY: Balances `GetDC(None)`.
+    let _ = unsafe { ReleaseDC(None, hdc) };
+    if raw.0 == u32::MAX {
+        return Err(PlatformError::OperationFailed(
+            "GetPixel returned CLR_INVALID".into(),
+        ));
+    }
+    let r = (raw.0 & 0xFF) as u8;
+    let g = ((raw.0 >> 8) & 0xFF) as u8;
+    let b = ((raw.0 >> 16) & 0xFF) as u8;
+    Ok((r, g, b))
+}
+
+/// Captures `(r, g, b, a)` of a window at local `(x, y)` via `PrintWindow(PW_RENDERFULLCONTENT)`.
+pub fn capture_window_pixel_rgba(
+    raw_hwnd: isize,
+    x: i32,
+    y: i32,
+) -> Result<(u8, u8, u8, u8), PlatformError> {
+    let hwnd = HWND(raw_hwnd as *mut std::ffi::c_void);
+    let (left, top, right, bottom) = window_rect(hwnd)?;
+    let width = right - left;
+    let height = bottom - top;
+    if x < 0 || y < 0 || x >= width || y >= height {
+        return Err(PlatformError::OperationFailed("pixel out of bounds".into()));
+    }
+    let surface = LayeredSurfaceDc::create(width, height)?;
+    // SAFETY: `surface.mem_dc` and `surface.dib` are valid GDI handles; `old` is restored below.
+    let old = unsafe { SelectObject(surface.mem_dc, surface.dib.into()) };
+    // SAFETY: `PrintWindow` with `PW_RENDERFULLCONTENT` renders DWM/DComp content into `mem_dc`.
+    let ok = unsafe {
+        PrintWindow(
+            hwnd,
+            surface.mem_dc,
+            PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT),
+        )
+    };
+    // SAFETY: Restores previous object in `mem_dc`.
+    let _ = unsafe { SelectObject(surface.mem_dc, old) };
+    if !ok.as_bool() || surface.bits_ptr.is_null() {
+        return Err(PlatformError::OperationFailed("PrintWindow failed".into()));
+    }
+    let idx = (y as usize) * (width as usize) + (x as usize);
+    // SAFETY: `bits_ptr` holds `width * height` `u32` BGRA pixels.
+    let px = unsafe { *surface.bits_ptr.cast::<u32>().add(idx) };
+    let a = ((px >> 24) & 0xFF) as u8;
+    let r = ((px >> 16) & 0xFF) as u8;
+    let g = ((px >> 8) & 0xFF) as u8;
+    let b = (px & 0xFF) as u8;
+    Ok((r, g, b, a))
 }
 
 /// Reads the current window bounding rectangle.

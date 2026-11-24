@@ -90,7 +90,7 @@ fn run_host_mode() -> anyhow::Result<()> {
         let store = windows_journal_store(None);
         let _healed = deskr_host::startup_self_heal(&store)?;
         let mut host = deskr_platform_windows::WindowsDesktopHost;
-        let _renderer = deskr_render_d2d::D2dRendererStub;
+        let _renderer = deskr_render_d2d::D2dRenderer::default();
         let host_ref: &mut dyn DesktopHost = &mut host;
         Ok(deskr_host::run(host_ref, false)?)
     }

@@ -1,16 +1,40 @@
 #![forbid(unsafe_code)]
 //! Backend-agnostic scene graph, layout direction, and design token primitives.
 
-use deskr_anim::SpringParams;
+pub mod backend;
+pub mod geometry;
+pub mod scene;
+pub mod text;
+pub mod tokens;
+
+pub use backend::{
+    BoxSurfaceRenderer, FrameStats, NativeSurfaceHandle, NoopRenderer, RendererBackend,
+    SurfaceConfig,
+};
+pub use deskr_anim as anim;
+pub use geometry::{HorizontalAlign, Insets, Point, Rect, Size, mirror_rect};
+pub use scene::{BitmapId, DrawOp, FrameScene, SceneNode};
+pub use text::{
+    FontWeight, TextAlign, TextDirection, TextMeasurer, TextMetrics, TextRequest, TextStyle,
+    contains_rtl_script,
+};
+pub use tokens::{Color, DesignTokens, ElevationLevel, RadiusScale};
+
 use deskr_core::ThemeTokens;
 use thiserror::Error;
 
-/// Errors raised during scene layout or token validation.
+/// Errors raised during scene layout, token validation, or renderer submission.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum UiError {
     /// Layout dimension or scale factor was invalid.
     #[error("invalid layout metric: {0}")]
     InvalidMetric(&'static str),
+    /// Referenced surface ID does not exist or was destroyed.
+    #[error("surface {0} not found")]
+    SurfaceNotFound(u64),
+    /// Backend rendering or device operation failed.
+    #[error("renderer backend error: {0}")]
+    Backend(String),
 }
 
 /// Text and container layout flow direction.
@@ -28,29 +52,6 @@ impl LayoutDirection {
     #[must_use]
     pub const fn from_theme(tokens: &ThemeTokens) -> Self {
         if tokens.rtl { Self::Rtl } else { Self::Ltr }
-    }
-}
-
-/// Minimal retained surface node passed to a renderer backend.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SceneNode {
-    /// Logical width in DIPs.
-    pub width: f32,
-    /// Logical height in DIPs.
-    pub height: f32,
-    /// Active flow direction.
-    pub direction: LayoutDirection,
-    /// Spring profile associated with surface transitions.
-    pub motion: SpringParams,
-}
-
-impl SceneNode {
-    /// Validates node dimensions before submitting to a renderer backend.
-    pub fn validate(&self) -> Result<(), UiError> {
-        if self.width < 0.0 || self.height < 0.0 {
-            return Err(UiError::InvalidMetric("dimensions must be non-negative"));
-        }
-        Ok(())
     }
 }
 
@@ -73,7 +74,7 @@ mod tests {
             width: 320.0,
             height: 240.0,
             direction: LayoutDirection::from_theme(&rtl_theme),
-            motion: SpringParams::default(),
+            motion: anim::SpringParams::default(),
         };
         assert!(node.validate().is_ok());
     }

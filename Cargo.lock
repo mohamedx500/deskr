@@ -23,6 +23,7 @@ dependencies = [
  "deskr-platform-linux",
  "deskr-platform-windows",
  "deskr-render-d2d",
+ "deskr-ui-kit",
  "deskr-worker",
  "tracing",
 ]
@@ -158,6 +159,8 @@ dependencies = [
  "deskr-platform",
  "deskr-ui-kit",
  "thiserror",
+ "windows",
+ "windows-numerics",
 ]
 
 [[package]]

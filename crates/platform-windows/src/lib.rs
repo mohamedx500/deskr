@@ -14,9 +14,15 @@ pub mod desktop_surface;
 #[cfg(windows)]
 pub mod desktop_window;
 #[cfg(windows)]
+pub mod desktop_window_state;
+#[cfg(windows)]
 pub mod icon_visibility;
 #[cfg(windows)]
 pub mod journal_store;
+#[cfg(windows)]
+pub mod layered_dib;
+#[cfg(windows)]
+pub mod process_metrics;
 #[cfg(windows)]
 pub mod shell_watcher;
 #[cfg(windows)]

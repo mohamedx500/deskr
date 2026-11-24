@@ -71,6 +71,7 @@ fn run_probe_window() -> Result<(), PlatformError> {
         y: 0,
         width: 1,
         height: 1,
+        ..DesktopWindowConfig::default()
     };
     let win = DesktopLayerWindow::create(hierarchy.desktop_root_hwnd, &cfg)?;
     win.pump_messages_for(Duration::from_millis(40));
