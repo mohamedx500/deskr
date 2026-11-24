@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_HWNDPARENT, GWLP_USERDATA,
     GetWindowLongPtrW, HTCLIENT, HTTRANSPARENT, HWND_BOTTOM, IsWindow, IsWindowVisible,
     RegisterWindowMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SendMessageW, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_CLOSE, WM_DPICHANGED,
+    SendMessageW, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
     WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_WINDOWPOSCHANGING, WS_CLIPCHILDREN,
     WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
     WS_POPUP,
@@ -302,9 +302,16 @@ fn handle_state_msg(
         WM_DPICHANGED => handle_dpi_changed(hwnd, wparam, lparam, state),
         WM_CLOSE => {
             state.close_requested.set(true);
-            // SAFETY: Destroys only this window (`WM_NCDESTROY` reclaims its `Rc`).
+            // SAFETY: Destroys only this window (`WM_DESTROY` revokes OLE drop target, `WM_NCDESTROY` reclaims `Rc`).
             let _ = unsafe { DestroyWindow(hwnd) };
             LRESULT(0)
+        }
+        WM_DESTROY => {
+            if state.drag_drop_registered.replace(false) {
+                crate::ole_drop_target::revoke_drag_drop_raw(hwnd);
+            }
+            // SAFETY: Forward `WM_DESTROY` to default window procedure.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         _ => {
             // SAFETY: Default window message handling.

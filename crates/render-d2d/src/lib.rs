@@ -3,6 +3,8 @@
 //! Selected by Spike S2 (M0.3) and documented in `docs/adr/0002-s2-renderer-selection.md`.
 
 #[cfg(windows)]
+mod bitmap;
+#[cfg(windows)]
 mod device;
 #[cfg(windows)]
 mod draw;
@@ -16,15 +18,19 @@ use std::collections::BTreeMap;
 use deskr_core::ThemeTokens;
 use deskr_platform::PlatformError;
 use deskr_ui_kit::{
-    FrameScene, FrameStats, NativeSurfaceHandle, RendererBackend, SceneNode, SurfaceConfig,
-    TextMeasurer, TextMetrics, TextRequest, UiError,
+    BitmapId, BitmapUpload, FrameScene, FrameStats, NativeSurfaceHandle, RendererBackend,
+    SceneNode, SurfaceConfig, TextMeasurer, TextMetrics, TextRequest, UiError,
 };
 use thiserror::Error;
 
 #[cfg(windows)]
-use device::D2dSharedDevice;
+use bitmap::BitmapStore;
 #[cfg(windows)]
-use surface::{D2dCompSurface, SurfaceRenderErr};
+use device::D2dSharedDevice;
+#[cfg(all(windows, test))]
+use surface::rebuild_surfaces;
+#[cfg(windows)]
+use surface::{D2dCompSurface, render_frame_with_retry, resize_surface_with_retry};
 #[cfg(windows)]
 use text::{TextFormatCache, measure_text_layout};
 
@@ -48,6 +54,8 @@ pub struct D2dRenderer {
     surfaces: BTreeMap<u64, D2dCompSurface>,
     #[cfg(windows)]
     fmt_cache: TextFormatCache,
+    #[cfg(windows)]
+    bitmaps: BitmapStore,
     #[cfg(windows)]
     next_id: u64,
     #[cfg(windows)]
@@ -81,6 +89,8 @@ impl D2dRenderer {
             surfaces: BTreeMap::new(),
             #[cfg(windows)]
             fmt_cache: TextFormatCache::default(),
+            #[cfg(windows)]
+            bitmaps: BitmapStore::default(),
             #[cfg(windows)]
             next_id: 0,
             #[cfg(windows)]
@@ -135,6 +145,32 @@ impl D2dRenderer {
         }
     }
 
+    /// Returns the number of currently uploaded GPU bitmaps.
+    #[must_use]
+    pub fn bitmap_count(&self) -> usize {
+        #[cfg(windows)]
+        {
+            self.bitmaps.count()
+        }
+        #[cfg(not(windows))]
+        {
+            0
+        }
+    }
+
+    /// Returns total GPU pixel bytes tracked by the active bitmap store.
+    #[must_use]
+    pub fn bitmap_bytes(&self) -> usize {
+        #[cfg(windows)]
+        {
+            self.bitmaps.total_bytes()
+        }
+        #[cfg(not(windows))]
+        {
+            0
+        }
+    }
+
     #[cfg(windows)]
     fn ensure_device(&mut self) -> Result<&D2dSharedDevice, UiError> {
         if self.device.is_none() {
@@ -147,31 +183,19 @@ impl D2dRenderer {
 
     #[cfg(not(windows))]
     fn ensure_device(&mut self) -> Result<(), UiError> {
-        Err(UiError::Backend(
-            "Direct2D/DirectComposition requires Windows".into(),
-        ))
+        win_only_err()
     }
 
-    #[cfg(windows)]
+    #[cfg(all(windows, test))]
     fn rebuild_all_surfaces(&mut self) -> Result<(), UiError> {
-        let specs: Vec<(u64, NativeSurfaceHandle, SurfaceConfig)> = self
-            .surfaces
-            .iter()
-            .map(|(&id, s)| (id, s.handle, s.config))
-            .collect();
-        self.surfaces.clear();
-        self.fmt_cache.clear();
-        self.device = Some(D2dSharedDevice::new(self.prefer_hardware)?);
-        self.recreate_count = self.recreate_count.saturating_add(1);
-        let device = self
-            .device
-            .as_ref()
-            .ok_or_else(|| UiError::Backend("device rebuild failed".into()))?;
-        for (id, handle, cfg) in specs {
-            let rebuilt = D2dCompSurface::create(device, handle, cfg)?;
-            self.surfaces.insert(id, rebuilt);
-        }
-        Ok(())
+        rebuild_surfaces(
+            &mut self.device,
+            &mut self.surfaces,
+            &mut self.fmt_cache,
+            &mut self.bitmaps,
+            self.prefer_hardware,
+            &mut self.recreate_count,
+        )
     }
 }
 
@@ -198,11 +222,11 @@ impl RendererBackend for D2dRenderer {
         #[cfg(windows)]
         {
             let _ = self.ensure_device()?;
-            let device = self
+            let dev = self
                 .device
                 .as_ref()
                 .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
-            let surf = D2dCompSurface::create(device, handle, config)?;
+            let surf = D2dCompSurface::create(dev, handle, config)?;
             self.next_id += 1;
             let id = self.next_id;
             self.surfaces.insert(id, surf);
@@ -211,9 +235,7 @@ impl RendererBackend for D2dRenderer {
         #[cfg(not(windows))]
         {
             let _ = (handle, config);
-            Err(UiError::Backend(
-                "Direct2D/DirectComposition requires Windows".into(),
-            ))
+            win_only_err()
         }
     }
 
@@ -232,37 +254,23 @@ impl RendererBackend for D2dRenderer {
         #[cfg(windows)]
         {
             let _ = self.ensure_device()?;
-            let device = self
-                .device
-                .as_ref()
-                .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
-            let surf = self
-                .surfaces
-                .get_mut(&surface_id)
-                .ok_or(UiError::SurfaceNotFound(surface_id))?;
-            match surf.resize(device, width, height, dpi) {
-                Ok(()) => Ok(()),
-                Err(SurfaceRenderErr::DeviceLost(_)) => {
-                    self.rebuild_all_surfaces()?;
-                    let dev = self
-                        .device
-                        .as_ref()
-                        .ok_or_else(|| UiError::Backend("device unavailable".into()))?;
-                    let rebuilt = self
-                        .surfaces
-                        .get_mut(&surface_id)
-                        .ok_or(UiError::SurfaceNotFound(surface_id))?;
-                    rebuilt.resize(dev, width, height, dpi).map_err(unwrap_err)
-                }
-                Err(SurfaceRenderErr::Other(e)) => Err(e),
-            }
+            resize_surface_with_retry(
+                &mut self.device,
+                &mut self.surfaces,
+                &mut self.fmt_cache,
+                &mut self.bitmaps,
+                self.prefer_hardware,
+                &mut self.recreate_count,
+                surface_id,
+                width,
+                height,
+                dpi,
+            )
         }
         #[cfg(not(windows))]
         {
             let _ = (surface_id, width, height, dpi);
-            Err(UiError::Backend(
-                "Direct2D/DirectComposition requires Windows".into(),
-            ))
+            win_only_err()
         }
     }
 
@@ -271,58 +279,76 @@ impl RendererBackend for D2dRenderer {
         #[cfg(windows)]
         {
             let _ = self.ensure_device()?;
-            let first = {
-                let device = self
-                    .device
-                    .as_ref()
-                    .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
-                let surf = self
-                    .surfaces
-                    .get_mut(&surface_id)
-                    .ok_or(UiError::SurfaceNotFound(surface_id))?;
-                surf.render_frame(device, &mut self.fmt_cache, scene)
-            };
-            match first {
-                Ok(stats) => Ok(stats),
-                Err(SurfaceRenderErr::DeviceLost(_)) => {
-                    self.rebuild_all_surfaces()?;
-                    let device = self
-                        .device
-                        .as_ref()
-                        .ok_or_else(|| UiError::Backend("device unavailable".into()))?;
-                    let surf = self
-                        .surfaces
-                        .get_mut(&surface_id)
-                        .ok_or(UiError::SurfaceNotFound(surface_id))?;
-                    surf.render_frame(device, &mut self.fmt_cache, scene)
-                        .map_err(unwrap_err)
-                }
-                Err(SurfaceRenderErr::Other(e)) => Err(e),
-            }
+            render_frame_with_retry(
+                &mut self.device,
+                &mut self.surfaces,
+                &mut self.fmt_cache,
+                &mut self.bitmaps,
+                self.prefer_hardware,
+                &mut self.recreate_count,
+                surface_id,
+                scene,
+            )
         }
         #[cfg(not(windows))]
         {
             let _ = (surface_id, scene);
-            Err(UiError::Backend(
-                "Direct2D/DirectComposition requires Windows".into(),
-            ))
+            win_only_err()
         }
     }
 
     fn destroy_surface(&mut self, surface_id: u64) -> Result<(), UiError> {
         #[cfg(windows)]
         {
-            if self.surfaces.remove(&surface_id).is_none() {
-                return Err(UiError::SurfaceNotFound(surface_id));
-            }
-            Ok(())
+            self.surfaces
+                .remove(&surface_id)
+                .map(|_| ())
+                .ok_or(UiError::SurfaceNotFound(surface_id))
         }
         #[cfg(not(windows))]
         {
             let _ = surface_id;
-            Err(UiError::Backend(
-                "Direct2D/DirectComposition requires Windows".into(),
-            ))
+            win_only_err()
+        }
+    }
+
+    fn upload_bitmap(&mut self, upload: BitmapUpload<'_>) -> Result<BitmapId, UiError> {
+        upload.validate()?;
+        #[cfg(windows)]
+        {
+            let _ = self.ensure_device()?;
+            let dev = self
+                .device
+                .as_ref()
+                .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
+            self.bitmaps.upload(&dev.upload_dc, upload)
+        }
+        #[cfg(not(windows))]
+        {
+            win_only_err()
+        }
+    }
+
+    fn destroy_bitmap(&mut self, bitmap: BitmapId) -> Result<(), UiError> {
+        #[cfg(windows)]
+        {
+            self.bitmaps.destroy(bitmap)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = bitmap;
+            win_only_err()
+        }
+    }
+
+    fn bitmap_epoch(&self) -> u64 {
+        #[cfg(windows)]
+        {
+            self.bitmaps.epoch()
+        }
+        #[cfg(not(windows))]
+        {
+            0
         }
     }
 }
@@ -340,26 +366,25 @@ impl TextMeasurer for D2dRenderer {
         #[cfg(windows)]
         {
             let _ = self.ensure_device()?;
-            let device = self
+            let dev = self
                 .device
                 .as_ref()
                 .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
-            measure_text_layout(&device.dwrite_factory, &mut self.fmt_cache, req)
+            measure_text_layout(&dev.dwrite_factory, &mut self.fmt_cache, req)
         }
         #[cfg(not(windows))]
         {
             let _ = req;
-            Err(UiError::Backend("DirectWrite requires Windows".into()))
+            win_only_err()
         }
     }
 }
 
-#[cfg(windows)]
-fn unwrap_err(err: SurfaceRenderErr) -> UiError {
-    match err {
-        SurfaceRenderErr::DeviceLost(msg) => UiError::Backend(format!("device lost: {msg}")),
-        SurfaceRenderErr::Other(e) => e,
-    }
+#[cfg(not(windows))]
+fn win_only_err<T>() -> Result<T, UiError> {
+    Err(UiError::Backend(
+        "Direct2D/DirectComposition requires Windows".into(),
+    ))
 }
 
 #[cfg(test)]

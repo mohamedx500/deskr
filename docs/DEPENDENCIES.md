@@ -11,7 +11,8 @@ All external dependencies in `deskr` must comply with `MIT OR Apache-2.0` compat
 | `serde` | `1.0.229` (`derive`) | Serialization for domain models, manifests, IPC frames, and metadata parsing | `deskr-core`, `deskr-plugin-api`, `deskr-ipc`, `xtask` | Small | `MIT OR Apache-2.0` | Active | Transitive `unicode-ident` uses `(MIT OR Apache-2.0) AND Unicode-3.0` |
 | `serde_json` | `1.0.154` | Atomic `journal.json` persistence, IPC framing, and `cargo metadata` parsing | `deskr-core`, `deskr-ipc`, `xtask` | Small | `MIT OR Apache-2.0` | Active | Re-evaluate binary vs JSON IPC framing in Phase 1 |
 | `tracing` | `0.1.44` | Structured diagnostics and compile-time filtered logging | `deskr-host`, `deskr-center`, `deskr-guard`, `deskr-worker`, `deskr` | Small | `MIT` | Active | Zero allocations when filtered |
-| `windows` | `0.62.2` | Win32 desktop-layer windows, `WINEVENT_OUTOFCONTEXT` hooks, desktop/icon state, `ProcessWatchdog` | `deskr-platform-windows` | Minimal (raw `windows-link` import thunks) | `MIT OR Apache-2.0` | Active | Strictly isolated to `deskr-platform-windows` (`cfg(windows)`); aligns on `syn v2.0.119` |
+| `windows` | `0.62.2` | Win32 desktop-layer windows, `WINEVENT_OUTOFCONTEXT` hooks, shell icon extraction, OLE drag-and-drop, desktop/icon state, `ProcessWatchdog` | `deskr-platform-windows` | Minimal (raw `windows-link` import thunks) | `MIT OR Apache-2.0` | Active | Strictly isolated to `deskr-platform-windows` (`cfg(windows)`); aligns on `syn v2.0.119` |
+| `windows-core` | `0.62.2` | COM `#[implement]` proc-macro support and `HRESULT`/`Interface` types for OLE `IDataObject`/`IDropTarget`/`IDropSource` | `deskr-platform-windows` | Minimal (reuses already-locked `windows` dep) | `MIT OR Apache-2.0` | Active | Direct dep required for `::windows_core::` expansion in `windows-implement` |
 
 ## Transitive `windows` 0.62.2 Packages
 

@@ -3,7 +3,8 @@
 use deskr_ui_kit::UiError;
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1CreateFactory, ID2D1Device, ID2D1Factory1,
+    D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1CreateFactory,
+    ID2D1Device, ID2D1DeviceContext, ID2D1Factory1,
 };
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_10_0,
@@ -28,6 +29,7 @@ pub(crate) struct D2dSharedDevice {
     pub(crate) _d3d_device: ID3D11Device,
     pub(crate) _d2d_factory: ID2D1Factory1,
     pub(crate) _d2d_device: ID2D1Device,
+    pub(crate) upload_dc: ID2D1DeviceContext,
     pub(crate) dcomp_device: IDCompositionDesktopDevice,
     pub(crate) dwrite_factory: IDWriteFactory,
     pub(crate) is_warp: bool,
@@ -59,6 +61,10 @@ impl D2dSharedDevice {
         let d2d_device = unsafe { d2d_factory.CreateDevice(&dxgi_device) }
             .map_err(|e| UiError::Backend(format!("ID2D1Factory1::CreateDevice: {e}")))?;
 
+        // SAFETY: `d2d_device` is valid; persistent `upload_dc` creates shareable `ID2D1Bitmap1`s.
+        let upload_dc = unsafe { d2d_device.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE) }
+            .map_err(|e| UiError::Backend(format!("CreateDeviceContext(upload): {e}")))?;
+
         // SAFETY: `d2d_device` is a valid `ID2D1Device` passed to `DCompositionCreateDevice2`.
         let dcomp_device = unsafe { DCompositionCreateDevice2(&d2d_device) }
             .map_err(|e| UiError::Backend(format!("DCompositionCreateDevice2: {e}")))?;
@@ -71,6 +77,7 @@ impl D2dSharedDevice {
             _d3d_device: d3d_device,
             _d2d_factory: d2d_factory,
             _d2d_device: d2d_device,
+            upload_dc,
             dcomp_device,
             dwrite_factory,
             is_warp,

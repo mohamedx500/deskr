@@ -7,8 +7,9 @@ use deskr_platform::SurfacePresentationMode;
 use windows::Win32::Foundation::{HWND, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EnumWindows, GetClassNameW, MSG, MWMO_INPUTAVAILABLE,
-    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT, TranslateMessage,
+    DispatchMessageW, EnumWindows, GWLP_USERDATA, GetClassNameW, GetWindowLongPtrW, MSG,
+    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
+    TranslateMessage,
 };
 use windows::core::BOOL;
 
@@ -53,6 +54,7 @@ pub(crate) struct WindowState {
     pub(crate) last_dpi: Cell<u32>,
     pub(crate) taskbar_created_count: Cell<u32>,
     pub(crate) close_requested: Cell<bool>,
+    pub(crate) drag_drop_registered: Cell<bool>,
 }
 
 impl WindowState {
@@ -69,7 +71,19 @@ impl WindowState {
             last_dpi: Cell::new(96),
             taskbar_created_count: Cell::new(0),
             close_requested: Cell::new(false),
+            drag_drop_registered: Cell::new(false),
         }
+    }
+}
+
+pub(crate) fn set_drag_drop_registered(hwnd: HWND, registered: bool) -> bool {
+    // SAFETY: `GWLP_USERDATA` holds either null or a live `Rc<WindowState>` pointer.
+    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WindowState;
+    // SAFETY: Shared `&WindowState` safely updates `Cell<bool>` on the owning UI thread.
+    if let Some(state) = unsafe { ptr.as_ref() } {
+        state.drag_drop_registered.replace(registered)
+    } else {
+        false
     }
 }
 

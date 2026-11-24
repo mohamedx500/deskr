@@ -8,8 +8,8 @@ pub mod text;
 pub mod tokens;
 
 pub use backend::{
-    BoxSurfaceRenderer, FrameStats, NativeSurfaceHandle, NoopRenderer, RendererBackend,
-    SurfaceConfig,
+    BitmapPixelFormat, BitmapUpload, BoxSurfaceRenderer, FrameStats, NativeSurfaceHandle,
+    NoopRenderer, RendererBackend, SurfaceConfig,
 };
 pub use deskr_anim as anim;
 pub use geometry::{HorizontalAlign, Insets, Point, Rect, Size, mirror_rect};
@@ -32,6 +32,9 @@ pub enum UiError {
     /// Referenced surface ID does not exist or was destroyed.
     #[error("surface {0} not found")]
     SurfaceNotFound(u64),
+    /// Referenced bitmap ID does not exist or was destroyed.
+    #[error("bitmap {0} not found")]
+    BitmapNotFound(u64),
     /// Backend rendering or device operation failed.
     #[error("renderer backend error: {0}")]
     Backend(String),

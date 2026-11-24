@@ -1,0 +1,169 @@
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier};
+use std::time::Duration;
+
+use deskr_platform::{IconProvider, IconRequest, PlatformError};
+use deskr_ui_kit::NoopRenderer;
+
+use super::*;
+
+fn make_key(id: u128, px: u32) -> IconCacheKey {
+    IconCacheKey {
+        source: IconSourceKey::FileId {
+            volume_serial: 1,
+            file_id: id,
+        },
+        target_px: px,
+        kind: IconRequestKind::IconOrThumbnail,
+    }
+}
+
+fn make_bitmap(edge: u32, fill: u8) -> DecodedBitmap {
+    let len = (edge as usize) * (edge as usize) * 4;
+    DecodedBitmap {
+        width: edge,
+        height: edge,
+        pixels: vec![fill; len],
+        is_thumbnail: false,
+    }
+}
+
+#[test]
+fn quantizes_dpi_buckets_accurately() {
+    assert_eq!(quantize_icon_px(32.0, 96.0), 32);
+    assert_eq!(quantize_icon_px(32.0, 144.0), 48);
+    assert_eq!(quantize_icon_px(32.0, 192.0), 64);
+    assert_eq!(quantize_icon_px(48.0, 192.0), 96);
+    assert_eq!(quantize_icon_px(48.0, 144.0), 72);
+    assert_eq!(quantize_icon_px(f32::NAN, 96.0), 32);
+}
+
+#[test]
+fn lru_evicts_by_entry_and_byte_bounds_in_lockstep_with_renderer() {
+    let mut renderer = NoopRenderer::default();
+    let mut cache = IconCache::new(IconCacheConfig {
+        max_bytes: 2 * 4 * 4 * 4, // 128 bytes -> max 2 bitmaps of 4x4 (64 bytes each)
+        max_entries: 4,
+    });
+
+    let k1 = make_key(1, 32);
+    let k2 = make_key(2, 32);
+    let k3 = make_key(3, 32);
+    assert!(
+        cache
+            .insert(k1.clone(), make_bitmap(4, 100), None, &mut renderer)
+            .is_ok()
+    );
+    assert!(
+        cache
+            .insert(k2.clone(), make_bitmap(4, 120), None, &mut renderer)
+            .is_ok()
+    );
+    // Touch k1 so k2 becomes LRU tail.
+    assert!(matches!(cache.get_bitmap(&k1, &mut renderer), Ok(Some(_))));
+    assert!(
+        cache
+            .insert(k3.clone(), make_bitmap(4, 140), None, &mut renderer)
+            .is_ok()
+    );
+
+    assert_eq!(cache.len(), 2);
+    assert_eq!(renderer.bitmap_count(), 2);
+    assert!(cache.total_bytes() <= 128);
+    assert_eq!(cache.evictions(), 1);
+    assert!(cache.contains(&k1));
+    assert!(!cache.contains(&k2));
+    assert!(cache.contains(&k3));
+
+    cache.clear(&mut renderer);
+    assert!(cache.is_empty());
+    assert_eq!(renderer.bitmap_count(), 0);
+}
+
+#[test]
+fn epoch_bump_triggers_lazy_gpu_reupload() {
+    let mut renderer = NoopRenderer::default();
+    let mut cache = IconCache::default();
+    let key = make_key(99, 48);
+    let id_before = match cache.insert(
+        key.clone(),
+        make_bitmap(4, 200),
+        Some((1, 2)),
+        &mut renderer,
+    ) {
+        Ok(id) => id,
+        Err(err) => panic!("insert failed: {err}"),
+    };
+    renderer.simulate_device_loss();
+    assert_eq!(renderer.bitmap_count(), 0);
+
+    let id_after = match cache.get_bitmap(&key, &mut renderer) {
+        Ok(Some(id)) => id,
+        other => panic!("expected re-uploaded BitmapId, got {other:?}"),
+    };
+    assert_ne!(id_before, id_after);
+    assert_eq!(renderer.bitmap_count(), 1);
+    assert!(cache.invalidate_if_stale(&key, Some((9, 2)), &mut renderer));
+    assert_eq!(renderer.bitmap_count(), 0);
+}
+
+struct MockProvider {
+    calls: AtomicUsize,
+    gate: Option<Arc<Barrier>>,
+}
+
+impl IconProvider for MockProvider {
+    fn resolve_source_key(&self, path: &Path) -> Result<IconSourceKey, PlatformError> {
+        Ok(IconSourceKey::Path(path.to_string_lossy().into_owned()))
+    }
+
+    fn extract_icon(&self, req: &IconRequest) -> Result<DecodedBitmap, PlatformError> {
+        if let Some(b) = &self.gate {
+            b.wait();
+        }
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        Ok(make_bitmap(req.target_px.min(16), 180))
+    }
+}
+
+#[test]
+fn worker_pool_deduplicates_in_flight_keys_and_fires_wakeup() {
+    let barrier = Arc::new(Barrier::new(2));
+    let provider = Arc::new(MockProvider {
+        calls: AtomicUsize::new(0),
+        gate: Some(Arc::clone(&barrier)),
+    });
+    let wakeups = Arc::new(AtomicUsize::new(0));
+    let wake_clone = Arc::clone(&wakeups);
+    let pool = IconWorkerPool::new(
+        provider.clone(),
+        1,
+        16,
+        Some(Arc::new(move || {
+            wake_clone.fetch_add(1, Ordering::Relaxed);
+        })),
+    );
+    let key = make_key(7, 48);
+    let req = IconRequest {
+        path: PathBuf::from("mock.txt"),
+        source_hint: Some(key.source.clone()),
+        target_px: 48,
+        kind: IconRequestKind::IconOrThumbnail,
+        crop_square: false,
+    };
+    assert!(pool.submit(key.clone(), req.clone(), None));
+    assert!(!pool.submit(key, req, None));
+    barrier.wait();
+
+    for _ in 0..50 {
+        if wakeups.load(Ordering::Relaxed) >= 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let done = pool.drain_completed(8);
+    assert_eq!(done.len(), 1);
+    assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
+    pool.shutdown();
+}

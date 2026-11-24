@@ -16,11 +16,19 @@ pub mod desktop_window;
 #[cfg(windows)]
 pub mod desktop_window_state;
 #[cfg(windows)]
+pub mod icon_extract;
+#[cfg(windows)]
 pub mod icon_visibility;
 #[cfg(windows)]
 pub mod journal_store;
 #[cfg(windows)]
 pub mod layered_dib;
+#[cfg(windows)]
+mod ole_data_object;
+#[cfg(windows)]
+pub mod ole_drag_drop;
+#[cfg(windows)]
+mod ole_drop_target;
 #[cfg(windows)]
 pub mod process_metrics;
 #[cfg(windows)]

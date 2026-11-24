@@ -159,3 +159,185 @@ fn text_format_cache_stays_bounded_at_128_formats() {
         "layouts exceeded bound: {layout_count}"
     );
 }
+
+#[cfg(windows)]
+fn create_warp_offscreen_dc(
+    dev: &crate::device::D2dSharedDevice,
+) -> (
+    windows::Win32::Graphics::Direct2D::ID2D1DeviceContext,
+    windows::Win32::Graphics::Direct2D::ID2D1Bitmap1,
+) {
+    use std::mem::ManuallyDrop;
+    use windows::Win32::Graphics::Direct2D::Common::{
+        D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
+    };
+    use windows::Win32::Graphics::Direct2D::{
+        D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
+    };
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+
+    // SAFETY: Creates an offscreen D2D device context on the WARP device.
+    let dc_res = unsafe {
+        dev._d2d_device
+            .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)
+    };
+    let Ok(dc) = dc_res else {
+        panic!("CreateDeviceContext failed");
+    };
+    let props = D2D1_BITMAP_PROPERTIES1 {
+        pixelFormat: D2D1_PIXEL_FORMAT {
+            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+        },
+        dpiX: 96.0,
+        dpiY: 96.0,
+        bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET,
+        colorContext: ManuallyDrop::new(None),
+    };
+    let size = D2D_SIZE_U {
+        width: 32,
+        height: 32,
+    };
+    let target_res = {
+        // SAFETY: Creates an empty offscreen render target bitmap for `dc`.
+        unsafe { dc.CreateBitmap(size, None, 0, &props) }
+    };
+    let Ok(target) = target_res else {
+        panic!("CreateBitmap target failed");
+    };
+    (dc, target)
+}
+
+#[cfg(windows)]
+fn render_ops_offscreen_warp(renderer: &mut D2dRenderer, ops: &[deskr_ui_kit::DrawOp]) {
+    let Some(dev) = renderer.device.as_ref() else {
+        panic!("device initialized");
+    };
+    let (dc, target) = create_warp_offscreen_dc(dev);
+    // SAFETY: `dc` is bound to `target` and closed with `EndDraw` below.
+    unsafe {
+        dc.SetTarget(&target);
+        dc.BeginDraw();
+    }
+    let draw_res = crate::draw::render_ops(
+        &dc,
+        &dev.dwrite_factory,
+        &mut renderer.fmt_cache,
+        &renderer.bitmaps,
+        96.0,
+        ops,
+        windows_numerics::Matrix3x2::identity(),
+    );
+    // SAFETY: Ends the draw session opened above before checking result.
+    let end_res = unsafe { dc.EndDraw(None, None) };
+    assert!(draw_res.is_ok(), "render_ops failed: {draw_res:?}");
+    assert!(end_res.is_ok(), "EndDraw failed: {end_res:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn d2d_warp_bitmap_upload_destroy_epoch_and_validation() {
+    use deskr_ui_kit::{BitmapPixelFormat, BitmapUpload, DrawOp};
+
+    let mut renderer = match D2dRenderer::new_warp() {
+        Ok(r) => r,
+        Err(err) => panic!("D2dRenderer::new_warp failed: {err}"),
+    };
+    assert_eq!(renderer.bitmap_epoch(), 0);
+    let bgra = vec![200u8; 8 * 8 * 4];
+    let Ok(id1) = renderer.upload_bitmap(BitmapUpload {
+        width: 8,
+        height: 8,
+        stride: 32,
+        format: BitmapPixelFormat::Bgra8Premul,
+        dpi: 96.0,
+        pixels: &bgra,
+    }) else {
+        panic!("BGRA upload failed");
+    };
+    let Ok(id2) = renderer.upload_bitmap(BitmapUpload {
+        width: 4,
+        height: 4,
+        stride: 16,
+        format: BitmapPixelFormat::Rgba8Premul,
+        dpi: 144.0,
+        pixels: &bgra[..64],
+    }) else {
+        panic!("RGBA upload failed");
+    };
+    assert_eq!(renderer.bitmap_count(), 2);
+    assert_eq!(renderer.bitmap_bytes(), 8 * 8 * 4 + 4 * 4 * 4);
+    let ops = [
+        DrawOp::DrawBitmap {
+            bitmap: id1,
+            dest: Rect::new(0.0, 0.0, 8.0, 8.0),
+            opacity: 1.0,
+        },
+        DrawOp::DrawBitmap {
+            bitmap: id2,
+            dest: Rect::new(10.0, 10.0, 12.0, 12.0),
+            opacity: 0.75,
+        },
+    ];
+    render_ops_offscreen_warp(&mut renderer, &ops);
+    assert!(renderer.destroy_bitmap(id1).is_ok());
+    assert_eq!(renderer.bitmap_count(), 1);
+    assert!(matches!(
+        renderer.destroy_bitmap(id1),
+        Err(UiError::BitmapNotFound(_))
+    ));
+    assert!(renderer.rebuild_all_surfaces().is_ok());
+    assert_eq!(renderer.bitmap_epoch(), 1);
+    assert_eq!(renderer.bitmap_count(), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn d2d_warp_rejects_invalid_bitmap_uploads() {
+    use deskr_ui_kit::{BitmapPixelFormat, BitmapUpload};
+
+    let mut renderer = match D2dRenderer::new_warp() {
+        Ok(r) => r,
+        Err(err) => panic!("D2dRenderer::new_warp failed: {err}"),
+    };
+    let bgra = vec![200u8; 8 * 8 * 4];
+    for bad in [
+        BitmapUpload {
+            width: 0,
+            height: 8,
+            stride: 32,
+            format: BitmapPixelFormat::Bgra8Premul,
+            dpi: 96.0,
+            pixels: &bgra,
+        },
+        BitmapUpload {
+            width: 8,
+            height: 8,
+            stride: 16,
+            format: BitmapPixelFormat::Bgra8Premul,
+            dpi: 96.0,
+            pixels: &bgra,
+        },
+        BitmapUpload {
+            width: 8,
+            height: 8,
+            stride: 32,
+            format: BitmapPixelFormat::Bgra8Premul,
+            dpi: 0.0,
+            pixels: &bgra,
+        },
+        BitmapUpload {
+            width: 8,
+            height: 8,
+            stride: 32,
+            format: BitmapPixelFormat::Bgra8Premul,
+            dpi: 96.0,
+            pixels: &bgra[..32],
+        },
+    ] {
+        assert!(matches!(
+            renderer.upload_bitmap(bad),
+            Err(UiError::InvalidMetric(_))
+        ));
+    }
+}

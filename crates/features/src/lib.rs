@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 //! Unified `Feature` lifecycle contract and registry for `deskr`.
 
+pub mod icon_cache;
+pub mod icon_worker;
+
 use deskr_anim::SpringParams;
 use deskr_core::BoxId;
 use deskr_ipc::PROTOCOL_VERSION;

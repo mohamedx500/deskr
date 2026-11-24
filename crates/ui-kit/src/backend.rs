@@ -3,8 +3,69 @@
 use std::collections::BTreeMap;
 
 use crate::UiError;
-use crate::scene::FrameScene;
+use crate::scene::{BitmapId, FrameScene};
 use crate::text::{TextMeasurer, TextMetrics, TextRequest};
+
+/// Supported premultiplied 32-bit pixel layouts for [`BitmapUpload`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum BitmapPixelFormat {
+    /// Premultiplied `[B, G, R, A]` matching Direct2D / DXGI `DXGI_FORMAT_B8G8R8A8_UNORM`.
+    #[default]
+    Bgra8Premul,
+    /// Premultiplied `[R, G, B, A]` converted to BGRA8 on Windows upload if needed.
+    Rgba8Premul,
+}
+
+/// CPU pixel payload uploaded to GPU/retained renderer storage via [`RendererBackend::upload_bitmap`].
+#[derive(Debug, Clone, Copy)]
+pub struct BitmapUpload<'a> {
+    /// Physical bitmap width in pixels (`> 0`).
+    pub width: u32,
+    /// Physical bitmap height in pixels (`> 0`).
+    pub height: u32,
+    /// Byte stride between consecutive rows (`>= width * 4`).
+    pub stride: u32,
+    /// Premultiplied pixel byte layout.
+    pub format: BitmapPixelFormat,
+    /// Source bitmap DPI (`96.0` = 100%).
+    pub dpi: f32,
+    /// Borrowed pixel buffer (`len >= stride * height`).
+    pub pixels: &'a [u8],
+}
+
+impl BitmapUpload<'_> {
+    /// Validates positive dimensions, finite positive DPI, stride alignment, and buffer length.
+    pub fn validate(&self) -> Result<(), UiError> {
+        if self.width == 0 || self.height == 0 {
+            return Err(UiError::InvalidMetric(
+                "bitmap width and height must be positive",
+            ));
+        }
+        if !self.dpi.is_finite() || self.dpi <= 0.0 {
+            return Err(UiError::InvalidMetric(
+                "bitmap dpi must be finite and positive",
+            ));
+        }
+        let min_stride = self
+            .width
+            .checked_mul(4)
+            .ok_or(UiError::InvalidMetric("bitmap width stride overflow"))?;
+        if self.stride < min_stride {
+            return Err(UiError::InvalidMetric(
+                "bitmap stride must be at least width * 4",
+            ));
+        }
+        let required = (self.stride as usize)
+            .checked_mul(self.height as usize)
+            .ok_or(UiError::InvalidMetric("bitmap byte size overflow"))?;
+        if self.pixels.len() < required {
+            return Err(UiError::InvalidMetric(
+                "bitmap pixel buffer shorter than stride * height",
+            ));
+        }
+        Ok(())
+    }
+}
 
 /// Opaque native window/surface handle (`HWND` on Windows as `isize`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -73,6 +134,15 @@ pub trait RendererBackend {
 
     /// Releases resources associated with `surface_id`.
     fn destroy_surface(&mut self, surface_id: u64) -> Result<(), UiError>;
+
+    /// Uploads a validated CPU bitmap into renderer-owned storage and returns its [`BitmapId`].
+    fn upload_bitmap(&mut self, upload: BitmapUpload<'_>) -> Result<BitmapId, UiError>;
+
+    /// Destroys a previously uploaded bitmap handle.
+    fn destroy_bitmap(&mut self, bitmap: BitmapId) -> Result<(), UiError>;
+
+    /// Returns a monotonic epoch bumped whenever device loss invalidates GPU bitmaps.
+    fn bitmap_epoch(&self) -> u64;
 }
 
 /// Convenience subtrait for desktop box surface renderers implementing [`RendererBackend`].
@@ -84,7 +154,24 @@ impl<T: RendererBackend + ?Sized> BoxSurfaceRenderer for T {}
 #[derive(Debug, Default)]
 pub struct NoopRenderer {
     next_id: u64,
+    next_bitmap_id: u64,
+    bitmap_epoch: u64,
     surfaces: BTreeMap<u64, SurfaceConfig>,
+    bitmaps: BTreeMap<u64, (u32, u32)>,
+}
+
+impl NoopRenderer {
+    /// Simulates GPU device loss in tests by clearing resident bitmaps and bumping `bitmap_epoch`.
+    pub fn simulate_device_loss(&mut self) {
+        self.bitmaps.clear();
+        self.bitmap_epoch = self.bitmap_epoch.saturating_add(1);
+    }
+
+    /// Returns the number of currently live bitmaps registered on this renderer.
+    #[must_use]
+    pub fn bitmap_count(&self) -> usize {
+        self.bitmaps.len()
+    }
 }
 
 impl RendererBackend for NoopRenderer {
@@ -153,6 +240,25 @@ impl RendererBackend for NoopRenderer {
         }
         Ok(())
     }
+
+    fn upload_bitmap(&mut self, upload: BitmapUpload<'_>) -> Result<BitmapId, UiError> {
+        upload.validate()?;
+        self.next_bitmap_id += 1;
+        let id = self.next_bitmap_id;
+        self.bitmaps.insert(id, (upload.width, upload.height));
+        Ok(BitmapId(id))
+    }
+
+    fn destroy_bitmap(&mut self, bitmap: BitmapId) -> Result<(), UiError> {
+        if self.bitmaps.remove(&bitmap.0).is_none() {
+            return Err(UiError::BitmapNotFound(bitmap.0));
+        }
+        Ok(())
+    }
+
+    fn bitmap_epoch(&self) -> u64 {
+        self.bitmap_epoch
+    }
 }
 
 impl TextMeasurer for NoopRenderer {
@@ -177,78 +283,5 @@ impl TextMeasurer for NoopRenderer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::LayoutDirection;
-    use crate::geometry::Rect;
-    use crate::text::TextStyle;
-
-    #[test]
-    fn noop_renderer_tracks_surface_lifecycle() {
-        let mut renderer = NoopRenderer::default();
-        let id = match renderer.create_surface(NativeSurfaceHandle(1), SurfaceConfig::default()) {
-            Ok(id) => id,
-            Err(err) => panic!("create_surface failed: {err}"),
-        };
-        assert!(renderer.resize_surface(id, 840, 640, 192.0).is_ok());
-
-        let mut scene = FrameScene::with_capacity(420.0, 320.0, LayoutDirection::Ltr, 4);
-        scene.dirty_rect = Some(Rect::new(0.0, 0.0, 100.0, 50.0));
-        let stats = match renderer.render_frame(id, &scene) {
-            Ok(s) => s,
-            Err(err) => panic!("render_frame failed: {err}"),
-        };
-        assert_eq!(stats.dirty_area_px, 20_000);
-        assert!(renderer.destroy_surface(id).is_ok());
-        assert!(matches!(
-            renderer.destroy_surface(id),
-            Err(UiError::SurfaceNotFound(_))
-        ));
-    }
-
-    #[test]
-    fn noop_renderer_rejects_non_finite_or_non_positive_dpi_and_font_size() {
-        let mut renderer = NoopRenderer::default();
-        let valid_id =
-            match renderer.create_surface(NativeSurfaceHandle(1), SurfaceConfig::default()) {
-                Ok(id) => id,
-                Err(err) => panic!("create_surface failed: {err}"),
-            };
-
-        for bad in [0.0, -96.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            let cfg = SurfaceConfig {
-                dpi: bad,
-                ..SurfaceConfig::default()
-            };
-            assert!(matches!(
-                renderer.create_surface(NativeSurfaceHandle(2), cfg),
-                Err(UiError::InvalidMetric(_))
-            ));
-            assert!(matches!(
-                renderer.resize_surface(valid_id, 420, 320, bad),
-                Err(UiError::InvalidMetric(_))
-            ));
-            let ok_req = TextRequest {
-                text: "test".to_owned(),
-                bounds: Rect::new(0.0, 0.0, 100.0, 20.0),
-                style: TextStyle::default(),
-                single_line: true,
-            };
-            assert!(matches!(
-                renderer.measure_text(&ok_req, bad),
-                Err(UiError::InvalidMetric(_))
-            ));
-            let bad_font_req = TextRequest {
-                style: TextStyle {
-                    font_size: bad,
-                    ..TextStyle::default()
-                },
-                ..ok_req
-            };
-            assert!(matches!(
-                renderer.measure_text(&bad_font_req, 96.0),
-                Err(UiError::InvalidMetric(_))
-            ));
-        }
-    }
-}
+#[path = "backend_tests.rs"]
+mod tests;

@@ -1,21 +1,24 @@
 //! Direct2D `DrawOp` interpreter over an active `ID2D1DeviceContext`.
 
-use deskr_ui_kit::{Color, DrawOp, Rect, UiError};
+use deskr_ui_kit::{BitmapId, Color, DrawOp, Rect, UiError};
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DRAW_TEXT_OPTIONS_CLIP,
-    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ROUNDED_RECT, ID2D1DeviceContext,
-    ID2D1SolidColorBrush,
+    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+    D2D1_INTERPOLATION_MODE_LINEAR, D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
 use windows_numerics::{Matrix3x2, Vector2};
 
+use crate::bitmap::BitmapStore;
 use crate::text::{TextFormatCache, build_text_layout};
 
 pub(crate) fn render_ops(
     dc: &ID2D1DeviceContext,
     dwrite: &IDWriteFactory,
     fmt_cache: &mut TextFormatCache,
+    bitmaps: &BitmapStore,
+    dpi: f32,
     ops: &[DrawOp],
     base_transform: Matrix3x2,
 ) -> Result<(), UiError> {
@@ -33,6 +36,8 @@ pub(crate) fn render_ops(
             dwrite,
             &brush,
             fmt_cache,
+            bitmaps,
+            dpi,
             op,
             &mut transforms,
             &mut clip_depth,
@@ -47,11 +52,14 @@ pub(crate) fn render_ops(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dispatch_op(
     dc: &ID2D1DeviceContext,
     dwrite: &IDWriteFactory,
     brush: &ID2D1SolidColorBrush,
     fmt_cache: &mut TextFormatCache,
+    bitmaps: &BitmapStore,
+    dpi: f32,
     op: &DrawOp,
     transforms: &mut Vec<Matrix3x2>,
     clip_depth: &mut usize,
@@ -75,7 +83,13 @@ fn dispatch_op(
         DrawOp::DrawText { request } => {
             draw_text_op(dc, dwrite, brush, fmt_cache, request)?;
         }
-        DrawOp::DrawBitmap { .. } => {}
+        DrawOp::DrawBitmap {
+            bitmap,
+            dest,
+            opacity,
+        } => {
+            draw_bitmap_op(dc, bitmaps, dpi, *bitmap, *dest, *opacity)?;
+        }
         DrawOp::PushClip { rect } => {
             let clip = to_d2d_rect(*rect);
             // SAFETY: Balanced with `PopAxisAlignedClip` in `PopClip` or `render_ops`.
@@ -169,6 +183,52 @@ fn draw_text_op(
         brush.SetColor(&to_d2d_color(request.style.color));
         dc.DrawTextLayout(origin, &layout, brush, options);
     }
+    Ok(())
+}
+
+fn draw_bitmap_op(
+    dc: &ID2D1DeviceContext,
+    bitmaps: &BitmapStore,
+    dpi: f32,
+    bitmap: BitmapId,
+    dest: Rect,
+    opacity: f32,
+) -> Result<(), UiError> {
+    if !dest.x.is_finite()
+        || !dest.y.is_finite()
+        || !dest.width.is_finite()
+        || !dest.height.is_finite()
+        || dest.width < 0.0
+        || dest.height < 0.0
+    {
+        return Err(UiError::InvalidMetric(
+            "DrawBitmap dest must be finite and non-negative",
+        ));
+    }
+    if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
+        return Err(UiError::InvalidMetric(
+            "DrawBitmap opacity must be finite in 0.0..=1.0",
+        ));
+    }
+    if dest.width == 0.0 || dest.height == 0.0 || opacity == 0.0 {
+        return Ok(());
+    }
+    let bmp = bitmaps
+        .get(bitmap)
+        .ok_or(UiError::BitmapNotFound(bitmap.0))?;
+    // SAFETY: `bmp` is a live `ID2D1Bitmap1` owned by `BitmapStore` on the same `ID2D1Device`.
+    let px_size = unsafe { bmp.GetPixelSize() };
+    let scale = dpi / 96.0;
+    let is_one_to_one = (dest.width * scale - px_size.width as f32).abs() < 0.5
+        && (dest.height * scale - px_size.height as f32).abs() < 0.5;
+    let interp = if is_one_to_one {
+        D2D1_INTERPOLATION_MODE_LINEAR
+    } else {
+        D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC
+    };
+    let dest_rect = to_d2d_rect(dest);
+    // SAFETY: `dc` is active inside `BeginDraw`; `bmp` is valid on the shared `ID2D1Device`.
+    unsafe { dc.DrawBitmap(bmp, Some(&dest_rect), opacity, interp, None, None) };
     Ok(())
 }
 

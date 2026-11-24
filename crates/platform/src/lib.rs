@@ -1,6 +1,15 @@
 #![forbid(unsafe_code)]
 //! Platform abstraction traits implemented by OS-specific backends.
 
+pub mod drag_drop;
+pub mod icons;
+
+pub use drag_drop::{
+    DragDropEvent, DragDropHost, DragModifiers, DragOutOutcome, DragPayload, DropEffect,
+    DropEffectMask, DropFeedback, DropTargetHandler, DropTargetHit, negotiate_drop_effect,
+};
+pub use icons::{DecodedBitmap, IconProvider, IconRequest, IconRequestKind, IconSourceKey};
+
 use deskr_core::{BoxId, JournalRecovery, StateJournal};
 use thiserror::Error;
 

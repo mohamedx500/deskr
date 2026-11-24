@@ -136,6 +136,26 @@ impl FrameScene {
                 "dirty_rect must be valid and non-negative",
             ));
         }
+        for op in &self.ops {
+            if let DrawOp::DrawBitmap { dest, opacity, .. } = op {
+                if !dest.x.is_finite()
+                    || !dest.y.is_finite()
+                    || !dest.width.is_finite()
+                    || !dest.height.is_finite()
+                    || dest.width < 0.0
+                    || dest.height < 0.0
+                {
+                    return Err(UiError::InvalidMetric(
+                        "DrawBitmap dest must be finite and non-negative",
+                    ));
+                }
+                if !opacity.is_finite() || !(0.0..=1.0).contains(opacity) {
+                    return Err(UiError::InvalidMetric(
+                        "DrawBitmap opacity must be finite in 0.0..=1.0",
+                    ));
+                }
+            }
+        }
         Ok(())
     }
 }

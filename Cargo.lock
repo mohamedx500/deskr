@@ -131,6 +131,7 @@ dependencies = [
  "deskr-platform",
  "tracing",
  "windows",
+ "windows-core",
 ]
 
 [[package]]
