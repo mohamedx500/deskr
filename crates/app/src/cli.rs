@@ -52,16 +52,41 @@ where
     };
 
     match first.as_str() {
-        "--host" => Ok(Command::Host),
-        "--center" => Ok(Command::Center),
+        "--host" => {
+            reject_trailing(iter, "--host")?;
+            Ok(Command::Host)
+        }
+        "--center" => {
+            reject_trailing(iter, "--center")?;
+            Ok(Command::Center)
+        }
         "--guard" => parse_guard_args(iter),
         "--worker" => parse_worker_args(iter),
-        "--restore-defaults" => Ok(Command::RestoreDefaults),
+        "--restore-defaults" => {
+            reject_trailing(iter, "--restore-defaults")?;
+            Ok(Command::RestoreDefaults)
+        }
         "ext" => parse_ext_args(iter),
-        "--help" | "-h" => Ok(Command::Help),
-        "--version" | "-V" => Ok(Command::Version),
+        "--help" | "-h" => {
+            reject_trailing(iter, &first)?;
+            Ok(Command::Help)
+        }
+        "--version" | "-V" => {
+            reject_trailing(iter, &first)?;
+            Ok(Command::Version)
+        }
         other => bail!("unknown argument '{other}'; run '{PRODUCT_NAME} --help' for usage"),
     }
+}
+
+fn reject_trailing<I>(mut iter: I, context: &str) -> anyhow::Result<()>
+where
+    I: Iterator<Item = String>,
+{
+    if let Some(extra) = iter.next() {
+        bail!("unexpected trailing argument '{extra}' for {context}");
+    }
+    Ok(())
 }
 
 fn parse_guard_args<I>(mut iter: I) -> anyhow::Result<Command>
@@ -79,6 +104,7 @@ where
             bail!("unexpected --guard argument '{flag}'");
         }
     }
+    reject_trailing(iter, "--guard")?;
     Ok(Command::Guard { pid })
 }
 
@@ -97,6 +123,7 @@ where
             bail!("unexpected --worker argument '{flag}'");
         }
     }
+    reject_trailing(iter, "--worker")?;
     Ok(Command::Worker { job })
 }
 
@@ -107,15 +134,17 @@ where
     let Some(sub) = iter.next() else {
         bail!("'ext' requires a subcommand: new, validate, or pack");
     };
+    let ctor = match sub.as_str() {
+        "new" => ExtCommand::New,
+        "validate" => ExtCommand::Validate,
+        "pack" => ExtCommand::Pack,
+        other => bail!("unknown ext subcommand '{other}'"),
+    };
     let Some(target) = iter.next() else {
         bail!("'ext {sub}' requires a target name or path");
     };
-    match sub.as_str() {
-        "new" => Ok(Command::Ext(ExtCommand::New(target))),
-        "validate" => Ok(Command::Ext(ExtCommand::Validate(target))),
-        "pack" => Ok(Command::Ext(ExtCommand::Pack(target))),
-        other => bail!("unknown ext subcommand '{other}'"),
-    }
+    reject_trailing(iter, &format!("ext {sub}"))?;
+    Ok(Command::Ext(ctor(target)))
 }
 
 /// Formats the CLI usage banner using the centralized product name.
@@ -134,4 +163,53 @@ pub fn help_text() -> String {
          \x20 {PRODUCT_NAME} --help | --version",
         version = env!("CARGO_PKG_VERSION"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> anyhow::Result<Command> {
+        parse_args(args.iter().map(|s| (*s).to_owned()))
+    }
+
+    #[test]
+    fn rejects_trailing_arguments_across_all_commands() {
+        let trailing_cases: &[&[&str]] = &[
+            &["--host", "--bogus"],
+            &["--center", "--bogus"],
+            &["--guard", "--pid", "42", "--bogus"],
+            &["--guard", "--bogus"],
+            &["--worker", "--job", "matte", "--bogus"],
+            &["--worker", "--bogus"],
+            &["--restore-defaults", "--bogus"],
+            &["ext", "new", "demo", "--bogus"],
+            &["ext", "validate", "demo", "--bogus"],
+            &["ext", "pack", "demo", "--bogus"],
+            &["--help", "--bogus"],
+            &["-h", "--bogus"],
+            &["--version", "--bogus"],
+            &["-V", "--bogus"],
+        ];
+        for case in trailing_cases {
+            assert!(parse(case).is_err(), "expected error for {case:?}");
+        }
+    }
+
+    #[test]
+    fn ext_validates_subcommand_before_missing_target() {
+        let err = parse(&["ext", "bogus"]).expect_err("expected unknown ext subcommand");
+        assert!(
+            err.to_string().contains("unknown ext subcommand 'bogus'"),
+            "unexpected error message: {err}"
+        );
+
+        let missing_target = parse(&["ext", "new"]).expect_err("expected missing target");
+        assert!(
+            missing_target
+                .to_string()
+                .contains("'ext new' requires a target name or path"),
+            "unexpected error message: {missing_target}"
+        );
+    }
 }

@@ -32,6 +32,8 @@ const FORBIDDEN_WIN32_CRATES: &[&str] = &[
     "windows-sys",
     "windows-core",
     "windows-implement",
+    "windows-result",
+    "windows-strings",
     "winapi",
 ];
 

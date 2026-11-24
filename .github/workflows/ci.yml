@@ -13,7 +13,7 @@ env:
 
 jobs:
   windows-x64:
-    name: Windows x64 (fmt, clippy, lint-deps, test, doc, deny, audit, perf-gate)
+    name: Windows x64 (fmt, clippy, lint-deps, test, doc, bloat, deny, audit, perf-gate)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,10 +44,13 @@ jobs:
       - name: Check duplicate dependencies
         run: cargo tree -d
 
-      - name: Install cargo-deny and cargo-audit
+      - name: Install cargo-deny, cargo-audit, and cargo-bloat
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny,cargo-audit
+          tool: cargo-deny,cargo-audit,cargo-bloat
+
+      - name: Binary size breakdown
+        run: cargo bloat --release -p deskr --crates
 
       - name: cargo-deny check
         run: cargo deny check

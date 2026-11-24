@@ -5,6 +5,8 @@ mod lint_deps;
 mod lint_rules;
 mod perf_gate;
 mod run;
+mod rust_checks;
+mod rust_scan;
 
 use anyhow::bail;
 

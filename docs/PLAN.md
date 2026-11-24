@@ -27,7 +27,7 @@ Authoritative Specification: `prompt.md` (§0–§15) and Owner Requirements (`R
   - Disk: no idle writes except debounced atomic state saves (<= 1 per 10 s).
   - Network: none unless user enables weather, wallpaper providers, or opt-in update check; zero telemetry.
   - Launch latency: first box visible <= 500 ms warm / <= 1 s cold.
-  - Core executable size: <= 12 MB stripped.
+  - Core executable size: <= 12 MB stripped (optional components such as the Phase 3 ML matting model and extra codecs install on demand; never bundled into the core executable).
 
 ## 2. Spike Schedule and Gate Matrix
 
@@ -47,7 +47,7 @@ Authoritative Specification: `prompt.md` (§0–§15) and Owner Requirements (`R
   - Initialize Git on `main`; create `.gitignore`, `.cargo/config.toml`, `rust-toolchain.toml`, `clippy.toml`, `LICENSE-MIT`, `LICENSE-APACHE`, `deny.toml`, `README.md`, `ASSETS.md`, `CHANGELOG.md`, `docs/DEPENDENCIES.md`, and `docs/PLAN.md`.
   - Scaffold all 16 `crates/*` crates + `xtask` + `Cargo.lock` + per-crate `README.md`s with `deskr_core::brand` centralizing product identity.
   - Implement `xtask` subcommands: `run`, `perf-gate` (Phase 0 size check baseline), and `lint-deps` (DAG, `#![forbid(unsafe_code)]`, WinEvent flag, Win32 import isolation) with unit tests.
-  - Configure `.github/workflows/ci.yml` for Windows x64, Windows ARM64 cross-check, and Linux platform-agnostic crate checks/tests (`R7`).
+  - Configure `.github/workflows/ci.yml` for Windows x64 (including `cargo bloat --release -p deskr --crates` and `cargo tree -d`), Windows ARM64 cross-check, and Linux platform-agnostic crate checks/tests (`R7`).
 - **M0.2 Spike S1 + R3 Desktop Restoration Verification**:
   - Runtime detection of `Progman` / `SHELLDLL_DefView` / child-`WorkerW` vs sibling-`WorkerW` hierarchy across Windows 10/11; per-pixel-alpha desktop-layer window surviving `Win+D`, Task View, Explorer restart (`TaskbarCreated`), and mixed DPI.
   - Execute and record R3 5-scenario desktop icon restoration matrix: (1) normal shutdown, (2) forced host termination, (3) Explorer restart, (4) `--guard` recovery, (5) subsequent launch. Record `docs/adr/0001-s1-desktop-layer-and-icon-restoration.md`.
@@ -79,7 +79,7 @@ Authoritative Specification: `prompt.md` (§0–§15) and Owner Requirements (`R
 ### Phase 3: Widgets and Depth-Effect Clock (§5.3, §5.4)
 - Widget host (manifest + declarative layout + data bindings, ref-counted demand/event-driven shared providers, single-process rendering).
 - Built-in widgets: Clock (digital, analog skins, world clocks), Date/Calendar (ICS import), Weather (Open-Meteo, 30–60 min refresh, offline cache, opt-in location), System monitor (<= 1 Hz while visible via `GetSystemTimes`, `GlobalMemoryStatusEx`, IP Helper, PDH incl. GPU Engine), Notes, Pomodoro/Timer, Media controller, Quick links, Picture frame.
-- Depth-effect clock: one-shot ONNX salient-object/matting inference inside `--worker` (load/infer/exit) + manual PNG matte override + cached matte, wallpaper -> text -> subject compositing, minute-boundary redraw (1 Hz only when seconds shown), variable fonts, auto-contrast, vertical/horizontal layouts, Latin and Arabic-Indic numerals, low-confidence fallback, Phase 3 demo, `perf-gate`, tag, `docs/reports/phase-3.md`.
+- Depth-effect clock: one-shot ONNX salient-object/matting inference inside `--worker` (load/infer/exit; optional ML model and extra codecs downloaded on demand only when enabled by the user per §2) + manual PNG matte override + cached matte, wallpaper -> text -> subject compositing, minute-boundary redraw (1 Hz only when seconds shown), variable fonts, auto-contrast, vertical/horizontal layouts, Latin and Arabic-Indic numerals, low-confidence fallback, Phase 3 demo, `perf-gate`, tag, `docs/reports/phase-3.md`.
 
 ### Phase 4: Island (§5.5)
 - Top-center floating pill (`hidden`, `compact`, `minimal`, `expanded`) with interruptible spring morphing, non-focus-stealing behavior, and click-through outside the pill.
@@ -111,7 +111,7 @@ Authoritative Specification: `prompt.md` (§0–§15) and Owner Requirements (`R
 | RSK-04 | Desktop icon hiding fails to restore user icons on crash, forced kill, or Explorer restart | Critical | Medium | R3 5-scenario test matrix in Spike S1; journal original state before modification; `--guard` + startup self-heal + `--restore-defaults`; do not ship hiding unless proven reliable |
 | RSK-05 | `SetWinEventHook` accidentally uses in-context hooking or injects callbacks into Explorer | Critical | Low | Permit `WINEVENT_OUTOFCONTEXT` only (`R4`); enforce via `cargo xtask lint-deps` across all `.rs` sources and fail CI on any forbidden flag |
 | RSK-06 | Test runs overwrite user's active custom cursor scheme or desktop settings | High | Medium | Snapshot `HKCU\Control Panel\Cursors` and desktop registry state before any write; restore transactionally in `Drop` / `--guard` / `--restore-defaults` |
-| RSK-07 | Local host lacks `aarch64-pc-windows-msvc` target, ARM64 MSVC C++ tools, `cargo-audit`, `cargo-bloat`, `wix`/`makensis` | Medium | Confirmed | Run local checks on Windows x64 (`cargo deny check`, `fmt`, `clippy`, `doc`, `lint-deps`, Linux `cargo check`); run full ARM64 cross-check and `cargo-audit` in GitHub Actions CI (`R7`) and provision packaging tools before Phase 1 release |
+| RSK-07 | Local host lacks `aarch64-pc-windows-msvc` target, ARM64 MSVC C++ tools, `cargo-audit`, `cargo-bloat`, `wix`/`makensis` | Medium | Confirmed | Run local checks on Windows x64 (`cargo deny check`, `fmt`, `clippy`, `doc`, `lint-deps`, `cargo tree -d`, Linux `cargo check`); run full ARM64 cross-check, `cargo bloat`, and `cargo-audit` in GitHub Actions CI (`R7`) and provision packaging tools before Phase 1 release |
 | RSK-08 | Idle memory (> 30/50 MB), wakeup rate (> 1/s), or stripped binary size (> 12 MB) budget regression | High | Medium | Enforce `opt-level = "s"`, fat LTO, `panic = "abort"`, strip, OS APIs over heavy crates, frame-on-demand clock, and automated `cargo xtask perf-gate` in Phase 0 (S6) and CI |
 | RSK-09 | Single-monitor `1920x1080 @ 96 DPI` + dedicated GPU hardware baseline hides multi-DPI or iGPU bottlenecks | Medium | High | Use conservative CPU frame-time targets (<= 2 ms), golden-image DPI scaling tests (`100%/125%/150%/200%`), and `docs/QA.md` manual/VM multi-DPI matrix |
 | RSK-10 | Transitive dependency introduces incompatible license or forbidden brand/asset contamination | High | Low | Enforce `MIT OR Apache-2.0` (+ `Unicode-3.0` for `unicode-ident`) via `deny.toml` (`cargo deny check`), track every crate in `docs/DEPENDENCIES.md`, and track every asset in `ASSETS.md` |
