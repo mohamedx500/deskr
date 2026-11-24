@@ -53,25 +53,32 @@ pub fn set_desktop_icons_visible(visible: bool) -> Result<(), PlatformError> {
         ));
     }
 
-    if visible && let Some(listview_raw) = hierarchy.listview_hwnd {
-        let listview = HWND(listview_raw as *mut std::ffi::c_void);
+    let listview = hierarchy
+        .listview_hwnd
+        .map(|raw| HWND(raw as *mut std::ffi::c_void));
+    if visible && let Some(lv) = listview {
         // SAFETY: `listview` is a live `SysListView32` handle restored alongside `SHELLDLL_DefView`.
-        let _ = unsafe { ShowWindowAsync(listview, SW_SHOW) };
+        let _ = unsafe { ShowWindowAsync(lv, SW_SHOW) };
     }
 
-    wait_until_visible_equals(defview, visible, Duration::from_millis(2000))
+    wait_until_visible_equals(defview, listview, visible, Duration::from_millis(2000))
 }
 
 fn wait_until_visible_equals(
-    hwnd: HWND,
+    defview: HWND,
+    listview: Option<HWND>,
     expected: bool,
     timeout: Duration,
 ) -> Result<(), PlatformError> {
+    let is_ready = || {
+        is_hwnd_visible(defview) == expected
+            && listview.is_none_or(|lv| is_hwnd_visible(lv) == expected)
+    };
     let start = Instant::now();
-    while is_hwnd_visible(hwnd) != expected {
+    while !is_ready() {
         if start.elapsed() >= timeout {
             return Err(PlatformError::OperationFailed(format!(
-                "timed out waiting for SHELLDLL_DefView visible={expected}"
+                "timed out waiting for SHELLDLL_DefView/SysListView32 visible={expected}"
             )));
         }
         crate::desktop_window::pump_pending_messages();

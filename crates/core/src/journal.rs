@@ -3,11 +3,15 @@
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
 use crate::brand::PRODUCT_NAME;
+
+static TEMP_WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Mechanism used by `deskr` to hide native desktop icons while active.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -36,6 +40,27 @@ pub struct DesktopIconSnapshot {
     pub mechanism: IconHideMechanism,
     /// Whether `deskr` actively modified icon visibility during this session.
     pub modified_by_deskr: bool,
+}
+
+/// Outcome of loading `journal.json` with `.bak` fallback and corrupt-file quarantine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JournalRecovery {
+    /// Neither primary journal nor `.bak` backup existed.
+    Missing,
+    /// Primary journal parsed and validated cleanly.
+    Loaded(StateJournal),
+    /// Primary journal was missing or corrupt; recovered from `.bak` and healed primary.
+    RecoveredFromBackup {
+        /// Valid journal recovered from the `.bak` sibling file.
+        journal: StateJournal,
+        /// Path of the quarantined primary journal, if a corrupt primary existed.
+        quarantined_primary: Option<PathBuf>,
+    },
+    /// Corrupt journal file(s) were quarantined and no valid `.bak` backup existed.
+    CorruptQuarantined {
+        /// Paths of quarantined primary and/or backup journal files.
+        quarantined_paths: Vec<PathBuf>,
+    },
 }
 
 /// Persistent session journal written atomically before modifying OS state.
@@ -82,7 +107,23 @@ impl StateJournal {
                 .is_some_and(|snapshot| snapshot.modified_by_deskr)
     }
 
-    /// Loads `journal.json` from `path`, returning `Ok(None)` when absent.
+    /// Returns the last-known-good `.bak` sibling path for `path`.
+    #[must_use]
+    pub fn backup_sibling_path(path: &Path) -> PathBuf {
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("journal.json");
+        path.with_file_name(format!("{file_name}.bak"))
+    }
+
+    /// Removes both `path` and its `.bak` sibling file (best-effort cleanup for tests/spikes).
+    pub fn remove_with_backup(path: &Path) {
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(Self::backup_sibling_path(path));
+    }
+
+    /// Loads `journal.json` from `path`, stripping UTF-8 BOM and validating `schema_version`.
     pub fn load(path: &Path) -> Result<Option<Self>, CoreError> {
         let bytes = match fs::read(path) {
             Ok(data) => data,
@@ -94,41 +135,92 @@ impl StateJournal {
                 )));
             }
         };
-        let journal = serde_json::from_slice::<Self>(&bytes).map_err(|err| {
+        let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+        let journal = serde_json::from_slice::<Self>(slice).map_err(|err| {
             CoreError::Serialization(format!(
                 "failed to parse journal '{}': {err}",
                 path.display()
             ))
         })?;
+        if journal.schema_version != Self::SCHEMA_VERSION {
+            return Err(CoreError::Serialization(format!(
+                "unsupported journal schema_version {} in '{}' (expected {})",
+                journal.schema_version,
+                path.display(),
+                Self::SCHEMA_VERSION
+            )));
+        }
         Ok(Some(journal))
     }
 
-    /// Persists the journal atomically using a temporary sibling file, `sync_all`, and rename.
-    pub fn save_atomic(&self, path: &Path) -> Result<(), CoreError> {
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent).map_err(|err| {
-                CoreError::Io(format!(
-                    "failed to create journal dir '{}': {err}",
-                    parent.display()
-                ))
-            })?;
+    /// Loads `path` with corrupt-file quarantine and automatic `.bak` LKG recovery.
+    pub fn load_with_recovery(path: &Path) -> Result<JournalRecovery, CoreError> {
+        let quarantined_primary = match Self::load(path) {
+            Ok(Some(journal)) => return Ok(JournalRecovery::Loaded(journal)),
+            Ok(None) => None,
+            Err(_) => quarantine_corrupt_file(path),
+        };
+        let bak_path = Self::backup_sibling_path(path);
+        match Self::load(&bak_path) {
+            Ok(Some(bak)) => {
+                bak.save_atomic(path)?;
+                Ok(JournalRecovery::RecoveredFromBackup {
+                    journal: bak,
+                    quarantined_primary,
+                })
+            }
+            Ok(None) => Ok(match quarantined_primary {
+                Some(q_path) => JournalRecovery::CorruptQuarantined {
+                    quarantined_paths: vec![q_path],
+                },
+                None => JournalRecovery::Missing,
+            }),
+            Err(_) => {
+                let mut quarantined_paths = Vec::new();
+                if let Some(q_primary) = quarantined_primary {
+                    quarantined_paths.push(q_primary);
+                }
+                if let Some(q_bak) = quarantine_corrupt_file(&bak_path) {
+                    quarantined_paths.push(q_bak);
+                }
+                Ok(JournalRecovery::CorruptQuarantined { quarantined_paths })
+            }
         }
+    }
+
+    /// Persists the journal atomically to `path` and updates its `.bak` LKG sibling.
+    pub fn save_atomic(&self, path: &Path) -> Result<(), CoreError> {
+        ensure_parent_dir(path)?;
         let payload = serde_json::to_vec_pretty(self).map_err(|err| {
             CoreError::Serialization(format!("failed to serialize journal: {err}"))
         })?;
-        let tmp_path = temp_sibling_path(path);
-        write_and_sync(&tmp_path, &payload)?;
-        if let Err(err) = fs::rename(&tmp_path, path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(CoreError::Io(format!(
-                "failed to atomically replace '{}': {err}",
-                path.display()
-            )));
-        }
+        write_atomic_bytes(path, &payload)?;
+        write_atomic_bytes(&Self::backup_sibling_path(path), &payload)?;
         Ok(())
     }
+}
+
+fn ensure_parent_dir(path: &Path) -> Result<(), CoreError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|err| {
+            CoreError::Io(format!(
+                "failed to create journal dir '{}': {err}",
+                parent.display()
+            ))
+        })?;
+    }
+    Ok(())
+}
+
+fn unique_suffix() -> String {
+    let pid = std::process::id();
+    let seq = TEMP_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("{pid}.{seq}.{nanos}")
 }
 
 fn temp_sibling_path(target: &Path) -> PathBuf {
@@ -136,8 +228,39 @@ fn temp_sibling_path(target: &Path) -> PathBuf {
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("journal.json");
-    let pid = std::process::id();
-    target.with_file_name(format!("{file_name}.tmp.{pid}"))
+    target.with_file_name(format!("{file_name}.tmp.{}", unique_suffix()))
+}
+
+fn corrupt_sibling_path(target: &Path) -> PathBuf {
+    let file_name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("journal.json");
+    target.with_file_name(format!("{file_name}.corrupt.{}", unique_suffix()))
+}
+
+fn quarantine_corrupt_file(path: &Path) -> Option<PathBuf> {
+    let dest = corrupt_sibling_path(path);
+    if fs::rename(path, &dest).is_ok() {
+        return Some(dest);
+    }
+    if fs::remove_file(path).is_ok() {
+        return Some(path.to_path_buf());
+    }
+    None
+}
+
+fn write_atomic_bytes(target: &Path, payload: &[u8]) -> Result<(), CoreError> {
+    let tmp_path = temp_sibling_path(target);
+    write_and_sync(&tmp_path, payload)?;
+    if let Err(err) = fs::rename(&tmp_path, target) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(CoreError::Io(format!(
+            "failed to atomically replace '{}': {err}",
+            target.display()
+        )));
+    }
+    Ok(())
 }
 
 fn write_and_sync(tmp_path: &Path, payload: &[u8]) -> Result<(), CoreError> {
@@ -173,97 +296,5 @@ pub fn default_journal_path(exe_dir: Option<&Path>, local_app_data: Option<&Path
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn scratch_dir(label: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..")
-            .join(".test_tmp_unused");
-        let _ = dir;
-        std::env::temp_dir().join(format!("deskr_core_{label}_{}_{nanos}", std::process::id()))
-    }
-
-    #[test]
-    fn missing_journal_returns_none() {
-        let dir = scratch_dir("missing");
-        let path = dir.join("journal.json");
-        let loaded = StateJournal::load(&path);
-        assert_eq!(loaded, Ok(None));
-    }
-
-    #[test]
-    fn save_atomic_and_load_roundtrip_overwrites_cleanly() {
-        let dir = scratch_dir("roundtrip");
-        let path = dir.join("nested").join("journal.json");
-
-        let mut journal = StateJournal::new(99, 4242, 1_700_000_000);
-        journal.desktop_icons = Some(DesktopIconSnapshot {
-            original_registry_hide_icons: Some(0),
-            original_f_hide_icons: false,
-            original_defview_visible: true,
-            original_listview_visible: true,
-            mechanism: IconHideMechanism::WindowVisibility,
-            modified_by_deskr: true,
-        });
-        assert!(journal.save_atomic(&path).is_ok());
-
-        let loaded = StateJournal::load(&path);
-        assert_eq!(loaded, Ok(Some(journal.clone())));
-
-        journal.clean_exit = true;
-        assert!(journal.save_atomic(&path).is_ok());
-        let reloaded = StateJournal::load(&path);
-        assert_eq!(reloaded, Ok(Some(journal)));
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn needs_recovery_tracks_clean_exit_and_modified_flag() {
-        let mut journal = StateJournal::new(1, 100, 10);
-        assert!(!journal.needs_recovery());
-
-        journal.desktop_icons = Some(DesktopIconSnapshot {
-            original_registry_hide_icons: Some(0),
-            original_f_hide_icons: false,
-            original_defview_visible: true,
-            original_listview_visible: true,
-            mechanism: IconHideMechanism::WindowVisibility,
-            modified_by_deskr: false,
-        });
-        assert!(!journal.needs_recovery());
-
-        if let Some(icons) = journal.desktop_icons.as_mut() {
-            icons.modified_by_deskr = true;
-        }
-        assert!(journal.needs_recovery());
-
-        journal.clean_exit = true;
-        assert!(!journal.needs_recovery());
-    }
-
-    #[test]
-    fn portable_flag_redirects_journal_path() {
-        let dir = scratch_dir("portable");
-        assert!(fs::create_dir_all(&dir).is_ok());
-        assert!(fs::write(dir.join("portable.flag"), b"").is_ok());
-        let local_app_data = dir.join("local");
-        let resolved = default_journal_path(Some(&dir), Some(&local_app_data));
-        assert_eq!(resolved, dir.join("data").join("journal.json"));
-
-        let _ = fs::remove_file(dir.join("portable.flag"));
-        let non_portable = default_journal_path(Some(&dir), Some(&local_app_data));
-        assert_eq!(
-            non_portable,
-            local_app_data.join("deskr").join("journal.json")
-        );
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-}
+#[path = "journal_tests.rs"]
+mod tests;

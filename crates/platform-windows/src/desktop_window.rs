@@ -1,21 +1,21 @@
 //! Desktop-layer `WS_POPUP` window owned by `desktop_root_hwnd` (`GWLP_HWNDPARENT`).
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use deskr_platform::PlatformError;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GWLP_HWNDPARENT, GWLP_USERDATA, GetWindowLongPtrW, HWND_BOTTOM, IsWindow, IsWindowVisible, MSG,
-    PM_REMOVE, PeekMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
-    SetWindowLongPtrW, SetWindowPos, TranslateMessage, UnregisterClassW, WINDOWPOS, WM_CLOSE,
-    WM_CREATE, WM_DPICHANGED, WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_HWNDPARENT,
+    GWLP_USERDATA, GetWindowLongPtrW, HWND_BOTTOM, IsWindow, IsWindowVisible, MSG, PM_REMOVE,
+    PeekMessageW, RegisterWindowMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SendMessageW, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WINDOWPOS,
+    WM_CLOSE, WM_DPICHANGED, WM_NCDESTROY, WM_WINDOWPOSCHANGING, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
@@ -24,6 +24,7 @@ use crate::desktop_surface::{
     ZOrderPlacement, has_desktop_layer_ex_styles, inspect_z_order, is_window_cloaked,
     paint_layered_argb_surface, window_rect,
 };
+use crate::win32_raii::{OwnedHwnd, RegisteredClass};
 
 static CLASS_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -56,16 +57,28 @@ impl Default for DesktopWindowConfig {
 
 struct WindowState {
     taskbar_created_msg: u32,
-    dpi_changed_count: u32,
-    last_dpi: u32,
-    taskbar_created_count: u32,
-    close_requested: bool,
+    dpi_changed_count: Cell<u32>,
+    last_dpi: Cell<u32>,
+    taskbar_created_count: Cell<u32>,
+    close_requested: Cell<bool>,
+}
+
+impl WindowState {
+    const fn new(taskbar_created_msg: u32) -> Self {
+        Self {
+            taskbar_created_msg,
+            dpi_changed_count: Cell::new(0),
+            last_dpi: Cell::new(96),
+            taskbar_created_count: Cell::new(0),
+            close_requested: Cell::new(false),
+        }
+    }
 }
 
 /// Per-pixel-alpha desktop-layer window pinned above `desktop_root_hwnd` and below normal apps.
 pub struct DesktopLayerWindow {
-    hwnd: HWND,
-    class_name_w: Vec<u16>,
+    handle: OwnedHwnd,
+    state: Rc<WindowState>,
     desktop_root_hwnd: isize,
 }
 
@@ -87,16 +100,22 @@ impl DesktopLayerWindow {
             std::process::id(),
             CLASS_COUNTER.fetch_add(1, Ordering::Relaxed)
         );
-        let class_name_w: Vec<u16> = class_name
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        let hwnd = create_layer_hwnd(desktop_root_hwnd, &class_name_w, cfg)?;
-        paint_layered_argb_surface(hwnd, cfg.x, cfg.y, cfg.width, cfg.height)?;
-        pin_above_desktop_root(hwnd)?;
+        let class = RegisteredClass::register(&class_name, layer_wndproc)?;
+        // SAFETY: `"TaskbarCreated"` is a static null-terminated UTF-16 string.
+        let taskbar_created_msg = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+        let hwnd = create_layer_hwnd(
+            desktop_root_hwnd,
+            class.hinstance(),
+            class.class_pcwstr(),
+            cfg,
+        )?;
+        let state = Rc::new(WindowState::new(taskbar_created_msg));
+        let handle = OwnedHwnd::attach_state(hwnd, class, &state);
+        paint_layered_argb_surface(handle.hwnd(), cfg.x, cfg.y, cfg.width, cfg.height)?;
+        pin_above_desktop_root(handle.hwnd())?;
         Ok(Self {
-            hwnd,
-            class_name_w,
+            handle,
+            state,
             desktop_root_hwnd,
         })
     }
@@ -104,51 +123,53 @@ impl DesktopLayerWindow {
     /// Returns the raw `HWND` value as `isize`.
     #[must_use]
     pub fn raw_hwnd(&self) -> isize {
-        self.hwnd.0 as isize
+        self.handle.hwnd().0 as isize
     }
 
     /// Returns `true` if the OS reports this window handle as valid and visible.
     #[must_use]
     pub fn is_valid_and_visible(&self) -> bool {
+        let hwnd = self.handle.hwnd();
         // SAFETY: `IsWindow` and `IsWindowVisible` safely inspect any `HWND`.
-        unsafe { IsWindow(Some(self.hwnd)).as_bool() && IsWindowVisible(self.hwnd).as_bool() }
+        unsafe { IsWindow(Some(hwnd)).as_bool() && IsWindowVisible(hwnd).as_bool() }
     }
 
     /// Checks whether DWM currently cloaks this window.
     pub fn is_cloaked(&self) -> Result<bool, PlatformError> {
-        is_window_cloaked(self.hwnd)
+        is_window_cloaked(self.handle.hwnd())
     }
 
     /// Checks `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED` and absence of `WS_EX_APPWINDOW`.
     #[must_use]
     pub fn is_excluded_from_taskbar_and_alttab(&self) -> bool {
-        has_desktop_layer_ex_styles(self.hwnd)
+        has_desktop_layer_ex_styles(self.handle.hwnd())
     }
 
     /// Returns current Z-order placement relative to `progman_hwnd`.
     #[must_use]
     pub fn z_order_placement(&self, progman_hwnd: isize) -> ZOrderPlacement {
-        inspect_z_order(self.hwnd, progman_hwnd)
+        inspect_z_order(self.handle.hwnd(), progman_hwnd)
     }
 
     /// Returns the DPI reported by `GetDpiForWindow`.
     #[must_use]
     pub fn current_dpi(&self) -> u32 {
         // SAFETY: `GetDpiForWindow` returns DPI for a valid `HWND`.
-        unsafe { GetDpiForWindow(self.hwnd) }
+        unsafe { GetDpiForWindow(self.handle.hwnd()) }
     }
 
     /// Returns `(left, top, right, bottom)` screen bounds.
     pub fn bounds(&self) -> Result<(i32, i32, i32, i32), PlatformError> {
-        window_rect(self.hwnd)
+        window_rect(self.handle.hwnd())
     }
 
     /// Re-attaches ownership (`GWLP_HWNDPARENT`) and `HWND_BOTTOM` to a new `desktop_root_hwnd`.
     pub fn reattach_to_desktop_root(&mut self, new_root_hwnd: isize) -> Result<(), PlatformError> {
         self.desktop_root_hwnd = new_root_hwnd;
+        let hwnd = self.handle.hwnd();
         // SAFETY: Updating `GWLP_HWNDPARENT` on a valid top-level `WS_POPUP` sets its owner.
-        unsafe { SetWindowLongPtrW(self.hwnd, GWLP_HWNDPARENT, new_root_hwnd) };
-        pin_above_desktop_root(self.hwnd)
+        unsafe { SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, new_root_hwnd) };
+        pin_above_desktop_root(hwnd)
     }
 
     /// Posts `WM_DPICHANGED` with `(dpi, rect)` to verify per-monitor DPI response.
@@ -166,14 +187,21 @@ impl DesktopLayerWindow {
         let wparam = WPARAM(((dpi as usize) << 16) | (dpi as usize));
         let lparam = LPARAM((&raw mut suggested) as isize);
         // SAFETY: `suggested` stays valid for the synchronous `SendMessageW(WM_DPICHANGED)` call.
-        unsafe { SendMessageW(self.hwnd, WM_DPICHANGED, Some(wparam), Some(lparam)) };
+        unsafe {
+            SendMessageW(
+                self.handle.hwnd(),
+                WM_DPICHANGED,
+                Some(wparam),
+                Some(lparam),
+            )
+        };
         Ok(())
     }
 
-    /// Sends `WM_CLOSE` to trigger graceful shutdown state.
+    /// Sends `WM_CLOSE` to close only this desktop-layer window cleanly.
     pub fn request_close(&self) {
         // SAFETY: `SendMessageW(WM_CLOSE)` on own `HWND` synchronously notifies `wndproc`.
-        unsafe { SendMessageW(self.hwnd, WM_CLOSE, None, None) };
+        unsafe { SendMessageW(self.handle.hwnd(), WM_CLOSE, None, None) };
     }
 
     /// Pumps pending Win32 messages for up to `duration`.
@@ -188,21 +216,12 @@ impl DesktopLayerWindow {
     /// Returns `(dpi_changed_count, last_dpi, taskbar_created_count, close_requested)`.
     #[must_use]
     pub fn state_snapshot(&self) -> (u32, u32, u32, bool) {
-        self.state_ref().map_or((0, 96, 0, false), |s| {
-            (
-                s.dpi_changed_count,
-                s.last_dpi,
-                s.taskbar_created_count,
-                s.close_requested,
-            )
-        })
-    }
-
-    fn state_ref(&self) -> Option<&WindowState> {
-        // SAFETY: `GWLP_USERDATA` holds `Box<WindowState>` until `Drop` clears it.
-        let ptr = unsafe { GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) } as *const WindowState;
-        // SAFETY: Non-null pointer originates from `Box::into_raw` and lives on this UI thread.
-        unsafe { ptr.as_ref() }
+        (
+            self.state.dpi_changed_count.get(),
+            self.state.last_dpi.get(),
+            self.state.taskbar_created_count.get(),
+            self.state.close_requested.get(),
+        )
     }
 }
 
@@ -219,53 +238,19 @@ pub fn pump_pending_messages() {
     }
 }
 
-impl Drop for DesktopLayerWindow {
-    fn drop(&mut self) {
-        // SAFETY: Read and clear `GWLP_USERDATA` before destroying the window.
-        let ptr = unsafe { GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) } as *mut WindowState;
-        // SAFETY: Clearing `GWLP_USERDATA` prevents `wndproc` from accessing freed memory.
-        unsafe { SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0) };
-        // SAFETY: `self.hwnd` is owned by this struct and destroyed once here.
-        let _ = unsafe { DestroyWindow(self.hwnd) };
-        if !ptr.is_null() {
-            // SAFETY: Reclaim `Box<WindowState>` allocated during `create`.
-            let _ = unsafe { Box::from_raw(ptr) };
-        }
-        // SAFETY: `GetModuleHandleW(None)` retrieves the module handle used during registration.
-        if let Ok(hinst) = unsafe { GetModuleHandleW(None) } {
-            let cls = PCWSTR(self.class_name_w.as_ptr());
-            // SAFETY: Unregister the unique window class created for this instance.
-            let _ = unsafe { UnregisterClassW(cls, Some(hinst.into())) };
-        }
-    }
-}
-
 fn create_layer_hwnd(
     desktop_root_hwnd: isize,
-    class_name_w: &[u16],
+    hinstance: HINSTANCE,
+    class_name: PCWSTR,
     cfg: &DesktopWindowConfig,
 ) -> Result<HWND, PlatformError> {
     let title_w: Vec<u16> = cfg.title.encode_utf16().chain(std::iter::once(0)).collect();
-    // SAFETY: `GetModuleHandleW(None)` retrieves the current executable module handle.
-    let hinstance = unsafe { GetModuleHandleW(None) }
-        .map_err(|e| PlatformError::OperationFailed(format!("GetModuleHandleW failed: {e}")))?;
-    register_layer_class(hinstance.into(), class_name_w)?;
-    // SAFETY: `"TaskbarCreated"` is a static null-terminated UTF-16 string.
-    let taskbar_created_msg = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
-    let state_ptr = Box::into_raw(Box::new(WindowState {
-        taskbar_created_msg,
-        dpi_changed_count: 0,
-        last_dpi: 96,
-        taskbar_created_count: 0,
-        close_requested: false,
-    }));
     let owner = HWND(desktop_root_hwnd as *mut std::ffi::c_void);
-    let cls = PCWSTR(class_name_w.as_ptr());
-    // SAFETY: Class was registered above; `state_ptr` lives until `Drop` clears `GWLP_USERDATA`.
+    // SAFETY: `class_name` is registered with `hinstance`; `lpCreateParams` is attached later.
     let hwnd = unsafe {
         CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-            cls,
+            class_name,
             PCWSTR(title_w.as_ptr()),
             WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
             cfg.x,
@@ -274,43 +259,16 @@ fn create_layer_hwnd(
             cfg.height,
             Some(owner),
             None,
-            Some(hinstance.into()),
-            Some(state_ptr.cast()),
+            Some(hinstance),
+            None,
         )
     };
     match hwnd {
         Ok(h) if !h.0.is_null() => Ok(h),
-        Ok(_) | Err(_) => {
-            // SAFETY: Reclaim `state_ptr` and unregister class on creation failure.
-            let _ = unsafe { Box::from_raw(state_ptr) };
-            // SAFETY: `cls` was registered above.
-            let _ = unsafe { UnregisterClassW(cls, Some(hinstance.into())) };
-            Err(PlatformError::OperationFailed(
-                "CreateWindowExW for DesktopLayerWindow failed".into(),
-            ))
-        }
+        Ok(_) | Err(_) => Err(PlatformError::OperationFailed(
+            "CreateWindowExW for DesktopLayerWindow failed".into(),
+        )),
     }
-}
-
-fn register_layer_class(
-    hinstance: windows::Win32::Foundation::HINSTANCE,
-    class_name_w: &[u16],
-) -> Result<(), PlatformError> {
-    let wc = WNDCLASSEXW {
-        cbSize: u32::try_from(std::mem::size_of::<WNDCLASSEXW>())
-            .map_err(|e| PlatformError::OperationFailed(format!("WNDCLASSEXW size: {e}")))?,
-        lpfnWndProc: Some(layer_wndproc),
-        hInstance: hinstance,
-        lpszClassName: PCWSTR(class_name_w.as_ptr()),
-        ..Default::default()
-    };
-    // SAFETY: `wc` is valid and `class_name_w` is null-terminated UTF-16.
-    if unsafe { RegisterClassExW(&wc) } == 0 {
-        return Err(PlatformError::OperationFailed(
-            "RegisterClassExW failed".into(),
-        ));
-    }
-    Ok(())
 }
 
 fn pin_above_desktop_root(hwnd: HWND) -> Result<(), PlatformError> {
@@ -328,17 +286,20 @@ unsafe extern "system" fn layer_wndproc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if msg == WM_CREATE {
-        // SAFETY: `lparam` points to `CREATESTRUCTW` during `WM_CREATE`.
-        let cs = unsafe { &*(lparam.0 as *const CREATESTRUCTW) };
-        // SAFETY: Stores `WindowState` pointer into `GWLP_USERDATA`.
-        unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, cs.lpCreateParams as isize) };
-        return LRESULT(0);
+    if msg == WM_NCDESTROY {
+        // SAFETY: Clears `GWLP_USERDATA` and reclaims the window's `Rc<WindowState>` once.
+        let ptr = unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) } as *const WindowState;
+        if !ptr.is_null() {
+            // SAFETY: `ptr` was stored via `Rc::into_raw` when `hwnd` was attached.
+            drop(unsafe { Rc::from_raw(ptr) });
+        }
+        // SAFETY: Forward `WM_NCDESTROY` to default window procedure.
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     }
-    // SAFETY: `GWLP_USERDATA` holds either null or a live `WindowState` pointer.
-    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut WindowState;
-    // SAFETY: Non-null pointer is valid while `DesktopLayerWindow` owns `hwnd`.
-    if let Some(state) = unsafe { ptr.as_mut() } {
+    // SAFETY: `GWLP_USERDATA` holds either null or a live `Rc<WindowState>` pointer.
+    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WindowState;
+    // SAFETY: Shared `&WindowState` permits safe re-entrant `wndproc` dispatch (`SetWindowPos`).
+    if let Some(state) = unsafe { ptr.as_ref() } {
         return handle_state_msg(hwnd, msg, wparam, lparam, state);
     }
     // SAFETY: Fallback to default Win32 window handling.
@@ -350,10 +311,12 @@ fn handle_state_msg(
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
-    state: &mut WindowState,
+    state: &WindowState,
 ) -> LRESULT {
     if msg == state.taskbar_created_msg && state.taskbar_created_msg != 0 {
-        state.taskbar_created_count = state.taskbar_created_count.saturating_add(1);
+        state
+            .taskbar_created_count
+            .set(state.taskbar_created_count.get().saturating_add(1));
         return LRESULT(0);
     }
     match msg {
@@ -367,8 +330,10 @@ fn handle_state_msg(
         }
         WM_DPICHANGED => {
             let dpi = u32::try_from((wparam.0 >> 16) & 0xFFFF).unwrap_or(96);
-            state.dpi_changed_count = state.dpi_changed_count.saturating_add(1);
-            state.last_dpi = dpi;
+            state
+                .dpi_changed_count
+                .set(state.dpi_changed_count.get().saturating_add(1));
+            state.last_dpi.set(dpi);
             // SAFETY: `lparam` points to the suggested `RECT` for `WM_DPICHANGED`.
             let rect = unsafe { &*(lparam.0 as *const RECT) };
             // SAFETY: Applies the OS-suggested DPI rect while keeping Z-order pinned.
@@ -386,9 +351,9 @@ fn handle_state_msg(
             LRESULT(0)
         }
         WM_CLOSE => {
-            state.close_requested = true;
-            // SAFETY: Signals the message loop to exit cleanly.
-            unsafe { PostQuitMessage(0) };
+            state.close_requested.set(true);
+            // SAFETY: Destroys only this window (`WM_NCDESTROY` reclaims its `Rc`).
+            let _ = unsafe { DestroyWindow(hwnd) };
             LRESULT(0)
         }
         _ => {

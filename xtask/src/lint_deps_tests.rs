@@ -250,3 +250,46 @@ fn probe_9_scans_build_rs_tests_benches_and_examples() {
         }
     }
 }
+
+#[test]
+fn size_limits_enforce_400_line_files_and_60_line_functions() {
+    let ok_file = format!("#![forbid(unsafe_code)]\n{}", "fn a() {}\n".repeat(399));
+    assert!(check_core(&ok_file).is_ok());
+    let bad_file = format!("#![forbid(unsafe_code)]\n{}", "fn a() {}\n".repeat(400));
+    assert!(check_core(&bad_file).is_err());
+
+    let body_58 = "    let _x = 1;\n".repeat(58);
+    let ok_fn = format!("#![forbid(unsafe_code)]\nfn exact_60() {{\n{body_58}}}\n");
+    assert!(check_core(&ok_fn).is_ok());
+
+    let body_59 = "    let _x = 1;\n".repeat(59);
+    let bad_fn = format!("#![forbid(unsafe_code)]\nfn too_long_61() {{\n{body_59}}}\n");
+    assert!(check_core(&bad_fn).is_err());
+}
+
+#[test]
+fn size_limits_ignore_fn_pointers_traits_comments_and_strings() {
+    let trait_and_ptrs = format!(
+        "#![forbid(unsafe_code)]\n\
+         pub type Cb = extern \"C\" fn(u32) -> u32;\n\
+         pub trait T {{ fn decl(&self, buf: [u8; 4]); }}\n\
+         fn short_with_noise() {{\n\
+             let _s = \"{}\";\n\
+             /* {} */\n\
+         }}\n",
+        "{".repeat(70),
+        "}".repeat(70),
+    );
+    assert!(check_core(&trait_and_ptrs).is_ok());
+}
+
+#[test]
+fn docs_scan_rejects_banned_winevent_flag() {
+    let ws = TempWorkspace::new("docs_hook");
+    let bad_hook = ["WINEVENT", "INCONTEXT"].join("_");
+    ws.write("docs/adr/0001.md", &format!("never use {bad_hook}\n"));
+    assert!(check_docs_for_forbidden_hook(&ws.root).is_err());
+
+    ws.write("docs/adr/0001.md", "use WINEVENT_OUTOFCONTEXT only\n");
+    assert!(check_docs_for_forbidden_hook(&ws.root).is_ok());
+}

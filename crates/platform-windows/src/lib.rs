@@ -19,6 +19,8 @@ pub mod icon_visibility;
 pub mod journal_store;
 #[cfg(windows)]
 pub mod shell_watcher;
+#[cfg(windows)]
+mod win32_raii;
 
 use deskr_core::BoxId;
 use deskr_core::brand::PRODUCT_NAME;

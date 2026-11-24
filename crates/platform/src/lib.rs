@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! Platform abstraction traits implemented by OS-specific backends.
 
-use deskr_core::{BoxId, StateJournal};
+use deskr_core::{BoxId, JournalRecovery, StateJournal};
 use thiserror::Error;
 
 /// Errors returned by platform backend implementations.
@@ -114,6 +114,19 @@ pub trait JournalStore {
 
     /// Restores all journaled OS desktop and cursor settings to their pre-launch values.
     fn restore_defaults(&self) -> Result<(), PlatformError>;
+
+    /// Loads the session journal with `.bak` fallback and corrupt-file quarantine.
+    fn load_recoverable(&self) -> Result<JournalRecovery, PlatformError> {
+        Ok(match self.load()? {
+            Some(journal) => JournalRecovery::Loaded(journal),
+            None => JournalRecovery::Missing,
+        })
+    }
+
+    /// Restores desktop icons if hidden while `HideIcons == 0` and no valid journal exists.
+    fn recover_orphaned_icons(&self) -> Result<(), PlatformError> {
+        Ok(())
+    }
 }
 
 /// Zero-CPU process exit monitor used by `--guard`.

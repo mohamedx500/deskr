@@ -191,13 +191,26 @@ fn launch_explorer() -> Result<(), PlatformError> {
     let explorer = PathBuf::from(win_dir).join("explorer.exe");
     let explorer_str = explorer.to_string_lossy().to_string();
     let task_name = format!("deskr_spike_explorer_{}", std::process::id());
+    let worker = std::thread::spawn(move || run_schtasks_explorer(&task_name, &explorer_str));
+    while !worker.is_finished() {
+        deskr_platform_windows::desktop_window::pump_pending_messages();
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    if worker.join().ok().is_some_and(|ok| ok) {
+        return Ok(());
+    }
+    let _ = deskr_platform_windows::desktop_attach::spawn_on_default_desktop(&explorer, &[])?;
+    Ok(())
+}
+
+fn run_schtasks_explorer(task_name: &str, explorer_str: &str) -> bool {
     let create = std::process::Command::new("schtasks")
         .args([
             "/Create",
             "/TN",
-            &task_name,
+            task_name,
             "/TR",
-            &explorer_str,
+            explorer_str,
             "/SC",
             "ONCE",
             "/ST",
@@ -210,16 +223,15 @@ fn launch_explorer() -> Result<(), PlatformError> {
         && out.status.success()
     {
         let _ = std::process::Command::new("schtasks")
-            .args(["/Run", "/TN", &task_name])
+            .args(["/Run", "/TN", task_name])
             .output();
         std::thread::sleep(Duration::from_millis(400));
         let _ = std::process::Command::new("schtasks")
-            .args(["/Delete", "/TN", &task_name, "/F"])
+            .args(["/Delete", "/TN", task_name, "/F"])
             .output();
-        return Ok(());
+        return true;
     }
-    let _ = deskr_platform_windows::desktop_attach::spawn_on_default_desktop(&explorer, &[])?;
-    Ok(())
+    false
 }
 
 fn hash_desktop_manifests() -> Result<(u64, usize), PlatformError> {

@@ -15,6 +15,9 @@ use crate::rust_checks::{
     find_undocumented_unsafe, has_forbid_unsafe_attr,
 };
 use crate::rust_scan::scan_rust;
+use crate::size_checks::{
+    MAX_FILE_LINES, MAX_FN_LINES, find_oversized_file, find_oversized_function,
+};
 
 /// Runs all workspace dependency, `unsafe`, Win32 isolation, and WinEvent checks.
 pub fn execute(args: &[String]) -> anyhow::Result<()> {
@@ -31,7 +34,10 @@ pub fn execute(args: &[String]) -> anyhow::Result<()> {
 
     check_dependency_dag(&workspace_pkgs)?;
     check_crate_sources(&workspace_pkgs, &meta.workspace_root)?;
-    println!("lint-deps: all dependency DAG, unsafe, Win32 isolation, and WinEvent checks passed");
+    check_docs_for_forbidden_hook(&meta.workspace_root)?;
+    println!(
+        "lint-deps: all dependency DAG, unsafe, Win32 isolation, size, and WinEvent checks passed"
+    );
     Ok(())
 }
 
@@ -163,6 +169,7 @@ pub(crate) fn check_file_content(
         );
     }
     let scanned = scan_rust(content);
+    check_size_limits(rel, content, &scanned.code_only)?;
     let hook_fn = ["SetWin", "EventHook"].concat();
     if let Some(line) = find_missing_winevent_outofcontext(&scanned.code_only, &hook_fn) {
         bail!(
@@ -191,6 +198,57 @@ pub(crate) fn check_file_content(
             rel.display(),
             line
         );
+    }
+    Ok(())
+}
+
+fn check_size_limits(rel: &Path, content: &str, code_only: &str) -> anyhow::Result<()> {
+    if let Some(lines) = find_oversized_file(content, MAX_FILE_LINES) {
+        bail!(
+            "file {} has {lines} lines (limit is {MAX_FILE_LINES})",
+            rel.display()
+        );
+    }
+    if let Some((fn_name, start_line, span)) = find_oversized_function(code_only, MAX_FN_LINES) {
+        bail!(
+            "function '{fn_name}' at {}:{} spans {span} lines (limit is {MAX_FN_LINES})",
+            rel.display(),
+            start_line
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn check_docs_for_forbidden_hook(root: &Path) -> anyhow::Result<()> {
+    let docs_dir = root.join("docs");
+    if !docs_dir.is_dir() {
+        return Ok(());
+    }
+    let forbidden_hook = ["WINEVENT", "INCONTEXT"].join("_");
+    let mut files = Vec::new();
+    collect_docs_files(&docs_dir, &mut files)?;
+    for file in files {
+        let content = std::fs::read_to_string(&file)
+            .with_context(|| format!("failed to read doc {}", file.display()))?;
+        if content.contains(&forbidden_hook) {
+            let rel = file.strip_prefix(root).unwrap_or(&file);
+            bail!(
+                "forbidden WinEvent flag '{forbidden_hook}' detected in {}",
+                rel.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn collect_docs_files(dir: &Path, out: &mut Vec<PathBuf>) -> anyhow::Result<()> {
+    for entry in std::fs::read_dir(dir).with_context(|| format!("read_dir {}", dir.display()))? {
+        let path = entry?.path();
+        if path.is_dir() {
+            collect_docs_files(&path, out)?;
+        } else if path.is_file() {
+            out.push(path);
+        }
     }
     Ok(())
 }

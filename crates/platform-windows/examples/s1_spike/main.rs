@@ -18,7 +18,7 @@ use deskr_platform_windows::icon_visibility::DesktopStateGuard;
 use deskr_platform_windows::journal_store::WindowsJournalStore;
 
 use crate::invariants::capture_invariants;
-use crate::r3_matrix::{resolve_deskr_exe, run_r3_matrix};
+use crate::r3_matrix::run_r3_matrix;
 use crate::s1_probes::run_s1_probes;
 
 fn main() {
@@ -163,4 +163,22 @@ fn print_r3_report(results: &[r3_matrix::R3ScenarioResult]) {
             row.detail
         );
     }
+}
+
+fn resolve_deskr_exe(spike_exe: &Path) -> Result<PathBuf, PlatformError> {
+    let candidates = [
+        spike_exe
+            .parent()
+            .and_then(Path::parent)
+            .map(|p| p.join("deskr.exe")),
+        spike_exe.parent().map(|p| p.join("deskr.exe")),
+    ];
+    for cand in candidates.into_iter().flatten() {
+        if cand.is_file() {
+            return Ok(cand);
+        }
+    }
+    Err(PlatformError::OperationFailed(
+        "deskr.exe not found next to target profile; run `cargo build -p deskr` first".into(),
+    ))
 }

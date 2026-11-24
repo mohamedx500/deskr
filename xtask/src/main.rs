@@ -7,6 +7,7 @@ mod perf_gate;
 mod run;
 mod rust_checks;
 mod rust_scan;
+mod size_checks;
 
 use anyhow::bail;
 

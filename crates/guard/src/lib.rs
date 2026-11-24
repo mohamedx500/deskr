@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Watchdog `--guard` mode entrypoint for restoring OS defaults after unexpected host exit.
 
+use deskr_core::JournalRecovery;
 use deskr_core::brand::PRODUCT_NAME;
 use deskr_ipc::PROTOCOL_VERSION;
 use deskr_platform::{JournalStore, PlatformError, ProcessWatchdog};
@@ -37,19 +38,43 @@ pub fn run(
     }
 
     if let Some(store) = journal {
-        match store.load()? {
-            Some(entry) if entry.needs_recovery() => {
+        match store.load_recoverable()? {
+            JournalRecovery::Loaded(entry) => handle_loaded_journal(store, &entry)?,
+            JournalRecovery::RecoveredFromBackup {
+                journal: entry,
+                quarantined_primary,
+            } => {
                 tracing::warn!(
-                    host_pid = entry.host_pid,
-                    "dirty journal detected; restoring defaults"
+                    quarantined = ?quarantined_primary,
+                    "guard recovered journal from .bak"
                 );
-                store.restore_defaults()?;
+                handle_loaded_journal(store, &entry)?;
             }
-            Some(entry) if !entry.clean_exit => {
-                store.mark_clean()?;
+            JournalRecovery::CorruptQuarantined { quarantined_paths } => {
+                tracing::warn!(
+                    quarantined = ?quarantined_paths,
+                    "guard quarantined corrupt journal(s); recovering orphaned icons"
+                );
+                store.recover_orphaned_icons()?;
             }
-            Some(_) | None => {}
+            JournalRecovery::Missing => {}
         }
+    }
+    Ok(())
+}
+
+fn handle_loaded_journal(
+    store: &dyn JournalStore,
+    entry: &deskr_core::StateJournal,
+) -> Result<(), GuardError> {
+    if entry.needs_recovery() {
+        tracing::warn!(
+            host_pid = entry.host_pid,
+            "dirty journal detected; restoring defaults"
+        );
+        store.restore_defaults()?;
+    } else if !entry.clean_exit {
+        store.mark_clean()?;
     }
     Ok(())
 }
@@ -63,16 +88,26 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     struct MockJournal {
-        entry: RefCell<Option<StateJournal>>,
+        recovery: RefCell<JournalRecovery>,
         restored: AtomicBool,
+        orphaned_recovered: AtomicBool,
         marked_clean: AtomicBool,
     }
 
     impl MockJournal {
         fn with_entry(entry: Option<StateJournal>) -> Self {
+            let rec = match entry {
+                Some(j) => JournalRecovery::Loaded(j),
+                None => JournalRecovery::Missing,
+            };
+            Self::with_recovery(rec)
+        }
+
+        fn with_recovery(recovery: JournalRecovery) -> Self {
             Self {
-                entry: RefCell::new(entry),
+                recovery: RefCell::new(recovery),
                 restored: AtomicBool::new(false),
+                orphaned_recovered: AtomicBool::new(false),
                 marked_clean: AtomicBool::new(false),
             }
         }
@@ -80,16 +115,29 @@ mod tests {
 
     impl JournalStore for MockJournal {
         fn load(&self) -> Result<Option<StateJournal>, PlatformError> {
-            Ok(self.entry.borrow().clone())
+            Ok(match &*self.recovery.borrow() {
+                JournalRecovery::Loaded(j)
+                | JournalRecovery::RecoveredFromBackup { journal: j, .. } => Some(j.clone()),
+                JournalRecovery::Missing | JournalRecovery::CorruptQuarantined { .. } => None,
+            })
         }
 
         fn save(&self, journal: &StateJournal) -> Result<(), PlatformError> {
-            *self.entry.borrow_mut() = Some(journal.clone());
+            *self.recovery.borrow_mut() = JournalRecovery::Loaded(journal.clone());
             Ok(())
         }
 
         fn mark_clean(&self) -> Result<(), PlatformError> {
             self.marked_clean.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+
+        fn load_recoverable(&self) -> Result<JournalRecovery, PlatformError> {
+            Ok(self.recovery.borrow().clone())
+        }
+
+        fn recover_orphaned_icons(&self) -> Result<(), PlatformError> {
+            self.orphaned_recovered.store(true, Ordering::SeqCst);
             Ok(())
         }
 
@@ -138,5 +186,30 @@ mod tests {
         assert_eq!(watchdog.0.load(Ordering::SeqCst), 5678);
         assert!(!journal.restored.load(Ordering::SeqCst));
         assert!(!journal.marked_clean.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn guard_recovers_from_corrupt_quarantined_and_bak() {
+        let mut dirty = StateJournal::new(3, 999, 300);
+        dirty.desktop_icons = Some(DesktopIconSnapshot {
+            original_registry_hide_icons: Some(0),
+            original_f_hide_icons: false,
+            original_defview_visible: true,
+            original_listview_visible: true,
+            mechanism: IconHideMechanism::WindowVisibility,
+            modified_by_deskr: true,
+        });
+        let from_bak = MockJournal::with_recovery(JournalRecovery::RecoveredFromBackup {
+            journal: dirty,
+            quarantined_primary: Some("journal.json.corrupt".into()),
+        });
+        assert!(run(None, Some(&from_bak), None).is_ok());
+        assert!(from_bak.restored.load(Ordering::SeqCst));
+
+        let corrupt = MockJournal::with_recovery(JournalRecovery::CorruptQuarantined {
+            quarantined_paths: vec!["journal.json.corrupt".into()],
+        });
+        assert!(run(None, Some(&corrupt), None).is_ok());
+        assert!(corrupt.orphaned_recovered.load(Ordering::SeqCst));
     }
 }

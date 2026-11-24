@@ -3,7 +3,7 @@
 
 use deskr_anim::SpringParams;
 use deskr_core::brand::PRODUCT_NAME;
-use deskr_core::{DesktopIconSnapshot, IconHideMechanism, StateJournal};
+use deskr_core::{DesktopIconSnapshot, IconHideMechanism, JournalRecovery, StateJournal};
 use deskr_features::FeatureError;
 use deskr_ipc::PROTOCOL_VERSION;
 use deskr_platform::{DesktopHost, JournalStore, PlatformError};
@@ -39,13 +39,39 @@ pub fn run(host: &mut dyn DesktopHost, dry_run: bool) -> Result<(), HostError> {
     Ok(())
 }
 
-/// Performs startup self-heal if an existing `journal.json` indicates an unclean exit.
+/// Performs startup self-heal if an existing `journal.json` indicates an unclean exit or corruption.
 ///
-/// Returns `Ok(true)` if restoration ran, `Ok(false)` otherwise.
+/// Returns `Ok(true)` if restoration or orphaned-icon recovery ran, `Ok(false)` otherwise.
 pub fn startup_self_heal(journal_store: &dyn JournalStore) -> Result<bool, HostError> {
-    let Some(existing) = journal_store.load()? else {
-        return Ok(false);
-    };
+    match journal_store.load_recoverable()? {
+        JournalRecovery::Loaded(existing) => heal_loaded_journal(journal_store, &existing),
+        JournalRecovery::RecoveredFromBackup {
+            journal: existing,
+            quarantined_primary,
+        } => {
+            tracing::warn!(
+                quarantined = ?quarantined_primary,
+                previous_pid = existing.host_pid,
+                "recovered journal from .bak during startup self-heal"
+            );
+            heal_loaded_journal(journal_store, &existing)
+        }
+        JournalRecovery::CorruptQuarantined { quarantined_paths } => {
+            tracing::warn!(
+                quarantined = ?quarantined_paths,
+                "quarantined corrupt journal(s) on startup; checking orphaned icons"
+            );
+            journal_store.recover_orphaned_icons()?;
+            Ok(true)
+        }
+        JournalRecovery::Missing => Ok(false),
+    }
+}
+
+fn heal_loaded_journal(
+    journal_store: &dyn JournalStore,
+    existing: &StateJournal,
+) -> Result<bool, HostError> {
     if existing.needs_recovery() {
         tracing::warn!(
             previous_pid = existing.host_pid,
@@ -147,6 +173,7 @@ mod tests {
     struct MockJournalStore<'a> {
         host: RefCell<&'a mut MockHost>,
         saved: RefCell<Option<StateJournal>>,
+        corrupt: bool,
     }
 
     impl JournalStore for MockJournalStore<'_> {
@@ -163,6 +190,23 @@ mod tests {
             if let Some(ref mut j) = *self.saved.borrow_mut() {
                 j.clean_exit = true;
             }
+            Ok(())
+        }
+
+        fn load_recoverable(&self) -> Result<JournalRecovery, PlatformError> {
+            if self.corrupt {
+                return Ok(JournalRecovery::CorruptQuarantined {
+                    quarantined_paths: vec!["journal.json.corrupt".into()],
+                });
+            }
+            Ok(match self.saved.borrow().clone() {
+                Some(j) => JournalRecovery::Loaded(j),
+                None => JournalRecovery::Missing,
+            })
+        }
+
+        fn recover_orphaned_icons(&self) -> Result<(), PlatformError> {
+            self.host.borrow_mut().defview_visible = true;
             Ok(())
         }
 
@@ -206,10 +250,25 @@ mod tests {
         let store = MockJournalStore {
             host: RefCell::new(&mut heal_host),
             saved: RefCell::new(Some(crashed)),
+            corrupt: false,
         };
 
         assert_eq!(startup_self_heal(&store).ok(), Some(true));
         assert!(store.host.borrow().defview_visible);
         assert!(store.saved.borrow().as_ref().is_some_and(|j| j.clean_exit));
+    }
+
+    #[test]
+    fn startup_self_heal_recovers_orphaned_icons_when_corrupt_quarantined() {
+        let mut heal_host = MockHost {
+            defview_visible: false,
+        };
+        let store = MockJournalStore {
+            host: RefCell::new(&mut heal_host),
+            saved: RefCell::new(None),
+            corrupt: true,
+        };
+        assert_eq!(startup_self_heal(&store).ok(), Some(true));
+        assert!(store.host.borrow().defview_visible);
     }
 }

@@ -1,7 +1,7 @@
 //! R3 5-Scenario Desktop Icon Visibility & Restoration Verification Matrix.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -65,7 +65,7 @@ fn scenario_1_normal_shutdown(
     baseline: &InvariantTuple,
     journal_path: &Path,
 ) -> Result<R3ScenarioResult, PlatformError> {
-    let _ = fs::remove_file(journal_path);
+    StateJournal::remove_with_backup(journal_path);
     let t0 = Instant::now();
     let mut host = WindowsDesktopHost;
     let store = WindowsJournalStore::new(journal_path);
@@ -110,7 +110,7 @@ fn scenario_2_forced_kill_guard(
     deskr_exe: &Path,
     spike_exe: &Path,
 ) -> Result<R3ScenarioResult, PlatformError> {
-    let _ = fs::remove_file(journal_path);
+    StateJournal::remove_with_backup(journal_path);
     let j_str = journal_path.to_string_lossy().to_string();
     let sim_host = spawn_on_default_desktop(spike_exe, &["--sim-host", "--journal", &j_str])?;
     wait_until_icons_hidden(Duration::from_secs(4))?;
@@ -172,6 +172,11 @@ fn scenario_3_explorer_restart(
     set_desktop_icons_visible(false)?;
 
     let (old_pid, new_pid, restart_dur) = restart_explorer_and_wait()?;
+    if old_pid == new_pid {
+        return Err(PlatformError::OperationFailed(format!(
+            "Scenario 3a: explorer PID did not change ({old_pid})"
+        )));
+    }
     let post_restart = read_desktop_icon_state()?;
     if !post_restart.defview_visible || post_restart.registry_hide_icons != Some(0) {
         return Err(PlatformError::OperationFailed(format!(
@@ -179,15 +184,7 @@ fn scenario_3_explorer_restart(
         )));
     }
 
-    let pump_until = Instant::now() + Duration::from_millis(1200);
-    while Instant::now() < pump_until {
-        pump_pending_messages();
-        if watcher.taskbar_created_count() > 0 {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let taskbar_count = watcher.taskbar_created_count();
+    let taskbar_count = pump_for_taskbar_created(&watcher, Duration::from_secs(5))?;
     let h2 = detect_desktop_hierarchy()?;
     if !win.is_valid_and_visible() {
         win = DesktopLayerWindow::create(h2.desktop_root_hwnd, &DesktopWindowConfig::default())?;
@@ -202,7 +199,7 @@ fn scenario_3_explorer_restart(
     write_dirty_journal(journal_path, 99_999)?;
     let _ = restart_explorer_and_wait()?;
     verify_invariants_restored(baseline, &capture_invariants()?, "Scenario 3b")?;
-    let _ = fs::remove_file(journal_path);
+    StateJournal::remove_with_backup(journal_path);
 
     Ok(R3ScenarioResult {
         name: "3. Explorer restart (3a alive + 3b dead)",
@@ -213,6 +210,24 @@ fn scenario_3_explorer_restart(
             restart_dur.as_secs_f64() * 1000.0
         ),
     })
+}
+
+fn pump_for_taskbar_created(
+    watcher: &ShellWatcherWindow,
+    timeout: Duration,
+) -> Result<u32, PlatformError> {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        pump_pending_messages();
+        let count = watcher.taskbar_created_count();
+        if count > 0 {
+            return Ok(count);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Err(PlatformError::OperationFailed(
+        "Scenario 3a: ShellWatcherWindow did not receive TaskbarCreated within 5000ms".into(),
+    ))
 }
 
 fn scenario_4_guard_and_restore_defaults(
@@ -369,24 +384,5 @@ fn wait_until_icons_hidden(timeout: Duration) -> Result<(), PlatformError> {
     }
     Err(PlatformError::OperationFailed(
         "timed out waiting for simulated host to hide SHELLDLL_DefView".into(),
-    ))
-}
-
-/// Resolves sibling `deskr.exe` path in the same Cargo target profile directory.
-pub fn resolve_deskr_exe(spike_exe: &Path) -> Result<PathBuf, PlatformError> {
-    let candidates = [
-        spike_exe
-            .parent()
-            .and_then(Path::parent)
-            .map(|p| p.join("deskr.exe")),
-        spike_exe.parent().map(|p| p.join("deskr.exe")),
-    ];
-    for cand in candidates.into_iter().flatten() {
-        if cand.is_file() {
-            return Ok(cand);
-        }
-    }
-    Err(PlatformError::OperationFailed(
-        "deskr.exe not found next to target profile; run `cargo build -p deskr` first".into(),
     ))
 }

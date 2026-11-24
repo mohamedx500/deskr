@@ -114,11 +114,13 @@ pub fn ensure_default_desktop_on_current_thread() -> Result<DesktopAttachment, P
         )));
     }
 
-    Ok(DesktopAttachment {
+    let mut guard = DesktopAttachment {
         original: Some(orig),
         attached: Some(default_desk),
-        desktop_name: current_thread_desktop_name()?,
-    })
+        desktop_name: String::new(),
+    };
+    guard.desktop_name = current_thread_desktop_name()?;
+    Ok(guard)
 }
 
 /// Handle to a child process launched explicitly on `WinSta0\Default`.

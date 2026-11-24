@@ -7,5 +7,7 @@ pub mod journal;
 pub mod model;
 
 pub use error::CoreError;
-pub use journal::{DesktopIconSnapshot, IconHideMechanism, StateJournal, default_journal_path};
+pub use journal::{
+    DesktopIconSnapshot, IconHideMechanism, JournalRecovery, StateJournal, default_journal_path,
+};
 pub use model::{BoxId, ItemId, MotionConfig, SortMode, TabId, ThemeTokens};

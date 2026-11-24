@@ -88,11 +88,7 @@ fn run_host_mode() -> anyhow::Result<()> {
     #[cfg(target_os = "windows")]
     {
         let store = windows_journal_store(None);
-        if store.load()?.is_some_and(|entry| entry.needs_recovery()) {
-            let _attachment =
-                deskr_platform_windows::desktop_attach::ensure_default_desktop_on_current_thread()?;
-            let _healed = deskr_host::startup_self_heal(&store)?;
-        }
+        let _healed = deskr_host::startup_self_heal(&store)?;
         let mut host = deskr_platform_windows::WindowsDesktopHost;
         let _renderer = deskr_render_d2d::D2dRendererStub;
         let host_ref: &mut dyn DesktopHost = &mut host;

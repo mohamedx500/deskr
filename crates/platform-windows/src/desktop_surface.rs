@@ -5,7 +5,7 @@ use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC,
     SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -43,6 +43,73 @@ impl ZOrderPlacement {
     }
 }
 
+struct LayeredSurfaceDc {
+    mem_dc: HDC,
+    dib: HBITMAP,
+    bits_ptr: *mut std::ffi::c_void,
+}
+
+impl LayeredSurfaceDc {
+    fn create(width: i32, height: i32) -> Result<Self, PlatformError> {
+        let bmi = argb_bitmap_info(width, height)?;
+        // SAFETY: `CreateCompatibleDC(None)` creates a memory DC compatible with the screen.
+        let mem_dc = unsafe { CreateCompatibleDC(None) };
+        if mem_dc.is_invalid() {
+            return Err(PlatformError::OperationFailed(
+                "CreateCompatibleDC failed".into(),
+            ));
+        }
+        let mut bits_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
+        // SAFETY: `bmi` is a valid 32bpp DIB header; `bits_ptr` receives the pixel buffer pointer.
+        let dib = unsafe {
+            CreateDIBSection(
+                Some(mem_dc),
+                &bmi,
+                DIB_RGB_COLORS,
+                &raw mut bits_ptr,
+                None,
+                0,
+            )
+        }
+        .map_err(|e| {
+            // SAFETY: `mem_dc` was created above and is released on error.
+            let _ = unsafe { DeleteDC(mem_dc) };
+            PlatformError::OperationFailed(format!("CreateDIBSection failed: {e}"))
+        })?;
+        Ok(Self {
+            mem_dc,
+            dib,
+            bits_ptr,
+        })
+    }
+}
+
+impl Drop for LayeredSurfaceDc {
+    fn drop(&mut self) {
+        // SAFETY: `dib` and `mem_dc` are owned locally and destroyed once here.
+        unsafe {
+            let _ = DeleteObject(self.dib.into());
+            let _ = DeleteDC(self.mem_dc);
+        }
+    }
+}
+
+fn argb_bitmap_info(width: i32, height: i32) -> Result<BITMAPINFO, PlatformError> {
+    Ok(BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>())
+                .map_err(|e| PlatformError::OperationFailed(format!("header size: {e}")))?,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+}
+
 /// Paints a premultiplied ARGB test card into `hwnd` using `UpdateLayeredWindow`.
 pub fn paint_layered_argb_surface(
     hwnd: HWND,
@@ -56,60 +123,14 @@ pub fn paint_layered_argb_surface(
             "surface width and height must be positive".into(),
         ));
     }
-    let bmi = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>())
-                .map_err(|e| PlatformError::OperationFailed(format!("header size: {e}")))?,
-            biWidth: width,
-            biHeight: -height,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-
-    // SAFETY: `CreateCompatibleDC(None)` creates a memory DC compatible with the screen.
-    let mem_dc = unsafe { CreateCompatibleDC(None) };
-    if mem_dc.is_invalid() {
-        return Err(PlatformError::OperationFailed(
-            "CreateCompatibleDC failed".into(),
-        ));
-    }
-
-    let mut bits_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-    // SAFETY: `bmi` is a valid 32bpp DIB header; `bits_ptr` receives the pixel buffer pointer.
-    let dib = unsafe {
-        CreateDIBSection(
-            Some(mem_dc),
-            &bmi,
-            DIB_RGB_COLORS,
-            &raw mut bits_ptr,
-            None,
-            0,
-        )
-    }
-    .map_err(|e| {
-        // SAFETY: `mem_dc` was created above and is released on error.
-        let _ = unsafe { DeleteDC(mem_dc) };
-        PlatformError::OperationFailed(format!("CreateDIBSection failed: {e}"))
-    })?;
-
-    if !bits_ptr.is_null() {
+    let surface = LayeredSurfaceDc::create(width, height)?;
+    if !surface.bits_ptr.is_null() {
         let len = (width as usize) * (height as usize);
         // SAFETY: `bits_ptr` points to `width * height` `u32` pixels allocated by `CreateDIBSection`.
-        let pixels = unsafe { std::slice::from_raw_parts_mut(bits_ptr.cast::<u32>(), len) };
+        let pixels = unsafe { std::slice::from_raw_parts_mut(surface.bits_ptr.cast::<u32>(), len) };
         fill_premultiplied_argb(pixels, width as usize, height as usize);
     }
-
-    let result = commit_layered_bitmap(hwnd, mem_dc, dib, x, y, width, height);
-    // SAFETY: `dib` and `mem_dc` are owned locally and destroyed after `UpdateLayeredWindow`.
-    unsafe {
-        let _ = DeleteObject(dib.into());
-        let _ = DeleteDC(mem_dc);
-    }
-    result
+    commit_layered_bitmap(hwnd, surface.mem_dc, surface.dib, x, y, width, height)
 }
 
 fn commit_layered_bitmap(
