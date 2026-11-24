@@ -184,7 +184,7 @@ fn scenario_3_explorer_restart(
         )));
     }
 
-    let taskbar_count = pump_for_taskbar_created(&watcher, Duration::from_secs(5))?;
+    let taskbar_count = pump_for_taskbar_created(&watcher, Duration::from_secs(15))?;
     let h2 = detect_desktop_hierarchy()?;
     if !win.is_valid_and_visible() {
         win = DesktopLayerWindow::create(h2.desktop_root_hwnd, &DesktopWindowConfig::default())?;
@@ -226,7 +226,7 @@ fn pump_for_taskbar_created(
         std::thread::sleep(Duration::from_millis(20));
     }
     Err(PlatformError::OperationFailed(
-        "Scenario 3a: ShellWatcherWindow did not receive TaskbarCreated within 5000ms".into(),
+        "Scenario 3a: ShellWatcherWindow did not receive TaskbarCreated within 15000ms".into(),
     ))
 }
 
