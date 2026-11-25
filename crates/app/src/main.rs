@@ -2,18 +2,36 @@
 //! Single-binary CLI dispatcher for `deskr`.
 
 mod cli;
+mod crash_hook;
+#[cfg(windows)]
+mod host_runtime;
+#[cfg(windows)]
+mod host_surface;
 
 use cli::{Command, ExtCommand, help_text, parse_args};
+use crash_hook::{init_logging, install_panic_hook, resolve_storage_paths};
 use deskr_core::BoxId;
 use deskr_core::brand::PRODUCT_NAME;
+use deskr_core::config::LoggingConfig;
 use deskr_features::contract_summary;
+use deskr_guard::GuardOptions;
 use deskr_ipc::PROTOCOL_VERSION;
-use deskr_platform::DesktopHost;
 #[cfg(target_os = "windows")]
 use deskr_platform::JournalStore;
+use deskr_platform::{DesktopHost, JsonCrashHistoryStore};
 
 fn main() -> anyhow::Result<()> {
     let command = parse_args(std::env::args().skip(1))?;
+    if !matches!(
+        command,
+        Command::Help | Command::Version | Command::Host { dry_run: true }
+    ) {
+        let paths = resolve_storage_paths();
+        install_panic_hook(&paths.logs_dir);
+        if !matches!(command, Command::Host { dry_run: false }) {
+            let _ = init_logging(&paths, &LoggingConfig::default());
+        }
+    }
     dispatch(command)
 }
 
@@ -25,9 +43,19 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
         "dispatching"
     );
     match command {
-        Command::Host => run_host_mode(),
+        Command::Host { dry_run } => run_host_mode(dry_run),
         Command::Center => Ok(deskr_center::run(false)?),
-        Command::Guard { pid, journal } => run_guard_mode(pid, journal.as_deref()),
+        Command::Guard {
+            pid,
+            journal,
+            clean_event,
+            crash_history,
+        } => run_guard_mode(
+            pid,
+            journal.as_deref(),
+            clean_event.as_deref(),
+            crash_history.as_deref(),
+        ),
         Command::Worker { job } => Ok(deskr_worker::run(job.as_deref())?),
         Command::RestoreDefaults { journal } => run_restore_defaults(journal.as_deref()),
         Command::Ext(ext) => run_ext_command(ext),
@@ -42,16 +70,37 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
     }
 }
 
-fn run_guard_mode(pid: Option<u32>, journal: Option<&str>) -> anyhow::Result<()> {
+fn run_guard_mode(
+    pid: Option<u32>,
+    journal: Option<&str>,
+    clean_event: Option<&str>,
+    crash_history: Option<&str>,
+) -> anyhow::Result<()> {
+    let paths = resolve_storage_paths();
+    let crash_path = crash_history
+        .map(std::path::PathBuf::from)
+        .unwrap_or(paths.crash_history_json);
+    let crash_store = JsonCrashHistoryStore::new(crash_path);
+
     #[cfg(target_os = "windows")]
     {
         let store = windows_journal_store(journal);
         let watchdog = deskr_platform_windows::journal_store::WindowsProcessWatchdog;
-        Ok(deskr_guard::run(pid, Some(&store), Some(&watchdog))?)
+        let _ = deskr_guard::run_monitored(GuardOptions {
+            host_pid: pid,
+            journal: Some(&store),
+            watchdog: Some(&watchdog),
+            clean_event_name: clean_event,
+            crash_history: Some(&crash_store),
+            now_epoch_secs: None,
+            crash_window_secs: 300,
+            crash_threshold: 3,
+        })?;
+        Ok(())
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = journal;
+        let _ = (journal, clean_event, crash_store);
         Ok(deskr_guard::run(pid, None, None)?)
     }
 }
@@ -59,6 +108,20 @@ fn run_guard_mode(pid: Option<u32>, journal: Option<&str>) -> anyhow::Result<()>
 fn run_restore_defaults(journal: Option<&str>) -> anyhow::Result<()> {
     #[cfg(target_os = "windows")]
     {
+        if journal.is_none()
+            && let Ok(mut client) =
+                deskr_platform_windows::ipc_client::WindowsIpcClient::connect_default(
+                    deskr_ipc::ClientMode::Cli,
+                    500,
+                )
+            && matches!(
+                client.request(deskr_ipc::IpcRequest::RestoreDefaults),
+                Ok(deskr_ipc::IpcResponse::Ack)
+            )
+        {
+            println!("{PRODUCT_NAME}: restored Windows defaults via running host IPC");
+            return Ok(());
+        }
         let _attachment =
             deskr_platform_windows::desktop_attach::ensure_default_desktop_on_current_thread()?;
         let store = windows_journal_store(journal);
@@ -80,28 +143,35 @@ fn windows_journal_store(
 ) -> deskr_platform_windows::journal_store::WindowsJournalStore {
     match journal {
         Some(path) => deskr_platform_windows::journal_store::WindowsJournalStore::new(path),
-        None => deskr_platform_windows::journal_store::WindowsJournalStore::resolve_default(),
+        None => deskr_platform_windows::journal_store::WindowsJournalStore::new(
+            resolve_storage_paths().journal_json,
+        ),
     }
 }
 
-fn run_host_mode() -> anyhow::Result<()> {
+fn run_host_mode(dry_run: bool) -> anyhow::Result<()> {
     #[cfg(target_os = "windows")]
     {
+        if !dry_run {
+            return host_runtime::run_resident_host();
+        }
         let store = windows_journal_store(None);
         let _healed = deskr_host::startup_self_heal(&store)?;
         let mut host = deskr_platform_windows::WindowsDesktopHost;
         let _renderer = deskr_render_d2d::D2dRenderer::default();
         let host_ref: &mut dyn DesktopHost = &mut host;
-        Ok(deskr_host::run(host_ref, false)?)
+        Ok(deskr_host::run(host_ref, true)?)
     }
     #[cfg(target_os = "linux")]
     {
+        let _ = dry_run;
         let mut host = deskr_platform_linux::LinuxPlatformStub;
         let host_ref: &mut dyn DesktopHost = &mut host;
-        Ok(deskr_host::run(host_ref, false)?)
+        Ok(deskr_host::run(host_ref, true)?)
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
+        let _ = dry_run;
         struct UnsupportedHost;
         impl DesktopHost for UnsupportedHost {
             fn backend_name(&self) -> &'static str {
@@ -119,7 +189,7 @@ fn run_host_mode() -> anyhow::Result<()> {
         }
         let mut host = UnsupportedHost;
         let host_ref: &mut dyn DesktopHost = &mut host;
-        Ok(deskr_host::run(host_ref, false)?)
+        Ok(deskr_host::run(host_ref, true)?)
     }
 }
 
@@ -144,13 +214,22 @@ mod tests {
 
     #[test]
     fn parses_all_four_modes_and_ext_commands() {
-        assert_eq!(parse_args(["--host".into()]).ok(), Some(Command::Host));
+        assert_eq!(
+            parse_args(["--host".into()]).ok(),
+            Some(Command::Host { dry_run: false })
+        );
+        assert_eq!(
+            parse_args(["--host".into(), "--dry-run".into()]).ok(),
+            Some(Command::Host { dry_run: true })
+        );
         assert_eq!(parse_args(["--center".into()]).ok(), Some(Command::Center));
         assert_eq!(
             parse_args(["--guard".into(), "--pid".into(), "42".into()]).ok(),
             Some(Command::Guard {
                 pid: Some(42),
-                journal: None
+                journal: None,
+                clean_event: None,
+                crash_history: None,
             })
         );
         assert_eq!(
@@ -159,12 +238,16 @@ mod tests {
                 "--pid".into(),
                 "42".into(),
                 "--journal".into(),
-                "j.json".into()
+                "j.json".into(),
+                "--clean-event".into(),
+                "Local\\ev".into(),
             ])
             .ok(),
             Some(Command::Guard {
                 pid: Some(42),
-                journal: Some("j.json".into())
+                journal: Some("j.json".into()),
+                clean_event: Some("Local\\ev".into()),
+                crash_history: None,
             })
         );
         assert_eq!(

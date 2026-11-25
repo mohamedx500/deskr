@@ -1,15 +1,24 @@
-//! Extracted configuration, window-procedure state, and message pumping for `DesktopLayerWindow`.
+//! Extracted configuration, window-procedure state, hit-testing, and message pumping for `DesktopLayerWindow`.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use deskr_platform::SurfacePresentationMode;
-use windows::Win32::Foundation::{HWND, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use deskr_core::RectI32;
+use deskr_platform::{DesktopLifecycleEvent, SurfacePresentationMode};
+use windows::Win32::Foundation::{
+    HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
+};
+use windows::Win32::Graphics::Gdi::ValidateRect;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EnumWindows, GWLP_USERDATA, GetClassNameW, GetWindowLongPtrW, MSG,
+    DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, GWLP_USERDATA, GetClassNameW,
+    GetWindowLongPtrW, GetWindowRect, HTCLIENT, HTTRANSPARENT, HWND_BOTTOM, MA_NOACTIVATE, MSG,
     MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
-    TranslateMessage,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WINDOWPOS,
+    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCDESTROY,
+    WM_NCHITTEST, WM_PAINT, WM_WINDOWPOSCHANGING,
 };
 use windows::core::BOOL;
 
@@ -28,7 +37,7 @@ pub struct DesktopWindowConfig {
     pub height: i32,
     /// Presentation mode (`LayeredBitmap` vs `DirectComposition`).
     pub presentation: SurfacePresentationMode,
-    /// Optional rounded corner radius in pixels for `WM_NCHITTEST` pass-through (`0` = full rect).
+    /// Optional rounded corner radius in 96-DPI pixels for `WM_NCHITTEST` pass-through (`0` = full rect).
     pub corner_radius_px: i32,
 }
 
@@ -49,16 +58,21 @@ impl Default for DesktopWindowConfig {
 pub(crate) struct WindowState {
     pub(crate) taskbar_created_msg: u32,
     pub(crate) presentation: SurfacePresentationMode,
-    pub(crate) corner_radius_px: i32,
+    pub(crate) base_corner_radius_96dpi: i32,
+    pub(crate) corner_radius_px: Cell<i32>,
     pub(crate) dpi_changed_count: Cell<u32>,
     pub(crate) last_dpi: Cell<u32>,
     pub(crate) taskbar_created_count: Cell<u32>,
     pub(crate) close_requested: Cell<bool>,
     pub(crate) drag_drop_registered: Cell<bool>,
+    pub(crate) passthrough_outside_hit_rects: Cell<bool>,
+    pub(crate) hit_rects: RefCell<Vec<RectI32>>,
+    pub(crate) lifecycle_tx: RefCell<Option<mpsc::Sender<DesktopLifecycleEvent>>>,
+    pub(crate) wakeup: RefCell<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl WindowState {
-    pub(crate) const fn new(
+    pub(crate) fn new(
         taskbar_created_msg: u32,
         presentation: SurfacePresentationMode,
         corner_radius_px: i32,
@@ -66,14 +80,38 @@ impl WindowState {
         Self {
             taskbar_created_msg,
             presentation,
-            corner_radius_px,
+            base_corner_radius_96dpi: corner_radius_px.max(0),
+            corner_radius_px: Cell::new(corner_radius_px.max(0)),
             dpi_changed_count: Cell::new(0),
             last_dpi: Cell::new(96),
             taskbar_created_count: Cell::new(0),
             close_requested: Cell::new(false),
             drag_drop_registered: Cell::new(false),
+            passthrough_outside_hit_rects: Cell::new(false),
+            hit_rects: RefCell::new(Vec::new()),
+            lifecycle_tx: RefCell::new(None),
+            wakeup: RefCell::new(None),
         }
     }
+
+    pub(crate) fn emit_lifecycle(&self, event: DesktopLifecycleEvent) {
+        if let Some(tx) = self.lifecycle_tx.borrow().as_ref()
+            && tx.send(event).is_ok()
+            && let Some(wake) = self.wakeup.borrow().as_ref()
+        {
+            wake();
+        }
+    }
+}
+
+/// Scales a 96-DPI corner radius cleanly for `dpi`.
+#[must_use]
+pub const fn scale_corner_radius_for_dpi(base_96dpi: i32, dpi: u32) -> i32 {
+    if base_96dpi <= 0 {
+        return 0;
+    }
+    let eff = if dpi < 48 { 96 } else { dpi as i32 };
+    ((base_96dpi * eff) + 48) / 96
 }
 
 pub(crate) fn set_drag_drop_registered(hwnd: HWND, registered: bool) -> bool {
@@ -85,6 +123,61 @@ pub(crate) fn set_drag_drop_registered(hwnd: HWND, registered: bool) -> bool {
     } else {
         false
     }
+}
+
+pub(crate) fn handle_layer_nchittest(hwnd: HWND, lparam: LPARAM, state: &WindowState) -> LRESULT {
+    let mut rect = RECT::default();
+    // SAFETY: `rect` is a valid writable `RECT`.
+    if unsafe { GetWindowRect(hwnd, &raw mut rect) }.is_err() {
+        return LRESULT(HTCLIENT as isize);
+    }
+    let sx = (lparam.0 & 0xFFFF) as i16 as i32;
+    let sy = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+    let lx = sx - rect.left;
+    let ly = sy - rect.top;
+
+    if state.passthrough_outside_hit_rects.get() {
+        let rects = state.hit_rects.borrow();
+        let hit = rects
+            .iter()
+            .any(|r| lx >= r.x && ly >= r.y && lx < r.x + r.width && ly < r.y + r.height);
+        return LRESULT(if hit {
+            HTCLIENT as isize
+        } else {
+            HTTRANSPARENT as isize
+        });
+    }
+
+    let radius = state.corner_radius_px.get();
+    if state.presentation == SurfacePresentationMode::DirectComposition && radius > 0 {
+        let w = rect.right - rect.left;
+        let h = rect.bottom - rect.top;
+        if point_outside_rounded_corners(lx, ly, w, h, radius) {
+            return LRESULT(HTTRANSPARENT as isize);
+        }
+    }
+    LRESULT(HTCLIENT as isize)
+}
+
+fn point_outside_rounded_corners(lx: i32, ly: i32, w: i32, h: i32, r: i32) -> bool {
+    if lx < 0 || ly < 0 || lx >= w || ly >= h {
+        return true;
+    }
+    let dx = if lx < r {
+        r - lx
+    } else if lx >= w - r {
+        lx - (w - r - 1)
+    } else {
+        return false;
+    };
+    let dy = if ly < r {
+        r - ly
+    } else if ly >= h - r {
+        ly - (h - r - 1)
+    } else {
+        return false;
+    };
+    dx * dx + dy * dy > r * r
 }
 
 /// Drains currently queued Win32 messages on the calling thread.
@@ -157,4 +250,119 @@ unsafe extern "system" fn enum_deskr_class_proc(hwnd: HWND, lparam: LPARAM) -> B
         }
     }
     BOOL(1)
+}
+
+// SAFETY: Standard Win32 window procedure invoked by `DispatchMessageW` / `SendMessageW`.
+pub(crate) unsafe extern "system" fn layer_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_NCDESTROY {
+        // SAFETY: Clears `GWLP_USERDATA` and reclaims the window's `Rc<WindowState>` once.
+        let ptr = unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) } as *const WindowState;
+        if !ptr.is_null() {
+            // SAFETY: `ptr` was stored via `Rc::into_raw` when `hwnd` was attached.
+            drop(unsafe { Rc::from_raw(ptr) });
+        }
+        // SAFETY: Forward `WM_NCDESTROY` to default window procedure.
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+    }
+    // SAFETY: `GWLP_USERDATA` holds either null or a live `Rc<WindowState>` pointer.
+    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WindowState;
+    // SAFETY: Shared `&WindowState` permits safe re-entrant `wndproc` dispatch (`SetWindowPos`).
+    if let Some(state) = unsafe { ptr.as_ref() } {
+        return handle_state_msg(hwnd, msg, wparam, lparam, state);
+    }
+    // SAFETY: Fallback to default Win32 window handling.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+fn handle_state_msg(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    state: &WindowState,
+) -> LRESULT {
+    if msg == state.taskbar_created_msg && state.taskbar_created_msg != 0 {
+        state
+            .taskbar_created_count
+            .set(state.taskbar_created_count.get().saturating_add(1));
+        return LRESULT(0);
+    }
+    match msg {
+        WM_ERASEBKGND => LRESULT(1),
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_PAINT if state.presentation == SurfacePresentationMode::DirectComposition => {
+            // SAFETY: Validates the update region so DWM/Win32 does not spin `WM_PAINT`.
+            let _ = unsafe { ValidateRect(Some(hwnd), None) };
+            LRESULT(0)
+        }
+        WM_NCHITTEST => handle_layer_nchittest(hwnd, lparam, state),
+        WM_WINDOWPOSCHANGING => {
+            // SAFETY: `lparam` points to mutable `WINDOWPOS` during `WM_WINDOWPOSCHANGING`.
+            let wp = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+            if (wp.flags & SWP_NOZORDER).0 == 0 {
+                wp.hwndInsertAfter = HWND_BOTTOM;
+            }
+            LRESULT(0)
+        }
+        WM_DPICHANGED => handle_dpi_changed(hwnd, wparam, lparam, state),
+        WM_CLOSE => {
+            state.close_requested.set(true);
+            // SAFETY: Destroys only this window (`WM_DESTROY` revokes OLE drop target, `WM_NCDESTROY` reclaims `Rc`).
+            let _ = unsafe { DestroyWindow(hwnd) };
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            if state.drag_drop_registered.replace(false) {
+                crate::ole_drop_target::revoke_drag_drop_raw(hwnd);
+            }
+            // SAFETY: Forward `WM_DESTROY` to default window procedure.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        _ => {
+            // SAFETY: Default window message handling.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+    }
+}
+
+fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM, state: &WindowState) -> LRESULT {
+    let dpi = u32::try_from((wparam.0 >> 16) & 0xFFFF).unwrap_or(96);
+    state
+        .dpi_changed_count
+        .set(state.dpi_changed_count.get().saturating_add(1));
+    state.last_dpi.set(dpi);
+    state.corner_radius_px.set(scale_corner_radius_for_dpi(
+        state.base_corner_radius_96dpi,
+        dpi,
+    ));
+    // SAFETY: `lparam` points to the suggested `RECT` for `WM_DPICHANGED`.
+    let rect = unsafe { &*(lparam.0 as *const RECT) };
+    // SAFETY: Applies the OS-suggested DPI rect while keeping Z-order pinned.
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            rect.left,
+            rect.top,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    };
+    state.emit_lifecycle(DesktopLifecycleEvent::DpiChanged {
+        hwnd: hwnd.0 as isize,
+        dpi,
+        rect_px: RectI32 {
+            x: rect.left,
+            y: rect.top,
+            width: rect.right - rect.left,
+            height: rect.bottom - rect.top,
+        },
+    });
+    LRESULT(0)
 }

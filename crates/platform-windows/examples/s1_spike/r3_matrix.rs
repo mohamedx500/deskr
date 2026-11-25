@@ -289,10 +289,12 @@ fn scenario_5_subsequent_launch_self_heal(
     set_desktop_icons_visible(false)?;
 
     let status = Command::new(deskr_exe)
-        .arg("--host")
+        .args(["--host", "--dry-run"])
         .env("DESKR_JOURNAL_PATH", journal_path)
         .status()
-        .map_err(|e| PlatformError::OperationFailed(format!("spawn deskr --host: {e}")))?;
+        .map_err(|e| {
+            PlatformError::OperationFailed(format!("spawn deskr --host --dry-run: {e}"))
+        })?;
     if !status.success() {
         return Err(PlatformError::OperationFailed(format!(
             "Scenario 5: deskr --host exited with {status}"

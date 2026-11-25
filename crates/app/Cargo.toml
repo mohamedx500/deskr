@@ -17,6 +17,7 @@ deskr-guard.workspace = true
 deskr-host.workspace = true
 deskr-ipc.workspace = true
 deskr-platform.workspace = true
+deskr-ui-kit.workspace = true
 deskr-worker.workspace = true
 tracing.workspace = true
 
@@ -28,7 +29,6 @@ deskr-render-d2d.workspace = true
 deskr-platform-linux.workspace = true
 
 [dev-dependencies]
-deskr-ui-kit.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

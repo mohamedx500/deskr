@@ -82,7 +82,7 @@ fn wait_until_visible_equals(
             )));
         }
         crate::desktop_window::pump_pending_messages();
-        std::thread::sleep(Duration::from_millis(10));
+        let _ = crate::desktop_window_state::wait_idle_pumping_messages(Duration::from_millis(10));
     }
     Ok(())
 }

@@ -1,10 +1,17 @@
 #![forbid(unsafe_code)]
 //! Platform abstraction traits implemented by OS-specific backends.
 
+pub mod desktop;
 pub mod drag_drop;
 pub mod filesystem;
 pub mod icons;
+pub mod reliability;
 
+pub use desktop::{
+    DesktopHierarchyInfo, DesktopHost, DesktopIconState, DesktopLifecycleEvent,
+    DesktopSessionProbe, DesktopSurfaceOps, DesktopTopology, MonitorTopologyProvider,
+    SettingChangeKind,
+};
 pub use drag_drop::{
     DragDropEvent, DragDropHost, DragModifiers, DragOutOutcome, DragPayload, DropEffect,
     DropEffectMask, DropFeedback, DropTargetHandler, DropTargetHit, negotiate_drop_effect,
@@ -15,8 +22,12 @@ pub use filesystem::{
     classify_entry_kind,
 };
 pub use icons::{DecodedBitmap, IconProvider, IconRequest, IconRequestKind, IconSourceKey};
+pub use reliability::{
+    Clipboard, CrashHistoryStore, IpcClient, IpcServer, JsonCrashHistoryStore, PendingIpcFrame,
+    SingleInstanceGuard, SingleInstanceLock, SingleInstanceOutcome, SystemMetadata,
+};
 
-use deskr_core::{BoxId, JournalRecovery, StateJournal};
+use deskr_core::{JournalRecovery, StateJournal};
 use thiserror::Error;
 
 /// Errors returned by platform backend implementations.
@@ -28,47 +39,6 @@ pub enum PlatformError {
     /// Underlying OS call failed with a contextual message.
     #[error("platform operation failed: {0}")]
     OperationFailed(String),
-}
-
-/// Detected desktop shell window hierarchy variant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DesktopTopology {
-    /// Windows 11 24H2/26H2 raised `Progman` hosting both `SHELLDLL_DefView` and child `WorkerW`.
-    Win11RaisedProgman,
-    /// Classic `Progman` directly hosting `SHELLDLL_DefView` without a child `WorkerW`.
-    ClassicProgman,
-    /// Windows 10 split desktop where a top-level `WorkerW` hosts `SHELLDLL_DefView`.
-    Win10SplitWorkerW,
-}
-
-/// Opaque window handle summary describing the active desktop shell hierarchy.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DesktopHierarchyInfo {
-    /// Detected shell topology variant.
-    pub topology: DesktopTopology,
-    /// Active desktop root owner/host window handle (`Progman` or split `WorkerW`).
-    pub desktop_root_hwnd: isize,
-    /// Top-level `Progman` window handle.
-    pub progman_hwnd: isize,
-    /// `SHELLDLL_DefView` handle hosting the desktop icon list view.
-    pub defview_hwnd: Option<isize>,
-    /// `SysListView32` handle rendering native desktop icons.
-    pub listview_hwnd: Option<isize>,
-    /// Wallpaper `WorkerW` handle (child of `Progman` on Win11 26H2 or sibling on Win10).
-    pub workerw_hwnd: Option<isize>,
-}
-
-/// Snapshot of current native desktop icon visibility and registry state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DesktopIconState {
-    /// `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\HideIcons` value.
-    pub registry_hide_icons: Option<u32>,
-    /// `SHELLSTATE.fHideIcons` flag reported by `SHGetSetSettings(SSF_HIDEICONS)`.
-    pub shell_hide_icons: bool,
-    /// Whether `SHELLDLL_DefView` currently has `WS_VISIBLE` (`IsWindowVisible`).
-    pub defview_visible: bool,
-    /// Whether `SysListView32` currently has `WS_VISIBLE` (`IsWindowVisible`).
-    pub listview_visible: bool,
 }
 
 /// Exit status reported by [`ProcessWatchdog::wait_for_process_exit`].
@@ -84,6 +54,15 @@ impl ProcessExitStatus {
     pub const fn is_clean(&self) -> bool {
         self.exit_code == 0
     }
+}
+
+/// Outcome of waiting on both the `--host` process handle and clean-shutdown event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchdogWaitOutcome {
+    /// `--host` signaled the clean-exit event prior to or alongside exiting.
+    CleanExitEventSignaled,
+    /// Monitored `--host` process exited without signaling the clean-exit event.
+    ProcessExited(ProcessExitStatus),
 }
 
 /// Surface composition and alpha presentation strategy for a desktop-layer window.
@@ -121,36 +100,6 @@ impl ProcessMetricsSnapshot {
     }
 }
 
-/// Abstract host integration for desktop surfaces and icon visibility restoration.
-pub trait DesktopHost {
-    /// Returns the name of the active platform backend.
-    fn backend_name(&self) -> &'static str;
-
-    /// Ensures a box surface slot is registered with the host integration layer.
-    fn register_box_surface(&mut self, box_id: BoxId) -> Result<(), PlatformError>;
-
-    /// Detects the active OS desktop shell window hierarchy.
-    fn detect_desktop_hierarchy(&self) -> Result<DesktopHierarchyInfo, PlatformError> {
-        Err(PlatformError::Unsupported(
-            "desktop hierarchy detection unavailable on this backend",
-        ))
-    }
-
-    /// Reads current native desktop icon visibility without modifying OS state.
-    fn desktop_icon_state(&self) -> Result<DesktopIconState, PlatformError> {
-        Err(PlatformError::Unsupported(
-            "desktop icon inspection unavailable on this backend",
-        ))
-    }
-
-    /// Sets native desktop icon visibility via the platform's reversible mechanism.
-    fn set_desktop_icons_visible(&mut self, _visible: bool) -> Result<(), PlatformError> {
-        Err(PlatformError::Unsupported(
-            "desktop icon visibility control unavailable on this backend",
-        ))
-    }
-}
-
 /// Abstract journaled state restorer used by `--guard`, `--host`, and `--restore-defaults`.
 pub trait JournalStore {
     /// Loads the persisted session journal, returning `Ok(None)` when absent.
@@ -183,11 +132,22 @@ pub trait JournalStore {
 pub trait ProcessWatchdog {
     /// Blocks until the specified process ID terminates and returns its exit status.
     fn wait_for_process_exit(&self, pid: u32) -> Result<ProcessExitStatus, PlatformError>;
+
+    /// Blocks at 0% CPU until either `clean_event_name` signals or `pid` terminates.
+    fn wait_for_exit_or_event(
+        &self,
+        pid: u32,
+        _clean_event_name: Option<&str>,
+    ) -> Result<WatchdogWaitOutcome, PlatformError> {
+        self.wait_for_process_exit(pid)
+            .map(WatchdogWaitOutcome::ProcessExited)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use deskr_core::BoxId;
 
     struct MockHost;
 

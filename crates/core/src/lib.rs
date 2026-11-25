@@ -4,6 +4,8 @@
 pub mod brand;
 pub mod config;
 pub mod config_reload;
+pub mod crash_history;
+pub mod diagnostics;
 pub mod document;
 pub mod document_routing;
 pub mod document_snapshots;
@@ -14,6 +16,7 @@ pub mod items;
 pub mod journal;
 pub mod layout;
 pub mod layout_slots;
+pub mod layout_topology;
 pub mod model;
 pub mod motion;
 pub mod paths;
@@ -26,6 +29,8 @@ pub use config::{
     CONFIG_SCHEMA_VERSION, Config, ConfigChangeMask, ConfigHotReload, LogLevel, ThemeMode,
     fuzz_parse_config,
 };
+pub use crash_history::{CrashHistory, MAX_CRASH_RECORDS};
+pub use diagnostics::{DiagnosticInput, build_diagnostic_report, sanitize_pii};
 pub use document::DesktopDocument;
 pub use document_routing::{CanonicalMediaDemoIds, RouteDestination, RouteOutcome};
 pub use document_sync::SyncReport;
@@ -40,7 +45,8 @@ pub use journal::{
 };
 pub use layout::{
     BoxPlacement, ItemSlot, MonitorDescriptor, MonitorTopologyKey, RectDip, RectI32, SnapConfig,
-    compute_item_slots, move_box, resize_box, snap_box_rect, visible_item_range,
+    compute_item_slots, dip_to_px, move_box, placement_to_screen_px, px_to_dip, resize_box,
+    resolve_topology_placements, snap_box_rect, visible_item_range,
 };
 pub use model::{
     BoxId, IconSourceKey, ItemId, SnapshotId, SortMode, TabId, TabSort, ThemeTokens,

@@ -178,10 +178,10 @@ fn probe_deskr_binary(deskr_bin: &Path) -> anyhow::Result<(f64, f64)> {
     for _ in 0..4 {
         let t0 = Instant::now();
         let out = Command::new(deskr_bin)
-            .arg("--host")
+            .args(["--host", "--dry-run"])
             .env("DESKR_JOURNAL_PATH", &journal)
             .output()
-            .context("run deskr --host")?;
+            .context("run deskr --host --dry-run")?;
         if !out.status.success() {
             bail!(
                 "deskr --host failed ({}): {}",

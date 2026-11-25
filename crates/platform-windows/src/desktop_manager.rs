@@ -1,0 +1,195 @@
+//! Manages live `DesktopLayerWindow` instances across Explorer restarts, DPI, and Virtual Desktops.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, mpsc};
+
+use deskr_core::{BoxId, RectI32};
+use deskr_platform::{DesktopLifecycleEvent, PlatformError};
+
+use crate::desktop_window::{DesktopLayerWindow, DesktopWindowConfig, pin_above_desktop_root};
+
+/// Owns active box surface windows (and optional unboxed overlay) pinned to `desktop_root_hwnd`.
+pub struct WindowsDesktopManager {
+    windows: BTreeMap<BoxId, DesktopLayerWindow>,
+    unboxed_overlay: Option<DesktopLayerWindow>,
+    lifecycle_tx: Option<mpsc::Sender<DesktopLifecycleEvent>>,
+    wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl Default for WindowsDesktopManager {
+    fn default() -> Self {
+        Self::new(None, None)
+    }
+}
+
+impl WindowsDesktopManager {
+    /// Creates an empty desktop-layer window manager.
+    #[must_use]
+    pub fn new(
+        lifecycle_tx: Option<mpsc::Sender<DesktopLifecycleEvent>>,
+        wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Self {
+        Self {
+            windows: BTreeMap::new(),
+            unboxed_overlay: None,
+            lifecycle_tx,
+            wakeup,
+        }
+    }
+
+    /// Returns an immutable reference to a managed box window, if present.
+    #[must_use]
+    pub fn get(&self, box_id: BoxId) -> Option<&DesktopLayerWindow> {
+        self.windows.get(&box_id)
+    }
+
+    /// Returns all currently managed `(BoxId, raw_hwnd)` pairs.
+    #[must_use]
+    pub fn hwnd_entries(&self) -> Vec<(BoxId, isize)> {
+        self.windows
+            .iter()
+            .map(|(&id, w)| (id, w.raw_hwnd()))
+            .collect()
+    }
+
+    /// Ensures windows exist for every `(BoxId, DesktopWindowConfig)` in `specs`, returning
+    /// the `BoxId`s of newly created windows that require `D2dRenderer::create_surface`.
+    pub fn sync_boxes(
+        &mut self,
+        desktop_root_hwnd: isize,
+        specs: &[(BoxId, DesktopWindowConfig)],
+    ) -> Result<Vec<BoxId>, PlatformError> {
+        let desired: BTreeMap<BoxId, &DesktopWindowConfig> =
+            specs.iter().map(|(id, cfg)| (*id, cfg)).collect();
+        self.windows.retain(|id, _| desired.contains_key(id));
+
+        let mut created = Vec::new();
+        for (box_id, cfg) in specs {
+            if !self.windows.contains_key(box_id) {
+                let win = self.create_bound_window(desktop_root_hwnd, cfg)?;
+                self.windows.insert(*box_id, win);
+                created.push(*box_id);
+            }
+        }
+        Ok(created)
+    }
+
+    /// Re-attaches surviving windows or recreates destroyed ones after `TaskbarCreated`,
+    /// returning `BoxId`s whose `D2dRenderer` surfaces must be destroyed and recreated.
+    pub fn reattach_or_recreate_all(
+        &mut self,
+        desktop_root_hwnd: isize,
+        specs: &[(BoxId, DesktopWindowConfig)],
+    ) -> Result<Vec<BoxId>, PlatformError> {
+        let mut recreated = Vec::new();
+        for (box_id, cfg) in specs {
+            let needs_recreate = self
+                .windows
+                .get(box_id)
+                .is_none_or(|w| !w.is_valid_and_visible());
+            if needs_recreate {
+                self.windows.remove(box_id);
+                let win = self.create_bound_window(desktop_root_hwnd, cfg)?;
+                self.windows.insert(*box_id, win);
+                recreated.push(*box_id);
+            } else if let Some(win) = self.windows.get_mut(box_id) {
+                win.reattach_to_desktop_root(desktop_root_hwnd)?;
+            }
+        }
+        if let Some(overlay) = self.unboxed_overlay.as_mut() {
+            if overlay.is_valid_and_visible() {
+                overlay.reattach_to_desktop_root(desktop_root_hwnd)?;
+            } else {
+                self.unboxed_overlay = None;
+            }
+        }
+        Ok(recreated)
+    }
+
+    /// Repositions and resizes a specific box window in physical pixels.
+    pub fn reposition_px(
+        &self,
+        box_id: BoxId,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+    ) -> Result<(), PlatformError> {
+        if let Some(win) = self.windows.get(&box_id) {
+            win.reposition_px(x, y, w, h)?;
+        }
+        Ok(())
+    }
+
+    /// Shows or hides all managed box windows without activating them.
+    pub fn set_all_visible(&self, visible: bool) {
+        for win in self.windows.values() {
+            win.set_visible(visible);
+        }
+        if let Some(overlay) = &self.unboxed_overlay {
+            overlay.set_visible(visible);
+        }
+    }
+
+    /// Re-verifies Z-order across all managed windows and re-pins any that drifted relative to `progman_hwnd`.
+    pub fn verify_z_order_all(&mut self, progman_hwnd: isize) -> Result<(), PlatformError> {
+        for win in self.windows.values() {
+            let placement = win.z_order_placement(progman_hwnd);
+            if !placement.is_desktop_layer_valid() {
+                let hwnd =
+                    windows::Win32::Foundation::HWND(win.raw_hwnd() as *mut std::ffi::c_void);
+                pin_above_desktop_root(hwnd)?;
+            }
+        }
+        if let Some(overlay) = &self.unboxed_overlay {
+            let placement = overlay.z_order_placement(progman_hwnd);
+            if !placement.is_desktop_layer_valid() {
+                let hwnd =
+                    windows::Win32::Foundation::HWND(overlay.raw_hwnd() as *mut std::ffi::c_void);
+                pin_above_desktop_root(hwnd)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Ensures or removes the click-through unboxed icons overlay surface (`ADR-0008`).
+    pub fn sync_unboxed_overlay(
+        &mut self,
+        desktop_root_hwnd: isize,
+        cfg: Option<&DesktopWindowConfig>,
+        hit_rects: Vec<RectI32>,
+    ) -> Result<Option<isize>, PlatformError> {
+        let Some(cfg) = cfg else {
+            self.unboxed_overlay = None;
+            return Ok(None);
+        };
+        let win = match self.unboxed_overlay.as_ref() {
+            Some(existing) if existing.is_valid_and_visible() => {
+                existing.reposition_px(cfg.x, cfg.y, cfg.width, cfg.height)?;
+                existing.set_passthrough_hit_rects(true, hit_rects);
+                existing
+            }
+            _ => {
+                let created = self.create_bound_window(desktop_root_hwnd, cfg)?;
+                created.set_passthrough_hit_rects(true, hit_rects);
+                self.unboxed_overlay = Some(created);
+                self.unboxed_overlay
+                    .as_ref()
+                    .ok_or_else(|| PlatformError::OperationFailed("overlay missing".into()))?
+            }
+        };
+        Ok(Some(win.raw_hwnd()))
+    }
+
+    fn create_bound_window(
+        &self,
+        desktop_root_hwnd: isize,
+        cfg: &DesktopWindowConfig,
+    ) -> Result<DesktopLayerWindow, PlatformError> {
+        let win = DesktopLayerWindow::create(desktop_root_hwnd, cfg)?;
+        if let Some(tx) = &self.lifecycle_tx {
+            win.set_lifecycle_sink(tx.clone(), self.wakeup.clone());
+        }
+        Ok(win)
+    }
+}

@@ -65,9 +65,35 @@ fn sample_ipc_frames() -> Vec<IpcEnvelope> {
     ]
 }
 
+fn sample_safe_mode_and_diag_frames() -> Vec<IpcEnvelope> {
+    vec![
+        IpcEnvelope::request(5, IpcRequest::ClearSafeMode),
+        IpcEnvelope::request(6, IpcRequest::GetDiagnosticReport),
+        IpcEnvelope::response(
+            6,
+            IpcResponse::DiagnosticReport {
+                text: "deskr diagnostic report".into(),
+            },
+        ),
+        IpcEnvelope::response(
+            7,
+            IpcResponse::HostStatus(HostStatusInfo {
+                host_pid: 9001,
+                safe_mode: true,
+                safe_mode_reason: Some("3 crashes in 300s".into()),
+                recent_crash_count: 3,
+                locale: "en".into(),
+                desktop_icons_hidden: false,
+                box_count: 1,
+            }),
+        ),
+    ]
+}
+
 #[test]
 fn wire_frame_round_trips_handshake_commands_and_events_over_stream() {
-    let frames = sample_ipc_frames();
+    let mut frames = sample_ipc_frames();
+    frames.extend(sample_safe_mode_and_diag_frames());
     let mut wire = Vec::new();
     for env in &frames {
         let bytes = encode_wire_frame(env).expect("encode_wire_frame");

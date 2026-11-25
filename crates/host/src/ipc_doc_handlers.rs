@@ -1,0 +1,258 @@
+//! Document, snapshot, config reload, and OS-restoration handlers for `--host` IPC.
+
+use std::fs;
+use std::time::Duration;
+
+use deskr_core::{
+    BoxId, BoxPlacement, CleanupScope, ConfigChangeMask, ConfigHotReload, SnapshotId, StateJournal,
+};
+use deskr_ipc::{BoxSummary, IpcErrorCode, IpcEvent, IpcResponse, SnapshotSummary};
+use deskr_platform::{CrashHistoryStore, DesktopHost, JournalStore};
+
+use crate::ipc_dispatch::{HostRuntimeContext, err_resp};
+
+pub(crate) fn handle_clear_safe_mode(
+    ctx: &mut HostRuntimeContext,
+    crash_store: &dyn CrashHistoryStore,
+) -> IpcResponse {
+    match crash_store.load_recoverable() {
+        Ok(mut hist) => {
+            hist.clear_safe_mode();
+            if let Err(e) = crash_store.save(&hist) {
+                return err_resp(IpcErrorCode::Internal, &e.to_string());
+            }
+            ctx.safe_mode = false;
+            ctx.safe_mode_reason = None;
+            ctx.recent_crash_count = 0;
+            ctx.layout_dirty = true;
+            IpcResponse::Ack
+        }
+        Err(e) => err_resp(IpcErrorCode::Internal, &e.to_string()),
+    }
+}
+
+pub(crate) fn list_boxes_response(ctx: &HostRuntimeContext) -> IpcResponse {
+    let summaries = ctx
+        .doc
+        .state()
+        .boxes
+        .iter()
+        .map(|b| BoxSummary {
+            id: b.id,
+            title: b.title.clone(),
+            active_tab: b.active_tab,
+            tab_count: b.tabs.len(),
+            item_count: b.tabs.iter().map(|t| t.item_ids.len()).sum(),
+            placement: ctx.doc.state().default_layouts.get(&b.id).cloned(),
+        })
+        .collect();
+    IpcResponse::Boxes(summaries)
+}
+
+pub(crate) fn handle_create_box(
+    ctx: &mut HostRuntimeContext,
+    title: &str,
+    placement: BoxPlacement,
+    now_mono: Duration,
+) -> IpcResponse {
+    match ctx.doc.create_box(title, "Main", placement) {
+        Ok((box_id, tab_id)) => {
+            ctx.persistence.mark_dirty(now_mono);
+            ctx.layout_dirty = true;
+            ctx.pending_events.push(IpcEvent::WorkspaceChanged);
+            IpcResponse::BoxCreated { box_id, tab_id }
+        }
+        Err(e) => err_resp(IpcErrorCode::Validation, &e.to_string()),
+    }
+}
+
+pub(crate) fn handle_update_box_layout(
+    ctx: &mut HostRuntimeContext,
+    box_id: BoxId,
+    placement: BoxPlacement,
+    now_mono: Duration,
+) -> IpcResponse {
+    let exists = ctx.doc.state().boxes.iter().any(|b| b.id == box_id);
+    if !exists {
+        return err_resp(IpcErrorCode::NotFound, "box not found");
+    }
+    if ctx
+        .doc
+        .state()
+        .default_layouts
+        .get(&box_id)
+        .is_some_and(|p| p.frozen)
+    {
+        return err_resp(IpcErrorCode::BoxFrozen, "box is frozen");
+    }
+    if let Err(e) = ctx.doc.set_box_placement(None, box_id, placement) {
+        return err_resp(IpcErrorCode::Validation, &e.to_string());
+    }
+    ctx.persistence.mark_dirty(now_mono);
+    ctx.layout_dirty = true;
+    ctx.pending_events.push(IpcEvent::WorkspaceChanged);
+    IpcResponse::Ack
+}
+
+pub(crate) fn handle_delete_box(
+    ctx: &mut HostRuntimeContext,
+    box_id: BoxId,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) -> IpcResponse {
+    match ctx.doc.delete_box(box_id, now_epoch_secs) {
+        Ok(_) => {
+            ctx.persistence.mark_dirty(now_mono);
+            ctx.layout_dirty = true;
+            ctx.pending_events.push(IpcEvent::WorkspaceChanged);
+            IpcResponse::Ack
+        }
+        Err(deskr_core::CoreError::NotFound(_)) => {
+            err_resp(IpcErrorCode::NotFound, "box not found")
+        }
+        Err(e) => err_resp(IpcErrorCode::Validation, &e.to_string()),
+    }
+}
+
+pub(crate) fn handle_cleanup_missing(
+    ctx: &mut HostRuntimeContext,
+    scope: CleanupScope,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) -> IpcResponse {
+    match ctx.doc.cleanup_missing(scope, now_epoch_secs) {
+        Ok((snapshot_id, removed_count)) => {
+            ctx.persistence.mark_dirty(now_mono);
+            ctx.pending_events.push(IpcEvent::WorkspaceChanged);
+            IpcResponse::CleanedMissing {
+                snapshot_id,
+                removed_count,
+            }
+        }
+        Err(e) => err_resp(IpcErrorCode::Validation, &e.to_string()),
+    }
+}
+
+pub(crate) fn handle_create_snapshot(
+    ctx: &mut HostRuntimeContext,
+    name: &str,
+    now_epoch_secs: u64,
+) -> IpcResponse {
+    match ctx.doc.create_named_snapshot(name, now_epoch_secs) {
+        Ok(snapshot_id) => {
+            if let Some(store) = &ctx.store {
+                let _ = store.save_document(&ctx.doc);
+            }
+            IpcResponse::SnapshotCreated { snapshot_id }
+        }
+        Err(e) => err_resp(IpcErrorCode::Validation, &e.to_string()),
+    }
+}
+
+pub(crate) fn list_snapshots_response(ctx: &HostRuntimeContext) -> IpcResponse {
+    let snaps = ctx
+        .doc
+        .snapshots()
+        .iter()
+        .map(|s| SnapshotSummary {
+            id: s.id,
+            created_epoch_secs: s.created_epoch_secs,
+            kind: s.kind.clone(),
+            box_count: s.state.boxes.len(),
+        })
+        .collect();
+    IpcResponse::Snapshots(snaps)
+}
+
+pub(crate) fn handle_restore_snapshot(
+    ctx: &mut HostRuntimeContext,
+    snapshot_id: SnapshotId,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) -> IpcResponse {
+    match ctx.doc.restore_snapshot(snapshot_id, now_epoch_secs) {
+        Ok(_guard_snap_id) => {
+            ctx.persistence.mark_dirty(now_mono);
+            ctx.layout_dirty = true;
+            ctx.pending_events.push(IpcEvent::WorkspaceChanged);
+            IpcResponse::Ack
+        }
+        Err(deskr_core::CoreError::NotFound(_)) => {
+            err_resp(IpcErrorCode::NotFound, "snapshot not found")
+        }
+        Err(e) => err_resp(IpcErrorCode::Validation, &e.to_string()),
+    }
+}
+
+pub(crate) fn handle_reload_config(ctx: &mut HostRuntimeContext) -> IpcResponse {
+    let Ok(bytes) = fs::read(&ctx.paths.config_toml) else {
+        return IpcResponse::Ack;
+    };
+    let mut reload = ConfigHotReload::new(ctx.config.clone(), &[]);
+    match reload.try_reload_bytes(&bytes) {
+        Ok(mask) => {
+            ctx.last_config_error = None;
+            let locale_changed = mask != ConfigChangeMask::default()
+                && reload.current.general.locale != ctx.config.general.locale;
+            ctx.config = reload.current;
+            if let Some(ref handle) = ctx.log_level_handle {
+                handle.set_level(ctx.config.logging.level);
+            }
+            ctx.layout_dirty = true;
+            ctx.pending_events
+                .push(IpcEvent::ConfigReloaded { locale_changed });
+            IpcResponse::Ack
+        }
+        Err(err) => {
+            let msg = err.to_string();
+            ctx.last_config_error = Some(msg.clone());
+            err_resp(IpcErrorCode::Validation, &msg)
+        }
+    }
+}
+
+pub(crate) fn handle_set_icons_visible(
+    ctx: &mut HostRuntimeContext,
+    host: &mut dyn DesktopHost,
+    journal_store: &dyn JournalStore,
+    journal: &mut StateJournal,
+    visible: bool,
+) -> IpcResponse {
+    if ctx.safe_mode && !visible {
+        return err_resp(
+            IpcErrorCode::Validation,
+            "cannot hide desktop icons while Safe Mode is active",
+        );
+    }
+    if let Err(e) = host.set_desktop_icons_visible(visible) {
+        return err_resp(IpcErrorCode::Internal, &e.to_string());
+    }
+    ctx.desktop_icons_hidden = !visible;
+    if let Some(ref mut icons) = journal.desktop_icons {
+        icons.modified_by_deskr = !visible;
+    }
+    let _ = journal_store.save(journal);
+    ctx.layout_dirty = true;
+    IpcResponse::Ack
+}
+
+pub(crate) fn handle_restore_defaults(
+    ctx: &mut HostRuntimeContext,
+    journal_store: &dyn JournalStore,
+    journal: &mut StateJournal,
+) -> IpcResponse {
+    if let Err(e) = journal_store.restore_defaults() {
+        return err_resp(IpcErrorCode::Internal, &e.to_string());
+    }
+    ctx.desktop_icons_hidden = false;
+    ctx.config.general.hide_desktop_icons = false;
+    ctx.config.general.unboxed_icons_stay_visible = false;
+    if let Some(ref mut icons) = journal.desktop_icons {
+        icons.modified_by_deskr = false;
+    }
+    journal.clean_exit = false;
+    journal.recovered_by_guard = false;
+    let _ = journal_store.save(journal);
+    ctx.layout_dirty = true;
+    IpcResponse::Ack
+}

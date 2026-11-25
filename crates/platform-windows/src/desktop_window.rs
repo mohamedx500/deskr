@@ -2,31 +2,31 @@
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
-use deskr_platform::{PlatformError, SurfacePresentationMode};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::ValidateRect;
+use deskr_core::RectI32;
+use deskr_platform::{DesktopLifecycleEvent, PlatformError, SurfacePresentationMode};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_HWNDPARENT, GWLP_USERDATA,
-    GetWindowLongPtrW, HTCLIENT, HTTRANSPARENT, HWND_BOTTOM, IsWindow, IsWindowVisible,
-    RegisterWindowMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SendMessageW, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
-    WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_WINDOWPOSCHANGING, WS_CLIPCHILDREN,
-    WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
-    WS_POPUP,
+    CreateWindowExW, GWLP_HWNDPARENT, HWND_BOTTOM, IsWindow, IsWindowVisible, MA_NOACTIVATE,
+    RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CLOSE,
+    WM_DPICHANGED, WM_MOUSEACTIVATE, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
+use crate::desktop_session::set_excluded_from_peek;
 use crate::desktop_surface::{
     ZOrderPlacement, has_desktop_layer_ex_styles_for, inspect_z_order, is_window_cloaked,
     paint_layered_argb_surface, window_rect,
 };
-use crate::desktop_window_state::WindowState;
 pub use crate::desktop_window_state::{DesktopWindowConfig, pump_pending_messages};
+use crate::desktop_window_state::{WindowState, layer_wndproc, wait_idle_pumping_messages};
 use crate::win32_raii::{OwnedHwnd, RegisteredClass};
 
 static CLASS_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -71,6 +71,7 @@ impl DesktopLayerWindow {
             cfg.corner_radius_px,
         ));
         let handle = OwnedHwnd::attach_state(hwnd, class, &state);
+        let _ = set_excluded_from_peek(handle.hwnd(), true);
         if cfg.presentation == SurfacePresentationMode::LayeredBitmap {
             paint_layered_argb_surface(handle.hwnd(), cfg.x, cfg.y, cfg.width, cfg.height)?;
         }
@@ -80,6 +81,22 @@ impl DesktopLayerWindow {
             state,
             desktop_root_hwnd,
         })
+    }
+
+    /// Attaches a lifecycle event sink (e.g., for `WM_DPICHANGED`) and optional UI wakeup callback.
+    pub fn set_lifecycle_sink(
+        &self,
+        tx: mpsc::Sender<DesktopLifecycleEvent>,
+        wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) {
+        *self.state.lifecycle_tx.borrow_mut() = Some(tx);
+        *self.state.wakeup.borrow_mut() = wakeup;
+    }
+
+    /// Enables click-through `HTTRANSPARENT` outside `rects` (for unboxed desktop icon overlay).
+    pub fn set_passthrough_hit_rects(&self, enabled: bool, rects: Vec<RectI32>) {
+        self.state.passthrough_outside_hit_rects.set(enabled);
+        *self.state.hit_rects.borrow_mut() = rects;
     }
 
     /// Returns the raw `HWND` value as `isize`.
@@ -92,6 +109,12 @@ impl DesktopLayerWindow {
     #[must_use]
     pub fn presentation_mode(&self) -> SurfacePresentationMode {
         self.state.presentation
+    }
+
+    /// Returns the current DPI-scaled corner radius in pixels.
+    #[must_use]
+    pub fn corner_radius_px(&self) -> i32 {
+        self.state.corner_radius_px.get()
     }
 
     /// Returns `true` if the OS reports this window handle as valid and visible.
@@ -107,7 +130,7 @@ impl DesktopLayerWindow {
         is_window_cloaked(self.handle.hwnd())
     }
 
-    /// Checks taskbar/Alt+Tab exclusion and presentation extended styles (`WS_EX_LAYERED` or `WS_EX_NOREDIRECTIONBITMAP`).
+    /// Checks taskbar/Alt+Tab exclusion and presentation extended styles.
     #[must_use]
     pub fn is_excluded_from_taskbar_and_alttab(&self) -> bool {
         has_desktop_layer_ex_styles_for(self.handle.hwnd(), self.state.presentation)
@@ -129,6 +152,37 @@ impl DesktopLayerWindow {
     /// Returns `(left, top, right, bottom)` screen bounds.
     pub fn bounds(&self) -> Result<(i32, i32, i32, i32), PlatformError> {
         window_rect(self.handle.hwnd())
+    }
+
+    /// Repositions and resizes the window in physical pixels while maintaining `HWND_BOTTOM`.
+    pub fn reposition_px(
+        &self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> Result<(), PlatformError> {
+        let flags = SWP_NOACTIVATE;
+        // SAFETY: `self.handle.hwnd()` is a valid top-level `HWND` owned by this thread.
+        unsafe {
+            SetWindowPos(
+                self.handle.hwnd(),
+                Some(HWND_BOTTOM),
+                x,
+                y,
+                width.max(1),
+                height.max(1),
+                flags,
+            )
+        }
+        .map_err(|e| PlatformError::OperationFailed(format!("reposition_px failed: {e}")))
+    }
+
+    /// Shows or hides this desktop-layer window without stealing focus.
+    pub fn set_visible(&self, visible: bool) {
+        let cmd = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
+        // SAFETY: `ShowWindow` on own `HWND` with `SW_SHOWNOACTIVATE`/`SW_HIDE` never activates.
+        let _ = unsafe { ShowWindow(self.handle.hwnd(), cmd) };
     }
 
     /// Re-attaches ownership (`GWLP_HWNDPARENT`) and `HWND_BOTTOM` to a new `desktop_root_hwnd`.
@@ -166,19 +220,23 @@ impl DesktopLayerWindow {
         Ok(())
     }
 
+    /// Sends `WM_MOUSEACTIVATE` and verifies the window returns `MA_NOACTIVATE`.
+    #[must_use]
+    pub fn probe_mouse_no_activate(&self) -> bool {
+        // SAFETY: `SendMessageW(WM_MOUSEACTIVATE)` on own `HWND` synchronously queries activation.
+        let res = unsafe { SendMessageW(self.handle.hwnd(), WM_MOUSEACTIVATE, None, None) };
+        res.0 == MA_NOACTIVATE as isize
+    }
+
     /// Sends `WM_CLOSE` to close only this desktop-layer window cleanly.
     pub fn request_close(&self) {
         // SAFETY: `SendMessageW(WM_CLOSE)` on own `HWND` synchronously notifies `wndproc`.
         unsafe { SendMessageW(self.handle.hwnd(), WM_CLOSE, None, None) };
     }
 
-    /// Pumps pending Win32 messages for up to `duration`.
+    /// Pumps pending Win32 messages event-driven for up to `duration`.
     pub fn pump_messages_for(&self, duration: Duration) {
-        let start = Instant::now();
-        while start.elapsed() < duration {
-            pump_pending_messages();
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let _ = wait_idle_pumping_messages(duration);
     }
 
     /// Returns `(dpi_changed_count, last_dpi, taskbar_created_count, close_requested)`.
@@ -230,153 +288,10 @@ fn create_layer_hwnd(
     }
 }
 
-fn pin_above_desktop_root(hwnd: HWND) -> Result<(), PlatformError> {
+pub(crate) fn pin_above_desktop_root(hwnd: HWND) -> Result<(), PlatformError> {
     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
     // SAFETY: `HWND_BOTTOM` pins the owned window immediately above its `desktop_root_hwnd` owner.
     unsafe { SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, flags) }.map_err(|e| {
         PlatformError::OperationFailed(format!("SetWindowPos(HWND_BOTTOM) failed: {e}"))
     })
-}
-
-// SAFETY: Standard Win32 window procedure invoked by `DispatchMessageW` / `SendMessageW`.
-unsafe extern "system" fn layer_wndproc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    if msg == WM_NCDESTROY {
-        // SAFETY: Clears `GWLP_USERDATA` and reclaims the window's `Rc<WindowState>` once.
-        let ptr = unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) } as *const WindowState;
-        if !ptr.is_null() {
-            // SAFETY: `ptr` was stored via `Rc::into_raw` when `hwnd` was attached.
-            drop(unsafe { Rc::from_raw(ptr) });
-        }
-        // SAFETY: Forward `WM_NCDESTROY` to default window procedure.
-        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
-    }
-    // SAFETY: `GWLP_USERDATA` holds either null or a live `Rc<WindowState>` pointer.
-    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WindowState;
-    // SAFETY: Shared `&WindowState` permits safe re-entrant `wndproc` dispatch (`SetWindowPos`).
-    if let Some(state) = unsafe { ptr.as_ref() } {
-        return handle_state_msg(hwnd, msg, wparam, lparam, state);
-    }
-    // SAFETY: Fallback to default Win32 window handling.
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-}
-
-fn handle_state_msg(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    state: &WindowState,
-) -> LRESULT {
-    if msg == state.taskbar_created_msg && state.taskbar_created_msg != 0 {
-        state
-            .taskbar_created_count
-            .set(state.taskbar_created_count.get().saturating_add(1));
-        return LRESULT(0);
-    }
-    match msg {
-        WM_ERASEBKGND => LRESULT(1),
-        WM_PAINT if state.presentation == SurfacePresentationMode::DirectComposition => {
-            // SAFETY: Validates the update region so DWM/Win32 does not spin `WM_PAINT`.
-            let _ = unsafe { ValidateRect(Some(hwnd), None) };
-            LRESULT(0)
-        }
-        WM_NCHITTEST
-            if state.presentation == SurfacePresentationMode::DirectComposition
-                && state.corner_radius_px > 0 =>
-        {
-            handle_rounded_nchittest(hwnd, lparam, state.corner_radius_px)
-        }
-        WM_WINDOWPOSCHANGING => {
-            // SAFETY: `lparam` points to mutable `WINDOWPOS` during `WM_WINDOWPOSCHANGING`.
-            let wp = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
-            if (wp.flags & SWP_NOZORDER).0 == 0 {
-                wp.hwndInsertAfter = HWND_BOTTOM;
-            }
-            LRESULT(0)
-        }
-        WM_DPICHANGED => handle_dpi_changed(hwnd, wparam, lparam, state),
-        WM_CLOSE => {
-            state.close_requested.set(true);
-            // SAFETY: Destroys only this window (`WM_DESTROY` revokes OLE drop target, `WM_NCDESTROY` reclaims `Rc`).
-            let _ = unsafe { DestroyWindow(hwnd) };
-            LRESULT(0)
-        }
-        WM_DESTROY => {
-            if state.drag_drop_registered.replace(false) {
-                crate::ole_drop_target::revoke_drag_drop_raw(hwnd);
-            }
-            // SAFETY: Forward `WM_DESTROY` to default window procedure.
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-        }
-        _ => {
-            // SAFETY: Default window message handling.
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-        }
-    }
-}
-
-fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM, state: &WindowState) -> LRESULT {
-    let dpi = u32::try_from((wparam.0 >> 16) & 0xFFFF).unwrap_or(96);
-    state
-        .dpi_changed_count
-        .set(state.dpi_changed_count.get().saturating_add(1));
-    state.last_dpi.set(dpi);
-    // SAFETY: `lparam` points to the suggested `RECT` for `WM_DPICHANGED`.
-    let rect = unsafe { &*(lparam.0 as *const RECT) };
-    // SAFETY: Applies the OS-suggested DPI rect while keeping Z-order pinned.
-    let _ = unsafe {
-        SetWindowPos(
-            hwnd,
-            None,
-            rect.left,
-            rect.top,
-            rect.right - rect.left,
-            rect.bottom - rect.top,
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        )
-    };
-    LRESULT(0)
-}
-
-fn handle_rounded_nchittest(hwnd: HWND, lparam: LPARAM, radius: i32) -> LRESULT {
-    let Ok((left, top, right, bottom)) = window_rect(hwnd) else {
-        return LRESULT(HTCLIENT as isize);
-    };
-    let sx = (lparam.0 & 0xFFFF) as i16 as i32;
-    let sy = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-    let lx = sx - left;
-    let ly = sy - top;
-    let w = right - left;
-    let h = bottom - top;
-    if point_outside_rounded_corners(lx, ly, w, h, radius) {
-        LRESULT(HTTRANSPARENT as isize)
-    } else {
-        LRESULT(HTCLIENT as isize)
-    }
-}
-
-fn point_outside_rounded_corners(lx: i32, ly: i32, w: i32, h: i32, r: i32) -> bool {
-    if lx < 0 || ly < 0 || lx >= w || ly >= h {
-        return true;
-    }
-    let dx = if lx < r {
-        r - lx
-    } else if lx >= w - r {
-        lx - (w - r - 1)
-    } else {
-        return false;
-    };
-    let dy = if ly < r {
-        r - ly
-    } else if ly >= h - r {
-        ly - (h - r - 1)
-    } else {
-        return false;
-    };
-    dx * dx + dy * dy > r * r
 }

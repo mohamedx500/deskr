@@ -3,12 +3,13 @@
 
 use std::path::{Path, PathBuf};
 
-use deskr_core::BoxId;
+use deskr_core::{BoxId, MonitorDescriptor};
 use deskr_platform::{
-    DecodedBitmap, DesktopFolders, DesktopHost, DirectoryScanner, DirectoryWatchHandle,
-    DragDropHost, DragOutOutcome, DropEffectMask, DropTargetHandler, FileWatcher, IconProvider,
-    IconRequest, IconSourceKey, KnownFolder, PlatformError, ScanOptions, ScannedEntry, WatchConfig,
-    WatchEventSink,
+    Clipboard, DecodedBitmap, DesktopFolders, DesktopHost, DesktopSessionProbe, DesktopSurfaceOps,
+    DirectoryScanner, DirectoryWatchHandle, DragDropHost, DragOutOutcome, DropEffectMask,
+    DropTargetHandler, FileWatcher, IconProvider, IconRequest, IconSourceKey, KnownFolder,
+    MonitorTopologyProvider, PlatformError, ScanOptions, ScannedEntry, SingleInstanceLock,
+    SingleInstanceOutcome, SystemMetadata, WatchConfig, WatchEventSink,
 };
 
 /// Placeholder Linux desktop host stub returning `Unsupported` for runtime calls.
@@ -24,6 +25,80 @@ impl DesktopHost for LinuxPlatformStub {
         Err(PlatformError::Unsupported(
             "Linux desktop-layer surfaces are post-v1.0",
         ))
+    }
+}
+
+impl MonitorTopologyProvider for LinuxPlatformStub {
+    fn enumerate_monitors(&self) -> Result<Vec<MonitorDescriptor>, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux monitor enumeration is post-v1.0",
+        ))
+    }
+}
+
+impl DesktopSurfaceOps for LinuxPlatformStub {
+    fn set_excluded_from_peek(&self, _hwnd: isize, _excluded: bool) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux surface peek exclusion is post-v1.0",
+        ))
+    }
+
+    fn is_on_current_virtual_desktop(&self, _hwnd: isize) -> Result<bool, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux virtual desktop query is post-v1.0",
+        ))
+    }
+
+    fn is_window_cloaked(&self, _hwnd: isize) -> Result<bool, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux window cloak query is post-v1.0",
+        ))
+    }
+}
+
+impl DesktopSessionProbe for LinuxPlatformStub {
+    fn is_input_desktop_default(&self) -> Result<bool, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux input desktop probe is post-v1.0",
+        ))
+    }
+
+    fn is_remote_session(&self) -> bool {
+        false
+    }
+
+    fn set_efficiency_mode(&self, _enabled: bool) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux efficiency mode is post-v1.0",
+        ))
+    }
+}
+
+impl SingleInstanceLock for LinuxPlatformStub {
+    fn try_acquire(&self, _name: &str) -> Result<SingleInstanceOutcome, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux single-instance lock is post-v1.0",
+        ))
+    }
+}
+
+impl Clipboard for LinuxPlatformStub {
+    fn set_text(&self, _text: &str) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux clipboard adapter is post-v1.0",
+        ))
+    }
+}
+
+impl SystemMetadata for LinuxPlatformStub {
+    fn current_user_sid(&self) -> Result<String, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux user SID lookup is post-v1.0",
+        ))
+    }
+
+    fn os_build_string(&self) -> String {
+        "linux-stub".to_owned()
     }
 }
 
@@ -130,6 +205,41 @@ mod tests {
             host.register_box_surface(BoxId(1)),
             Err(PlatformError::Unsupported(_))
         ));
+        assert!(matches!(
+            host.enumerate_monitors(),
+            Err(PlatformError::Unsupported(_))
+        ));
+        assert!(matches!(
+            host.set_excluded_from_peek(1, true),
+            Err(PlatformError::Unsupported(_))
+        ));
+        assert!(matches!(
+            host.is_on_current_virtual_desktop(1),
+            Err(PlatformError::Unsupported(_))
+        ));
+        assert!(matches!(
+            host.is_input_desktop_default(),
+            Err(PlatformError::Unsupported(_))
+        ));
+        assert!(!host.is_remote_session());
+        assert!(matches!(
+            host.try_acquire("Local\\deskr"),
+            Err(PlatformError::Unsupported(_))
+        ));
+        assert!(matches!(
+            host.set_text("diag"),
+            Err(PlatformError::Unsupported(_))
+        ));
+        assert!(matches!(
+            host.current_user_sid(),
+            Err(PlatformError::Unsupported(_))
+        ));
+        assert_eq!(host.os_build_string(), "linux-stub");
+    }
+
+    #[test]
+    fn linux_stub_fs_icons_and_dnd_report_unsupported() {
+        let mut host = LinuxPlatformStub;
         assert!(matches!(
             host.resolve_source_key(Path::new("/tmp/test")),
             Err(PlatformError::Unsupported(_))

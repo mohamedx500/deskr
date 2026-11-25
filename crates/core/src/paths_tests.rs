@@ -33,6 +33,7 @@ fn portable_flag_redirects_all_storage_paths_to_exe_data_dir() {
     assert_eq!(paths.motion_toml, data.join("motion.toml"));
     assert_eq!(paths.store_db, data.join("deskr.redb"));
     assert_eq!(paths.journal_json, data.join("journal.json"));
+    assert_eq!(paths.crash_history_json, data.join("crash_history.json"));
     assert_eq!(paths.icon_cache_dir, data.join("icon_cache"));
     assert_eq!(paths.logs_dir, data.join("logs"));
 
@@ -52,6 +53,10 @@ fn installed_mode_routes_all_storage_paths_under_local_app_data() {
     assert_eq!(paths.root_dir, app_root);
     assert_eq!(paths.store_db, app_root.join("deskr.redb"));
     assert_eq!(paths.journal_json, app_root.join("journal.json"));
+    assert_eq!(
+        paths.crash_history_json,
+        app_root.join("crash_history.json")
+    );
     assert_eq!(paths.config_toml, app_root.join("config.toml"));
     assert_eq!(paths.motion_toml, app_root.join("motion.toml"));
     assert_eq!(paths.icon_cache_dir, app_root.join("icon_cache"));

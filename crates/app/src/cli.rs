@@ -6,8 +6,11 @@ use deskr_core::brand::{PRODUCT_DISPLAY_NAME, PRODUCT_NAME};
 /// Parsed CLI command mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// Run resident desktop host (`--host`).
-    Host,
+    /// Run resident desktop host (`--host`), or fast probe (`--host --dry-run`).
+    Host {
+        /// When `true`, runs startup self-heal and metadata init then exits immediately.
+        dry_run: bool,
+    },
     /// Run Control Center UI (`--center`).
     Center,
     /// Run watchdog restorer (`--guard`).
@@ -16,6 +19,10 @@ pub enum Command {
         pid: Option<u32>,
         /// Optional explicit path to `journal.json`.
         journal: Option<String>,
+        /// Optional clean-shutdown Win32 event name shared with `--host`.
+        clean_event: Option<String>,
+        /// Optional explicit path to `crash_history.json`.
+        crash_history: Option<String>,
     },
     /// Run one-off background worker (`--worker`).
     Worker {
@@ -57,10 +64,7 @@ where
     };
 
     match first.as_str() {
-        "--host" => {
-            reject_trailing(iter, "--host")?;
-            Ok(Command::Host)
-        }
+        "--host" => parse_host_args(iter),
         "--center" => {
             reject_trailing(iter, "--center")?;
             Ok(Command::Center)
@@ -81,6 +85,22 @@ where
     }
 }
 
+fn parse_host_args<I>(mut iter: I) -> anyhow::Result<Command>
+where
+    I: Iterator<Item = String>,
+{
+    let mut dry_run = false;
+    if let Some(flag) = iter.next() {
+        if flag == "--dry-run" {
+            dry_run = true;
+        } else {
+            bail!("unexpected trailing argument '{flag}' for --host");
+        }
+    }
+    reject_trailing(iter, "--host")?;
+    Ok(Command::Host { dry_run })
+}
+
 fn reject_trailing<I>(mut iter: I, context: &str) -> anyhow::Result<()>
 where
     I: Iterator<Item = String>,
@@ -97,6 +117,8 @@ where
 {
     let mut pid = None;
     let mut journal = None;
+    let mut clean_event = None;
+    let mut crash_history = None;
     while let Some(flag) = iter.next() {
         match flag.as_str() {
             "--pid" if pid.is_none() => {
@@ -111,10 +133,27 @@ where
                 };
                 journal = Some(val);
             }
+            "--clean-event" if clean_event.is_none() => {
+                let Some(val) = iter.next() else {
+                    bail!("--guard --clean-event requires an event name");
+                };
+                clean_event = Some(val);
+            }
+            "--crash-history" if crash_history.is_none() => {
+                let Some(val) = iter.next() else {
+                    bail!("--guard --crash-history requires a file path");
+                };
+                crash_history = Some(val);
+            }
             other => bail!("unexpected --guard argument '{other}'"),
         }
     }
-    Ok(Command::Guard { pid, journal })
+    Ok(Command::Guard {
+        pid,
+        journal,
+        clean_event,
+        crash_history,
+    })
 }
 
 fn parse_restore_args<I>(mut iter: I) -> anyhow::Result<Command>
@@ -182,9 +221,9 @@ pub fn help_text() -> String {
         "{PRODUCT_DISPLAY_NAME} {version}\n\
          \n\
          Usage:\n\
-         \x20 {PRODUCT_NAME} --host\n\
+         \x20 {PRODUCT_NAME} --host [--dry-run]\n\
          \x20 {PRODUCT_NAME} --center\n\
-         \x20 {PRODUCT_NAME} --guard [--pid <PID>] [--journal <PATH>]\n\
+         \x20 {PRODUCT_NAME} --guard [--pid <PID>] [--journal <PATH>] [--clean-event <NAME>] [--crash-history <PATH>]\n\
          \x20 {PRODUCT_NAME} --worker [--job <JOB>]\n\
          \x20 {PRODUCT_NAME} --restore-defaults [--journal <PATH>]\n\
          \x20 {PRODUCT_NAME} ext <new|validate|pack> <TARGET>\n\
@@ -205,6 +244,7 @@ mod tests {
     fn rejects_trailing_arguments_across_all_commands() {
         let trailing_cases: &[&[&str]] = &[
             &["--host", "--bogus"],
+            &["--host", "--dry-run", "--bogus"],
             &["--center", "--bogus"],
             &["--guard", "--pid", "42", "--bogus"],
             &["--guard", "--bogus"],

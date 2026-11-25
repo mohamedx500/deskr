@@ -53,6 +53,12 @@ pub struct HostStatusInfo {
     pub host_pid: u32,
     /// Whether Safe Mode is active.
     pub safe_mode: bool,
+    /// Optional human-readable Safe Mode reason.
+    #[serde(default)]
+    pub safe_mode_reason: Option<String>,
+    /// Crash count observed in the configured Safe Mode window.
+    #[serde(default)]
+    pub recent_crash_count: u32,
     /// Active locale (`"en"` or `"ar"`).
     pub locale: String,
     /// Whether native desktop icons are currently hidden by `deskr`.
@@ -124,6 +130,10 @@ pub enum IpcRequest {
     GetHostStatus,
     /// Query diagnostic paths and recent errors.
     GetDiagnostics,
+    /// Assemble a PII-scrubbed diagnostic report suitable for clipboard copy.
+    GetDiagnosticReport,
+    /// Clear Safe Mode flag after user acknowledgement.
+    ClearSafeMode,
     /// List current boxes and placements.
     ListBoxes,
     /// Create a new desktop box.
@@ -198,6 +208,11 @@ pub enum IpcResponse {
     HostStatus(HostStatusInfo),
     /// Diagnostic metadata.
     Diagnostics(DiagnosticsInfo),
+    /// PII-scrubbed plain-text diagnostic report.
+    DiagnosticReport {
+        /// Formatted report text.
+        text: String,
+    },
     /// Current desktop boxes.
     Boxes(Vec<BoxSummary>),
     /// Box creation confirmation.

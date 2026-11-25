@@ -6,6 +6,9 @@ use crate::error::CoreError;
 use crate::model::BoxId;
 
 pub use crate::layout_slots::{ItemSlot, compute_item_slots, visible_item_range};
+pub use crate::layout_topology::{
+    dip_to_px, placement_to_screen_px, px_to_dip, resolve_topology_placements,
+};
 
 /// Floating-point DIP rectangle used for layout and hit-testing.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

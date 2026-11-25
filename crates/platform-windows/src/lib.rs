@@ -6,9 +6,17 @@
 //! `WINEVENT_OUTOFCONTEXT`.
 
 #[cfg(windows)]
+pub mod clipboard;
+#[cfg(windows)]
+pub mod crash_dump;
+#[cfg(windows)]
 pub mod desktop_attach;
 #[cfg(windows)]
 pub mod desktop_hierarchy;
+#[cfg(windows)]
+pub mod desktop_manager;
+#[cfg(windows)]
+pub mod desktop_session;
 #[cfg(windows)]
 pub mod desktop_surface;
 #[cfg(windows)]
@@ -24,9 +32,21 @@ pub mod icon_extract;
 #[cfg(windows)]
 pub mod icon_visibility;
 #[cfg(windows)]
+pub mod ipc_client;
+#[cfg(windows)]
+pub mod ipc_server;
+#[cfg(windows)]
+mod ipc_slot;
+#[cfg(windows)]
 pub mod journal_store;
 #[cfg(windows)]
 pub mod layered_dib;
+#[cfg(windows)]
+mod lifecycle_classify;
+#[cfg(windows)]
+pub mod lifecycle_monitor;
+#[cfg(windows)]
+pub mod monitor_topology;
 #[cfg(windows)]
 mod notify_parse;
 #[cfg(windows)]
@@ -40,7 +60,11 @@ pub mod process_io;
 #[cfg(windows)]
 pub mod process_metrics;
 #[cfg(windows)]
+pub mod security;
+#[cfg(windows)]
 pub mod shell_watcher;
+#[cfg(windows)]
+pub mod single_instance;
 #[cfg(windows)]
 mod win32_raii;
 

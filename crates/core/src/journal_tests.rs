@@ -168,3 +168,18 @@ fn load_with_recovery_recovers_from_bak_and_quarantines_corrupt_files() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn deserializes_legacy_journal_without_recovered_by_guard_field() {
+    let legacy = r#"{
+        "schema_version": 1,
+        "session_id": 42,
+        "host_pid": 1234,
+        "started_at_epoch_secs": 1700000000,
+        "clean_exit": false,
+        "desktop_icons": null
+    }"#;
+    let parsed: StateJournal = serde_json::from_str(legacy).expect("legacy journal parses");
+    assert!(!parsed.recovered_by_guard);
+    assert_eq!(parsed.session_id, 42);
+}

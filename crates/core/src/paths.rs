@@ -20,6 +20,8 @@ pub struct StoragePaths {
     pub store_db: PathBuf,
     /// Atomic OS-restoration journal (`journal.json`).
     pub journal_json: PathBuf,
+    /// Persistent crash-history ring buffer (`crash_history.json`) for Safe Mode gating.
+    pub crash_history_json: PathBuf,
     /// Bounded on-disk icon cache directory (`icon_cache`).
     pub icon_cache_dir: PathBuf,
     /// Rotating log and diagnostic dump directory (`logs`).
@@ -44,6 +46,7 @@ impl StoragePaths {
             motion_toml: root_dir.join("motion.toml"),
             store_db: root_dir.join(format!("{PRODUCT_NAME}.redb")),
             journal_json: root_dir.join("journal.json"),
+            crash_history_json: root_dir.join("crash_history.json"),
             icon_cache_dir: root_dir.join("icon_cache"),
             logs_dir: root_dir.join("logs"),
             root_dir,

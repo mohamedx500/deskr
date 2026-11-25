@@ -1,16 +1,21 @@
 //! Windows `JournalStore` and zero-CPU `ProcessWatchdog` implementations.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use deskr_core::{JournalRecovery, StateJournal, default_journal_path};
-use deskr_platform::{JournalStore, PlatformError, ProcessExitStatus, ProcessWatchdog};
+use deskr_platform::{
+    JournalStore, PlatformError, ProcessExitStatus, ProcessWatchdog, WatchdogWaitOutcome,
+};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, HANDLE, WAIT_OBJECT_0,
 };
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    EVENT_MODIFY_STATE, GetExitCodeProcess, INFINITE, OpenEventW, OpenProcess,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, SYNCHRONIZATION_ACCESS_RIGHTS,
+    WaitForMultipleObjects, WaitForSingleObject,
 };
+use windows::core::PCWSTR;
 
 use crate::desktop_attach::ensure_default_desktop_on_current_thread;
 use crate::icon_visibility::{read_desktop_icon_state, set_desktop_icons_visible};
@@ -53,10 +58,10 @@ impl WindowsJournalStore {
             && icons.modified_by_deskr
             && icons.original_defview_visible
         {
-            let current = read_desktop_icon_state()?;
-            if !current.defview_visible || !current.listview_visible {
-                set_desktop_icons_visible(true)?;
-            }
+            restore_icons_with_explorer_settle()?;
+        }
+        if !journal.clean_exit {
+            journal.recovered_by_guard = true;
         }
         journal.clean_exit = true;
         self.save(journal)?;
@@ -99,7 +104,7 @@ impl JournalStore for WindowsJournalStore {
             && !current.shell_hide_icons
             && (!current.defview_visible || !current.listview_visible)
         {
-            set_desktop_icons_visible(true)?;
+            restore_icons_with_explorer_settle()?;
         }
         Ok(())
     }
@@ -132,33 +137,126 @@ impl JournalStore for WindowsJournalStore {
     }
 }
 
-/// Zero-CPU process exit monitor using `OpenProcess(SYNCHRONIZE)` + `WaitForSingleObject(INFINITE)`.
+/// Zero-CPU process exit monitor using `OpenProcess(SYNCHRONIZE)` + `WaitForMultipleObjects(INFINITE)`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct WindowsProcessWatchdog;
 
 impl ProcessWatchdog for WindowsProcessWatchdog {
     fn wait_for_process_exit(&self, pid: u32) -> Result<ProcessExitStatus, PlatformError> {
-        let Some(handle) = open_process_for_wait(pid)? else {
-            return Ok(ProcessExitStatus { exit_code: 1 });
+        match self.wait_for_exit_or_event(pid, None)? {
+            WatchdogWaitOutcome::CleanExitEventSignaled => Ok(ProcessExitStatus { exit_code: 0 }),
+            WatchdogWaitOutcome::ProcessExited(status) => Ok(status),
+        }
+    }
+
+    fn wait_for_exit_or_event(
+        &self,
+        pid: u32,
+        clean_event_name: Option<&str>,
+    ) -> Result<WatchdogWaitOutcome, PlatformError> {
+        let clean_event = clean_event_name.and_then(open_clean_exit_event);
+        let Some(proc_handle) = open_process_for_wait(pid)? else {
+            let clean = clean_event.is_some_and(is_event_signaled);
+            close_opt(clean_event);
+            return Ok(if clean {
+                WatchdogWaitOutcome::CleanExitEventSignaled
+            } else {
+                WatchdogWaitOutcome::ProcessExited(ProcessExitStatus { exit_code: 1 })
+            });
         };
 
-        // SAFETY: `handle` is an open process handle with `PROCESS_SYNCHRONIZE`.
-        let wait_res = unsafe { WaitForSingleObject(handle, INFINITE) };
-        let mut exit_code = 1u32;
-        if wait_res == WAIT_OBJECT_0 {
-            // SAFETY: `handle` may have `PROCESS_QUERY_LIMITED_INFORMATION`; error leaves `exit_code = 1`.
-            let _ = unsafe { GetExitCodeProcess(handle, &mut exit_code) };
-        }
-        // SAFETY: `handle` is owned by this function and closed before returning.
-        let _ = unsafe { CloseHandle(handle) };
+        let outcome = wait_handles(proc_handle, clean_event, pid);
+        close_opt(clean_event);
+        // SAFETY: `proc_handle` is owned by this function and closed before returning.
+        let _ = unsafe { CloseHandle(proc_handle) };
+        outcome
+    }
+}
 
-        if wait_res != WAIT_OBJECT_0 {
-            return Err(PlatformError::OperationFailed(format!(
-                "WaitForSingleObject(pid={pid}) returned {}",
-                wait_res.0
+fn wait_handles(
+    proc_handle: HANDLE,
+    clean_event: Option<HANDLE>,
+    pid: u32,
+) -> Result<WatchdogWaitOutcome, PlatformError> {
+    if let Some(ev) = clean_event {
+        let handles = [ev, proc_handle];
+        // SAFETY: Both `ev` and `proc_handle` are valid waitable Win32 handles.
+        let rc = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
+        if rc == WAIT_OBJECT_0 || is_event_signaled(ev) {
+            return Ok(WatchdogWaitOutcome::CleanExitEventSignaled);
+        }
+        if rc.0 == WAIT_OBJECT_0.0 + 1 {
+            return Ok(WatchdogWaitOutcome::ProcessExited(read_exit_code(
+                proc_handle,
             )));
         }
-        Ok(ProcessExitStatus { exit_code })
+        return Err(PlatformError::OperationFailed(format!(
+            "WaitForMultipleObjects(pid={pid}) returned {}",
+            rc.0
+        )));
+    }
+
+    // SAFETY: `proc_handle` is an open process handle with `PROCESS_SYNCHRONIZE`.
+    let rc = unsafe { WaitForSingleObject(proc_handle, INFINITE) };
+    if rc != WAIT_OBJECT_0 {
+        return Err(PlatformError::OperationFailed(format!(
+            "WaitForSingleObject(pid={pid}) returned {}",
+            rc.0
+        )));
+    }
+    Ok(WatchdogWaitOutcome::ProcessExited(read_exit_code(
+        proc_handle,
+    )))
+}
+
+fn restore_icons_with_explorer_settle() -> Result<(), PlatformError> {
+    let deadline = Instant::now() + Duration::from_millis(2000);
+    loop {
+        match read_desktop_icon_state() {
+            Ok(current) if current.defview_visible && current.listview_visible => return Ok(()),
+            Ok(_) => match set_desktop_icons_visible(true) {
+                Ok(()) => return Ok(()),
+                Err(err) if Instant::now() < deadline => {
+                    tracing::debug!(error = %err, "retrying icon restore while Explorer settles");
+                }
+                Err(err) => return Err(err),
+            },
+            Err(err) if Instant::now() < deadline => {
+                tracing::debug!(error = %err, "waiting for Explorer shell hierarchy to settle");
+            }
+            Err(err) => return Err(err),
+        }
+        let _ = crate::desktop_window_state::wait_idle_pumping_messages(Duration::from_millis(50));
+    }
+}
+
+fn read_exit_code(proc_handle: HANDLE) -> ProcessExitStatus {
+    let mut exit_code = 1u32;
+    // SAFETY: `proc_handle` may have `PROCESS_QUERY_LIMITED_INFORMATION`; failure keeps `1`.
+    let _ = unsafe { GetExitCodeProcess(proc_handle, &mut exit_code) };
+    ProcessExitStatus { exit_code }
+}
+
+fn open_clean_exit_event(name: &str) -> Option<HANDLE> {
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let access = SYNCHRONIZATION_ACCESS_RIGHTS(0x0010_0000); // SYNCHRONIZE
+    let _unused = EVENT_MODIFY_STATE;
+    // SAFETY: `wide` is NUL-terminated UTF-16 opening an existing named event read-only (`SYNCHRONIZE`).
+    unsafe { OpenEventW(access, false, PCWSTR(wide.as_ptr())) }.ok()
+}
+
+fn is_event_signaled(ev: HANDLE) -> bool {
+    // SAFETY: `WaitForSingleObject(..., 0)` non-blockingly polls event state.
+    let rc = unsafe { WaitForSingleObject(ev, 0) };
+    rc == WAIT_OBJECT_0
+}
+
+fn close_opt(handle: Option<HANDLE>) {
+    if let Some(h) = handle
+        && !h.is_invalid()
+    {
+        // SAFETY: `h` is an owned event handle.
+        let _ = unsafe { CloseHandle(h) };
     }
 }
 

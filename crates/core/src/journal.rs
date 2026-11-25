@@ -75,6 +75,10 @@ pub struct StateJournal {
     pub started_at_epoch_secs: u64,
     /// Set to `true` only after graceful restoration completes.
     pub clean_exit: bool,
+    /// Set to `true` when `--guard` restored this session after an unclean exit, so `--host`
+    /// still attributes the crash for Safe Mode even though `clean_exit` was cleared.
+    #[serde(default)]
+    pub recovered_by_guard: bool,
     /// Desktop icon baseline captured before hiding icons.
     pub desktop_icons: Option<DesktopIconSnapshot>,
 }
@@ -92,6 +96,7 @@ impl StateJournal {
             host_pid,
             started_at_epoch_secs,
             clean_exit: false,
+            recovered_by_guard: false,
             desktop_icons: None,
         }
     }
@@ -199,7 +204,7 @@ impl StateJournal {
     }
 }
 
-fn ensure_parent_dir(path: &Path) -> Result<(), CoreError> {
+pub(crate) fn ensure_parent_dir(path: &Path) -> Result<(), CoreError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -238,7 +243,7 @@ fn corrupt_sibling_path(target: &Path) -> PathBuf {
     target.with_file_name(format!("{file_name}.corrupt.{}", unique_suffix()))
 }
 
-fn quarantine_corrupt_file(path: &Path) -> Option<PathBuf> {
+pub(crate) fn quarantine_corrupt_file(path: &Path) -> Option<PathBuf> {
     let dest = corrupt_sibling_path(path);
     if fs::rename(path, &dest).is_ok() {
         return Some(dest);
@@ -249,7 +254,7 @@ fn quarantine_corrupt_file(path: &Path) -> Option<PathBuf> {
     None
 }
 
-fn write_atomic_bytes(target: &Path, payload: &[u8]) -> Result<(), CoreError> {
+pub(crate) fn write_atomic_bytes(target: &Path, payload: &[u8]) -> Result<(), CoreError> {
     let tmp_path = temp_sibling_path(target);
     write_and_sync(&tmp_path, payload)?;
     if let Err(err) = fs::rename(&tmp_path, target) {

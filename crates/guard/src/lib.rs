@@ -1,10 +1,14 @@
 #![forbid(unsafe_code)]
 //! Watchdog `--guard` mode entrypoint for restoring OS defaults after unexpected host exit.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use deskr_core::JournalRecovery;
 use deskr_core::brand::PRODUCT_NAME;
 use deskr_ipc::PROTOCOL_VERSION;
-use deskr_platform::{JournalStore, PlatformError, ProcessWatchdog};
+use deskr_platform::{
+    CrashHistoryStore, JournalStore, PlatformError, ProcessWatchdog, WatchdogWaitOutcome,
+};
 use thiserror::Error;
 
 /// Errors returned by the `--guard` watchdog.
@@ -15,201 +19,220 @@ pub enum GuardError {
     Platform(#[from] PlatformError),
 }
 
-/// Runs the `--guard` watchdog against an optional host PID, journal store, and process watchdog.
+/// Outcome returned by [`run_monitored`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardExitKind {
+    /// `--host` exited cleanly (clean-exit event signaled or `exit_code == 0` with `clean_exit = true`).
+    CleanHostExit,
+    /// `--host` terminated abnormally; `--guard` restored defaults and recorded the crash.
+    RestoredAfterCrash,
+    /// No host PID or journal action was required.
+    NoAction,
+}
+
+/// Parameters controlling `--guard` monitoring, clean-exit detection, and Safe Mode crash recording.
+pub struct GuardOptions<'a> {
+    /// Optional `--host` OS PID to monitor.
+    pub host_pid: Option<u32>,
+    /// Optional journal store for OS state restoration.
+    pub journal: Option<&'a dyn JournalStore>,
+    /// Optional zero-CPU OS process/event watchdog.
+    pub watchdog: Option<&'a dyn ProcessWatchdog>,
+    /// Optional named clean-exit event (`Local\deskr-guard-clean-<sid>-<pid>`).
+    pub clean_event_name: Option<&'a str>,
+    /// Optional persistent Safe Mode crash history store.
+    pub crash_history: Option<&'a dyn CrashHistoryStore>,
+    /// Optional fixed Unix epoch seconds for deterministic tests (`None` samples wall clock after wait).
+    pub now_epoch_secs: Option<u64>,
+    /// Safe Mode sliding window in seconds (`300` default).
+    pub crash_window_secs: u64,
+    /// Safe Mode crash threshold (`3` default).
+    pub crash_threshold: u32,
+}
+
+/// Backward-compatible `--guard` entrypoint used by Phase 0 / R3 tests.
 pub fn run(
     host_pid: Option<u32>,
     journal: Option<&dyn JournalStore>,
     watchdog: Option<&dyn ProcessWatchdog>,
 ) -> Result<(), GuardError> {
+    let _ = run_monitored(GuardOptions {
+        host_pid,
+        journal,
+        watchdog,
+        clean_event_name: None,
+        crash_history: None,
+        now_epoch_secs: None,
+        crash_window_secs: 300,
+        crash_threshold: 3,
+    })?;
+    Ok(())
+}
+
+/// Runs the `--guard` watchdog with clean-exit event coordination and Safe Mode crash recording.
+pub fn run_monitored(opts: GuardOptions<'_>) -> Result<GuardExitKind, GuardError> {
     tracing::info!(
         product = PRODUCT_NAME,
         ipc_version = PROTOCOL_VERSION,
-        host_pid = ?host_pid,
+        host_pid = ?opts.host_pid,
         "initialized guard mode"
     );
 
-    if let (Some(pid), Some(wd)) = (host_pid, watchdog) {
-        let status = wd.wait_for_process_exit(pid)?;
-        tracing::info!(
-            host_pid = pid,
-            exit_code = status.exit_code,
-            "host process exited"
-        );
-    }
-
-    if let Some(store) = journal {
-        match store.load_recoverable()? {
-            JournalRecovery::Loaded(entry) => handle_loaded_journal(store, &entry)?,
-            JournalRecovery::RecoveredFromBackup {
-                journal: entry,
-                quarantined_primary,
-            } => {
-                tracing::warn!(
-                    quarantined = ?quarantined_primary,
-                    "guard recovered journal from .bak"
+    let mut clean_signal = false;
+    let mut proc_exit_clean = false;
+    if let (Some(pid), Some(wd)) = (opts.host_pid, opts.watchdog) {
+        match wd.wait_for_exit_or_event(pid, opts.clean_event_name)? {
+            WatchdogWaitOutcome::CleanExitEventSignaled => {
+                tracing::info!(
+                    host_pid = pid,
+                    "clean-exit event signaled; skipping restore"
                 );
-                handle_loaded_journal(store, &entry)?;
+                clean_signal = true;
             }
-            JournalRecovery::CorruptQuarantined { quarantined_paths } => {
-                tracing::warn!(
-                    quarantined = ?quarantined_paths,
-                    "guard quarantined corrupt journal(s); recovering orphaned icons"
+            WatchdogWaitOutcome::ProcessExited(status) => {
+                proc_exit_clean = status.is_clean();
+                tracing::info!(
+                    host_pid = pid,
+                    exit_code = status.exit_code,
+                    "host process exited"
                 );
-                store.recover_orphaned_icons()?;
             }
-            JournalRecovery::Missing => {}
         }
     }
-    Ok(())
+
+    if clean_signal {
+        return Ok(GuardExitKind::CleanHostExit);
+    }
+
+    let crash_epoch_secs = opts.now_epoch_secs.unwrap_or_else(current_epoch_secs);
+    let Some(store) = opts.journal else {
+        return handle_no_journal(&opts, proc_exit_clean, crash_epoch_secs);
+    };
+
+    reconcile_journal_on_exit(store, &opts, proc_exit_clean, crash_epoch_secs)
+}
+
+fn current_epoch_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(1, |d| d.as_secs())
+}
+
+fn handle_no_journal(
+    opts: &GuardOptions<'_>,
+    proc_exit_clean: bool,
+    crash_epoch_secs: u64,
+) -> Result<GuardExitKind, GuardError> {
+    if opts.host_pid.is_some() && !proc_exit_clean {
+        record_crash_if_present(
+            opts,
+            Some(crash_epoch_secs),
+            crash_epoch_secs,
+            "host exited abnormally without journal",
+        )?;
+        return Ok(GuardExitKind::RestoredAfterCrash);
+    }
+    Ok(GuardExitKind::NoAction)
+}
+
+fn reconcile_journal_on_exit(
+    store: &dyn JournalStore,
+    opts: &GuardOptions<'_>,
+    proc_exit_clean: bool,
+    crash_epoch_secs: u64,
+) -> Result<GuardExitKind, GuardError> {
+    match store.load_recoverable()? {
+        JournalRecovery::Loaded(entry) => {
+            handle_loaded_journal(store, &entry, opts, proc_exit_clean, crash_epoch_secs)
+        }
+        JournalRecovery::RecoveredFromBackup {
+            journal: entry,
+            quarantined_primary,
+        } => {
+            tracing::warn!(
+                quarantined = ?quarantined_primary,
+                "guard recovered journal from .bak"
+            );
+            handle_loaded_journal(store, &entry, opts, proc_exit_clean, crash_epoch_secs)
+        }
+        JournalRecovery::CorruptQuarantined { quarantined_paths } => {
+            tracing::warn!(
+                quarantined = ?quarantined_paths,
+                "guard quarantined corrupt journal(s); recovering orphaned icons"
+            );
+            store.recover_orphaned_icons()?;
+            record_crash_if_present(
+                opts,
+                None,
+                crash_epoch_secs,
+                "corrupt journal recovered by guard",
+            )?;
+            Ok(GuardExitKind::RestoredAfterCrash)
+        }
+        JournalRecovery::Missing => handle_no_journal(opts, proc_exit_clean, crash_epoch_secs),
+    }
 }
 
 fn handle_loaded_journal(
     store: &dyn JournalStore,
     entry: &deskr_core::StateJournal,
-) -> Result<(), GuardError> {
+    opts: &GuardOptions<'_>,
+    proc_exit_clean: bool,
+    crash_epoch_secs: u64,
+) -> Result<GuardExitKind, GuardError> {
+    if entry.clean_exit && (opts.host_pid.is_none() || proc_exit_clean) {
+        return Ok(GuardExitKind::CleanHostExit);
+    }
     if entry.needs_recovery() {
         tracing::warn!(
             host_pid = entry.host_pid,
+            session_id = entry.session_id,
             "dirty journal detected; restoring defaults"
         );
         store.restore_defaults()?;
-    } else if !entry.clean_exit {
-        store.mark_clean()?;
+        record_crash_if_present(
+            opts,
+            Some(entry.session_id),
+            crash_epoch_secs,
+            "host terminated uncleanly; defaults restored by --guard",
+        )?;
+        return Ok(GuardExitKind::RestoredAfterCrash);
     }
+    if !entry.clean_exit {
+        store.mark_clean()?;
+        record_crash_if_present(
+            opts,
+            Some(entry.session_id),
+            crash_epoch_secs,
+            "host exited without clean shutdown marker",
+        )?;
+        return Ok(GuardExitKind::RestoredAfterCrash);
+    }
+    Ok(GuardExitKind::CleanHostExit)
+}
+
+fn record_crash_if_present(
+    opts: &GuardOptions<'_>,
+    session_id: Option<u64>,
+    crash_epoch_secs: u64,
+    reason: &str,
+) -> Result<(), GuardError> {
+    let Some(crash_store) = opts.crash_history else {
+        return Ok(());
+    };
+    let mut history = crash_store.load_recoverable()?;
+    let sid = session_id.unwrap_or_else(|| history.distinct_corrupt_session_id(crash_epoch_secs));
+    history.record_crash(
+        sid,
+        crash_epoch_secs,
+        opts.crash_window_secs,
+        opts.crash_threshold,
+        reason,
+    );
+    crash_store.save(&history)?;
     Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use deskr_core::{DesktopIconSnapshot, IconHideMechanism, StateJournal};
-    use deskr_platform::ProcessExitStatus;
-    use std::cell::RefCell;
-    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-
-    struct MockJournal {
-        recovery: RefCell<JournalRecovery>,
-        restored: AtomicBool,
-        orphaned_recovered: AtomicBool,
-        marked_clean: AtomicBool,
-    }
-
-    impl MockJournal {
-        fn with_entry(entry: Option<StateJournal>) -> Self {
-            let rec = match entry {
-                Some(j) => JournalRecovery::Loaded(j),
-                None => JournalRecovery::Missing,
-            };
-            Self::with_recovery(rec)
-        }
-
-        fn with_recovery(recovery: JournalRecovery) -> Self {
-            Self {
-                recovery: RefCell::new(recovery),
-                restored: AtomicBool::new(false),
-                orphaned_recovered: AtomicBool::new(false),
-                marked_clean: AtomicBool::new(false),
-            }
-        }
-    }
-
-    impl JournalStore for MockJournal {
-        fn load(&self) -> Result<Option<StateJournal>, PlatformError> {
-            Ok(match &*self.recovery.borrow() {
-                JournalRecovery::Loaded(j)
-                | JournalRecovery::RecoveredFromBackup { journal: j, .. } => Some(j.clone()),
-                JournalRecovery::Missing | JournalRecovery::CorruptQuarantined { .. } => None,
-            })
-        }
-
-        fn save(&self, journal: &StateJournal) -> Result<(), PlatformError> {
-            *self.recovery.borrow_mut() = JournalRecovery::Loaded(journal.clone());
-            Ok(())
-        }
-
-        fn mark_clean(&self) -> Result<(), PlatformError> {
-            self.marked_clean.store(true, Ordering::SeqCst);
-            Ok(())
-        }
-
-        fn load_recoverable(&self) -> Result<JournalRecovery, PlatformError> {
-            Ok(self.recovery.borrow().clone())
-        }
-
-        fn recover_orphaned_icons(&self) -> Result<(), PlatformError> {
-            self.orphaned_recovered.store(true, Ordering::SeqCst);
-            Ok(())
-        }
-
-        fn restore_defaults(&self) -> Result<(), PlatformError> {
-            self.restored.store(true, Ordering::SeqCst);
-            Ok(())
-        }
-    }
-
-    struct MockWatchdog(AtomicU32);
-
-    impl ProcessWatchdog for MockWatchdog {
-        fn wait_for_process_exit(&self, pid: u32) -> Result<ProcessExitStatus, PlatformError> {
-            self.0.store(pid, Ordering::SeqCst);
-            Ok(ProcessExitStatus { exit_code: 1 })
-        }
-    }
-
-    #[test]
-    fn guard_waits_for_pid_and_restores_dirty_journal() {
-        let mut dirty = StateJournal::new(1, 1234, 100);
-        dirty.desktop_icons = Some(DesktopIconSnapshot {
-            original_registry_hide_icons: Some(0),
-            original_f_hide_icons: false,
-            original_defview_visible: true,
-            original_listview_visible: true,
-            mechanism: IconHideMechanism::WindowVisibility,
-            modified_by_deskr: true,
-        });
-        let journal = MockJournal::with_entry(Some(dirty));
-        let watchdog = MockWatchdog(AtomicU32::new(0));
-
-        assert!(run(Some(1234), Some(&journal), Some(&watchdog)).is_ok());
-        assert_eq!(watchdog.0.load(Ordering::SeqCst), 1234);
-        assert!(journal.restored.load(Ordering::SeqCst));
-    }
-
-    #[test]
-    fn guard_skips_restore_when_journal_is_clean() {
-        let mut clean = StateJournal::new(2, 5678, 200);
-        clean.clean_exit = true;
-        let journal = MockJournal::with_entry(Some(clean));
-        let watchdog = MockWatchdog(AtomicU32::new(0));
-
-        assert!(run(Some(5678), Some(&journal), Some(&watchdog)).is_ok());
-        assert_eq!(watchdog.0.load(Ordering::SeqCst), 5678);
-        assert!(!journal.restored.load(Ordering::SeqCst));
-        assert!(!journal.marked_clean.load(Ordering::SeqCst));
-    }
-
-    #[test]
-    fn guard_recovers_from_corrupt_quarantined_and_bak() {
-        let mut dirty = StateJournal::new(3, 999, 300);
-        dirty.desktop_icons = Some(DesktopIconSnapshot {
-            original_registry_hide_icons: Some(0),
-            original_f_hide_icons: false,
-            original_defview_visible: true,
-            original_listview_visible: true,
-            mechanism: IconHideMechanism::WindowVisibility,
-            modified_by_deskr: true,
-        });
-        let from_bak = MockJournal::with_recovery(JournalRecovery::RecoveredFromBackup {
-            journal: dirty,
-            quarantined_primary: Some("journal.json.corrupt".into()),
-        });
-        assert!(run(None, Some(&from_bak), None).is_ok());
-        assert!(from_bak.restored.load(Ordering::SeqCst));
-
-        let corrupt = MockJournal::with_recovery(JournalRecovery::CorruptQuarantined {
-            quarantined_paths: vec!["journal.json.corrupt".into()],
-        });
-        assert!(run(None, Some(&corrupt), None).is_ok());
-        assert!(corrupt.orphaned_recovered.load(Ordering::SeqCst));
-    }
-}
+#[path = "tests.rs"]
+mod tests;

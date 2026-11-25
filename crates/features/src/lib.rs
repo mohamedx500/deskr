@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 //! Unified `Feature` lifecycle contract and registry for `deskr`.
 
+pub mod crash_store;
 pub mod icon_cache;
 pub mod icon_cache_gpu;
 pub mod icon_worker;
+pub mod logging;
 pub mod persistence;
 pub mod portal_inbox;
 mod portal_inbox_apply;
@@ -11,6 +13,7 @@ mod portal_sync;
 pub mod store;
 pub mod store_migrations;
 pub mod tab_sources;
+pub mod unboxed_items;
 pub mod watcher_coalescer;
 mod watcher_coalescer_merge;
 mod watcher_coalescer_ops;
