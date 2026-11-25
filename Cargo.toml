@@ -19,6 +19,7 @@ members = [
     "crates/app",
     "xtask",
 ]
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"
@@ -47,8 +48,12 @@ thiserror = "2"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+toml = { version = "1.2", default-features = false, features = ["parse", "display", "serde", "std"] }
+redb = "5.0"
 tracing = "0.1"
 windows = "0.62"
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
 deskr-core = { version = "0.1.0", path = "crates/core" }
 deskr-anim = { version = "0.1.0", path = "crates/anim" }

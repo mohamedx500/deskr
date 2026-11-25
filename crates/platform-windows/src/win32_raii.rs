@@ -3,13 +3,15 @@
 use std::rc::Rc;
 
 use deskr_platform::PlatformError;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, GWLP_USERDATA, IsWindow, RegisterClassExW, SetWindowLongPtrW, UnregisterClassW,
     WNDCLASSEXW,
 };
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR};
 
 // SAFETY: Standard Win32 window procedure function pointer signature.
 pub type WndProcFn = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
@@ -94,6 +96,60 @@ impl Drop for OwnedHwnd {
         if unsafe { IsWindow(Some(self.hwnd)).as_bool() } {
             // SAFETY: `DestroyWindow` triggers `WM_NCDESTROY`, which reclaims `GWLP_USERDATA` `Rc`.
             let _ = unsafe { DestroyWindow(self.hwnd) };
+        }
+    }
+}
+
+pub(crate) struct OwnedHandle(pub(crate) HANDLE);
+
+// SAFETY: Win32 file, directory, and event kernel handles may be moved across threads.
+unsafe impl Send for OwnedHandle {}
+// SAFETY: Win32 kernel objects used with `WaitForMultipleObjects`/`SetEvent`/`CancelIoEx` are thread-safe.
+unsafe impl Sync for OwnedHandle {}
+
+impl Drop for OwnedHandle {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: `self.0` is an exclusively owned Win32 kernel handle.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+pub(crate) struct OwnedEvent(OwnedHandle);
+
+impl OwnedEvent {
+    pub fn new_manual_reset(initial_state: bool) -> Result<Self, PlatformError> {
+        // SAFETY: Creating an unnamed manual-reset Win32 event object with default security.
+        let handle = unsafe { CreateEventW(None, true, initial_state, None) }
+            .map_err(|e| PlatformError::OperationFailed(format!("CreateEventW failed: {e}")))?;
+        Ok(Self(OwnedHandle(handle)))
+    }
+
+    pub const fn raw(&self) -> HANDLE {
+        self.0.0
+    }
+
+    pub fn set(&self) -> Result<(), PlatformError> {
+        // SAFETY: `self.0.0` is a valid event handle owned by `self`.
+        unsafe { SetEvent(self.0.0) }
+            .map_err(|e| PlatformError::OperationFailed(format!("SetEvent failed: {e}")))
+    }
+
+    pub fn reset(&self) -> Result<(), PlatformError> {
+        // SAFETY: `self.0.0` is a valid event handle owned by `self`.
+        unsafe { ResetEvent(self.0.0) }
+            .map_err(|e| PlatformError::OperationFailed(format!("ResetEvent failed: {e}")))
+    }
+}
+
+pub(crate) struct CoTaskMemGuard(pub(crate) PWSTR);
+
+impl Drop for CoTaskMemGuard {
+    fn drop(&mut self) {
+        if !self.0.0.is_null() {
+            // SAFETY: `self.0` was allocated by COM (`SHGetKnownFolderPath`) and is freed once.
+            unsafe { CoTaskMemFree(Some(self.0.0.cast())) };
         }
     }
 }

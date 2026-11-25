@@ -160,6 +160,7 @@ fn verify_lru_eviction_and_warm(
     let mut cache = IconCache::new(IconCacheConfig {
         max_bytes: 8 * 1024 * 1024,
         max_entries: 64,
+        ..IconCacheConfig::default()
     });
     let mut keys = Vec::with_capacity(120);
     for px in [48u32, 64u32] {

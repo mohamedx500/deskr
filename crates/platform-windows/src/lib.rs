@@ -16,6 +16,10 @@ pub mod desktop_window;
 #[cfg(windows)]
 pub mod desktop_window_state;
 #[cfg(windows)]
+pub mod file_watcher;
+#[cfg(windows)]
+pub mod filesystem;
+#[cfg(windows)]
 pub mod icon_extract;
 #[cfg(windows)]
 pub mod icon_visibility;
@@ -23,6 +27,8 @@ pub mod icon_visibility;
 pub mod journal_store;
 #[cfg(windows)]
 pub mod layered_dib;
+#[cfg(windows)]
+mod notify_parse;
 #[cfg(windows)]
 mod ole_data_object;
 #[cfg(windows)]
@@ -42,6 +48,11 @@ use deskr_core::BoxId;
 use deskr_core::brand::PRODUCT_NAME;
 use deskr_ipc::PROTOCOL_VERSION;
 use deskr_platform::{DesktopHierarchyInfo, DesktopHost, DesktopIconState, PlatformError};
+
+#[cfg(windows)]
+pub use file_watcher::{WindowsDirectoryWatchHandle, WindowsFileWatcher};
+#[cfg(windows)]
+pub use filesystem::WindowsFilesystem;
 
 /// Windows desktop host adapter implementing hierarchy detection and reversible icon control.
 #[derive(Debug, Default)]

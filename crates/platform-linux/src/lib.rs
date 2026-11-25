@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 
 use deskr_core::BoxId;
 use deskr_platform::{
-    DecodedBitmap, DesktopHost, DragDropHost, DragOutOutcome, DropEffectMask, DropTargetHandler,
-    IconProvider, IconRequest, IconSourceKey, PlatformError,
+    DecodedBitmap, DesktopFolders, DesktopHost, DirectoryScanner, DirectoryWatchHandle,
+    DragDropHost, DragOutOutcome, DropEffectMask, DropTargetHandler, FileWatcher, IconProvider,
+    IconRequest, IconSourceKey, KnownFolder, PlatformError, ScanOptions, ScannedEntry, WatchConfig,
+    WatchEventSink,
 };
 
 /// Placeholder Linux desktop host stub returning `Unsupported` for runtime calls.
@@ -67,10 +69,58 @@ impl DragDropHost for LinuxPlatformStub {
     }
 }
 
+impl FileWatcher for LinuxPlatformStub {
+    fn watch(
+        &self,
+        _config: WatchConfig,
+        _sink: Box<dyn WatchEventSink>,
+    ) -> Result<Box<dyn DirectoryWatchHandle>, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux filesystem watching is post-v1.0",
+        ))
+    }
+}
+
+impl DirectoryScanner for LinuxPlatformStub {
+    fn desktop_folders(&self) -> Result<DesktopFolders, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux desktop folder resolution is post-v1.0",
+        ))
+    }
+
+    fn known_folder(&self, _folder: KnownFolder) -> Result<PathBuf, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux known-folder resolution is post-v1.0",
+        ))
+    }
+
+    fn scan_directory(
+        &self,
+        _root: &Path,
+        _options: ScanOptions,
+    ) -> Result<Vec<ScannedEntry>, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux directory scanning is post-v1.0",
+        ))
+    }
+
+    fn inspect_entry(
+        &self,
+        _path: &Path,
+        _options: ScanOptions,
+    ) -> Result<Option<ScannedEntry>, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux directory entry inspection is post-v1.0",
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use super::*;
-    use deskr_platform::IconRequestKind;
+    use deskr_platform::{ChannelWatchSink, IconRequestKind};
 
     #[test]
     fn linux_stub_reports_unsupported() {
@@ -100,6 +150,33 @@ mod tests {
         ));
         assert!(matches!(
             host.start_file_drag(&[], DropEffectMask::ALL),
+            Err(PlatformError::Unsupported(_))
+        ));
+        let (tx, _rx) = mpsc::channel();
+        assert!(matches!(
+            host.watch(
+                WatchConfig {
+                    root: PathBuf::from("/tmp"),
+                    recursive: false,
+                },
+                Box::new(ChannelWatchSink::new(tx, None)),
+            ),
+            Err(PlatformError::Unsupported(_))
+        ));
+        assert!(matches!(
+            host.desktop_folders(),
+            Err(PlatformError::Unsupported(_))
+        ));
+        assert!(matches!(
+            host.known_folder(KnownFolder::Pictures),
+            Err(PlatformError::Unsupported(_))
+        ));
+        assert!(matches!(
+            host.scan_directory(Path::new("/tmp"), ScanOptions::default()),
+            Err(PlatformError::Unsupported(_))
+        ));
+        assert!(matches!(
+            host.inspect_entry(Path::new("/tmp/test"), ScanOptions::default()),
             Err(PlatformError::Unsupported(_))
         ));
     }

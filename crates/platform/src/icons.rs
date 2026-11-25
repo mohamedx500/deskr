@@ -2,21 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::PlatformError;
+pub use deskr_core::IconSourceKey;
 
-/// Stable source key identifying a filesystem or shell item for icon caching.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum IconSourceKey {
-    /// Persistent NTFS/ReFS file identity surviving renames and moves on the same volume.
-    FileId {
-        /// Volume serial number hosting the file or directory.
-        volume_serial: u64,
-        /// 128-bit volume-unique file identifier.
-        file_id: u128,
-    },
-    /// Canonical path fallback for virtual shell items, FAT32, or missing paths.
-    Path(String),
-}
+use crate::PlatformError;
 
 /// Requested shell image extraction mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

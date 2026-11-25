@@ -2,10 +2,24 @@
 //! Unified `Feature` lifecycle contract and registry for `deskr`.
 
 pub mod icon_cache;
+pub mod icon_cache_gpu;
 pub mod icon_worker;
+pub mod persistence;
+pub mod portal_inbox;
+mod portal_inbox_apply;
+mod portal_sync;
+pub mod store;
+pub mod store_migrations;
+pub mod tab_sources;
+pub mod watcher_coalescer;
+mod watcher_coalescer_merge;
+mod watcher_coalescer_ops;
+
+#[cfg(test)]
+mod store_tests;
 
 use deskr_anim::SpringParams;
-use deskr_core::BoxId;
+use deskr_core::{BoxId, CoreError};
 use deskr_ipc::PROTOCOL_VERSION;
 use deskr_platform::PlatformError;
 use deskr_plugin_api::ExtensionKind;
@@ -41,9 +55,12 @@ pub struct FeatureManifest {
     pub direction: LayoutDirection,
 }
 
-/// Errors raised by feature lifecycle transitions.
+/// Errors raised by feature lifecycle transitions and runtime coordinators.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum FeatureError {
+    /// Domain state or validation failure.
+    #[error("core error: {0}")]
+    Core(#[from] CoreError),
     /// Underlying platform integration failure.
     #[error("platform error: {0}")]
     Platform(#[from] PlatformError),

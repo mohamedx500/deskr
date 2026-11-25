@@ -10,7 +10,7 @@ Feature-module contract and implementations for desktop boxes, wallpapers, widge
 
 ## Dependencies
 - Workspace crates: `deskr-core`, `deskr-anim`, `deskr-ui-kit`, `deskr-platform`, `deskr-ipc`, `deskr-plugin-api`, `deskr-plugin-host`.
-- External crates: `thiserror`.
+- External crates: `redb`, `serde`, `serde_json`, `thiserror`.
 
 ## Verification
 ```powershell

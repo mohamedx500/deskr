@@ -10,7 +10,7 @@ Core domain models, sorting/layout/rule types, branding constants, and pure stat
 
 ## Dependencies
 - Workspace crates: none.
-- External crates: `serde`, `serde_json`, `thiserror`.
+- External crates: `serde`, `serde_json`, `thiserror`, `toml`.
 
 ## Verification
 ```powershell

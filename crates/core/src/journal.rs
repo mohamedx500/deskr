@@ -9,7 +9,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
-use crate::brand::PRODUCT_NAME;
 
 static TEMP_WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -284,15 +283,10 @@ fn write_and_sync(tmp_path: &Path, payload: &[u8]) -> Result<(), CoreError> {
 /// Resolves the canonical `journal.json` path honoring `portable.flag` beside the executable.
 #[must_use]
 pub fn default_journal_path(exe_dir: Option<&Path>, local_app_data: Option<&Path>) -> PathBuf {
-    if let Some(dir) = exe_dir
-        && dir.join("portable.flag").is_file()
-    {
-        return dir.join("data").join("journal.json");
+    if exe_dir.is_none() && local_app_data.is_none() {
+        return PathBuf::from("journal.json");
     }
-    if let Some(app_data) = local_app_data {
-        return app_data.join(PRODUCT_NAME).join("journal.json");
-    }
-    PathBuf::from("journal.json")
+    crate::paths::StoragePaths::resolve(exe_dir, local_app_data).journal_json
 }
 
 #[cfg(test)]

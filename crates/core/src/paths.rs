@@ -1,0 +1,69 @@
+//! Storage path resolution honoring `portable.flag` beside `deskr.exe`.
+
+use std::path::{Path, PathBuf};
+
+use crate::brand::PRODUCT_NAME;
+
+/// Marker file placed beside `deskr.exe` to enable self-contained portable mode.
+pub const PORTABLE_FLAG_FILE: &str = "portable.flag";
+
+/// Canonical directory and file paths for `deskr` state, configuration, cache, and logs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoragePaths {
+    /// Base data root (`<exe_dir>/data` in portable mode, or `%LOCALAPPDATA%/deskr`).
+    pub root_dir: PathBuf,
+    /// Human-editable configuration file (`config.toml`).
+    pub config_toml: PathBuf,
+    /// Animation timing and spring profile file (`motion.toml`).
+    pub motion_toml: PathBuf,
+    /// Embedded `redb` store file (`deskr.redb`).
+    pub store_db: PathBuf,
+    /// Atomic OS-restoration journal (`journal.json`).
+    pub journal_json: PathBuf,
+    /// Bounded on-disk icon cache directory (`icon_cache`).
+    pub icon_cache_dir: PathBuf,
+    /// Rotating log and diagnostic dump directory (`logs`).
+    pub logs_dir: PathBuf,
+    /// Whether `portable.flag` activated portable mode.
+    pub is_portable: bool,
+}
+
+impl StoragePaths {
+    /// Resolves all storage paths from optional executable directory and `%LOCALAPPDATA%`.
+    #[must_use]
+    pub fn resolve(exe_dir: Option<&Path>, local_app_data: Option<&Path>) -> Self {
+        let (root_dir, is_portable) = resolve_root_dir(exe_dir, local_app_data);
+        Self::from_root(root_dir, is_portable)
+    }
+
+    /// Builds canonical child paths under an explicit `root_dir`.
+    #[must_use]
+    pub fn from_root(root_dir: PathBuf, is_portable: bool) -> Self {
+        Self {
+            config_toml: root_dir.join("config.toml"),
+            motion_toml: root_dir.join("motion.toml"),
+            store_db: root_dir.join(format!("{PRODUCT_NAME}.redb")),
+            journal_json: root_dir.join("journal.json"),
+            icon_cache_dir: root_dir.join("icon_cache"),
+            logs_dir: root_dir.join("logs"),
+            root_dir,
+            is_portable,
+        }
+    }
+}
+
+fn resolve_root_dir(exe_dir: Option<&Path>, local_app_data: Option<&Path>) -> (PathBuf, bool) {
+    if let Some(dir) = exe_dir
+        && dir.join(PORTABLE_FLAG_FILE).is_file()
+    {
+        return (dir.join("data"), true);
+    }
+    if let Some(app_data) = local_app_data {
+        return (app_data.join(PRODUCT_NAME), false);
+    }
+    (PathBuf::from("."), false)
+}
+
+#[cfg(test)]
+#[path = "paths_tests.rs"]
+mod tests;

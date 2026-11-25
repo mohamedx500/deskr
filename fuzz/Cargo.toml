@@ -1,0 +1,22 @@
+[package]
+name = "deskr-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+deskr-core = { path = "../crates/core" }
+
+[[bin]]
+name = "fuzz_config"
+path = "fuzz_targets/fuzz_config.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_motion"
+path = "fuzz_targets/fuzz_motion.rs"
+doc = false

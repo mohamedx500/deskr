@@ -38,6 +38,7 @@ pub(crate) fn run_ci_micro() -> Result<CiMicroReport, String> {
     let mut cache = IconCache::new(IconCacheConfig {
         max_bytes: 8 * 1024 * 1024,
         max_entries: 512,
+        ..IconCacheConfig::default()
     });
     seed_cache(&mut cache, &items, &bitmaps, &mut noop, 540)?;
 

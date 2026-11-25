@@ -1,23 +1,42 @@
-//! Core domain identifiers, sorting modes, and configuration tokens.
+//! Core domain identifiers, sorting modes, icon keys, and theme tokens.
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
+pub use crate::motion::MotionConfig;
 
 /// Unique identifier for a desktop box.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct BoxId(pub u64);
 
 /// Unique identifier for a tab within a box.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TabId(pub u64);
 
 /// Unique identifier for an item reference inside a tab.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ItemId(pub u64);
 
-/// Supported item sorting strategies within a tab.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// Unique identifier for a workspace snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct SnapshotId(pub u64);
+
+/// Stable source key identifying a filesystem or shell item across renames and caching.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum IconSourceKey {
+    /// Persistent NTFS/ReFS file identity surviving renames and moves on the same volume.
+    FileId {
+        /// Volume serial number hosting the file or directory.
+        volume_serial: u64,
+        /// 128-bit volume-unique file identifier.
+        file_id: u128,
+    },
+    /// Canonical path fallback for virtual shell items, FAT32, or missing paths.
+    Path(String),
+}
+
+/// Supported item sorting strategies within a tab (`prompt.md` §3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum SortMode {
     /// Manual ordering preserved by the user.
     #[default]
@@ -36,6 +55,17 @@ pub enum SortMode {
     DateAdded,
     /// Observed launch or activation frequency.
     UsageFrequency,
+    /// Explicitly reversed current item order.
+    ReverseOrder,
+}
+
+/// Tab sorting configuration combining a [`SortMode`] and sort direction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub struct TabSort {
+    /// Primary sort strategy.
+    pub mode: SortMode,
+    /// Whether the primary sort order is reversed.
+    pub descending: bool,
 }
 
 /// Core semantic theme token baseline.
@@ -52,24 +82,6 @@ impl Default for ThemeTokens {
         Self {
             rtl: false,
             accent_rgb: 0x0078D4,
-        }
-    }
-}
-
-/// Motion duration and spring configuration loaded from `motion.toml`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MotionConfig {
-    /// Short UI transition duration in milliseconds.
-    pub transition_ms: u16,
-    /// Respect OS "reduce animations" setting.
-    pub respect_reduce_motion: bool,
-}
-
-impl Default for MotionConfig {
-    fn default() -> Self {
-        Self {
-            transition_ms: 180,
-            respect_reduce_motion: true,
         }
     }
 }
@@ -99,6 +111,24 @@ mod tests {
             validate_non_empty_name("  Coding  "),
             Ok("Coding".to_owned())
         );
+    }
+
+    #[test]
+    fn sort_mode_has_all_nine_variants_and_defaults_cleanly() {
+        let modes = [
+            SortMode::None,
+            SortMode::Name,
+            SortMode::Size,
+            SortMode::ItemType,
+            SortMode::DateCreated,
+            SortMode::DateModified,
+            SortMode::DateAdded,
+            SortMode::UsageFrequency,
+            SortMode::ReverseOrder,
+        ];
+        assert_eq!(modes.len(), 9);
+        assert_eq!(TabSort::default().mode, SortMode::None);
+        assert!(!TabSort::default().descending);
     }
 
     #[test]

@@ -16,4 +16,10 @@ deskr-platform.workspace = true
 deskr-plugin-api.workspace = true
 deskr-plugin-host.workspace = true
 deskr-ui-kit.workspace = true
+redb.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

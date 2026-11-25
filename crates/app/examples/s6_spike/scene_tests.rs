@@ -117,8 +117,10 @@ fn box_1000_scroll_renders_all_20_tiles_with_lru_eviction() {
     let mut cache = IconCache::new(IconCacheConfig {
         max_bytes: 8 * 1024 * 1024,
         max_entries: 512,
+        ..IconCacheConfig::default()
     });
     assert!(seed_cache(&mut cache, &items, &bitmaps, &mut noop, 512).is_ok());
+    assert!(cache.gpu_len() <= 256);
     let mut tiles: [Option<BitmapId>; 20] = [None; 20];
     let mut min_present = 20usize;
     let mut blank_total = 0usize;

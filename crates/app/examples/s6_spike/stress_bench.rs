@@ -133,6 +133,7 @@ pub(crate) fn run_box_1000() -> Result<(), String> {
     let mut cache = IconCache::new(IconCacheConfig {
         max_bytes: 8 * 1024 * 1024,
         max_entries: 512,
+        ..IconCacheConfig::default()
     });
     seed_cache(&mut cache, &items, &bitmaps, &mut renderer, 512)?;
 

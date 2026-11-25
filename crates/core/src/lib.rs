@@ -1,13 +1,69 @@
 #![forbid(unsafe_code)]
-//! Pure domain models, branding constants, state journaling, and error types for `deskr`.
+//! Pure domain models, branding constants, layout math, configuration, and state journaling for `deskr`.
 
 pub mod brand;
+pub mod config;
+pub mod config_reload;
+pub mod document;
+pub mod document_routing;
+pub mod document_snapshots;
+pub mod document_sync;
 pub mod error;
+pub mod filter;
+pub mod items;
 pub mod journal;
+pub mod layout;
+pub mod layout_slots;
 pub mod model;
+pub mod motion;
+pub mod paths;
+pub mod rules;
+pub mod snapshot;
+pub mod sort;
+pub mod tabs;
 
+pub use config::{
+    CONFIG_SCHEMA_VERSION, Config, ConfigChangeMask, ConfigHotReload, LogLevel, ThemeMode,
+    fuzz_parse_config,
+};
+pub use document::DesktopDocument;
+pub use document_routing::{CanonicalMediaDemoIds, RouteDestination, RouteOutcome};
+pub use document_sync::SyncReport;
 pub use error::CoreError;
+pub use filter::InstantFilter;
+pub use items::{
+    ItemAvailability, ItemKind, ItemMetadata, ItemObservation, ItemRef, mark_missing,
+    normalize_path_key, reconcile_observed_item,
+};
 pub use journal::{
     DesktopIconSnapshot, IconHideMechanism, JournalRecovery, StateJournal, default_journal_path,
 };
-pub use model::{BoxId, ItemId, MotionConfig, SortMode, TabId, ThemeTokens};
+pub use layout::{
+    BoxPlacement, ItemSlot, MonitorDescriptor, MonitorTopologyKey, RectDip, RectI32, SnapConfig,
+    compute_item_slots, move_box, resize_box, snap_box_rect, visible_item_range,
+};
+pub use model::{
+    BoxId, IconSourceKey, ItemId, SnapshotId, SortMode, TabId, TabSort, ThemeTokens,
+    validate_non_empty_name,
+};
+pub use motion::{
+    MOTION_SCHEMA_VERSION, MotionConfig, ReduceMotionMode, SpringProfiles, SpringSpec,
+    TransitionDurations, fuzz_parse_motion,
+};
+pub use paths::{PORTABLE_FLAG_FILE, StoragePaths};
+pub use rules::{
+    MAX_RULE_DEPTH, RuleEvalContext, evaluate_rule, evaluate_tab_rules, glob_match_ci,
+    item_extension, item_matches_category, matches_folder_portal, validate_tab_source,
+};
+pub use snapshot::{
+    CleanupScope, DesktopBox, DestructiveAction, SnapshotKind, SnapshotRecord, TitleVisibility,
+    WORKSPACE_SCHEMA_VERSION, WorkspaceState,
+};
+pub use sort::{
+    cmp_name_natural_ci, compare_items, effective_type_label, sort_item_ids_in_place,
+    sorted_tab_items,
+};
+pub use tabs::{
+    BoxViewKind, DateField, DatePredicate, DesktopTab, IconSize, ItemCategory, RuleExpr, TabSource,
+    ViewMode,
+};

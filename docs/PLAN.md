@@ -37,8 +37,8 @@ Authoritative Specification: `prompt.md` (§0–§15) and Owner Requirements (`R
 | **S2** | Phase 0 (M0.3) | Renderer comparison: (A) Direct2D/DirectWrite + DirectComposition (`windows-rs`), (B) CPU `tiny-skia` + layered windows, (C) Slint software renderer (checking license vs `MIT OR Apache-2.0`) on idle memory, 144 Hz frame smoothness (<= 2 ms CPU/frame), per-pixel alpha on desktop-layer, text + Arabic RTL, Linux portability | `docs/adr/0002-s2-renderer-selection.md` | Must pass before Phase 1 |
 | **S3** | Phase 0 (M0.4) | Icon pipeline (`IShellItemImageFactory` + thumbnail/bounded LRU cache + DPI scaling) and OLE drag-and-drop with Explorer (move/copy/link modifiers, drop onto program tile) | `docs/adr/0003-s3-icon-pipeline-and-ole-dnd.md` | Must pass before Phase 1 |
 | **S6** | Phase 0 (M0.5) | Honest release-build `cargo xtask perf-gate` harness measuring private working set, commit, CPU%, wakeups/s, and GPU engine utilization across scripted idle/animation/load scenarios (no `EmptyWorkingSet` tricks) | `docs/adr/0004-s6-perf-gate-harness.md` | Must pass before Phase 1; feeds Phase 0 Report |
-| **S4** | Just-in-time immediately before Phase 2 | Wallpaper host window compositing wallpaper -> text -> subject cut-out depth matte on one image | `docs/adr/0005-s4-wallpaper-host-and-depth-matte.md` | Must complete before Phase 2 implementation begins (`R2`) |
-| **S5** | Just-in-time immediately before Phase 5 | Extension script runtime selection: Lua (`mlua`) vs Rhai vs WASM (`wasmi`) on binary size, startup latency, memory, CPU/memory quota sandbox, and author ergonomics | `docs/adr/0006-s5-extension-runtime.md` | Must complete before Phase 5 implementation begins (`R2`) |
+| **S4** | Just-in-time immediately before Phase 2 | Wallpaper host window compositing wallpaper -> text -> subject cut-out depth matte on one image | `docs/adr/0008-s4-wallpaper-host-and-depth-matte.md` | Must complete before Phase 2 implementation begins (`R2`) |
+| **S5** | Just-in-time immediately before Phase 5 | Extension script runtime selection: Lua (`mlua`) vs Rhai vs WASM (`wasmi`) on binary size, startup latency, memory, CPU/memory quota sandbox, and author ergonomics | `docs/adr/0009-s5-extension-runtime.md` | Must complete before Phase 5 implementation begins (`R2`) |
 
 ## 3. Work Breakdown (Phases 0–6)
 
@@ -68,7 +68,7 @@ Authoritative Specification: `prompt.md` (§0–§15) and Owner Requirements (`R
 - Packaging & Exit Gate: per-user non-admin installer + portable `.zip`, passing demo script, `perf-gate` green, `CHANGELOG.md`, `docs/reports/phase-1.md`, tagged runnable build.
 
 ### Pre-Phase 2 JIT Gate: Spike S4 (`R2`)
-- Execute Spike S4 (wallpaper host compositing wallpaper -> text -> subject cut-out on one image) and record `docs/adr/0005-s4-wallpaper-host-and-depth-matte.md` before Phase 2 coding starts.
+- Execute Spike S4 (wallpaper host compositing wallpaper -> text -> subject cut-out on one image) and record `docs/adr/0008-s4-wallpaper-host-and-depth-matte.md` before Phase 2 coding starts.
 
 ### Phase 2: Look and Feel (§3, §4, §5.2, §5.6, §5.7)
 - Box appearance: per-box color, active and cursor-away transparency, title font, title visibility modes (`always`, `mouseover`, `never`, tab mode), cached pre-blurred wallpaper crop frosted glass.
@@ -87,7 +87,7 @@ Authoritative Specification: `prompt.md` (§0–§15) and Owner Requirements (`R
 - Rules (fullscreen/presentation/game DND, per-app allow list, auto-hide, multi-monitor, user ordering), Phase 4 demo, `perf-gate`, tag, `docs/reports/phase-4.md`.
 
 ### Pre-Phase 5 JIT Gate: Spike S5 (`R2`)
-- Benchmark Lua (`mlua`) vs Rhai vs WASM (`wasmi`) on binary size, startup latency, RAM, CPU/memory quota sandbox, and author ergonomics; record `docs/adr/0006-s5-extension-runtime.md` before Phase 5 coding starts.
+- Benchmark Lua (`mlua`) vs Rhai vs WASM (`wasmi`) on binary size, startup latency, RAM, CPU/memory quota sandbox, and author ergonomics; record `docs/adr/0009-s5-extension-runtime.md` before Phase 5 coding starts.
 
 ### Phase 5: Extensions, Search/Launcher, Private Boxes, and Smart Tabs (§5.1, §5.8, §5.9)
 - Semver `deskr-plugin-api`, `docs/PLUGIN_API.md`, manifest JSON Schema, 7 extension types, `.deskrext` zip / folder packaging, deny-by-default permissions UI, CPU/memory quotas & suspension when UI is hidden, crash isolation, 3 example extensions (widget, island activity, theme), CLI `ext new`/`ext validate`/`ext pack`, manifest fuzz targets.
