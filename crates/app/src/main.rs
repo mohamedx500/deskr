@@ -32,7 +32,7 @@ mod host_runtime;
 #[cfg(windows)]
 mod host_surface;
 
-use cli::{Command, ExtCommand, help_text, parse_args};
+use cli::{Command, help_text, parse_args};
 use crash_hook::{init_logging, install_panic_hook, resolve_storage_paths};
 use deskr_core::BoxId;
 use deskr_core::brand::PRODUCT_NAME;
@@ -92,7 +92,6 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
         ),
         Command::Worker { job } => Ok(deskr_worker::run(job.as_deref())?),
         Command::RestoreDefaults { journal } => run_restore_defaults(journal.as_deref()),
-        Command::Ext(ext) => run_ext_command(ext),
         Command::Help => {
             println!("{}", help_text());
             Ok(())
@@ -233,27 +232,12 @@ fn run_host_mode(dry_run: bool) -> anyhow::Result<()> {
     }
 }
 
-fn run_ext_command(ext: ExtCommand) -> anyhow::Result<()> {
-    match ext {
-        ExtCommand::New(name) => {
-            println!("{PRODUCT_NAME}: ext new '{name}' stub (Phase 5)");
-        }
-        ExtCommand::Validate(path) => {
-            println!("{PRODUCT_NAME}: ext validate '{path}' stub (Phase 5)");
-        }
-        ExtCommand::Pack(path) => {
-            println!("{PRODUCT_NAME}: ext pack '{path}' stub (Phase 5)");
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn parses_all_four_modes_and_ext_commands() {
+    fn parses_all_four_modes_and_restore_defaults() {
         assert_eq!(
             parse_args(["--host".into()]).ok(),
             Some(Command::Host { dry_run: false })
@@ -305,10 +289,6 @@ mod tests {
         assert_eq!(
             parse_args(["--restore-defaults".into()]).ok(),
             Some(Command::RestoreDefaults { journal: None })
-        );
-        assert_eq!(
-            parse_args(["ext".into(), "validate".into(), "demo".into()]).ok(),
-            Some(Command::Ext(ExtCommand::Validate("demo".into())))
         );
     }
 

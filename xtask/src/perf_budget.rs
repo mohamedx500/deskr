@@ -10,6 +10,7 @@ pub use crate::perf_report::{
 pub const MAX_BINARY_BYTES: u64 = 12_000_000;
 pub const MAX_COLD_LAUNCH_MS: f64 = 1000.0;
 pub const MAX_WARM_LAUNCH_MS: f64 = 500.0;
+/// Phase 1–2 boxes-only private working set target (`30 MB`); Phase 3 target with core widgets on is `50 MB` (`80 MB` ceiling).
 pub const MAX_PWS_BYTES: u64 = 30_000_000;
 pub const MAX_IDLE_CPU_PCT: f64 = 0.05;
 pub const MAX_IDLE_WAKEUPS_PER_SEC: f64 = 1.0;

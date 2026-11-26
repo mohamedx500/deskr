@@ -39,23 +39,10 @@ pub enum Command {
         /// Optional explicit path to `journal.json`.
         journal: Option<String>,
     },
-    /// Extension SDK subcommands (`ext new|validate|pack`).
-    Ext(ExtCommand),
     /// Print help text (`--help` / `-h`).
     Help,
     /// Print version string (`--version` / `-V`).
     Version,
-}
-
-/// Extension CLI subcommands.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ExtCommand {
-    /// Scaffold a new extension directory.
-    New(String),
-    /// Validate an extension manifest and package layout.
-    Validate(String),
-    /// Package an extension into `.deskrext`.
-    Pack(String),
 }
 
 /// Parses CLI arguments (excluding `argv[0]`).
@@ -74,7 +61,6 @@ where
         "--guard" => parse_guard_args(iter),
         "--worker" => parse_worker_args(iter),
         "--restore-defaults" => parse_restore_args(iter),
-        "ext" => parse_ext_args(iter),
         "--help" | "-h" => {
             reject_trailing(iter, &first)?;
             Ok(Command::Help)
@@ -225,26 +211,6 @@ where
     Ok(Command::Worker { job })
 }
 
-fn parse_ext_args<I>(mut iter: I) -> anyhow::Result<Command>
-where
-    I: Iterator<Item = String>,
-{
-    let Some(sub) = iter.next() else {
-        bail!("'ext' requires a subcommand: new, validate, or pack");
-    };
-    let ctor = match sub.as_str() {
-        "new" => ExtCommand::New,
-        "validate" => ExtCommand::Validate,
-        "pack" => ExtCommand::Pack,
-        other => bail!("unknown ext subcommand '{other}'"),
-    };
-    let Some(target) = iter.next() else {
-        bail!("'ext {sub}' requires a target name or path");
-    };
-    reject_trailing(iter, &format!("ext {sub}"))?;
-    Ok(Command::Ext(ctor(target)))
-}
-
 /// Formats the CLI usage banner using the centralized product name.
 #[must_use]
 pub fn help_text() -> String {
@@ -257,7 +223,6 @@ pub fn help_text() -> String {
          \x20 {PRODUCT_NAME} --guard [--pid <PID>] [--journal <PATH>] [--clean-event <NAME>] [--crash-history <PATH>]\n\
          \x20 {PRODUCT_NAME} --worker [--job <JOB>]\n\
          \x20 {PRODUCT_NAME} --restore-defaults [--journal <PATH>]\n\
-         \x20 {PRODUCT_NAME} ext <new|validate|pack> <TARGET>\n\
          \x20 {PRODUCT_NAME} --help | --version",
         version = env!("CARGO_PKG_VERSION"),
     )
@@ -283,9 +248,6 @@ mod tests {
             &["--worker", "--bogus"],
             &["--restore-defaults", "--bogus"],
             &["--restore-defaults", "--journal", "j.json", "--bogus"],
-            &["ext", "new", "demo", "--bogus"],
-            &["ext", "validate", "demo", "--bogus"],
-            &["ext", "pack", "demo", "--bogus"],
             &["--help", "--bogus"],
             &["-h", "--bogus"],
             &["--version", "--bogus"],
@@ -294,23 +256,6 @@ mod tests {
         for case in trailing_cases {
             assert!(parse(case).is_err(), "expected error for {case:?}");
         }
-    }
-
-    #[test]
-    fn ext_validates_subcommand_before_missing_target() {
-        let err = parse(&["ext", "bogus"]).expect_err("expected unknown ext subcommand");
-        assert!(
-            err.to_string().contains("unknown ext subcommand 'bogus'"),
-            "unexpected error message: {err}"
-        );
-
-        let missing_target = parse(&["ext", "new"]).expect_err("expected missing target");
-        assert!(
-            missing_target
-                .to_string()
-                .contains("'ext new' requires a target name or path"),
-            "unexpected error message: {missing_target}"
-        );
     }
 
     #[test]

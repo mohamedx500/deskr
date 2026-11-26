@@ -1,7 +1,7 @@
 # deskr-ipc
 
 ## Purpose
-Versioned named-pipe IPC message framing and protocol contracts shared between `--host`, `--center`, `--guard`, `--worker`, and CLI utilities.
+Versioned named-pipe IPC message framing and protocol contracts shared between `--host`, `--center`, `--guard`, `--worker`, and `--restore-defaults`.
 
 ## Boundaries
 - `#![forbid(unsafe_code)]` enforced.

@@ -253,8 +253,6 @@ dependencies = [
  "deskr-core",
  "deskr-ipc",
  "deskr-platform",
- "deskr-plugin-api",
- "deskr-plugin-host",
  "deskr-ui-kit",
  "proptest",
  "redb",
@@ -285,8 +283,6 @@ dependencies = [
  "deskr-features",
  "deskr-ipc",
  "deskr-platform",
- "deskr-plugin-api",
- "deskr-plugin-host",
  "deskr-ui-kit",
  "thiserror",
  "tracing",
@@ -328,24 +324,6 @@ dependencies = [
  "tracing",
  "windows",
  "windows-core",
-]
-
-[[package]]
-name = "deskr-plugin-api"
-version = "0.1.0"
-dependencies = [
- "serde",
- "thiserror",
-]
-
-[[package]]
-name = "deskr-plugin-host"
-version = "0.1.0"
-dependencies = [
- "deskr-core",
- "deskr-platform",
- "deskr-plugin-api",
- "thiserror",
 ]
 
 [[package]]

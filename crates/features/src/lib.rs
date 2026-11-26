@@ -34,12 +34,10 @@ use deskr_anim::SpringParams;
 use deskr_core::{BoxId, CoreError};
 use deskr_ipc::PROTOCOL_VERSION;
 use deskr_platform::PlatformError;
-use deskr_plugin_api::ExtensionKind;
-use deskr_plugin_host::PluginHostError;
 use deskr_ui_kit::LayoutDirection;
 use thiserror::Error;
 
-/// Unique identifier for a built-in or extension feature module.
+/// Unique identifier for a built-in feature module.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FeatureId(pub String);
 
@@ -59,8 +57,6 @@ pub enum FeatureState {
 pub struct FeatureManifest {
     /// Unique feature identifier.
     pub id: FeatureId,
-    /// Corresponding plugin category.
-    pub kind: ExtensionKind,
     /// Default animation parameters.
     pub motion: SpringParams,
     /// Layout flow direction.
@@ -76,9 +72,6 @@ pub enum FeatureError {
     /// Underlying platform integration failure.
     #[error("platform error: {0}")]
     Platform(#[from] PlatformError),
-    /// Extension host error.
-    #[error("plugin host error: {0}")]
-    PluginHost(#[from] PluginHostError),
 }
 
 /// Unified lifecycle contract implemented by every built-in capability (`prompt.md` §4).
@@ -152,7 +145,6 @@ mod tests {
         let mut feature = DummyFeature {
             manifest: FeatureManifest {
                 id: FeatureId("deskr.boxes".to_owned()),
-                kind: ExtensionKind::Command,
                 motion: SpringParams::default(),
                 direction: LayoutDirection::Ltr,
             },

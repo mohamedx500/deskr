@@ -1,7 +1,7 @@
 # deskr-host
 
 ## Purpose
-Resident `--host` mode orchestrating desktop boxes, widgets, wallpaper host, island, tray icon, hotkeys, feature modules, and per-user named-pipe IPC.
+Resident `--host` mode orchestrating desktop boxes, local wallpapers (`IDesktopWallpaper`), 4 core widgets, tray icon, hotkeys, built-in feature modules, and per-user named-pipe IPC.
 
 ## Boundaries
 - `#![forbid(unsafe_code)]` enforced.
@@ -9,7 +9,7 @@ Resident `--host` mode orchestrating desktop boxes, widgets, wallpaper host, isl
 - Zero direct Win32/COM/WinRT imports; uses `deskr-platform` traits.
 
 ## Dependencies
-- Workspace crates: `deskr-core`, `deskr-anim`, `deskr-ui-kit`, `deskr-platform`, `deskr-features`, `deskr-ipc`, `deskr-plugin-api`, `deskr-plugin-host`.
+- Workspace crates: `deskr-core`, `deskr-anim`, `deskr-ui-kit`, `deskr-platform`, `deskr-features`, `deskr-ipc`.
 - External crates: `thiserror`, `tracing`.
 
 ## Verification

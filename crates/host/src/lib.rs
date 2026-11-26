@@ -25,8 +25,6 @@ use deskr_features::FeatureError;
 use deskr_features::store::StoreError;
 use deskr_ipc::{IpcError, PROTOCOL_VERSION};
 use deskr_platform::{DesktopHost, PlatformError};
-use deskr_plugin_api::PLUGIN_API_VERSION;
-use deskr_plugin_host::PluginHost;
 use deskr_ui_kit::LayoutDirection;
 use thiserror::Error;
 
@@ -60,14 +58,12 @@ pub enum HostError {
 
 /// Initializes `--host` metadata (and exits immediately when `dry_run` is `true` for probes).
 pub fn run(host: &mut dyn DesktopHost, dry_run: bool) -> Result<(), HostError> {
-    let _plugins = PluginHost::default();
     let _spring = SpringParams::default();
     let _dir = LayoutDirection::Ltr;
     tracing::info!(
         product = PRODUCT_NAME,
         backend = host.backend_name(),
         ipc_version = PROTOCOL_VERSION,
-        plugin_api = PLUGIN_API_VERSION,
         dry_run,
         "initialized host mode"
     );

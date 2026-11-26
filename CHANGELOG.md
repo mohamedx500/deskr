@@ -4,6 +4,16 @@ All notable changes to `deskr` are documented in this file. The format follows K
 
 ## [Unreleased]
 
+### Changed
+- Refined v1.0 product scope to prioritize core Desktop Boxes, Windows Desktop integration, Control Center, Themes/Cursors, Local Wallpapers (`IDesktopWallpaper`), 4 Core Widgets (Clock, Date/Calendar, Notes, Pomodoro), Accessibility, Arabic RTL, and Installer/Update reliability; deferred Island, Extensions (`S5`), Global Search, Private Boxes, Smart Tabs, video/shader/depth-matte wallpapers, online wallpaper providers, Depth-Effect Clock, and Weather/SysMon/Media/PictureFrame/QuickLinks widgets to post-v1.0.
+- Updated `docs/PLAN.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/DEPENDENCIES.md`, `README.md`, crate `README.md`s, and `.github/workflows/ci.yml` to reflect the 15-crate active workspace and revised v1.0 roadmap (`M0` -> `M1` -> `M2-S4-Doc` -> `M2` -> `M3` -> `M4` -> `M-Final`).
+
+### Added
+- Preserved all measured Spike S4 empirical findings (Win11 26H2 `OwnedPopup` vs `ChildBehindDefView` Z-order/DComp/`PrintWindow`/`Win+D`/`WM_DPICHANGED`/`TaskbarCreated` behavior, `0.0%` idle CPU/GPU, `0` wakeups, `23.84 MB` PWS, `71.6%` cropped cutout staging savings, `--worker` `84.4 ms` / `29.46 MiB` peak WS) in `docs/adr/0009-s4-wallpaper-host-research.md`.
+
+### Removed
+- Removed unused deferred scaffolding for Extensions (`crates/plugin-api`, `crates/plugin-host`, `ext` CLI commands, `EXT_EXTENSION`, `PluginHost::default()`, `ExtensionKind`/`PluginHostError` coupling in `deskr-features`), Island (`SpringProfiles::island_morph`), and uncommitted S4 depth-matte / `WallpaperHostWindow` prototype files while retaining `deskr-worker` (`--worker`) for Phase 2 SVG-to-cursor rasterization and wallpaper pre-blur.
+
 ## [0.1.0] - 2026-11-26
 
 Phase 1: Boxes MVP (`phase-1` tag).

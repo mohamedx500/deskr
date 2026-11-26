@@ -1,4 +1,4 @@
-# `deskr` Architecture (`Phase 1: Boxes MVP`)
+# `deskr` Architecture (Revised v1.0 Scope)
 
 `deskr` is a single-binary, four-mode Windows desktop customization suite written in Rust (`edition = 2024`, `MIT OR Apache-2.0`). It separates pure domain models, animation math, UI scene construction, and OS/Win32 integration behind strict compile-time dependency and safety boundaries.
 
@@ -8,13 +8,13 @@
 
 ### Four-Mode Single Binary (`deskr.exe`)
 
-1. **`deskr.exe --host`**: Resident desktop-layer host (`WindowsDesktopManager`, `D2dRenderer`, `PortalInboxCoordinator`, `WindowsTrayIcon`, `WindowsHotkeyHost`, `WindowsIpcServer`, `LifecycleMonitor`). Single UI thread + bounded worker pools (`IconWorkerPool`, `WatcherCoalescer`); purely event-driven (`MsgWaitForMultipleObjectsEx` with `INFINITE` idle wait).
+1. **`deskr.exe --host`**: Resident desktop-layer host (`WindowsDesktopManager`, `D2dRenderer`, `PortalInboxCoordinator`, `WindowsTrayIcon`, `WindowsHotkeyHost`, `WindowsIpcServer`, `LifecycleMonitor`, plus Phase 2–3 local wallpapers via `IDesktopWallpaper`, cursors, themes, and 4 core widgets). Single UI thread + bounded worker pools (`IconWorkerPool`, `WatcherCoalescer`); purely event-driven (`MsgWaitForMultipleObjectsEx` with `INFINITE` idle wait).
 2. **`deskr.exe --center`**: On-demand Control Center (`CenterWindow` + `deskr-center` + `D2dRenderer`), communicating with `--host` over `\\.\pipe\deskr-<sid>-v1`; exits completely when closed.
 3. **`deskr.exe --guard`**: Minimal zero-CPU watchdog waiting on `--host`'s process handle and clean-exit named event; restores journaled OS state and records crash timestamps if `--host` terminates abnormally.
-4. **`deskr.exe --worker`**: Short-lived background runner reserved for heavy one-off tasks (Phase 2+ wallpaper/SVG/ONNX work).
-5. **CLI entrypoints**: `--restore-defaults` (via running host IPC or offline journal) and `ext <new|validate|pack>` (Phase 5 SDK stubs).
+4. **`deskr.exe --worker`**: Short-lived background runner for heavy one-off tasks in v1.0 (Phase 2 SVG-to-cursor rasterization and cached wallpaper pre-blur for box frosted glass), exiting immediately on completion.
+5. **CLI entrypoint**: `--restore-defaults` (via running host IPC or offline journal).
 
-### 17-Crate Workspace DAG (`xtask/src/lint_rules.rs`)
+### 15-Crate Workspace DAG (`xtask/src/lint_rules.rs`)
 
 ```text
                        deskr (crates/app)
@@ -26,10 +26,8 @@
         +---+----+       |       |        |        |
             |            |       |        |        |
         deskr-features   |       |        |        |
-        |   |   |   |    |       |        |        |
-        |   |   |  deskr-plugin-host      |        |
-        |   |   |        |                |        |
-        |   |  deskr-ipc +----------------+        |
+        |   |   |        |       |        |        |
+        |   |  deskr-ipc +-------+--------+        |
         |   |            |                         |
         |  deskr-ui-kit  +-------------------------+
         |   |        |
@@ -37,7 +35,7 @@
         |     |      |
         +--+--+------+-- deskr-platform <--- deskr-platform-linux
            |                 |
-           +---> deskr-core <+--- deskr-plugin-api
+           +---> deskr-core <+
 
   xtask (standalone governance, demo, perf-gate, packaging CLI)
   fuzz/ (excluded Cargo package: fuzz_config, fuzz_motion)
@@ -56,10 +54,8 @@ Enforced automatically on every check by `cargo xtask lint-deps`:
 | `deskr-ui-kit` | Design tokens, LTR/RTL geometry mirroring, scene graph, hit-testing, backend trait | `#![forbid(unsafe_code)]` | Forbidden | `<= 400` / `<= 60` |
 | `deskr-platform` | Pure OS abstraction traits (`DesktopHost`, `FileWatcher`, `IconProvider`, `IpcServer/Client`, `JournalStore`, `TrayHost`, etc.) | `#![forbid(unsafe_code)]` | Forbidden | `<= 400` / `<= 60` |
 | `deskr-platform-linux` | Compiling platform trait stubs for Linux CI verification | `#![forbid(unsafe_code)]` | Forbidden | `<= 400` / `<= 60` |
-| `deskr-plugin-api` | Versioned extension manifest & capability contracts | `#![forbid(unsafe_code)]` | Forbidden | `<= 400` / `<= 60` |
-| `deskr-plugin-host` | Extension runtime & sandbox host (Phase 5) | `#![forbid(unsafe_code)]` | Forbidden | `<= 400` / `<= 60` |
 | `deskr-ipc` | `[u32 LE][UTF-8 JSON]` framing, `MAX_FRAME_BYTES = 1 MiB`, SID SDDL builder | `#![forbid(unsafe_code)]` | Forbidden | `<= 400` / `<= 60` |
-| `deskr-features` | `PortalInboxCoordinator`, `TabSourceCoordinator`, `RedbStore`, `DebouncedPersistence`, `BoxAnimRegistry`, `BoxInteractionMap`, `IconViewportCoordinator`, `i18n`, `logging` | `#![forbid(unsafe_code)]` | Forbidden | `<= 400` / `<= 60` |
+| `deskr-features` | Built-in `Feature` lifecycle contract, boxes, persistence, icon cache, i18n, logging (plus Phase 2–3 wallpapers, cursors, themes, 4 core widgets) | `#![forbid(unsafe_code)]` | Forbidden | `<= 400` / `<= 60` |
 | `deskr-host`, `deskr-center`, `deskr-guard`, `deskr-worker`, `deskr`, `xtask` | Mode state machines, CLI dispatch, governance/demo/packaging | `#![forbid(unsafe_code)]` | Forbidden | `<= 400` / `<= 60` |
 | `deskr-platform-windows` | Exclusive boundary for Win32, COM, shell, `ReadDirectoryChangesW`, OLE D&D, hooks, pipes, tray, metrics | Permitted behind safe wrappers with `// SAFETY:` | Allowed (`windows`, `windows-core`) | `<= 400` / `<= 60` |
 | `deskr-render-d2d` | Direct3D 11 / Direct2D / DirectWrite / DirectComposition renderer + WARP & DIB fallbacks | Permitted behind safe wrappers with `// SAFETY:` | Allowed (`cfg(windows)` `windows`, `windows-numerics`) | `<= 400` / `<= 60` |
@@ -110,7 +106,7 @@ Enforced automatically on every check by `cargo xtask lint-deps`:
 
 ## 7. ADR Index & Forward Roadmap
 
-| ADR / Spike | Topic | Status |
+| ADR / Milestone | Topic | Status |
 |---|---|---|
 | `ADR-0001` | S1 Desktop-Layer Window, R3 Icon Restoration & R4 Isolation | Active (`Phase 0`) |
 | `ADR-0002` | S2 Renderer Selection (D2D/DWrite/DComp) | Active (`Phase 0`) |
@@ -120,7 +116,7 @@ Enforced automatically on every check by `cargo xtask lint-deps`:
 | `ADR-0006` | SID-ACL Length-Prefixed JSON IPC Protocol | Active (`Phase 1`) |
 | `ADR-0007` | 256-Entry GPU Bitmap Budget & Two-Tier `IconCache` | Active (`Phase 1`) |
 | `ADR-0008` | Zero-Injection `UnboxedDesktopOverlay` | Active (`Phase 1`) |
-| **Spike S4** | Wallpaper Host + Depth-Matte Compositing on One Image | Scheduled JIT before Phase 2 (`R2`) |
-| **Spike S5** | Extension Runtime Selection (`mlua` vs `Rhai` vs `wasmi`) | Scheduled JIT before Phase 5 (`R2`) |
+| `ADR-0009` | Spike S4 Wallpaper Host & Depth-Matte Research Findings (Deferred Post-v1.0) | Preserved (`M2-S4-Doc`) |
+| **Post-v1.0 Backlog** | Island & Live Activity API, Extension System (`S5`, `plugin-api`/`plugin-host`), Video/Shader/Depth Wallpapers, Depth-Effect Clock, Global Search, Private Boxes, Smart Tabs, Deferred Widgets | Deferred Post-v1.0 |
 
-Platform-agnostic crates (`10` crates: `deskr-core`, `deskr-anim`, `deskr-ui-kit`, `deskr-plugin-api`, `deskr-platform`, `deskr-platform-linux`, `deskr-ipc`, `deskr-features`, `deskr-plugin-host`, `deskr-center`) cross-check and test cleanly on `x86_64-unknown-linux-gnu`.
+Platform-agnostic crates (`9` crates: `deskr-core`, `deskr-anim`, `deskr-ui-kit`, `deskr-platform`, `deskr-platform-linux`, `deskr-ipc`, `deskr-features`, `deskr-center`, `deskr-worker`) cross-check and test cleanly on `x86_64-unknown-linux-gnu`.

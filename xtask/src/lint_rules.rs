@@ -42,7 +42,6 @@ const ALLOWED_EDGES: &[(&str, &[&str])] = &[
     ("deskr-anim", &[]),
     ("deskr-ui-kit", &["deskr-core", "deskr-anim"]),
     ("deskr-platform", &["deskr-core"]),
-    ("deskr-plugin-api", &[]),
     ("deskr-ipc", &["deskr-core"]),
     ("deskr-platform-linux", &["deskr-core", "deskr-platform"]),
     (
@@ -54,10 +53,6 @@ const ALLOWED_EDGES: &[(&str, &[&str])] = &[
         &["deskr-core", "deskr-ui-kit", "deskr-platform"],
     ),
     (
-        "deskr-plugin-host",
-        &["deskr-core", "deskr-plugin-api", "deskr-platform"],
-    ),
-    (
         "deskr-features",
         &[
             "deskr-core",
@@ -65,8 +60,6 @@ const ALLOWED_EDGES: &[(&str, &[&str])] = &[
             "deskr-ui-kit",
             "deskr-platform",
             "deskr-ipc",
-            "deskr-plugin-api",
-            "deskr-plugin-host",
         ],
     ),
     (
@@ -78,8 +71,6 @@ const ALLOWED_EDGES: &[(&str, &[&str])] = &[
             "deskr-platform",
             "deskr-features",
             "deskr-ipc",
-            "deskr-plugin-api",
-            "deskr-plugin-host",
         ],
     ),
     (

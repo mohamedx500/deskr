@@ -103,13 +103,12 @@ jobs:
           -p deskr-core
           -p deskr-anim
           -p deskr-ui-kit
-          -p deskr-plugin-api
           -p deskr-platform
           -p deskr-platform-linux
           -p deskr-ipc
           -p deskr-features
-          -p deskr-plugin-host
           -p deskr-center
+          -p deskr-worker
           --target x86_64-unknown-linux-gnu
           --locked
 
@@ -119,11 +118,10 @@ jobs:
           -p deskr-core
           -p deskr-anim
           -p deskr-ui-kit
-          -p deskr-plugin-api
           -p deskr-platform
           -p deskr-platform-linux
           -p deskr-ipc
           -p deskr-features
-          -p deskr-plugin-host
           -p deskr-center
+          -p deskr-worker
           --locked

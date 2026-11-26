@@ -13,7 +13,7 @@ pub enum ClientMode {
     Center,
     /// Watchdog `--guard` process.
     Guard,
-    /// One-shot CLI command (`--restore-defaults`, `ext ...`).
+    /// One-shot CLI command (`--restore-defaults`).
     Cli,
     /// Short-lived `--worker` process.
     Worker,

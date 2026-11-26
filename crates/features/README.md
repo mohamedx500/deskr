@@ -1,7 +1,7 @@
 # deskr-features
 
 ## Purpose
-Feature-module contract and implementations for desktop boxes, wallpapers, widgets, depth clock, island, cursors, themes, and search.
+Built-in `Feature` lifecycle contract and implementations for desktop boxes, local wallpapers, 4 core widgets (Clock, Calendar, Notes, Pomodoro), cursors, and themes.
 
 ## Boundaries
 - `#![forbid(unsafe_code)]` enforced.
@@ -9,7 +9,7 @@ Feature-module contract and implementations for desktop boxes, wallpapers, widge
 - Zero Win32/COM/WinRT dependencies; interacts with OS strictly via `deskr-platform` traits.
 
 ## Dependencies
-- Workspace crates: `deskr-core`, `deskr-anim`, `deskr-ui-kit`, `deskr-platform`, `deskr-ipc`, `deskr-plugin-api`, `deskr-plugin-host`.
+- Workspace crates: `deskr-core`, `deskr-anim`, `deskr-ui-kit`, `deskr-platform`, `deskr-ipc`.
 - External crates: `redb`, `serde`, `serde_json`, `thiserror`.
 
 ## Verification

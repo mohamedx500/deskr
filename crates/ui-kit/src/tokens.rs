@@ -101,7 +101,7 @@ pub enum ElevationLevel {
     Surface,
     /// Elevated inner tile or card.
     Card,
-    /// Floating overlay such as the Island pill.
+    /// Floating overlay surface.
     Overlay,
 }
 

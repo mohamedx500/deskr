@@ -9,8 +9,6 @@ members = [
     "crates/platform-linux",
     "crates/render-d2d",
     "crates/features",
-    "crates/plugin-api",
-    "crates/plugin-host",
     "crates/ipc",
     "crates/host",
     "crates/center",
@@ -63,8 +61,6 @@ deskr-platform-windows = { version = "0.1.0", path = "crates/platform-windows" }
 deskr-platform-linux = { version = "0.1.0", path = "crates/platform-linux" }
 deskr-render-d2d = { version = "0.1.0", path = "crates/render-d2d" }
 deskr-features = { version = "0.1.0", path = "crates/features" }
-deskr-plugin-api = { version = "0.1.0", path = "crates/plugin-api" }
-deskr-plugin-host = { version = "0.1.0", path = "crates/plugin-host" }
 deskr-ipc = { version = "0.1.0", path = "crates/ipc" }
 deskr-host = { version = "0.1.0", path = "crates/host" }
 deskr-center = { version = "0.1.0", path = "crates/center" }

@@ -104,8 +104,6 @@ pub struct SpringProfiles {
     pub hover_peek: SpringSpec,
     /// Drag-and-drop tile reorder.
     pub drag_reorder: SpringSpec,
-    /// Phase 4 Island pill morphing spring.
-    pub island_morph: SpringSpec,
 }
 
 impl Default for SpringProfiles {
@@ -130,10 +128,6 @@ impl Default for SpringProfiles {
             drag_reorder: SpringSpec {
                 stiffness: 500.0,
                 damping: 38.0,
-            },
-            island_morph: SpringSpec {
-                stiffness: 360.0,
-                damping: 30.0,
             },
         }
     }
@@ -232,8 +226,7 @@ impl MotionConfig {
             .box_resize_reflow
             .validate("springs.box_resize_reflow")?;
         self.springs.hover_peek.validate("springs.hover_peek")?;
-        self.springs.drag_reorder.validate("springs.drag_reorder")?;
-        self.springs.island_morph.validate("springs.island_morph")
+        self.springs.drag_reorder.validate("springs.drag_reorder")
     }
 }
 

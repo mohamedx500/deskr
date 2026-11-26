@@ -9,9 +9,6 @@ pub const PRODUCT_DISPLAY_NAME: &str = "deskr";
 /// File extension for exported theme bundles.
 pub const THEME_EXTENSION: &str = "deskrtheme";
 
-/// File extension for packaged extension bundles.
-pub const EXT_EXTENSION: &str = "deskrext";
-
 /// Windows named-pipe prefix before the user SID and protocol version.
 pub const PIPE_PREFIX: &str = r"\\.\pipe\";
 

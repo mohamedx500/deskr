@@ -45,7 +45,7 @@ Implemented in `crates/anim/src/{lib,spring,easing}.rs`, `crates/core/src/motion
 - **120 Hz Sub-Stepped Springs**: `SpringState` clamps incoming frame deltas to `50 ms` and advances in deterministic `1/120 s` sub-steps with velocity-preserving `retarget` on mid-flight interruptions.
 - **Bounded Tweens**: `TweenState` supports `EaseOutQuad` and `EaseOutCubic` capped at `<= 400 ms`.
 - **Configurable `motion.toml` Profiles**:
-  - `SpringProfiles`: `box_open_close`, `box_rollup`, `box_resize_reflow`, `hover_peek`, `drag_reorder`, `island_morph`.
+  - `SpringProfiles`: `box_open_close`, `box_rollup`, `box_resize_reflow`, `hover_peek`, `drag_reorder`.
   - `TransitionDurations`: `hover_ms = 140`, `tab_switch_ms = 180`, `fade_ms = 200`, `cross_fade_ms = 150`.
 - **OS Reduce Motion**: When `OsVisualPreferences::reduce_animations` is enabled and `respect_reduce_motion = true`, `BoxAnimRegistry` switches cleanly to `ReduceMotionMode::{Instant, CrossFade}`.
 

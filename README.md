@@ -6,12 +6,12 @@
 
 `deskr` follows a four-mode single-executable architecture (`deskr.exe`):
 
-- `--host`: Resident desktop host for boxes, widgets, wallpaper host, island, tray icon, hotkeys, feature modules, and per-user named-pipe IPC.
+- `--host`: Resident desktop host for desktop boxes, 4 core widgets (Clock, Calendar, Notes, Pomodoro), local wallpapers (`IDesktopWallpaper`), cursors, themes, tray icon, hotkeys, built-in feature modules, and per-user named-pipe IPC.
 - `--center`: Control Center UI launched on demand and exiting when closed so memory returns to the OS.
 - `--guard`: Minimal watchdog waiting on the host process handle (zero CPU) to restore journaled OS state if the host exits unexpectedly.
-- `--worker`: Short-lived background worker for heavy one-off tasks (depth-matte inference, SVG-to-cursor rasterization, wallpaper pre-blur).
+- `--worker`: Short-lived background worker for heavy one-off tasks (SVG-to-cursor rasterization, cached wallpaper pre-blur for box frosted glass).
 
-Additional CLI commands: `--restore-defaults`, `ext new`, `ext validate`, and `ext pack`.
+Additional CLI command: `--restore-defaults`.
 
 ## Quickstart
 

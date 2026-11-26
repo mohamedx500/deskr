@@ -1,7 +1,7 @@
 # deskr (crates/app)
 
 ## Purpose
-Single binary entrypoint dispatching `--host`, `--center`, `--guard`, `--worker`, `--restore-defaults`, and `ext new|validate|pack` commands.
+Single binary entrypoint dispatching `--host`, `--center`, `--guard`, `--worker`, and `--restore-defaults` commands.
 
 ## Boundaries
 - `#![forbid(unsafe_code)]` enforced.
