@@ -179,6 +179,7 @@ fn sample_host_ctx() -> HostRuntimeContext {
         log_level_handle: None,
         dump_file_count: 0,
         layout_dirty: false,
+        rescan_requested: false,
         pending_events: Vec::new(),
         autostart_entry_name: "deskr".into(),
         autostart_command: None,
@@ -280,4 +281,44 @@ fn corrupt_quarantined_same_second_crashes_are_distinct_and_trigger_safe_mode() 
             assert_eq!(rep.recent_crash_count, 3);
         }
     }
+}
+
+#[test]
+fn arabic_first_run_preset_syncs_inbox_name_and_requests_rescan() {
+    let mut ctx = sample_host_ctx();
+    let dir = std::env::temp_dir().join(format!("deskr_ar_preset_{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    ctx.paths = StoragePaths::from_root(dir.clone(), true);
+    let mut host_only = MockHost {
+        defview_visible: true,
+    };
+    let mut journal_host = MockHost {
+        defview_visible: true,
+    };
+    let jstore = MockJournalStore {
+        host: RefCell::new(&mut journal_host),
+        saved: RefCell::new(None),
+        corrupt: false,
+    };
+    let mut journal = StateJournal::new(1, 55, 100);
+    let cstore = MockCrashStore(RefCell::new(CrashHistory::new()));
+    let resp = handle_ipc_request(
+        &mut ctx,
+        IpcRequest::ApplyFirstRunPreset {
+            auto_organize: true,
+            theme_mode: deskr_core::ThemeMode::Dark,
+            locale: "ar".to_owned(),
+        },
+        &mut host_only,
+        &jstore,
+        &mut journal,
+        &cstore,
+        std::time::Duration::from_secs(1),
+        100,
+    );
+    assert_eq!(resp, IpcResponse::Ack);
+    assert_eq!(ctx.config.boxes.inbox_box_name, "الوارد");
+    assert!(ctx.rescan_requested);
+    assert!(ctx.doc.state().boxes.iter().any(|b| b.title == "الوارد"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

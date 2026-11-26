@@ -9,6 +9,7 @@ use deskr_platform::{
 };
 
 use crate::HostError;
+use crate::event_loop_sync::{apply_coordinator_batches, flush_and_sync_state};
 use crate::ipc_dispatch::{HostRuntimeContext, dispatch_pending_ipc};
 use crate::lifecycle_handlers::{
     HostLifecycleState, LifecycleSurfaceAdapter, handle_lifecycle_event, poll_taskbar_settle,
@@ -56,6 +57,56 @@ pub fn step_host_once(
 ) -> Result<bool, HostError> {
     driver.pump_messages();
     let now_mono = mono_start.elapsed();
+    process_inputs_and_ipc(
+        ctx,
+        lifecycle,
+        driver,
+        adapter,
+        server,
+        host,
+        journal_store,
+        journal,
+        crash_store,
+        coordinator.as_deref_mut(),
+        snap_cfg,
+        now_mono,
+        now_epoch_secs,
+    )?;
+    flush_and_sync_state(
+        ctx,
+        lifecycle,
+        adapter,
+        coordinator,
+        snap_cfg,
+        now_mono,
+        now_epoch_secs,
+    );
+    ctx.frame_wait_hint = adapter.step_frame_and_render(
+        &ctx.doc,
+        &ctx.config,
+        &ctx.motion,
+        ctx.boxes_visible,
+        now_mono,
+    );
+    Ok(ctx.shutdown_requested)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn process_inputs_and_ipc(
+    ctx: &mut HostRuntimeContext,
+    lifecycle: &mut HostLifecycleState,
+    driver: &mut dyn HostLoopDriver,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    server: &mut dyn IpcServer,
+    host: &mut dyn DesktopHost,
+    journal_store: &dyn JournalStore,
+    journal: &mut deskr_core::StateJournal,
+    crash_store: &dyn CrashHistoryStore,
+    coordinator: Option<&mut PortalInboxCoordinator>,
+    snap_cfg: &SnapConfig,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) -> Result<(), HostError> {
     pump_inputs_and_drops(
         ctx,
         lifecycle,
@@ -77,25 +128,8 @@ pub fn step_host_once(
         now_mono,
         now_epoch_secs,
     );
-    apply_coordinator_batches(ctx, coordinator.as_deref_mut(), now_mono, now_epoch_secs)?;
-    process_lifecycle_batch(ctx, lifecycle, driver, adapter, snap_cfg, now_mono)?;
-    flush_and_sync_state(
-        ctx,
-        lifecycle,
-        adapter,
-        coordinator,
-        snap_cfg,
-        now_mono,
-        now_epoch_secs,
-    );
-    ctx.frame_wait_hint = adapter.step_frame_and_render(
-        &ctx.doc,
-        &ctx.config,
-        &ctx.motion,
-        ctx.boxes_visible,
-        now_mono,
-    );
-    Ok(ctx.shutdown_requested)
+    apply_coordinator_batches(ctx, adapter, coordinator, now_mono, now_epoch_secs)?;
+    process_lifecycle_batch(ctx, lifecycle, driver, adapter, snap_cfg, now_mono)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -171,105 +205,6 @@ fn process_lifecycle_batch(
         now_mono_ms,
     );
     Ok(())
-}
-
-fn apply_coordinator_batches(
-    ctx: &mut HostRuntimeContext,
-    coordinator: Option<&mut PortalInboxCoordinator>,
-    now_mono: Duration,
-    now_epoch_secs: u64,
-) -> Result<(), HostError> {
-    if let Some(coord) = coordinator {
-        let batches = coord.poll_batches();
-        if !batches.is_empty() {
-            let report = coord.apply_batches(
-                &batches,
-                &mut ctx.doc,
-                &ctx.config.boxes,
-                Some(&mut ctx.persistence),
-                now_mono,
-                now_epoch_secs,
-            )?;
-            if report.changed {
-                ctx.layout_dirty = true;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn flush_and_sync_state(
-    ctx: &mut HostRuntimeContext,
-    lifecycle: &mut HostLifecycleState,
-    adapter: &mut dyn LifecycleSurfaceAdapter,
-    coordinator: Option<&mut PortalInboxCoordinator>,
-    snap_cfg: &SnapConfig,
-    now_mono: Duration,
-    now_epoch_secs: u64,
-) {
-    flush_persistence_and_icons(ctx, lifecycle, adapter, now_mono, now_epoch_secs);
-
-    if lifecycle.rescan_requested {
-        lifecycle.rescan_requested = false;
-        if let Some(coord) = coordinator {
-            let _ = coord.reconcile_initial(
-                &mut ctx.doc,
-                &ctx.config.boxes,
-                Some(&mut ctx.persistence),
-                now_mono,
-                now_epoch_secs,
-            );
-        }
-    }
-
-    if ctx.layout_dirty {
-        ctx.layout_dirty = false;
-        lifecycle.active_placements =
-            deskr_core::resolve_topology_placements(ctx.doc.state(), &lifecycle.monitors, snap_cfg);
-        if let Some(ref h) = lifecycle.hierarchy {
-            let unboxed_enabled = ctx.config.general.hide_desktop_icons
-                && ctx.config.general.unboxed_icons_stay_visible
-                && !ctx.safe_mode;
-            let _ = adapter.sync_box_windows(
-                h.desktop_root_hwnd,
-                ctx.doc.state(),
-                &lifecycle.active_placements,
-                &lifecycle.monitors,
-                unboxed_enabled,
-            );
-        }
-        adapter.sync_placements_only(&lifecycle.active_placements, &lifecycle.monitors);
-    }
-}
-
-fn flush_persistence_and_icons(
-    ctx: &mut HostRuntimeContext,
-    lifecycle: &mut HostLifecycleState,
-    adapter: &dyn LifecycleSurfaceAdapter,
-    now_mono: Duration,
-    now_epoch_secs: u64,
-) {
-    let flushed = if lifecycle.flush_requested {
-        lifecycle.flush_requested = false;
-        if ctx.persistence.is_dirty()
-            && let Some(ref store) = ctx.store
-        {
-            ctx.persistence.flush_now(now_mono, store, &ctx.doc).is_ok()
-        } else {
-            false
-        }
-    } else if ctx.persistence.is_dirty()
-        && let Some(ref store) = ctx.store
-    {
-        ctx.persistence
-            .poll_flush(now_mono, store, &ctx.doc)
-            .unwrap_or(false)
-    } else {
-        false
-    };
-    if flushed && let Some(ref store) = ctx.store {
-        adapter.sync_icon_index(store, now_epoch_secs);
-    }
 }
 
 /// Runs the zero-idle-CPU `--host` event loop until `ctx.shutdown_requested` becomes `true`.

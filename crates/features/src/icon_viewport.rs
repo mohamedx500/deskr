@@ -178,6 +178,18 @@ impl IconViewportCoordinator {
         Some(fallback)
     }
 
+    /// Invalidates stale [`IconCache`] and fallback entries reported by a reconcile pass.
+    pub fn invalidate_stale(
+        &mut self,
+        report: &crate::portal_inbox::ReconcileReport,
+        renderer: &mut impl RendererBackend,
+    ) -> usize {
+        for (source, _) in &report.invalidated_icons {
+            self.fallback_bitmaps.remove(source);
+        }
+        crate::portal_inbox::invalidate_stale_icons(report, &mut self.cache, renderer)
+    }
+
     /// Invalidates icons for `sources` (e.g., `"Refresh icons"` on one box).
     pub fn refresh_sources(
         &mut self,

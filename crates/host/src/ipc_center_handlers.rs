@@ -74,6 +74,7 @@ pub(crate) fn handle_update_config(
     }
     ctx.last_config_error = None;
     ctx.layout_dirty = true;
+    ctx.rescan_requested = true;
     ctx.pending_events
         .push(IpcEvent::ConfigReloaded { locale_changed });
     IpcResponse::Ack
@@ -152,6 +153,7 @@ pub(crate) fn handle_update_tab_settings(
     if let Err(e) = ctx.doc.set_tab_sort(tab_id, sort) {
         return map_core_err(e);
     }
+    ctx.rescan_requested = true;
     mark_doc_updated(ctx, now_mono);
     IpcResponse::Ack
 }
@@ -165,6 +167,7 @@ pub(crate) fn handle_add_tab(
 ) -> IpcResponse {
     match ctx.doc.add_tab(box_id, name, source) {
         Ok(tab_id) => {
+            ctx.rescan_requested = true;
             mark_doc_updated(ctx, now_mono);
             IpcResponse::TabCreated { tab_id }
         }
@@ -214,6 +217,15 @@ pub(crate) fn handle_apply_first_run_preset(
     next_cfg.general.locale = locale.to_owned();
     next_cfg.general.first_run_completed = true;
     next_cfg.appearance.theme_mode = theme_mode;
+    let will_populate = ctx.doc.state().boxes.is_empty();
+    if will_populate && auto_organize {
+        let inbox_title = if locale.eq_ignore_ascii_case("ar") {
+            "الوارد"
+        } else {
+            "Inbox"
+        };
+        next_cfg.boxes.inbox_box_name = inbox_title.to_owned();
+    }
     if let Err(e) = next_cfg.validate() {
         return err_resp(IpcErrorCode::Validation, &e.to_string());
     }
@@ -222,8 +234,9 @@ pub(crate) fn handle_apply_first_run_preset(
     if let Err(e) = persist_config_atomic(&ctx.config, &ctx.paths.config_toml) {
         return err_resp(IpcErrorCode::Internal, &e);
     }
-    if ctx.doc.state().boxes.is_empty() {
+    if will_populate {
         populate_first_run_boxes(&mut ctx.doc, auto_organize, locale);
+        ctx.rescan_requested = true;
         mark_doc_updated(ctx, now_mono);
     }
     ctx.layout_dirty = true;

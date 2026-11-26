@@ -37,6 +37,7 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) renderer: D2dRenderer,
     pub(crate) surface_ids: BTreeMap<BoxId, u64>,
     pub(crate) hwnd_to_box: BTreeMap<isize, BoxId>,
+    pub(crate) safe_mode: bool,
     pub(crate) unboxed_enabled: bool,
     pub(crate) backdrop_enabled: bool,
     pub(crate) desktop_folders: Option<DesktopFolders>,
@@ -302,5 +303,20 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
             now_epoch_secs,
             self.last_perf_cfg.icon_cache_max_entries,
         );
+    }
+
+    fn invalidate_icons(&mut self, report: &deskr_features::portal_inbox::ReconcileReport) {
+        if self
+            .render
+            .icons
+            .invalidate_stale(report, &mut self.renderer)
+            > 0
+        {
+            self.render.mark_all_dirty();
+        }
+    }
+
+    fn set_safe_mode(&mut self, safe_mode: bool) {
+        self.safe_mode = safe_mode;
     }
 }

@@ -28,6 +28,7 @@ pub(crate) fn handle_clear_safe_mode(
             ctx.safe_mode_reason = None;
             ctx.recent_crash_count = 0;
             ctx.layout_dirty = true;
+            ctx.rescan_requested = true;
             IpcResponse::Ack
         }
         Err(e) => err_resp(IpcErrorCode::Internal, &e.to_string()),
@@ -215,6 +216,7 @@ pub(crate) fn handle_reload_config(ctx: &mut HostRuntimeContext) -> IpcResponse 
                 handle.set_level(ctx.config.logging.level);
             }
             ctx.layout_dirty = true;
+            ctx.rescan_requested = true;
             ctx.pending_events
                 .push(IpcEvent::ConfigReloaded { locale_changed });
             IpcResponse::Ack

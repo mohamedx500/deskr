@@ -24,6 +24,7 @@ use deskr_platform_windows::icon_visibility::DesktopStateGuard;
 use deskr_platform_windows::ipc_client::WindowsIpcClient;
 use deskr_platform_windows::journal_store::WindowsJournalStore;
 use deskr_platform_windows::security::{NamedCleanExitEvent, WindowsSystemMetadata};
+use deskr_platform_windows::single_instance::WindowsSingleInstanceLock;
 
 static GUARD_SEQ: AtomicU64 = AtomicU64::new(1);
 static DESKTOP_LOCK: Mutex<()> = Mutex::new(());
@@ -209,6 +210,8 @@ fn live_host_single_instance_restore_defaults_ipc_and_clean_shutdown() -> anyhow
     let _lock = DESKTOP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let _desk = ensure_default_desktop_on_current_thread()?;
     let _desk_guard = DesktopStateGuard::capture()?;
+    let sid = WindowsSystemMetadata.current_user_sid()?;
+    let _slot = acquire_test_host_slot(&sid)?;
     let dir = TempDirGuard::new("live_host")?;
     let exe = Path::new(env!("CARGO_BIN_EXE_deskr"));
 
@@ -296,6 +299,8 @@ fn rapid_subsecond_host_kills_trigger_safe_mode() -> anyhow::Result<()> {
     let _lock = DESKTOP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let _desk = ensure_default_desktop_on_current_thread()?;
     let _desk_guard = DesktopStateGuard::capture()?;
+    let sid = WindowsSystemMetadata.current_user_sid()?;
+    let _slot = acquire_test_host_slot(&sid)?;
     let dir = TempDirGuard::new("rapid_crash")?;
     fs::write(
         dir.0.join("config.toml"),
@@ -345,5 +350,27 @@ fn wait_for_crash_count(crash_path: &Path, expected: usize) -> anyhow::Result<()
             "timed out waiting for --guard to record crash #{expected}"
         );
         let _ = wait_idle_pumping_messages(std::time::Duration::from_millis(15));
+    }
+}
+
+fn acquire_test_host_slot(
+    sid: &str,
+) -> anyhow::Result<Box<dyn deskr_platform::SingleInstanceGuard>> {
+    let slot_name = format!("Local\\deskr-test-host-slot-{sid}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        match deskr_platform::SingleInstanceLock::try_acquire(
+            &WindowsSingleInstanceLock,
+            &slot_name,
+        )? {
+            deskr_platform::SingleInstanceOutcome::Acquired(guard) => return Ok(guard),
+            deskr_platform::SingleInstanceOutcome::AlreadyRunning => {
+                anyhow::ensure!(
+                    std::time::Instant::now() < deadline,
+                    "timed out waiting for peer deskr test host slot"
+                );
+                let _ = wait_idle_pumping_messages(std::time::Duration::from_millis(50));
+            }
+        }
     }
 }

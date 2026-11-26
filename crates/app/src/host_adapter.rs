@@ -65,6 +65,7 @@ pub(crate) fn create_windows_adapter(
         renderer: D2dRenderer::default(),
         surface_ids: BTreeMap::new(),
         hwnd_to_box: BTreeMap::new(),
+        safe_mode: ctx.safe_mode,
         unboxed_enabled,
         backdrop_enabled,
         desktop_folders: WindowsFilesystem.desktop_folders().ok(),
@@ -184,8 +185,9 @@ impl WindowsSurfaceAdapter {
                 &mut self.renderer,
             );
         }
-        self.backdrop_enabled =
-            config.general.hide_desktop_icons && config.boxes.double_click_desktop_toggles;
+        self.backdrop_enabled = !self.safe_mode
+            && config.general.hide_desktop_icons
+            && config.boxes.double_click_desktop_toggles;
     }
 }
 

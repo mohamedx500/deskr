@@ -309,6 +309,7 @@ fn build_host_context(
         os_build,
         log_level_handle,
         layout_dirty: false,
+        rescan_requested: false,
         pending_events,
         autostart_entry_name: WindowsAutostartManager::default_entry_name().to_owned(),
         autostart_command: WindowsAutostartManager::current_host_command().ok(),
@@ -334,6 +335,12 @@ fn drive_host_loop(
     let (window_events_tx, window_events_rx) = mpsc::channel();
     let mut adapter = crate::host_adapter::create_windows_adapter(ctx, window_events_tx, &wakeup);
     let _ = lifecycle.initialize(&adapter, ctx.doc.state(), &snap_cfg);
+    let mut coordinator = crate::host_portal::init_windows_portal_coordinator(
+        ctx,
+        &mut lifecycle,
+        &wakeup,
+        &snap_cfg,
+    );
     if let Some(ref h) = lifecycle.hierarchy {
         adapter.sync_initial_surfaces(
             h.desktop_root_hwnd,
@@ -357,7 +364,7 @@ fn drive_host_loop(
         journal_store,
         journal,
         crash_store,
-        None,
+        coordinator.as_mut(),
         &snap_cfg,
     )?;
     Ok(())

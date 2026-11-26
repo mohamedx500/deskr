@@ -70,6 +70,8 @@ pub struct HostRuntimeContext {
     pub dump_file_count: usize,
     /// Flag indicating box layout/windows need re-sync.
     pub layout_dirty: bool,
+    /// Flag indicating portal/inbox watches and reconciliation should rescan.
+    pub rescan_requested: bool,
     /// Queued unsolicited events to broadcast to `--center`.
     pub pending_events: Vec<IpcEvent>,
     /// Registry entry name for per-user autostart (`PRODUCT_NAME`).

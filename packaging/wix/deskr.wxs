@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="deskr"
+      Language="1033"
+      Version="0.1.0.0"
+      Manufacturer="deskr Contributors"
+      UpgradeCode="8D96B8C6-04E3-4E2A-9D1C-5E489D16B701"
+      Scope="perUser">
+    <SummaryInformation Description="deskr Desktop Boxes Suite (Per-User Installer)" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of deskr is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolderLocal" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="deskr">
+          <Directory Id="LocalesFolder" Name="locales" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="deskr" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="ProductFiles" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="3F50D84C-6E22-4F58-B34B-0B8662F3F001">
+        <File Id="DeskrExe" Source="$(var.StageDir)\deskr.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="DocsAndLicenses" Guid="3F50D84C-6E22-4F58-B34B-0B8662F3F002">
+        <File Id="LicenseMit" Source="$(var.StageDir)\LICENSE-MIT" KeyPath="yes" />
+        <File Id="LicenseApache" Source="$(var.StageDir)\LICENSE-APACHE" />
+        <File Id="ReadmeMd" Source="$(var.StageDir)\README.md" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="LocaleFiles" Directory="LocalesFolder">
+      <Component Id="LocalesCatalog" Guid="3F50D84C-6E22-4F58-B34B-0B8662F3F003">
+        <File Id="LocaleEn" Source="$(var.StageDir)\locales\en.toml" KeyPath="yes" />
+        <File Id="LocaleAr" Source="$(var.StageDir)\locales\ar.toml" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="StartMenuShortcuts" Directory="ApplicationProgramsFolder">
+      <Component Id="ApplicationShortcuts" Guid="3F50D84C-6E22-4F58-B34B-0B8662F3F004">
+        <Shortcut
+            Id="DeskrHostShortcut"
+            Name="deskr"
+            Description="Start deskr desktop boxes"
+            Target="[INSTALLFOLDER]deskr.exe"
+            Arguments="--host"
+            WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut
+            Id="DeskrCenterShortcut"
+            Name="deskr Control Center"
+            Description="Open deskr Control Center"
+            Target="[INSTALLFOLDER]deskr.exe"
+            Arguments="--center"
+            WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut
+            Id="DeskrRestoreShortcut"
+            Name="deskr Restore Windows Defaults"
+            Description="Restore journaled Windows desktop defaults"
+            Target="[INSTALLFOLDER]deskr.exe"
+            Arguments="--restore-defaults"
+            WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="CleanStartMenuDir" Directory="ApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue
+            Root="HKCU"
+            Key="Software\deskr"
+            Name="Installed"
+            Type="integer"
+            Value="1"
+            KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <CustomAction
+        Id="RestoreWindowsDefaultsOnUninstall"
+        FileRef="DeskrExe"
+        ExeCommand="--restore-defaults"
+        Execute="deferred"
+        Impersonate="yes"
+        Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom
+          Action="RestoreWindowsDefaultsOnUninstall"
+          Before="RemoveFiles"
+          Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <Feature Id="MainFeature" Title="deskr" Level="1">
+      <ComponentGroupRef Id="ProductFiles" />
+      <ComponentGroupRef Id="LocaleFiles" />
+      <ComponentGroupRef Id="StartMenuShortcuts" />
+    </Feature>
+  </Package>
+</Wix>

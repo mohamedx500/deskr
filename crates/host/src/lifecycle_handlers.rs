@@ -113,6 +113,12 @@ pub trait LifecycleSurfaceAdapter {
 
     /// Persists the bounded `icon_cache_index` during debounced `redb` flushes.
     fn sync_icon_index(&self, _store: &RedbStore, _now_epoch_secs: u64) {}
+
+    /// Invalidates stale cached icons reported by `PortalInboxCoordinator` batches.
+    fn invalidate_icons(&mut self, _report: &deskr_features::portal_inbox::ReconcileReport) {}
+
+    /// Updates cached Safe Mode state for adapter config side effects.
+    fn set_safe_mode(&mut self, _safe_mode: bool) {}
 }
 
 /// Lifecycle state tracked across Explorer restarts, display changes, sleep/lock, and UAC switches.

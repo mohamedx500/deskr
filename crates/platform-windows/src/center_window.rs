@@ -12,9 +12,9 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
     GetWindowLongPtrW, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, SW_SHOW,
-    SetWindowLongPtrW, ShowWindow, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
-    WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SIZE,
-    WS_OVERLAPPEDWINDOW,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CLOSE,
+    WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCDESTROY, WM_PAINT, WM_SIZE, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -220,13 +220,7 @@ fn handle_center_msg(
             });
             LRESULT(0)
         }
-        WM_DPICHANGED => {
-            let dpi = u32::try_from((wparam.0 >> 16) & 0xFFFF)
-                .unwrap_or(96)
-                .max(96);
-            state.last_dpi.set(dpi);
-            LRESULT(0)
-        }
+        WM_DPICHANGED => handle_center_dpi_changed(hwnd, wparam, lparam, state),
         WM_MOUSEMOVE | WM_LBUTTONDOWN => {
             emit_center_pointer(msg, lparam, state);
             LRESULT(0)
@@ -252,6 +246,35 @@ fn handle_center_msg(
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
     }
+}
+
+fn handle_center_dpi_changed(
+    hwnd: HWND,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    state: &CenterState,
+) -> LRESULT {
+    let dpi = u32::try_from((wparam.0 >> 16) & 0xFFFF)
+        .unwrap_or(96)
+        .max(96);
+    state.last_dpi.set(dpi);
+    if lparam.0 != 0 {
+        // SAFETY: `lparam` points to the Win32-suggested `RECT` for `WM_DPICHANGED`.
+        let rect = unsafe { &*(lparam.0 as *const RECT) };
+        // SAFETY: Resizes and repositions `--center` to the OS-suggested DPI rect.
+        let _ = unsafe {
+            SetWindowPos(
+                hwnd,
+                None,
+                rect.left,
+                rect.top,
+                (rect.right - rect.left).max(1),
+                (rect.bottom - rect.top).max(1),
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        };
+    }
+    LRESULT(0)
 }
 
 fn emit_center_pointer(msg: u32, lparam: LPARAM, state: &CenterState) {

@@ -1,0 +1,87 @@
+# `deskr` Design System & Phase 1 UI Specification
+
+`deskr` follows a calm, native-feeling Windows 11 Fluent aesthetic paired with responsive, interruptible spring motion (`prompt.md` §6). Visual clarity, low cognitive load, and zero promotional noise take priority over decorative effects.
+
+---
+
+## 1. Visual Principles & Restraint
+
+- **No Decorative Noise**: Zero emojis, zero neon glows, zero stacked glassmorphism layers, zero starburst/AI sparkles, and zero exclamation-mark marketing copy across all English and Arabic strings (`crates/features/src/i18n.rs` enforces parity and restraint in CI tests).
+- **Zero Third-Party Trademarks**: All product names, chrome icons, tray artwork, and localization strings are original to `deskr` (`MIT OR Apache-2.0`).
+- **Single Accent Policy**: One semantic accent color (`0x0078D4` default or live OS accent when `use_system_accent = true`) highlights active tabs, focus rings, selection borders, and primary actions.
+
+---
+
+## 2. Design Tokens & Theme Resolution
+
+Implemented in `crates/ui-kit/src/tokens.rs` and `crates/ui-kit/src/tokens_resolve.rs`:
+
+| Token Category | Values & Rules |
+|---|---|
+| Spacing Grid | `grid_unit = 4.0` DIP (`4 / 8 / 12 / 16 / 24` DIP multiples) |
+| Corner Radii | `RadiusScale { sm: 4.0, md: 8.0, lg: 12.0, full: 9999.0 }` |
+| Elevations | `ElevationLevel::{Surface, Card, Overlay}` |
+| Typography | `"Segoe UI Variable"` on Windows 11 (`build >= 22000`), `"Segoe UI"` on Windows 10; `text_scale` clamped `1.0..=2.25` |
+| Palettes | `DesignTokens::{dark, light, high_contrast}` resolved via `DesignTokens::resolve(&AppearanceConfig, &OsVisualSnapshot, os_build, rtl)` |
+| Contrast & Accessibility | High-contrast mode adopts OS `hc_bg_rgb`, `hc_text_rgb`, and `hc_highlight_rgb` (`>= 4.5:1` contrast); respects OS `transparency_enabled` and `reduce_animations` |
+
+---
+
+## 3. RTL Mirroring & Bilingual Localization (`en` / `ar`)
+
+- **Layout Mirroring (`crates/ui-kit/src/geometry.rs`)**: `mirror_rect` flips child bounds horizontally inside parent containers when `LayoutDirection::Rtl` is active (`locale = "ar"`).
+  - Box title bar action buttons, tab strip order, inline filter bar, list-mode icon/label columns, vertical scrollbar side, and resize hit edges mirror automatically.
+  - Control Center (`--center`) mirrors its navigation rail from left to right in RTL.
+- **BiDi Text Shaping (`crates/ui-kit/src/text.rs`)**: DirectWrite (`IDWriteTextFormat` + `IDWriteTextLayout`) renders English LTR and Arabic RTL/BiDi strings natively using OS fonts without bundling font binaries.
+- **Catalogs (`locales/en.toml`, `locales/ar.toml`)**: 118 lines each with automated test coverage (`en_and_ar_have_exact_key_parity_and_restraint`) guaranteeing identical keys and restraint compliance.
+
+---
+
+## 4. Motion & Interruptible Springs
+
+Implemented in `crates/anim/src/{lib,spring,easing}.rs`, `crates/core/src/motion.rs`, and `crates/features/src/box_anim.rs`:
+
+- **Zero Idle Frames**: `MotionClock` emits `0.0` dt and clears active state immediately when all springs and tweens settle (`0.0%` idle CPU / `0%` idle GPU).
+- **120 Hz Sub-Stepped Springs**: `SpringState` clamps incoming frame deltas to `50 ms` and advances in deterministic `1/120 s` sub-steps with velocity-preserving `retarget` on mid-flight interruptions.
+- **Bounded Tweens**: `TweenState` supports `EaseOutQuad` and `EaseOutCubic` capped at `<= 400 ms`.
+- **Configurable `motion.toml` Profiles**:
+  - `SpringProfiles`: `box_open_close`, `box_rollup`, `box_resize_reflow`, `hover_peek`, `drag_reorder`, `island_morph`.
+  - `TransitionDurations`: `hover_ms = 140`, `tab_switch_ms = 180`, `fade_ms = 200`, `cross_fade_ms = 150`.
+- **OS Reduce Motion**: When `OsVisualPreferences::reduce_animations` is enabled and `respect_reduce_motion = true`, `BoxAnimRegistry` switches cleanly to `ReduceMotionMode::{Instant, CrossFade}`.
+
+---
+
+## 5. Desktop Box Anatomy & Interactions
+
+Implemented in `crates/ui-kit/src/box_scene*.rs`, `crates/ui-kit/src/box_hit.rs`, and `crates/features/src/box_interaction*.rs`:
+
+- **Box Chrome Dimensions**:
+  - `BOX_HEADER_HEIGHT_DIP = 36` (title text, search toggle, roll-up chevron, overflow menu; `TitleVisibility::{Always, Mouseover, Never, InTabMode}`).
+  - `BOX_TAB_STRIP_HEIGHT_DIP = 28` (tab pills for `Manual`, `FolderPortal`, and `RuleBased` tabs).
+  - `BOX_FILTER_HEIGHT_DIP = 28` (in-box instant filter input).
+  - Programmatic outline vector chrome (`DrawOp::DrawLine`, `DrawOp::StrokeCircle`, `DrawOp::FillRoundedRect`) rendered directly by Direct2D.
+- **View Modes & Item States**:
+  - Grid (`Small 32 DIP`, `Medium 48 DIP`, `Large 64 DIP`, `Custom 16..=128 DIP`) and compact List view, with configurable `show_names`.
+  - Dimmed badge and warning indicator for `ItemAvailability::Missing` with one-click cleanup.
+- **Direct Manipulation & Keyboard/Shell Integration**:
+  - Multi-select (`Ctrl`/`Shift` + rubber-band drag), arrow-key RTL-aware navigation, `F2` inline rename.
+  - Bidirectional OLE Drag-and-Drop with Explorer (`Move`/`Copy`/`Link`, `ExecutableTile` `Move` safety check, tab-hover switch, drag reorder).
+  - Native `IContextMenu` merged cleanly with `deskr` Box actions (`Create a Box`, `View`, `Sort by` all 9 modes, `Rules`, `Settings`, `Refresh icons`, `Rename`, `Freeze`, `Remove`).
+  - Double-click desktop backdrop hide/show toggle, global hotkeys, and cursor-away fade timer.
+
+---
+
+## 6. Control Center (`--center`) & System Tray
+
+- **Control Center (`crates/center/`, `crates/platform-windows/src/center_window.rs`)**:
+  - On-demand `880 x 620` DIP `WS_OVERLAPPEDWINDOW` supporting `WM_DPICHANGED` scaling; exits cleanly on `WM_CLOSE` so zero UI memory remains resident.
+  - `<= 3`-step First-Run Wizard: Step 1 Layout Preset (`Auto-organize` creating `Media` [`Pictures` + `Videos`] + `Inbox` vs `Clean Start`), Step 2 Language (`en` / `ar`) & Theme (`System` / `Light` / `Dark` / `High Contrast`), Step 3 Ready confirmation.
+  - Left/Right Navigation Rail (`Boxes`, `Settings`), Safe Mode banner + exit action, per-box/tab/sort/view/snapshot management, autostart toggle, `Restore Windows defaults`, and PII-scrubbed `Copy diagnostic report`.
+- **System Tray (`crates/platform-windows/src/tray_icon.rs`)**:
+  - `NOTIFYICON_VERSION_4` with programmatic `16x16` DIB icon, automatic `TaskbarCreated` re-registration, and localized popup menu (`Open Control Center`, `Toggle Boxes`, `Restore Windows defaults`, `Exit`).
+
+---
+
+## 7. Visual Verification Coverage
+
+Phase 1 visual rendering invariants are verified via offscreen Direct2D WARP BGRA readback tests (`crates/render-d2d/src/golden_tests.rs`, `crates/app/tests/icon_viewport_warp_windows.rs`, and `crates/app/tests/render_d2d_single_line.rs`) covering Light, Dark, High Contrast, English LTR, Arabic RTL mirroring, `96`/`144`/`192` DPI scaling, zero text-clipping overflow, and bounded `256`-GPU-bitmap viewport residency.

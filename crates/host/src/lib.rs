@@ -3,6 +3,7 @@
 
 mod autostart_sync;
 pub mod event_loop;
+mod event_loop_sync;
 pub mod guard_process;
 mod ipc_center_handlers;
 pub mod ipc_dispatch;

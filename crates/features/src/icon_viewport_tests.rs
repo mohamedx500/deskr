@@ -367,3 +367,33 @@ fn resolve_visible_icons_scrolling_evicts_offscreen_for_newly_visible_items() {
         assert!(renderer.live.contains(bmp));
     }
 }
+
+#[test]
+fn worker_pool_keeps_in_flight_until_drained_preventing_duplicate_submissions() {
+    let provider = Arc::new(CountingProvider {
+        calls: AtomicUsize::new(0),
+    });
+    let pool = crate::icon_worker::IconWorkerPool::new(Arc::clone(&provider) as _, 1, 16, None);
+    let key = IconCacheKey {
+        source: IconSourceKey::Path("C:\\dup_check.txt".into()),
+        target_px: 32,
+        kind: IconRequestKind::IconOrThumbnail,
+    };
+    let req = IconRequest {
+        path: std::path::PathBuf::from("C:\\dup_check.txt"),
+        source_hint: Some(key.source.clone()),
+        target_px: 32,
+        kind: IconRequestKind::IconOrThumbnail,
+        crop_square: false,
+    };
+    assert!(pool.submit(key.clone(), req.clone(), Some((10, 20))));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while provider.calls.load(Ordering::Relaxed) == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(pool.in_flight_count(), 1);
+    assert!(!pool.submit(key, req, Some((10, 20))));
+    assert_eq!(pool.drain_completed(4).len(), 1);
+    assert_eq!(pool.in_flight_count(), 0);
+    assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
+}

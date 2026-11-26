@@ -22,6 +22,8 @@ mod host_menus;
 #[cfg(windows)]
 mod host_menus_build;
 #[cfg(windows)]
+mod host_portal;
+#[cfg(windows)]
 mod host_render;
 #[cfg(windows)]
 mod host_render_scene;
@@ -188,6 +190,10 @@ fn run_host_mode(dry_run: bool) -> anyhow::Result<()> {
     {
         if !dry_run {
             return host_runtime::run_resident_host();
+        }
+        let paths = resolve_storage_paths();
+        if paths.is_portable {
+            let _ = std::fs::create_dir_all(&paths.root_dir);
         }
         let store = windows_journal_store(None);
         let _healed = deskr_host::startup_self_heal(&store)?;

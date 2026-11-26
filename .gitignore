@@ -3,6 +3,7 @@
 **/*.rs.bk
 *.pdb
 !crates/**/*.pdb
+**/proptest-regressions/
 
 # Runtime / Crash / Logs / Portable state
 *.dmp
@@ -10,6 +11,9 @@
 *.log
 *.log.*
 portable.flag
+*.redb
+*.redb.bak
+*.redb.corrupt.*
 
 # OS / Editor
 .DS_Store
@@ -26,3 +30,7 @@ desktop.ini
 /artifacts/
 *.msi
 *.zip
+*.wixobj
+*.wixpdb
+*.sha256
+SHA256SUMS*

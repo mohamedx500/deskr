@@ -109,13 +109,22 @@ impl IconWorkerPool {
     #[must_use]
     pub fn drain_completed(&self, max_items: usize) -> Vec<CompletedIcon> {
         let mut out = Vec::new();
-        let Ok(rx) = self.completed_rx.lock() else {
-            return out;
-        };
-        while out.len() < max_items {
-            match rx.try_recv() {
-                Ok(item) => out.push(item),
-                Err(_) => break,
+        {
+            let Ok(rx) = self.completed_rx.lock() else {
+                return out;
+            };
+            while out.len() < max_items {
+                match rx.try_recv() {
+                    Ok(item) => out.push(item),
+                    Err(_) => break,
+                }
+            }
+        }
+        if !out.is_empty()
+            && let Ok(mut set) = self.in_flight.lock()
+        {
+            for item in &out {
+                set.remove(&item.key);
             }
         }
         out
@@ -166,15 +175,19 @@ fn worker_loop(
             }
         };
         let result = provider.extract_icon(&job.req);
-        if let Ok(mut set) = in_flight.lock() {
-            set.remove(&job.key);
-        }
-        let _ = tx.send(CompletedIcon {
-            key: job.key,
-            result,
-            content_stamp: job.content_stamp,
-        });
-        if let Some(cb) = wakeup {
+        let key_for_err = job.key.clone();
+        if tx
+            .send(CompletedIcon {
+                key: job.key,
+                result,
+                content_stamp: job.content_stamp,
+            })
+            .is_err()
+        {
+            if let Ok(mut set) = in_flight.lock() {
+                set.remove(&key_for_err);
+            }
+        } else if let Some(cb) = wakeup {
             cb();
         }
     }

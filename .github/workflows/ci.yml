@@ -61,6 +61,12 @@ jobs:
       - name: Release build and perf-gate
         run: cargo xtask perf-gate --ci
 
+      - name: Package Phase 1 artifacts (portable zip, per-user installer, SBOM, checksums)
+        run: |
+          winget install --id WiXToolset.WiXCLI --exact --silent --accept-source-agreements --accept-package-agreements
+          cargo install cargo-cyclonedx --locked
+          cargo xtask package --require-msi --skip-smoke
+
   windows-arm64:
     name: Windows ARM64 cross-check
     runs-on: windows-latest

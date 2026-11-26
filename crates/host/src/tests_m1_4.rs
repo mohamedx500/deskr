@@ -110,6 +110,7 @@ fn ctx_with_autostart(map: Arc<Mutex<BTreeMap<String, String>>>) -> HostRuntimeC
         log_level_handle: None,
         dump_file_count: 0,
         layout_dirty: false,
+        rescan_requested: false,
         pending_events: Vec::new(),
         autostart_entry_name: "deskr".into(),
         autostart_command: Some("\"C:\\deskr.exe\" --host".into()),

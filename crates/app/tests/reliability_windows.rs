@@ -108,6 +108,7 @@ fn make_ctx(dir: &TempDirGuard, safe_mode: bool, crashes: u32) -> HostRuntimeCon
         log_level_handle: None,
         dump_file_count: 0,
         layout_dirty: false,
+        rescan_requested: false,
         pending_events: Vec::new(),
         autostart_entry_name: "deskr".into(),
         autostart_command: None,

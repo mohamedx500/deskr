@@ -1,0 +1,141 @@
+//! Coordinator batch application, watch rescanning, persistence flushing, and layout sync for `--host`.
+
+use std::time::Duration;
+
+use deskr_core::SnapConfig;
+use deskr_features::portal_inbox::PortalInboxCoordinator;
+
+use crate::HostError;
+use crate::ipc_dispatch::HostRuntimeContext;
+use crate::lifecycle_handlers::{HostLifecycleState, LifecycleSurfaceAdapter};
+
+pub(crate) fn apply_coordinator_batches(
+    ctx: &mut HostRuntimeContext,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    coordinator: Option<&mut PortalInboxCoordinator>,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) -> Result<(), HostError> {
+    if let Some(coord) = coordinator {
+        let batches = coord.poll_batches();
+        if !batches.is_empty() {
+            let report = coord.apply_batches(
+                &batches,
+                &mut ctx.doc,
+                &ctx.config.boxes,
+                Some(&mut ctx.persistence),
+                now_mono,
+                now_epoch_secs,
+            )?;
+            if !report.invalidated_icons.is_empty() {
+                adapter.invalidate_icons(&report);
+            }
+            if report.changed {
+                ctx.layout_dirty = true;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn rescan_coordinator(
+    ctx: &mut HostRuntimeContext,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    coord: &mut PortalInboxCoordinator,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) {
+    if ctx.safe_mode {
+        return;
+    }
+    let _ = coord.sync_watches(&ctx.doc, &ctx.config.boxes);
+    if let Ok(report) = coord.reconcile_initial(
+        &mut ctx.doc,
+        &ctx.config.boxes,
+        Some(&mut ctx.persistence),
+        now_mono,
+        now_epoch_secs,
+    ) {
+        if !report.invalidated_icons.is_empty() {
+            adapter.invalidate_icons(&report);
+        }
+        if report.changed {
+            ctx.layout_dirty = true;
+        }
+    }
+}
+
+pub(crate) fn flush_and_sync_state(
+    ctx: &mut HostRuntimeContext,
+    lifecycle: &mut HostLifecycleState,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    mut coordinator: Option<&mut PortalInboxCoordinator>,
+    snap_cfg: &SnapConfig,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) {
+    flush_persistence_and_icons(ctx, lifecycle, adapter, now_mono, now_epoch_secs);
+
+    if lifecycle.rescan_requested || ctx.rescan_requested {
+        lifecycle.rescan_requested = false;
+        ctx.rescan_requested = false;
+        if let Some(coord) = coordinator.as_deref_mut() {
+            rescan_coordinator(ctx, adapter, coord, now_mono, now_epoch_secs);
+        }
+    }
+
+    if ctx.layout_dirty {
+        ctx.layout_dirty = false;
+        adapter.set_safe_mode(ctx.safe_mode);
+        if !ctx.safe_mode
+            && let Some(coord) = coordinator
+        {
+            let _ = coord.sync_watches(&ctx.doc, &ctx.config.boxes);
+        }
+        lifecycle.active_placements =
+            deskr_core::resolve_topology_placements(ctx.doc.state(), &lifecycle.monitors, snap_cfg);
+        if let Some(ref h) = lifecycle.hierarchy {
+            let unboxed_enabled = ctx.config.general.hide_desktop_icons
+                && ctx.config.general.unboxed_icons_stay_visible
+                && !ctx.safe_mode;
+            let _ = adapter.sync_box_windows(
+                h.desktop_root_hwnd,
+                ctx.doc.state(),
+                &lifecycle.active_placements,
+                &lifecycle.monitors,
+                unboxed_enabled,
+            );
+        }
+        adapter.sync_placements_only(&lifecycle.active_placements, &lifecycle.monitors);
+    }
+}
+
+fn flush_persistence_and_icons(
+    ctx: &mut HostRuntimeContext,
+    lifecycle: &mut HostLifecycleState,
+    adapter: &dyn LifecycleSurfaceAdapter,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) {
+    let flushed = if lifecycle.flush_requested {
+        lifecycle.flush_requested = false;
+        if ctx.persistence.is_dirty()
+            && let Some(ref store) = ctx.store
+        {
+            ctx.persistence.flush_now(now_mono, store, &ctx.doc).is_ok()
+        } else {
+            false
+        }
+    } else if ctx.persistence.is_dirty()
+        && let Some(ref store) = ctx.store
+    {
+        ctx.persistence
+            .poll_flush(now_mono, store, &ctx.doc)
+            .unwrap_or(false)
+    } else {
+        false
+    };
+    if flushed && let Some(ref store) = ctx.store {
+        adapter.sync_icon_index(store, now_epoch_secs);
+    }
+}

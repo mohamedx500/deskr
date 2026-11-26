@@ -1,0 +1,140 @@
+//! Minimal pure-Rust named-pipe IPC client for `cargo xtask demo` (zero workspace/Win32 deps).
+
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, bail};
+use serde_json::{Value, json};
+
+pub struct DemoPipeClient {
+    pipe: File,
+    next_id: u64,
+}
+
+impl DemoPipeClient {
+    pub fn connect(pipe_path: &str, timeout: Duration) -> anyhow::Result<Self> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match OpenOptions::new().read(true).write(true).open(pipe_path) {
+                Ok(pipe) => return Ok(Self { pipe, next_id: 1 }),
+                Err(err) => {
+                    if Instant::now() >= deadline {
+                        return Err(err).with_context(|| format!("connect to pipe {pipe_path}"));
+                    }
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+            }
+        }
+    }
+
+    pub fn request(&mut self, req: Value) -> anyhow::Result<Value> {
+        let req_id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        let env = json!({
+            "version": 1u32,
+            "request_id": req_id,
+            "payload": { "Request": req }
+        });
+        let body = serde_json::to_vec(&env)?;
+        let len = u32::try_from(body.len()).context("IPC frame too large")?;
+        let mut frame = Vec::with_capacity(4 + body.len());
+        frame.extend_from_slice(&len.to_le_bytes());
+        frame.extend_from_slice(&body);
+        self.pipe.write_all(&frame)?;
+
+        loop {
+            let reply = read_json_frame(&mut self.pipe)?;
+            let reply_id = reply.get("request_id").and_then(Value::as_u64);
+            if reply_id == Some(0) && reply.pointer("/payload/Response/Error").is_some() {
+                bail!("IPC server error: {reply}");
+            }
+            if reply_id == Some(req_id)
+                && let Some(resp) = reply.get("payload").and_then(|p| p.get("Response"))
+            {
+                return Ok(resp.clone());
+            }
+        }
+    }
+}
+
+fn read_json_frame(pipe: &mut File) -> anyhow::Result<Value> {
+    let mut hdr = [0u8; 4];
+    pipe.read_exact(&mut hdr)?;
+    let len = u32::from_le_bytes(hdr);
+    anyhow::ensure!(len > 0 && len <= 1_048_576, "invalid IPC frame len {len}");
+    let mut buf = vec![0u8; len as usize];
+    pipe.read_exact(&mut buf)?;
+    serde_json::from_slice(&buf).context("decode IPC JSON frame")
+}
+
+pub fn current_user_sid() -> anyhow::Result<String> {
+    let out = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
+        ])
+        .output()
+        .context("resolve current user SID via PowerShell")?;
+    if !out.status.success() {
+        bail!("PowerShell SID query failed: {}", out.status);
+    }
+    let sid = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    anyhow::ensure!(sid.starts_with("S-1-"), "unexpected SID '{sid}'");
+    Ok(sid)
+}
+
+pub fn pipe_exists(pipe_path: &str) -> bool {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(pipe_path)
+        .is_ok()
+}
+
+pub fn run_subsystem_demos() -> anyhow::Result<()> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| std::ffi::OsString::from("cargo"));
+    let checks: &[&[&str]] = &[
+        &["test", "-p", "deskr-core", "instant_filter", "--locked"],
+        &[
+            "test",
+            "-p",
+            "deskr",
+            "--test",
+            "portal_inbox_windows",
+            "live_windows_watcher_and_portal_inbox_coordinator_end_to_end",
+            "--locked",
+        ],
+        &[
+            "test",
+            "-p",
+            "deskr",
+            "--test",
+            "m1_4_integration_windows",
+            "--locked",
+        ],
+        &[
+            "test",
+            "-p",
+            "deskr",
+            "--test",
+            "lifecycle_windows",
+            "--locked",
+        ],
+        &[
+            "test",
+            "-p",
+            "deskr-center",
+            "center_run_and_wizard_and_rtl_scenes_work",
+            "--locked",
+        ],
+    ];
+    for args in checks {
+        let status = Command::new(&cargo).args(*args).status()?;
+        anyhow::ensure!(status.success(), "demo subsystem check {args:?} failed");
+    }
+    Ok(())
+}
