@@ -103,6 +103,7 @@ jobs:
           -p deskr-ipc
           -p deskr-features
           -p deskr-plugin-host
+          -p deskr-center
           --target x86_64-unknown-linux-gnu
           --locked
 
@@ -118,4 +119,5 @@ jobs:
           -p deskr-ipc
           -p deskr-features
           -p deskr-plugin-host
+          -p deskr-center
           --locked

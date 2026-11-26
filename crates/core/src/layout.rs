@@ -24,6 +24,17 @@ pub struct RectDip {
 }
 
 impl RectDip {
+    /// Creates a [`RectDip`] from `(x, y, width, height)`.
+    #[must_use]
+    pub const fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
     /// Returns the right edge `x + width`.
     #[must_use]
     pub fn right(self) -> f32 {
@@ -59,6 +70,19 @@ pub struct RectI32 {
     pub width: i32,
     /// Height in physical pixels.
     pub height: i32,
+}
+
+impl RectI32 {
+    /// Creates a [`RectI32`] from `(x, y, width, height)`.
+    #[must_use]
+    pub const fn new(x: i32, y: i32, width: i32, height: i32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
 }
 
 /// Canonical monitor geometry and DPI descriptor.
@@ -120,6 +144,32 @@ pub struct BoxPlacement {
     pub rolled_up: bool,
     /// Whether the box is visible on the desktop layer.
     pub visible: bool,
+    /// Whether the box is currently maximized to the monitor work area.
+    #[serde(default)]
+    pub maximized: bool,
+    /// Saved bounds prior to maximizing, used for smooth restore.
+    #[serde(default)]
+    pub restore_rect_dip: Option<RectDip>,
+}
+
+impl Default for BoxPlacement {
+    fn default() -> Self {
+        Self {
+            monitor_id: String::new(),
+            rect_dip: RectDip {
+                x: 32.0,
+                y: 32.0,
+                width: 320.0,
+                height: 240.0,
+            },
+            z_order: 0,
+            frozen: false,
+            rolled_up: false,
+            visible: true,
+            maximized: false,
+            restore_rect_dip: None,
+        }
+    }
 }
 
 /// Snapping thresholds and minimum dimensions in DIPs.

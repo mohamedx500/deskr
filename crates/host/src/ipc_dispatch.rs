@@ -13,8 +13,14 @@ use deskr_ipc::{
     DiagnosticsInfo, HostStatusInfo, IpcEnvelope, IpcErrorCode, IpcEvent, IpcPayload, IpcRequest,
     IpcResponse, PROTOCOL_VERSION, decode_wire_frame, encode_wire_frame,
 };
-use deskr_platform::{CrashHistoryStore, DesktopHost, IpcServer, JournalStore};
+use deskr_platform::{AutostartManager, CrashHistoryStore, DesktopHost, IpcServer, JournalStore};
 
+use crate::event_loop::FrameWaitHint;
+use crate::ipc_center_handlers::{
+    handle_add_tab, handle_apply_first_run_preset, handle_get_box_details, handle_remove_tab,
+    handle_set_active_tab, handle_set_autostart, handle_update_box_settings, handle_update_config,
+    handle_update_tab_settings,
+};
 use crate::ipc_doc_handlers::{
     handle_cleanup_missing, handle_clear_safe_mode, handle_create_box, handle_create_snapshot,
     handle_delete_box, handle_reload_config, handle_restore_defaults, handle_restore_snapshot,
@@ -46,10 +52,14 @@ pub struct HostRuntimeContext {
     pub persistence: DebouncedPersistence,
     /// Whether native desktop icons are currently hidden by `--host`.
     pub desktop_icons_hidden: bool,
+    /// Whether desktop boxes are currently visible (toggleable via hotkey/tray/double-click).
+    pub boxes_visible: bool,
     /// Set to `true` when `IpcRequest::Shutdown` or OS close arrives.
     pub shutdown_requested: bool,
     /// Last config validation error observed on reload.
     pub last_config_error: Option<String>,
+    /// Last `motion.toml` validation error observed on reload.
+    pub last_motion_error: Option<String>,
     /// Last store recovery notice.
     pub last_store_notice: Option<String>,
     /// OS build string for diagnostic reports.
@@ -62,6 +72,14 @@ pub struct HostRuntimeContext {
     pub layout_dirty: bool,
     /// Queued unsolicited events to broadcast to `--center`.
     pub pending_events: Vec<IpcEvent>,
+    /// Registry entry name for per-user autostart (`PRODUCT_NAME`).
+    pub autostart_entry_name: String,
+    /// Command line written when per-user autostart is enabled.
+    pub autostart_command: Option<String>,
+    /// Platform autostart manager (`HKCU\...\Run` or mock in tests).
+    pub autostart_mgr: Option<Box<dyn AutostartManager>>,
+    /// Latest frame scheduling hint from the animation/render coordinator.
+    pub frame_wait_hint: FrameWaitHint,
 }
 
 /// Drains and executes all pending IPC frames from `server`, broadcasting queued events.
@@ -158,15 +176,93 @@ pub fn handle_ipc_request(
         IpcRequest::SetDesktopIconsVisible { visible } => {
             handle_set_icons_visible(ctx, host, journal_store, journal, visible)
         }
-        IpcRequest::SetAutostart { enabled } => {
-            ctx.config.general.autostart = enabled;
-            IpcResponse::Ack
-        }
         IpcRequest::RestoreDefaults => handle_restore_defaults(ctx, journal_store, journal),
         IpcRequest::Shutdown => {
             ctx.shutdown_requested = true;
             IpcResponse::Ack
         }
+        other => handle_center_and_settings_ipc(
+            ctx,
+            other,
+            journal_store,
+            journal,
+            now_mono,
+            now_epoch_secs,
+        ),
+    }
+}
+
+fn handle_center_and_settings_ipc(
+    ctx: &mut HostRuntimeContext,
+    req: IpcRequest,
+    journal_store: &dyn JournalStore,
+    journal: &mut StateJournal,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) -> IpcResponse {
+    match req {
+        IpcRequest::SetAutostart { enabled } => {
+            handle_set_autostart(ctx, enabled, journal_store, journal)
+        }
+        IpcRequest::GetConfig => IpcResponse::Config(Box::new(ctx.config.clone())),
+        IpcRequest::UpdateConfig(cfg) => handle_update_config(ctx, *cfg, journal_store, journal),
+        IpcRequest::GetBoxDetails(box_id) => handle_get_box_details(ctx, box_id),
+        IpcRequest::SetBoxesVisible { visible } => {
+            ctx.boxes_visible = visible;
+            ctx.layout_dirty = true;
+            IpcResponse::Ack
+        }
+        IpcRequest::ApplyFirstRunPreset {
+            auto_organize,
+            theme_mode,
+            locale,
+        } => handle_apply_first_run_preset(ctx, auto_organize, theme_mode, &locale, now_mono),
+        other => dispatch_box_tab_ipc(ctx, other, now_mono, now_epoch_secs),
+    }
+}
+
+fn dispatch_box_tab_ipc(
+    ctx: &mut HostRuntimeContext,
+    req: IpcRequest,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) -> IpcResponse {
+    match req {
+        IpcRequest::UpdateBoxSettings {
+            box_id,
+            title,
+            frozen,
+            title_visibility,
+            opacity,
+            away_opacity,
+        } => handle_update_box_settings(
+            ctx,
+            box_id,
+            &title,
+            frozen,
+            title_visibility,
+            opacity,
+            away_opacity,
+            now_mono,
+        ),
+        IpcRequest::UpdateTabSettings {
+            tab_id,
+            sort,
+            view,
+            source,
+        } => handle_update_tab_settings(ctx, tab_id, sort, view, source, now_mono),
+        IpcRequest::AddTab {
+            box_id,
+            name,
+            source,
+        } => handle_add_tab(ctx, box_id, &name, source, now_mono),
+        IpcRequest::RemoveTab { box_id, tab_id } => {
+            handle_remove_tab(ctx, box_id, tab_id, now_mono, now_epoch_secs)
+        }
+        IpcRequest::SetActiveTab { box_id, tab_id } => {
+            handle_set_active_tab(ctx, box_id, tab_id, now_mono)
+        }
+        _ => err_resp(IpcErrorCode::Validation, "unsupported IPC request"),
     }
 }
 
@@ -197,6 +293,7 @@ fn build_report_text(ctx: &HostRuntimeContext) -> String {
     let tail = read_recent_warn_error_lines(&ctx.paths.logs_dir, 20);
     let tab_count: usize = ctx.doc.state().boxes.iter().map(|b| b.tabs.len()).sum();
     let cfg_status = ctx.last_config_error.as_deref().unwrap_or("valid");
+    let motion_status = ctx.last_motion_error.as_deref().unwrap_or("valid");
     let journal_status = if ctx.desktop_icons_hidden {
         "active (icons hidden)"
     } else {
@@ -213,7 +310,7 @@ fn build_report_text(ctx: &HostRuntimeContext) -> String {
         safe_mode_reason: ctx.safe_mode_reason.as_deref(),
         recent_crash_count: ctx.recent_crash_count,
         config_status: cfg_status,
-        motion_status: "valid",
+        motion_status,
         journal_status,
         box_count: ctx.doc.state().boxes.len(),
         tab_count,

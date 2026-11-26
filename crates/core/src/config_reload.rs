@@ -164,9 +164,14 @@ pub(crate) fn validate_layout_and_boxes(
     if hotkeys.toggle_boxes.trim().is_empty()
         || hotkeys.open_control_center.trim().is_empty()
         || hotkeys.quick_filter_focus.trim().is_empty()
+        || hotkeys.quick_create_box.trim().is_empty()
     {
         return Err(val_err("hotkeys", "hotkey bindings must not be empty"));
     }
+    crate::hotkeys::validate_hotkey_chord(&hotkeys.toggle_boxes)?;
+    crate::hotkeys::validate_hotkey_chord(&hotkeys.open_control_center)?;
+    crate::hotkeys::validate_hotkey_chord(&hotkeys.quick_filter_focus)?;
+    crate::hotkeys::validate_hotkey_chord(&hotkeys.quick_create_box)?;
     Ok(())
 }
 

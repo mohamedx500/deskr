@@ -1,0 +1,231 @@
+//! `Boxes` management view inside Control Center (boxes, tabs, sort/view, snapshots).
+
+use deskr_core::{BoxViewKind, SortMode, TabSource, TitleVisibility};
+use deskr_features::i18n::LocaleCatalog;
+use deskr_ui_kit::Rect;
+
+use crate::scene::UiCtx;
+use crate::state::{CenterAction, CenterState};
+
+pub(crate) fn build_boxes_view(
+    state: &CenterState,
+    cat: &LocaleCatalog,
+    body: Rect,
+    ctx: &mut UiCtx<'_>,
+) {
+    let mut y = body.y;
+    ctx.push_text(
+        Rect::new(body.x, y, body.width - 150.0, 28.0),
+        &cat.center.boxes_heading,
+        17.0,
+        true,
+        ctx.tokens.text_primary,
+    );
+    ctx.push_button(
+        Rect::new(body.x + body.width - 140.0, y, 140.0, 34.0),
+        &cat.center.create_box_btn,
+        false,
+        CenterAction::CreateBox,
+    );
+    y += 44.0;
+
+    let selected_id = state.selected_box.as_ref().map(|b| b.id);
+    let mut bx = body.x;
+    for b in state.boxes.iter().take(6) {
+        let bw = 112.0;
+        if bx + bw > body.x + body.width {
+            break;
+        }
+        ctx.push_button(
+            Rect::new(bx, y, bw, 32.0),
+            &b.title,
+            selected_id == Some(b.id),
+            CenterAction::SelectBox(b.id),
+        );
+        bx += bw + 8.0;
+    }
+    y += 44.0;
+
+    if let Some(ref details) = state.selected_box {
+        y = draw_selected_box_controls(details, cat, body, y, ctx);
+    }
+    draw_snapshots_section(state, cat, body, y, ctx);
+}
+
+fn draw_selected_box_controls(
+    details: &deskr_ipc::BoxDetailsInfo,
+    cat: &LocaleCatalog,
+    body: Rect,
+    mut y: f32,
+    ctx: &mut UiCtx<'_>,
+) -> f32 {
+    let frozen = details.placement.as_ref().is_some_and(|p| p.frozen);
+    let vis_label = match details.title_visibility {
+        TitleVisibility::Always => &cat.center.title_always,
+        TitleVisibility::Mouseover => &cat.center.title_mouseover,
+        TitleVisibility::Never => &cat.center.title_never,
+        TitleVisibility::InTabMode => &cat.center.title_tab,
+    };
+    ctx.push_button(
+        Rect::new(body.x, y, 160.0, 34.0),
+        &cat.center.freeze_box,
+        frozen,
+        CenterAction::ToggleBoxFrozen,
+    );
+    ctx.push_button(
+        Rect::new(body.x + 170.0, y, 180.0, 34.0),
+        &format!("{}: {}", cat.center.title_visibility, vis_label),
+        false,
+        CenterAction::CycleTitleVisibility,
+    );
+    ctx.push_button(
+        Rect::new(body.x + 360.0, y, 140.0, 34.0),
+        &format!("{}: {:.0}%", cat.center.opacity, details.opacity * 100.0),
+        false,
+        CenterAction::CycleBoxOpacity,
+    );
+    y += 46.0;
+    draw_selected_tab_controls(details, cat, body, y, ctx)
+}
+
+fn draw_selected_tab_controls(
+    details: &deskr_ipc::BoxDetailsInfo,
+    cat: &LocaleCatalog,
+    body: Rect,
+    mut y: f32,
+    ctx: &mut UiCtx<'_>,
+) -> f32 {
+    ctx.push_text(
+        Rect::new(body.x, y, 200.0, 24.0),
+        &cat.center.tabs_heading,
+        14.0,
+        true,
+        ctx.tokens.text_primary,
+    );
+    ctx.push_button(
+        Rect::new(body.x + 180.0, y - 4.0, 110.0, 30.0),
+        &cat.center.add_tab,
+        false,
+        CenterAction::AddTab,
+    );
+    if details.tabs.len() > 1 {
+        ctx.push_button(
+            Rect::new(body.x + 298.0, y - 4.0, 110.0, 30.0),
+            &cat.center.remove_tab,
+            false,
+            CenterAction::RemoveTab,
+        );
+    }
+    y += 36.0;
+
+    let mut tx = body.x;
+    for t in details.tabs.iter().take(5) {
+        ctx.push_button(
+            Rect::new(tx, y, 108.0, 30.0),
+            &t.name,
+            t.id == details.active_tab,
+            CenterAction::SelectTab(t.id),
+        );
+        tx += 116.0;
+    }
+    y += 40.0;
+
+    if let Some(tab) = details.tabs.iter().find(|t| t.id == details.active_tab) {
+        y = draw_active_tab_options(tab, cat, body, y, ctx);
+    }
+    y
+}
+
+fn draw_active_tab_options(
+    tab: &deskr_ipc::TabDetailsInfo,
+    cat: &LocaleCatalog,
+    body: Rect,
+    y: f32,
+    ctx: &mut UiCtx<'_>,
+) -> f32 {
+    let sort_name = sort_label(tab.sort.mode, cat);
+    let view_name = match tab.view.kind {
+        BoxViewKind::Grid => &cat.box_menu.view_grid,
+        BoxViewKind::List => &cat.box_menu.view_list,
+    };
+    ctx.push_button(
+        Rect::new(body.x, y, 220.0, 34.0),
+        &format!("{}: {}", cat.center.sort_mode, sort_name),
+        false,
+        CenterAction::CycleSortMode,
+    );
+    ctx.push_button(
+        Rect::new(body.x + 232.0, y, 210.0, 34.0),
+        &format!(
+            "{}: {} ({} px)",
+            cat.center.view_mode,
+            view_name,
+            tab.view.icon_size.dip()
+        ),
+        false,
+        CenterAction::CycleViewMode,
+    );
+    ctx.push_text(
+        Rect::new(body.x, y + 40.0, body.width, 22.0),
+        &format!("{}: {}", cat.box_menu.rules, source_summary(&tab.source)),
+        12.5,
+        false,
+        ctx.tokens.text_secondary,
+    );
+    y + 70.0
+}
+
+fn source_summary(source: &TabSource) -> String {
+    match source {
+        TabSource::Manual => "Manual".to_owned(),
+        TabSource::FolderPortal { root_path, .. } => format!("Folder portal ({root_path})"),
+        TabSource::RuleBased { rules, .. } => format!("{} rule(s)", rules.len()),
+    }
+}
+
+fn draw_snapshots_section(
+    state: &CenterState,
+    cat: &LocaleCatalog,
+    body: Rect,
+    mut y: f32,
+    ctx: &mut UiCtx<'_>,
+) {
+    ctx.push_text(
+        Rect::new(body.x, y, 200.0, 24.0),
+        &cat.center.snapshots_heading,
+        14.0,
+        true,
+        ctx.tokens.text_primary,
+    );
+    ctx.push_button(
+        Rect::new(body.x + 180.0, y - 4.0, 150.0, 30.0),
+        &cat.center.create_snapshot,
+        false,
+        CenterAction::CreateSnapshot,
+    );
+    y += 38.0;
+    let mut sx = body.x;
+    for snap in state.snapshots.iter().take(3) {
+        ctx.push_button(
+            Rect::new(sx, y, 148.0, 30.0),
+            &format!("{} #{}", cat.center.restore_snapshot, snap.id.0),
+            false,
+            CenterAction::RestoreSnapshot(snap.id),
+        );
+        sx += 156.0;
+    }
+}
+
+fn sort_label(mode: SortMode, cat: &LocaleCatalog) -> &str {
+    match mode {
+        SortMode::None => &cat.box_menu.sort_none,
+        SortMode::Name => &cat.box_menu.sort_name,
+        SortMode::Size => &cat.box_menu.sort_size,
+        SortMode::ItemType => &cat.box_menu.sort_type,
+        SortMode::DateCreated => &cat.box_menu.sort_date_created,
+        SortMode::DateModified => &cat.box_menu.sort_date_modified,
+        SortMode::DateAdded => &cat.box_menu.sort_date_added,
+        SortMode::UsageFrequency => &cat.box_menu.sort_usage,
+        SortMode::ReverseOrder => &cat.box_menu.sort_reverse,
+    }
+}

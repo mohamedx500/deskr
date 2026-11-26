@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, mpsc};
 
 use deskr_core::{BoxId, RectI32};
-use deskr_platform::{DesktopLifecycleEvent, PlatformError};
+use deskr_platform::{DesktopLifecycleEvent, HostInputEvent, PlatformError};
 
 use crate::desktop_window::{DesktopLayerWindow, DesktopWindowConfig, pin_above_desktop_root};
 
@@ -13,6 +13,7 @@ pub struct WindowsDesktopManager {
     windows: BTreeMap<BoxId, DesktopLayerWindow>,
     unboxed_overlay: Option<DesktopLayerWindow>,
     lifecycle_tx: Option<mpsc::Sender<DesktopLifecycleEvent>>,
+    input_tx: Option<mpsc::Sender<HostInputEvent>>,
     wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
@@ -33,8 +34,17 @@ impl WindowsDesktopManager {
             windows: BTreeMap::new(),
             unboxed_overlay: None,
             lifecycle_tx,
+            input_tx: None,
             wakeup,
         }
+    }
+
+    /// Attaches an input event sink forwarded to every managed box window.
+    pub fn set_input_sink(&mut self, tx: mpsc::Sender<HostInputEvent>) {
+        for (&box_id, win) in &self.windows {
+            win.set_input_sink(box_id, tx.clone(), self.wakeup.clone());
+        }
+        self.input_tx = Some(tx);
     }
 
     /// Returns an immutable reference to a managed box window, if present.
@@ -66,7 +76,7 @@ impl WindowsDesktopManager {
         let mut created = Vec::new();
         for (box_id, cfg) in specs {
             if !self.windows.contains_key(box_id) {
-                let win = self.create_bound_window(desktop_root_hwnd, cfg)?;
+                let win = self.create_bound_window(Some(*box_id), desktop_root_hwnd, cfg)?;
                 self.windows.insert(*box_id, win);
                 created.push(*box_id);
             }
@@ -89,7 +99,7 @@ impl WindowsDesktopManager {
                 .is_none_or(|w| !w.is_valid_and_visible());
             if needs_recreate {
                 self.windows.remove(box_id);
-                let win = self.create_bound_window(desktop_root_hwnd, cfg)?;
+                let win = self.create_bound_window(Some(*box_id), desktop_root_hwnd, cfg)?;
                 self.windows.insert(*box_id, win);
                 recreated.push(*box_id);
             } else if let Some(win) = self.windows.get_mut(box_id) {
@@ -170,7 +180,7 @@ impl WindowsDesktopManager {
                 existing
             }
             _ => {
-                let created = self.create_bound_window(desktop_root_hwnd, cfg)?;
+                let created = self.create_bound_window(None, desktop_root_hwnd, cfg)?;
                 created.set_passthrough_hit_rects(true, hit_rects);
                 self.unboxed_overlay = Some(created);
                 self.unboxed_overlay
@@ -183,12 +193,16 @@ impl WindowsDesktopManager {
 
     fn create_bound_window(
         &self,
+        box_id: Option<BoxId>,
         desktop_root_hwnd: isize,
         cfg: &DesktopWindowConfig,
     ) -> Result<DesktopLayerWindow, PlatformError> {
         let win = DesktopLayerWindow::create(desktop_root_hwnd, cfg)?;
         if let Some(tx) = &self.lifecycle_tx {
             win.set_lifecycle_sink(tx.clone(), self.wakeup.clone());
+        }
+        if let (Some(id), Some(tx)) = (box_id, &self.input_tx) {
+            win.set_input_sink(id, tx.clone(), self.wakeup.clone());
         }
         Ok(win)
     }

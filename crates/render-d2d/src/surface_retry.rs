@@ -17,21 +17,65 @@ pub(crate) fn rebuild_surfaces(
     prefer_hardware: bool,
     recreate_count: &mut u32,
 ) -> Result<(), UiError> {
-    let specs: Vec<(u64, NativeSurfaceHandle, SurfaceConfig)> = surfaces
+    let specs: Vec<(u64, NativeSurfaceHandle, SurfaceConfig, f32)> = surfaces
         .iter()
-        .map(|(&id, s)| (id, s.handle, s.config))
+        .map(|(&id, s)| (id, s.handle, s.config, s.last_opacity))
         .collect();
     surfaces.clear();
     fmt_cache.clear();
     bitmaps.on_device_lost_rebuild();
     let new_dev = D2dSharedDevice::new(prefer_hardware)?;
     *recreate_count = recreate_count.saturating_add(1);
-    for (id, handle, cfg) in specs {
-        let rebuilt = D2dCompSurface::create(&new_dev, handle, cfg)?;
+    for (id, handle, cfg, opacity) in specs {
+        let mut rebuilt = D2dCompSurface::create(&new_dev, handle, cfg)?;
+        if (opacity - 1.0).abs() >= 1e-3 {
+            let _ = rebuilt.set_opacity(&new_dev, opacity);
+        }
         surfaces.insert(id, rebuilt);
     }
     *device = Some(new_dev);
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn set_surface_opacity_with_retry(
+    device: &mut Option<D2dSharedDevice>,
+    surfaces: &mut BTreeMap<u64, D2dCompSurface>,
+    fmt_cache: &mut TextFormatCache,
+    bitmaps: &mut BitmapStore,
+    prefer_hardware: bool,
+    recreate_count: &mut u32,
+    surface_id: u64,
+    opacity: f32,
+) -> Result<bool, UiError> {
+    let dev = device
+        .as_ref()
+        .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
+    let surf = surfaces
+        .get_mut(&surface_id)
+        .ok_or(UiError::SurfaceNotFound(surface_id))?;
+    match surf.set_opacity(dev, opacity) {
+        Ok(changed) => Ok(changed),
+        Err(SurfaceRenderErr::DeviceLost(_)) => {
+            rebuild_surfaces(
+                device,
+                surfaces,
+                fmt_cache,
+                bitmaps,
+                prefer_hardware,
+                recreate_count,
+            )?;
+            let dev = device
+                .as_ref()
+                .ok_or_else(|| UiError::Backend("device unavailable".into()))?;
+            surfaces
+                .get_mut(&surface_id)
+                .ok_or(UiError::SurfaceNotFound(surface_id))?
+                .set_opacity(dev, opacity)
+                .map_err(SurfaceRenderErr::into_ui_error)
+        }
+        Err(SurfaceRenderErr::Other(e)) => Err(e),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

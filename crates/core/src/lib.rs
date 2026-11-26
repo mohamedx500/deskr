@@ -7,11 +7,13 @@ pub mod config_reload;
 pub mod crash_history;
 pub mod diagnostics;
 pub mod document;
+pub mod document_box_ops;
 pub mod document_routing;
 pub mod document_snapshots;
 pub mod document_sync;
 pub mod error;
 pub mod filter;
+pub mod hotkeys;
 pub mod items;
 pub mod journal;
 pub mod layout;
@@ -19,6 +21,7 @@ pub mod layout_slots;
 pub mod layout_topology;
 pub mod model;
 pub mod motion;
+pub mod motion_reload;
 pub mod paths;
 pub mod rules;
 pub mod snapshot;
@@ -36,12 +39,14 @@ pub use document_routing::{CanonicalMediaDemoIds, RouteDestination, RouteOutcome
 pub use document_sync::SyncReport;
 pub use error::CoreError;
 pub use filter::InstantFilter;
+pub use hotkeys::{HotkeyAction, HotkeyChord, HotkeyModifiers, validate_hotkey_chord};
 pub use items::{
     ItemAvailability, ItemKind, ItemMetadata, ItemObservation, ItemRef, mark_missing,
     normalize_path_key, reconcile_observed_item,
 };
 pub use journal::{
-    DesktopIconSnapshot, IconHideMechanism, JournalRecovery, StateJournal, default_journal_path,
+    AutostartSnapshot, DesktopIconSnapshot, IconHideMechanism, JournalRecovery, StateJournal,
+    default_journal_path,
 };
 pub use layout::{
     BoxPlacement, ItemSlot, MonitorDescriptor, MonitorTopologyKey, RectDip, RectI32, SnapConfig,
@@ -56,6 +61,7 @@ pub use motion::{
     MOTION_SCHEMA_VERSION, MotionConfig, ReduceMotionMode, SpringProfiles, SpringSpec,
     TransitionDurations, fuzz_parse_motion,
 };
+pub use motion_reload::MotionHotReload;
 pub use paths::{PORTABLE_FLAG_FILE, StoragePaths};
 pub use rules::{
     MAX_RULE_DEPTH, RuleEvalContext, evaluate_rule, evaluate_tab_rules, glob_match_ci,

@@ -220,6 +220,7 @@ fn verify_lifecycle_state_adapter_contract(
             frozen: false,
             rolled_up: false,
             visible: true,
+            ..BoxPlacement::default()
         },
     );
     let snap = SnapConfig::default();

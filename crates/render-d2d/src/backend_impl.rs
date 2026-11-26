@@ -11,6 +11,7 @@ use crate::surface::D2dCompSurface;
 #[cfg(windows)]
 use crate::surface_retry::{
     commit_batch_with_retry, render_frame_with_retry, resize_surface_with_retry,
+    set_surface_opacity_with_retry,
 };
 #[cfg(windows)]
 use crate::text::measure_text_layout;
@@ -121,6 +122,34 @@ impl RendererBackend for D2dRenderer {
         #[cfg(not(windows))]
         {
             Ok(())
+        }
+    }
+
+    fn set_surface_opacity(&mut self, surface_id: u64, opacity: f32) -> Result<(), UiError> {
+        if !opacity.is_finite() {
+            return Err(UiError::InvalidMetric("surface opacity must be finite"));
+        }
+        #[cfg(windows)]
+        {
+            let _ = self.ensure_device()?;
+            if set_surface_opacity_with_retry(
+                &mut self.device,
+                &mut self.surfaces,
+                &mut self.fmt_cache,
+                &mut self.bitmaps,
+                self.prefer_hardware,
+                &mut self.recreate_count,
+                surface_id,
+                opacity,
+            )? {
+                self.pending_commit = true;
+            }
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (surface_id, opacity);
+            win_only_err()
         }
     }
 

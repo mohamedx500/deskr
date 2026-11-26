@@ -11,8 +11,13 @@ pub enum Command {
         /// When `true`, runs startup self-heal and metadata init then exits immediately.
         dry_run: bool,
     },
-    /// Run Control Center UI (`--center`).
-    Center,
+    /// Run Control Center UI (`--center`), optionally targeting a tab and box.
+    Center {
+        /// Optional initial tab (`boxes` or `settings`).
+        tab: Option<String>,
+        /// Optional initial box ID to select.
+        box_id: Option<u64>,
+    },
     /// Run watchdog restorer (`--guard`).
     Guard {
         /// Optional host process ID to monitor.
@@ -65,10 +70,7 @@ where
 
     match first.as_str() {
         "--host" => parse_host_args(iter),
-        "--center" => {
-            reject_trailing(iter, "--center")?;
-            Ok(Command::Center)
-        }
+        "--center" => parse_center_args(iter),
         "--guard" => parse_guard_args(iter),
         "--worker" => parse_worker_args(iter),
         "--restore-defaults" => parse_restore_args(iter),
@@ -99,6 +101,35 @@ where
     }
     reject_trailing(iter, "--host")?;
     Ok(Command::Host { dry_run })
+}
+
+fn parse_center_args<I>(mut iter: I) -> anyhow::Result<Command>
+where
+    I: Iterator<Item = String>,
+{
+    let mut tab = None;
+    let mut box_id = None;
+    while let Some(flag) = iter.next() {
+        match flag.as_str() {
+            "--tab" if tab.is_none() => {
+                let Some(val) = iter.next() else {
+                    bail!("--center --tab requires 'boxes' or 'settings'");
+                };
+                if val != "boxes" && val != "settings" {
+                    bail!("invalid --center --tab '{val}'; expected 'boxes' or 'settings'");
+                }
+                tab = Some(val);
+            }
+            "--box" if box_id.is_none() => {
+                let Some(val) = iter.next() else {
+                    bail!("--center --box requires a numeric box id");
+                };
+                box_id = Some(val.parse::<u64>()?);
+            }
+            other => bail!("unexpected --center argument '{other}'"),
+        }
+    }
+    Ok(Command::Center { tab, box_id })
 }
 
 fn reject_trailing<I>(mut iter: I, context: &str) -> anyhow::Result<()>
@@ -280,5 +311,24 @@ mod tests {
                 .contains("'ext new' requires a target name or path"),
             "unexpected error message: {missing_target}"
         );
+    }
+
+    #[test]
+    fn center_accepts_optional_tab_and_box_flags() {
+        assert_eq!(
+            parse(&["--center", "--tab", "boxes", "--box", "7"]).ok(),
+            Some(Command::Center {
+                tab: Some("boxes".into()),
+                box_id: Some(7),
+            })
+        );
+        assert_eq!(
+            parse(&["--center", "--tab", "settings"]).ok(),
+            Some(Command::Center {
+                tab: Some("settings".into()),
+                box_id: None,
+            })
+        );
+        assert!(parse(&["--center", "--tab", "unknown"]).is_err());
     }
 }

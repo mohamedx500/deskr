@@ -99,14 +99,20 @@ fn make_ctx(dir: &TempDirGuard, safe_mode: bool, crashes: u32) -> HostRuntimeCon
         store: None,
         persistence: DebouncedPersistence::default(),
         desktop_icons_hidden: false,
+        boxes_visible: true,
         shutdown_requested: false,
         last_config_error: None,
+        last_motion_error: None,
         last_store_notice: None,
         os_build: WindowsSystemMetadata.os_build_string(),
         log_level_handle: None,
         dump_file_count: 0,
         layout_dirty: false,
         pending_events: Vec::new(),
+        autostart_entry_name: "deskr".into(),
+        autostart_command: None,
+        autostart_mgr: None,
+        frame_wait_hint: deskr_host::FrameWaitHint::default(),
     }
 }
 
@@ -217,6 +223,7 @@ fn exercise_ipc_client_roundtrip(pipe: &str) -> anyhow::Result<()> {
             frozen: false,
             rolled_up: false,
             visible: true,
+            ..BoxPlacement::default()
         },
     })?;
     assert!(matches!(boxed, IpcResponse::BoxCreated { .. }));

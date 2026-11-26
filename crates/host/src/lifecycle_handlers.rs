@@ -1,14 +1,18 @@
 //! Pure-Rust lifecycle event state machine for Explorer restarts, DPI, power, RDP, and UAC.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use deskr_core::{
-    BoxId, BoxPlacement, MonitorDescriptor, RectI32, SnapConfig, WorkspaceState,
-    resolve_topology_placements,
+    BoxId, BoxPlacement, Config, DesktopDocument, MonitorDescriptor, MotionConfig, RectI32,
+    SnapConfig, WorkspaceState, resolve_topology_placements,
 };
+use deskr_features::store::RedbStore;
 use deskr_platform::{
     DesktopHierarchyInfo, DesktopLifecycleEvent, PlatformError, SettingChangeKind,
 };
+
+use crate::event_loop::FrameWaitHint;
 
 /// Platform surface operations driven by [`handle_lifecycle_event`].
 pub trait LifecycleSurfaceAdapter {
@@ -37,6 +41,14 @@ pub trait LifecycleSurfaceAdapter {
         monitors: &[MonitorDescriptor],
     ) -> Result<(), PlatformError>;
 
+    /// Updates cached placements and marks dirty boxes for spring animation without snapping Win32 bounds.
+    fn sync_placements_only(
+        &mut self,
+        _placements: &BTreeMap<BoxId, BoxPlacement>,
+        _monitors: &[MonitorDescriptor],
+    ) {
+    }
+
     /// Resizes a box's D2D surface and re-renders after `WM_DPICHANGED`.
     fn resize_box_dpi(
         &mut self,
@@ -62,6 +74,45 @@ pub trait LifecycleSurfaceAdapter {
     ) -> Result<(), PlatformError> {
         Ok(())
     }
+
+    /// Re-probes live OS visual/accessibility preferences and marks affected boxes dirty.
+    fn on_visual_preferences_changed(&mut self) {}
+
+    /// Re-registers the system tray icon after Explorer restarts (`TaskbarCreated`).
+    fn on_taskbar_created_tray(&mut self) {}
+
+    /// Drains pending pointer, keyboard, drop, hotkey, and tray inputs; returns `true` to restore defaults.
+    #[allow(clippy::too_many_arguments)]
+    fn process_inputs_and_drops(
+        &mut self,
+        _doc: &mut DesktopDocument,
+        _config: &mut Config,
+        _motion: &MotionConfig,
+        _persistence: &mut deskr_features::persistence::DebouncedPersistence,
+        _boxes_visible: &mut bool,
+        _layout_dirty: &mut bool,
+        _shutdown_requested: &mut bool,
+        _monitors: &[MonitorDescriptor],
+        _now_mono: Duration,
+        _now_epoch_secs: u64,
+    ) -> bool {
+        false
+    }
+
+    /// Steps animations, drains lazy icons, renders dirty boxes, and returns wait hints.
+    fn step_frame_and_render(
+        &mut self,
+        _doc: &DesktopDocument,
+        _config: &Config,
+        _motion: &MotionConfig,
+        _boxes_visible: bool,
+        _now_mono: Duration,
+    ) -> FrameWaitHint {
+        FrameWaitHint::default()
+    }
+
+    /// Persists the bounded `icon_cache_index` during debounced `redb` flushes.
+    fn sync_icon_index(&self, _store: &RedbStore, _now_epoch_secs: u64) {}
 }
 
 /// Lifecycle state tracked across Explorer restarts, display changes, sleep/lock, and UAC switches.
@@ -130,9 +181,16 @@ pub fn handle_lifecycle_event(
         DesktopLifecycleEvent::DisplayChanged
         | DesktopLifecycleEvent::SettingChanged(
             SettingChangeKind::WorkArea | SettingChangeKind::DpiOrScale,
-        ) => handle_topology_or_workarea_change(state, adapter, workspace, snap_cfg),
-        DesktopLifecycleEvent::SettingChanged(_) => Ok(()),
+        ) => {
+            adapter.on_visual_preferences_changed();
+            handle_topology_or_workarea_change(state, adapter, workspace, snap_cfg)
+        }
+        DesktopLifecycleEvent::SettingChanged(_) => {
+            adapter.on_visual_preferences_changed();
+            Ok(())
+        }
         DesktopLifecycleEvent::DpiChanged { hwnd, dpi, rect_px } => {
+            adapter.on_visual_preferences_changed();
             adapter.resize_box_dpi(hwnd, dpi, rect_px)
         }
         DesktopLifecycleEvent::PowerSuspend
@@ -246,6 +304,7 @@ fn handle_taskbar_created(
     safe_mode: bool,
 ) -> Result<(), PlatformError> {
     state.taskbar_recoveries = state.taskbar_recoveries.saturating_add(1);
+    adapter.on_taskbar_created_tray();
     if !try_complete_taskbar_recovery(
         state,
         adapter,

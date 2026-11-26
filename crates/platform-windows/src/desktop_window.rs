@@ -5,8 +5,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use deskr_core::RectI32;
-use deskr_platform::{DesktopLifecycleEvent, PlatformError, SurfacePresentationMode};
+use deskr_core::{BoxId, RectI32};
+use deskr_platform::{
+    DesktopLifecycleEvent, HostInputEvent, PlatformError, SurfacePresentationMode,
+};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
@@ -91,6 +93,29 @@ impl DesktopLayerWindow {
     ) {
         *self.state.lifecycle_tx.borrow_mut() = Some(tx);
         *self.state.wakeup.borrow_mut() = wakeup;
+    }
+
+    /// Attaches a pointer/keyboard [`HostInputEvent`] sink for `box_id`.
+    pub fn set_input_sink(
+        &self,
+        box_id: BoxId,
+        tx: mpsc::Sender<HostInputEvent>,
+        wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) {
+        self.state.input.box_id.set(Some(box_id));
+        self.state.input.last_dpi.set(self.current_dpi().max(96));
+        *self.state.input.input_tx.borrow_mut() = Some(tx);
+        *self.state.input.wakeup.borrow_mut() = wakeup;
+    }
+
+    /// Sets animated visual bottom in pixels so rolled-up areas pass clicks through (`HTTRANSPARENT`).
+    pub fn set_animated_hit_height_px(&self, height_px: Option<i32>) {
+        self.state.input.animated_hit_height_px.set(height_px);
+    }
+
+    /// Updates local pixel hit rects that permit selective click-to-focus (`MA_ACTIVATE`).
+    pub fn set_interactive_focus_rects_px(&self, rects: Vec<RectI32>) {
+        *self.state.input.interactive_focus_rects_px.borrow_mut() = rects;
     }
 
     /// Enables click-through `HTTRANSPARENT` outside `rects` (for unboxed desktop icon overlay).

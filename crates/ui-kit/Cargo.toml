@@ -12,3 +12,10 @@ workspace = true
 deskr-anim.workspace = true
 deskr-core.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "scene_bench"
+harness = false

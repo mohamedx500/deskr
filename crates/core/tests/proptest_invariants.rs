@@ -43,6 +43,7 @@ fn placement_at(x: f32, y: f32, frozen: bool) -> BoxPlacement {
         frozen,
         rolled_up: false,
         visible: true,
+        ..BoxPlacement::default()
     }
 }
 

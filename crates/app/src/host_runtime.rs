@@ -1,7 +1,6 @@
 //! Windows resident `--host` runtime wiring single-instance, `--guard`, IPC, and event loop.
 #![cfg(windows)]
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -13,33 +12,31 @@ use deskr_features::persistence::DebouncedPersistence;
 use deskr_features::store::RedbStore;
 use deskr_host::guard_process::{GuardSpawnSpec, build_guard_args};
 use deskr_host::{
-    HostError, HostLifecycleState, HostLoopDriver, HostRuntimeContext, begin_session, end_session,
-    run_host_event_loop, startup_self_heal_with_crashes,
+    FrameWaitHint, HostError, HostLifecycleState, HostLoopDriver, HostRuntimeContext,
+    begin_session, end_session, run_host_event_loop, startup_self_heal_with_crashes,
 };
 use deskr_ipc::{ClientMode, IpcEvent, IpcRequest, user_pipe_name};
 use deskr_platform::{
-    DesktopLifecycleEvent, DirectoryScanner, JsonCrashHistoryStore, SingleInstanceLock,
-    SingleInstanceOutcome, SystemMetadata,
+    DesktopLifecycleEvent, JsonCrashHistoryStore, SingleInstanceLock, SingleInstanceOutcome,
+    SystemMetadata,
 };
 use deskr_platform_windows::WindowsDesktopHost;
+use deskr_platform_windows::autostart::WindowsAutostartManager;
 use deskr_platform_windows::crash_dump::{count_local_dump_files, install_minidump_handler};
 use deskr_platform_windows::desktop_attach::{
     DesktopChildProcess, ensure_default_desktop_on_current_thread, spawn_on_default_desktop,
 };
-use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_platform_windows::desktop_session::{HostWakeupSignal, WaitOutcome};
 use deskr_platform_windows::desktop_window::pump_pending_messages;
-use deskr_platform_windows::filesystem::WindowsFilesystem;
 use deskr_platform_windows::ipc_client::WindowsIpcClient;
 use deskr_platform_windows::ipc_server::WindowsIpcServer;
 use deskr_platform_windows::journal_store::WindowsJournalStore;
 use deskr_platform_windows::lifecycle_monitor::LifecycleMonitor;
+use deskr_platform_windows::ole_drag_drop::OleStaGuard;
 use deskr_platform_windows::security::{NamedCleanExitEvent, WindowsSystemMetadata};
 use deskr_platform_windows::single_instance::WindowsSingleInstanceLock;
-use deskr_render_d2d::D2dRenderer;
 
 use crate::crash_hook::{init_logging, resolve_storage_paths};
-use crate::host_surface::WindowsSurfaceAdapter;
 
 struct WindowsLoopDriver {
     monitor: LifecycleMonitor,
@@ -304,13 +301,19 @@ fn build_host_context(
         doc: loaded.doc,
         store: loaded.store,
         desktop_icons_hidden: hide_icons,
+        boxes_visible: true,
         shutdown_requested: false,
         last_config_error: loaded.last_config_error,
+        last_motion_error: None,
         last_store_notice: loaded.last_store_notice,
         os_build,
         log_level_handle,
         layout_dirty: false,
         pending_events,
+        autostart_entry_name: WindowsAutostartManager::default_entry_name().to_owned(),
+        autostart_command: WindowsAutostartManager::current_host_command().ok(),
+        autostart_mgr: Some(Box::new(WindowsAutostartManager::new())),
+        frame_wait_hint: FrameWaitHint::default(),
     }
 }
 
@@ -325,20 +328,11 @@ fn drive_host_loop(
     journal: &mut deskr_core::StateJournal,
     crash_store: &JsonCrashHistoryStore,
 ) -> anyhow::Result<()> {
+    let _ole_guard = OleStaGuard::init().ok();
     let mut lifecycle = HostLifecycleState::default();
     let snap_cfg = SnapConfig::default();
     let (window_events_tx, window_events_rx) = mpsc::channel();
-    let mut adapter = WindowsSurfaceAdapter {
-        host: WindowsDesktopHost,
-        manager: WindowsDesktopManager::new(Some(window_events_tx), Some(wakeup.notifier())),
-        renderer: D2dRenderer::default(),
-        surface_ids: BTreeMap::new(),
-        hwnd_to_box: BTreeMap::new(),
-        unboxed_enabled: ctx.config.general.hide_desktop_icons
-            && ctx.config.general.unboxed_icons_stay_visible
-            && !ctx.safe_mode,
-        desktop_folders: WindowsFilesystem.desktop_folders().ok(),
-    };
+    let mut adapter = crate::host_adapter::create_windows_adapter(ctx, window_events_tx, &wakeup);
     let _ = lifecycle.initialize(&adapter, ctx.doc.state(), &snap_cfg);
     if let Some(ref h) = lifecycle.hierarchy {
         adapter.sync_initial_surfaces(

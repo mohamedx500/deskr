@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use deskr_core::{JournalRecovery, StateJournal, default_journal_path};
 use deskr_platform::{
-    JournalStore, PlatformError, ProcessExitStatus, ProcessWatchdog, WatchdogWaitOutcome,
+    AutostartManager, JournalStore, PlatformError, ProcessExitStatus, ProcessWatchdog,
+    WatchdogWaitOutcome,
 };
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, HANDLE, WAIT_OBJECT_0,
@@ -51,6 +52,32 @@ impl WindowsJournalStore {
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Restores journaled autostart entry (invoked on `--restore-defaults`, NOT `--guard` crashes).
+    pub fn restore_autostart_with(
+        &self,
+        autostart: &dyn AutostartManager,
+    ) -> Result<(), PlatformError> {
+        let loaded = match self.load_recoverable()? {
+            JournalRecovery::Loaded(j)
+            | JournalRecovery::RecoveredFromBackup { journal: j, .. } => Some(j),
+            _ => None,
+        };
+        let Some(mut journal) = loaded else {
+            return Ok(());
+        };
+        if let Some(ref mut snap) = journal.autostart
+            && snap.modified_by_deskr
+        {
+            autostart.write_run_entry(
+                crate::autostart::WindowsAutostartManager::default_entry_name(),
+                snap.original_run_value.as_deref(),
+            )?;
+            snap.modified_by_deskr = false;
+            self.save(&journal)?;
+        }
+        Ok(())
     }
 
     fn apply_journal_restore(&self, journal: &mut StateJournal) -> Result<(), PlatformError> {

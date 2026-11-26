@@ -24,6 +24,7 @@ fn placement() -> BoxPlacement {
         frozen: false,
         rolled_up: false,
         visible: true,
+        ..BoxPlacement::default()
     }
 }
 

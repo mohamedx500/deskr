@@ -1,0 +1,127 @@
+//! Unit tests for [`super::BoxAnimRegistry`] (fade deadlines, reduce-motion, live reflow).
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use deskr_core::{BoxPlacement, DesktopDocument, MotionConfig, RectDip, ReduceMotionMode};
+use deskr_platform::OsVisualPreferences;
+
+use super::*;
+
+#[test]
+fn cursor_away_fade_arms_deadline_and_settles_to_zero_active() {
+    let mut doc = DesktopDocument::new(4);
+    let (box_id, _) = doc
+        .create_box("Files", "Main", BoxPlacement::default())
+        .expect("create");
+    let motion = MotionConfig::default();
+    let os = OsVisualPreferences::default();
+    let mut reg = BoxAnimRegistry::default();
+    let mut pls = BTreeMap::new();
+    pls.insert(
+        box_id,
+        BoxPlacement {
+            rect_dip: RectDip {
+                x: 20.0,
+                y: 20.0,
+                width: 320.0,
+                height: 240.0,
+            },
+            ..BoxPlacement::default()
+        },
+    );
+    reg.sync_workspace(doc.state(), &pls, true, &motion, true);
+    let t0 = Instant::now();
+    let s0 = reg.step(t0, &motion, &os);
+    assert!(!s0.any_active);
+
+    reg.on_pointer_leave(box_id, t0, true, 800, false, &motion, false);
+    let s1 = reg.step(t0 + Duration::from_millis(100), &motion, &os);
+    assert!(s1.next_deadline.is_some());
+    assert!(!s1.any_active);
+
+    let mut t = t0 + Duration::from_millis(805);
+    for _ in 0..40 {
+        let res = reg.step(t, &motion, &os);
+        t += Duration::from_millis(16);
+        if !res.any_active && res.next_deadline.is_none() {
+            break;
+        }
+    }
+    assert!(!reg.any_active());
+    let snap = reg.snapshot(box_id).expect("snapshot");
+    assert!((snap.surface_opacity - 0.45).abs() < 0.02);
+}
+
+#[test]
+fn reduce_motion_instant_and_cross_fade_behave_per_spec() {
+    let mut doc = DesktopDocument::new(4);
+    let (box_id, _) = doc
+        .create_box("Media", "Main", BoxPlacement::default())
+        .expect("create");
+    let mut motion = MotionConfig {
+        reduce_motion_mode: ReduceMotionMode::Instant,
+        ..MotionConfig::default()
+    };
+    let os = OsVisualPreferences {
+        reduce_animations: true,
+        ..OsVisualPreferences::default()
+    };
+    let mut reg = BoxAnimRegistry::default();
+    let mut pls = BTreeMap::new();
+    pls.insert(box_id, BoxPlacement::default());
+    reg.sync_workspace(doc.state(), &pls, true, &motion, os.reduce_animations);
+    assert!(!reg.any_active());
+
+    motion.reduce_motion_mode = ReduceMotionMode::CrossFade;
+    reg.on_tab_switched(box_id, &motion, true);
+    assert!(reg.any_active());
+    let mut t = Instant::now();
+    for _ in 0..12 {
+        t += Duration::from_millis(16);
+        let _ = reg.step(t, &motion, &os);
+    }
+    assert!(!reg.any_active());
+}
+
+#[test]
+fn sync_workspace_every_frame_preserves_cursor_away_fade_and_visual_opacity() {
+    let mut doc = DesktopDocument::new(4);
+    let (box_id, _) = doc
+        .create_box("Files", "Main", BoxPlacement::default())
+        .expect("create");
+    let motion = MotionConfig::default();
+    let os = OsVisualPreferences::default();
+    let mut reg = BoxAnimRegistry::default();
+    let mut pls = BTreeMap::new();
+    pls.insert(box_id, BoxPlacement::default());
+    reg.sync_workspace(doc.state(), &pls, true, &motion, false);
+    let t0 = Instant::now();
+    for i in 0..30 {
+        reg.sync_workspace(doc.state(), &pls, true, &motion, false);
+        let _ = reg.step(t0 + Duration::from_millis(i * 16), &motion, &os);
+    }
+
+    reg.on_pointer_leave(box_id, t0, true, 200, false, &motion, false);
+    let mut t = t0 + Duration::from_millis(205);
+    for _ in 0..50 {
+        reg.sync_workspace(doc.state(), &pls, true, &motion, false);
+        let res = reg.step(t, &motion, &os);
+        t += Duration::from_millis(16);
+        if !res.any_active && res.next_deadline.is_none() {
+            break;
+        }
+    }
+    assert!(!reg.any_active());
+    let snap = reg.snapshot(box_id).expect("snapshot");
+    assert!(
+        (snap.surface_opacity - 0.45).abs() < 0.02,
+        "expected settled away opacity 0.45, got {}",
+        snap.surface_opacity
+    );
+    assert!(
+        snap.visual_opacity < 0.6,
+        "expected visual_opacity < 0.6, got {}",
+        snap.visual_opacity
+    );
+}

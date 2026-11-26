@@ -149,6 +149,11 @@ pub trait RendererBackend {
         Ok(())
     }
 
+    /// Updates whole-surface composition opacity (`0.0..=1.0`) when supported by the backend.
+    fn set_surface_opacity(&mut self, _surface_id: u64, _opacity: f32) -> Result<(), UiError> {
+        Ok(())
+    }
+
     /// Releases resources associated with `surface_id`.
     fn destroy_surface(&mut self, surface_id: u64) -> Result<(), UiError>;
 

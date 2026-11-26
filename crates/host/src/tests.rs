@@ -170,14 +170,20 @@ fn sample_host_ctx() -> HostRuntimeContext {
         store: None,
         persistence: DebouncedPersistence::default(),
         desktop_icons_hidden: true,
+        boxes_visible: true,
         shutdown_requested: false,
         last_config_error: None,
+        last_motion_error: None,
         last_store_notice: None,
         os_build: "Windows Test".into(),
         log_level_handle: None,
         dump_file_count: 0,
         layout_dirty: false,
         pending_events: Vec::new(),
+        autostart_entry_name: "deskr".into(),
+        autostart_command: None,
+        autostart_mgr: None,
+        frame_wait_hint: FrameWaitHint::default(),
     }
 }
 

@@ -3,12 +3,15 @@
 use std::fs;
 use std::time::Duration;
 
+use deskr_core::brand::PRODUCT_NAME;
 use deskr_core::{
-    BoxId, BoxPlacement, CleanupScope, ConfigChangeMask, ConfigHotReload, SnapshotId, StateJournal,
+    BoxId, BoxPlacement, CleanupScope, ConfigChangeMask, ConfigHotReload, MotionHotReload,
+    SnapshotId, StateJournal,
 };
 use deskr_ipc::{BoxSummary, IpcErrorCode, IpcEvent, IpcResponse, SnapshotSummary};
 use deskr_platform::{CrashHistoryStore, DesktopHost, JournalStore};
 
+use crate::autostart_sync::{persist_config_atomic, restore_autostart_journal};
 use crate::ipc_dispatch::{HostRuntimeContext, err_resp};
 
 pub(crate) fn handle_clear_safe_mode(
@@ -185,6 +188,19 @@ pub(crate) fn handle_restore_snapshot(
 }
 
 pub(crate) fn handle_reload_config(ctx: &mut HostRuntimeContext) -> IpcResponse {
+    if let Ok(motion_bytes) = fs::read(&ctx.paths.motion_toml) {
+        let mut mreload = MotionHotReload::new(ctx.motion.clone(), &[]);
+        match mreload.try_reload_bytes(&motion_bytes) {
+            Ok(_) => {
+                ctx.last_motion_error = None;
+                ctx.motion = mreload.current;
+                ctx.layout_dirty = true;
+            }
+            Err(err) => {
+                ctx.last_motion_error = Some(err.to_string());
+            }
+        }
+    }
     let Ok(bytes) = fs::read(&ctx.paths.config_toml) else {
         return IpcResponse::Ack;
     };
@@ -244,9 +260,17 @@ pub(crate) fn handle_restore_defaults(
     if let Err(e) = journal_store.restore_defaults() {
         return err_resp(IpcErrorCode::Internal, &e.to_string());
     }
+    let entry_name = if ctx.autostart_entry_name.is_empty() {
+        PRODUCT_NAME
+    } else {
+        &ctx.autostart_entry_name
+    };
+    let _ = restore_autostart_journal(ctx.autostart_mgr.as_deref(), entry_name, journal);
     ctx.desktop_icons_hidden = false;
     ctx.config.general.hide_desktop_icons = false;
     ctx.config.general.unboxed_icons_stay_visible = false;
+    ctx.config.general.autostart = false;
+    let _ = persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
     if let Some(ref mut icons) = journal.desktop_icons {
         icons.modified_by_deskr = false;
     }

@@ -289,6 +289,10 @@ impl RedbStore {
     pub fn checkpoint_backup(&self) -> Result<(), StoreError> {
         export_database_backup(&self.db, &backup_path(&self.path))
     }
+
+    pub(crate) fn begin_write_txn(&self) -> Result<redb::WriteTransaction, redb::TransactionError> {
+        self.db.begin_write()
+    }
 }
 
 fn read_workspace_state_from_txn(

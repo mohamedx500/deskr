@@ -2,14 +2,24 @@
 //! Backend-agnostic scene graph, layout direction, and design token primitives.
 
 pub mod backend;
+pub mod box_hit;
+pub mod box_scene;
+mod box_scene_chrome;
+mod box_scene_items;
 pub mod geometry;
 pub mod scene;
 pub mod text;
 pub mod tokens;
+pub mod tokens_resolve;
 
 pub use backend::{
     BitmapPixelFormat, BitmapUpload, BoxSurfaceRenderer, FrameStats, NativeSurfaceHandle,
     NoopRenderer, RendererBackend, SurfaceConfig,
+};
+pub use box_hit::{BoxHitMap, BoxHitTarget, ResizeEdgeKind};
+pub use box_scene::{
+    BOX_FILTER_HEIGHT_DIP, BOX_HEADER_HEIGHT_DIP, BOX_TAB_STRIP_HEIGHT_DIP, BoxItemView,
+    BoxSceneInput, BoxTabPillView, box_chrome_height, box_content_rect, build_box_scene,
 };
 pub use deskr_anim as anim;
 pub use geometry::{HorizontalAlign, Insets, Point, Rect, Size, mirror_rect};
@@ -19,6 +29,7 @@ pub use text::{
     contains_rtl_script,
 };
 pub use tokens::{Color, DesignTokens, ElevationLevel, RadiusScale};
+pub use tokens_resolve::{OsVisualSnapshot, contrast_ratio, select_system_font};
 
 use deskr_core::ThemeTokens;
 use thiserror::Error;

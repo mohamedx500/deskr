@@ -35,6 +35,7 @@ fn build_1000_item_document() -> Option<(DesktopDocument, deskr_core::SnapshotId
             frozen: false,
             rolled_up: false,
             visible: true,
+            ..BoxPlacement::default()
         };
         let (_, tab_id) = doc
             .create_box(&format!("Box{idx}"), "Main", placement)

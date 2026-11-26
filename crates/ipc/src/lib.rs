@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use messages::{
-    BoxSummary, ClientMode, DiagnosticsInfo, HostStatusInfo, IpcErrorCode, IpcEvent, IpcPayload,
-    IpcRequest, IpcResponse, SnapshotSummary,
+    BoxDetailsInfo, BoxSummary, ClientMode, DiagnosticsInfo, HostStatusInfo, IpcErrorCode,
+    IpcEvent, IpcPayload, IpcRequest, IpcResponse, SnapshotSummary, TabDetailsInfo,
 };
 
 /// Current IPC wire protocol version.

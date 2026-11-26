@@ -9,3 +9,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+
+[dev-dependencies]
+criterion.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "anim_bench"
+harness = false

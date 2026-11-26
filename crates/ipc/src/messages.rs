@@ -1,6 +1,9 @@
 //! Phase 1 IPC message payloads, summaries, and handshake contracts.
 
-use deskr_core::{BoxId, BoxPlacement, CleanupScope, SnapshotId, SnapshotKind, TabId};
+use deskr_core::{
+    BoxId, BoxPlacement, CleanupScope, Config, SnapshotId, SnapshotKind, TabId, TabSort, TabSource,
+    ThemeMode, TitleVisibility, ViewMode,
+};
 use serde::{Deserialize, Serialize};
 
 /// Role of the process connecting to `--host` over the named pipe.
@@ -31,6 +34,44 @@ pub struct BoxSummary {
     pub item_count: usize,
     /// Active placement if known.
     pub placement: Option<BoxPlacement>,
+}
+
+/// Detailed tab projection returned inside [`BoxDetailsInfo`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TabDetailsInfo {
+    /// Tab identifier.
+    pub id: TabId,
+    /// Tab name.
+    pub name: String,
+    /// Tab source specification.
+    pub source: TabSource,
+    /// Sort settings.
+    pub sort: TabSort,
+    /// View settings.
+    pub view: ViewMode,
+    /// Number of items in tab.
+    pub item_count: usize,
+}
+
+/// Full box and tab settings returned by [`IpcRequest::GetBoxDetails`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoxDetailsInfo {
+    /// Box identifier.
+    pub id: BoxId,
+    /// Box title.
+    pub title: String,
+    /// Active tab identifier.
+    pub active_tab: TabId,
+    /// Title bar visibility mode.
+    pub title_visibility: TitleVisibility,
+    /// Active box opacity (`0.05..=1.0`).
+    pub opacity: f32,
+    /// Cursor-away opacity (`0.05..=1.0`).
+    pub away_opacity: f32,
+    /// Active placement.
+    pub placement: Option<BoxPlacement>,
+    /// Tabs owned by this box.
+    pub tabs: Vec<TabDetailsInfo>,
 }
 
 /// Summary of a retained snapshot returned by `ListSnapshots`.
@@ -186,6 +227,75 @@ pub enum IpcRequest {
     },
     /// Immediately restore journaled Windows defaults.
     RestoreDefaults,
+    /// Read active `config.toml` snapshot from `--host`.
+    GetConfig,
+    /// Validate, apply, and persist an updated `Config` on `--host`.
+    UpdateConfig(Box<Config>),
+    /// Query full box and tab details for `--center`.
+    GetBoxDetails(BoxId),
+    /// Update box title, freeze, title visibility, and opacity settings.
+    UpdateBoxSettings {
+        /// Target box identifier.
+        box_id: BoxId,
+        /// Updated title.
+        title: String,
+        /// Freeze position/size.
+        frozen: bool,
+        /// Title bar visibility.
+        title_visibility: TitleVisibility,
+        /// Active opacity (`0.05..=1.0`).
+        opacity: f32,
+        /// Cursor-away opacity (`0.05..=1.0`).
+        away_opacity: f32,
+    },
+    /// Update tab sort, view mode, and source rules.
+    UpdateTabSettings {
+        /// Target tab identifier.
+        tab_id: TabId,
+        /// Updated sort mode.
+        sort: TabSort,
+        /// Updated view mode.
+        view: ViewMode,
+        /// Updated source definition.
+        source: TabSource,
+    },
+    /// Append a new tab to `box_id`.
+    AddTab {
+        /// Target box identifier.
+        box_id: BoxId,
+        /// Tab name.
+        name: String,
+        /// Tab source.
+        source: TabSource,
+    },
+    /// Remove `tab_id` from `box_id` (records auto-snapshot).
+    RemoveTab {
+        /// Target box identifier.
+        box_id: BoxId,
+        /// Target tab identifier.
+        tab_id: TabId,
+    },
+    /// Switch active tab on `box_id`.
+    SetActiveTab {
+        /// Target box identifier.
+        box_id: BoxId,
+        /// Target tab identifier.
+        tab_id: TabId,
+    },
+    /// Show or hide all desktop boxes without exiting `--host`.
+    SetBoxesVisible {
+        /// Whether boxes should be visible.
+        visible: bool,
+    },
+    /// Apply the `<= 3`-step first-run wizard preset and mark `first_run_completed = true`.
+    ApplyFirstRunPreset {
+        /// `true` to create canonical Media + Inbox rule boxes, `false` for single empty box.
+        auto_organize: bool,
+        /// Chosen theme mode.
+        theme_mode: ThemeMode,
+        /// Chosen locale (`"en"` or `"ar"`).
+        locale: String,
+    },
     /// Request graceful `--host` shutdown.
     Shutdown,
 }
@@ -236,6 +346,15 @@ pub enum IpcResponse {
     },
     /// Retained snapshots list.
     Snapshots(Vec<SnapshotSummary>),
+    /// Active `Config` returned by [`IpcRequest::GetConfig`].
+    Config(Box<Config>),
+    /// Box and tab details returned by [`IpcRequest::GetBoxDetails`].
+    BoxDetails(BoxDetailsInfo),
+    /// Tab creation confirmation.
+    TabCreated {
+        /// Newly assigned tab ID.
+        tab_id: TabId,
+    },
     /// Generic success acknowledgement.
     Ack,
     /// Structured command error.

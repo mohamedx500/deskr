@@ -101,6 +101,7 @@ fn sample_doc_and_adapter() -> (DesktopDocument, MockSurfaceAdapter) {
             frozen: false,
             rolled_up: false,
             visible: true,
+            ..BoxPlacement::default()
         },
     );
     let adapter = MockSurfaceAdapter {

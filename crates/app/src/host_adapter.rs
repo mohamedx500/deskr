@@ -1,0 +1,311 @@
+//! Adapter construction, focus/D&D snapshot syncing, and unboxed desktop overlay helpers.
+#![cfg(windows)]
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::mpsc;
+
+use deskr_core::{
+    BoxId, BoxPlacement, Config, DesktopBox, DesktopDocument, DesktopTab, ItemId, ItemRef,
+    MonitorDescriptor, RectI32, TabSource, WorkspaceState, dip_to_px, placement_to_screen_px,
+};
+use deskr_features::icon_cache::IconCacheConfig;
+use deskr_features::unboxed_items::{compute_unboxed_items, layout_unboxed_grid};
+use deskr_host::HostRuntimeContext;
+use deskr_platform::{
+    DesktopFolders, DesktopLifecycleEvent, DirectoryScanner, SurfacePresentationMode, TrayHost,
+};
+use deskr_platform_windows::WindowsDesktopHost;
+use deskr_platform_windows::backdrop_window::DesktopBackdropWindow;
+use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
+use deskr_platform_windows::desktop_session::HostWakeupSignal;
+use deskr_platform_windows::desktop_window::DesktopWindowConfig;
+use deskr_platform_windows::filesystem::WindowsFilesystem;
+use deskr_platform_windows::hotkeys::WindowsHotkeyHost;
+use deskr_platform_windows::tray_icon::WindowsTrayIcon;
+use deskr_render_d2d::D2dRenderer;
+use deskr_ui_kit::{BoxHitMap, NativeSurfaceHandle, RendererBackend, SurfaceConfig};
+
+use crate::host_dnd::{BoxDropSnapshot, HostDndCoordinator};
+use crate::host_hotkeys::register_configured_hotkeys;
+use crate::host_render::HostRenderState;
+use crate::host_surface::WindowsSurfaceAdapter;
+
+pub(crate) fn create_windows_adapter(
+    ctx: &HostRuntimeContext,
+    window_events_tx: mpsc::Sender<DesktopLifecycleEvent>,
+    wakeup: &HostWakeupSignal,
+) -> WindowsSurfaceAdapter {
+    let (input_tx, input_rx) = mpsc::channel();
+    let wake = Some(wakeup.notifier());
+    let render = HostRenderState::new(&ctx.config, ctx.os_build.clone(), wake.clone());
+    let mut manager = WindowsDesktopManager::new(Some(window_events_tx), wake.clone());
+    manager.set_input_sink(input_tx.clone());
+    let tray = WindowsTrayIcon::create(
+        input_tx.clone(),
+        wake.clone(),
+        render.catalog.to_tray_labels(),
+    )
+    .ok();
+    let hotkeys = WindowsHotkeyHost::create(input_tx.clone(), wake)
+        .ok()
+        .map(|mut hk| {
+            register_configured_hotkeys(&mut hk, &ctx.config);
+            hk
+        });
+    let unboxed_enabled = ctx.config.general.hide_desktop_icons
+        && ctx.config.general.unboxed_icons_stay_visible
+        && !ctx.safe_mode;
+    let backdrop_enabled = ctx.config.general.hide_desktop_icons
+        && ctx.config.boxes.double_click_desktop_toggles
+        && !ctx.safe_mode;
+    WindowsSurfaceAdapter {
+        host: WindowsDesktopHost,
+        manager,
+        renderer: D2dRenderer::default(),
+        surface_ids: BTreeMap::new(),
+        hwnd_to_box: BTreeMap::new(),
+        unboxed_enabled,
+        backdrop_enabled,
+        desktop_folders: WindowsFilesystem.desktop_folders().ok(),
+        render,
+        dnd: HostDndCoordinator::default(),
+        input_tx,
+        input_rx,
+        wakeup: Some(wakeup.notifier()),
+        backdrop: None,
+        tray,
+        hotkeys,
+        last_hotkey_cfg: ctx.config.hotkeys.clone(),
+        last_locale: ctx.config.general.locale.clone(),
+        last_perf_cfg: ctx.config.performance.clone(),
+        cached_monitors: Vec::new(),
+        cached_placements: BTreeMap::new(),
+    }
+}
+
+impl WindowsSurfaceAdapter {
+    pub(crate) fn sync_initial_surfaces(
+        &mut self,
+        desktop_root: isize,
+        workspace: &WorkspaceState,
+        placements: &BTreeMap<BoxId, BoxPlacement>,
+        monitors: &[MonitorDescriptor],
+    ) {
+        self.cached_monitors = monitors.to_vec();
+        self.cached_placements = placements.clone();
+        let specs = build_window_specs(workspace, placements, monitors);
+        if let Ok(created) = self.manager.sync_boxes(desktop_root, &specs) {
+            for box_id in created {
+                self.ensure_d2d_surface(box_id, &specs);
+            }
+        }
+        self.dnd.sync_box_targets(&self.manager.hwnd_entries());
+        self.sync_backdrop(desktop_root, monitors);
+        sync_unboxed_overlay(
+            &mut self.manager,
+            self.unboxed_enabled,
+            self.desktop_folders.as_ref(),
+            desktop_root,
+            workspace,
+            monitors,
+        );
+    }
+
+    pub(crate) fn ensure_d2d_surface(
+        &mut self,
+        box_id: BoxId,
+        specs: &[(BoxId, DesktopWindowConfig)],
+    ) {
+        let Some(win) = self.manager.get(box_id) else {
+            return;
+        };
+        let Some((_, cfg)) = specs.iter().find(|(id, _)| *id == box_id) else {
+            return;
+        };
+        let hwnd = win.raw_hwnd();
+        self.hwnd_to_box.insert(hwnd, box_id);
+        let sc = SurfaceConfig {
+            width: cfg.width.max(1) as u32,
+            height: cfg.height.max(1) as u32,
+            dpi: win.current_dpi().max(96) as f32,
+            premultiplied_alpha: true,
+        };
+        if let Ok(sid) = self.renderer.create_surface(NativeSurfaceHandle(hwnd), sc) {
+            self.surface_ids.insert(box_id, sid);
+        }
+    }
+
+    pub(crate) fn sync_backdrop(&mut self, desktop_root: isize, monitors: &[MonitorDescriptor]) {
+        if !self.backdrop_enabled {
+            self.backdrop = None;
+            return;
+        }
+        let Some(primary) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
+            return;
+        };
+        if let Some(ref bd) = self.backdrop {
+            bd.reattach(desktop_root);
+            bd.reposition_px(primary.work_area_px);
+        } else {
+            self.backdrop = DesktopBackdropWindow::create(
+                desktop_root,
+                primary.work_area_px,
+                self.input_tx.clone(),
+                self.wakeup.clone(),
+            )
+            .ok();
+        }
+    }
+
+    pub(crate) fn sync_config_side_effects(&mut self, config: &Config) {
+        if config.hotkeys != self.last_hotkey_cfg {
+            self.last_hotkey_cfg = config.hotkeys.clone();
+            if let Some(ref mut hk) = self.hotkeys {
+                register_configured_hotkeys(hk, config);
+            }
+        }
+        if config.general.locale != self.last_locale {
+            self.last_locale = config.general.locale.clone();
+            self.render.refresh_visual_prefs(&self.last_locale);
+            if let Some(ref mut tray) = self.tray {
+                let _ = tray.set_labels(self.render.catalog.to_tray_labels());
+            }
+        }
+        if config.performance != self.last_perf_cfg {
+            self.last_perf_cfg = config.performance.clone();
+            self.render.icons.reconfigure(
+                IconCacheConfig {
+                    max_entries: config.performance.icon_cache_max_entries,
+                    max_bytes: config.performance.icon_cache_max_bytes,
+                    max_gpu_entries: config.performance.gpu_bitmap_budget,
+                    ..IconCacheConfig::default()
+                },
+                &mut self.renderer,
+            );
+        }
+        self.backdrop_enabled =
+            config.general.hide_desktop_icons && config.boxes.double_click_desktop_toggles;
+    }
+}
+
+pub(crate) fn sync_focus_and_dnd(
+    manager: &WindowsDesktopManager,
+    dnd: &HostDndCoordinator,
+    dbox: &DesktopBox,
+    tab: &DesktopTab,
+    dpi: u32,
+    item_refs: &[&ItemRef],
+    hit_map: &BoxHitMap,
+) {
+    if let Some(win) = manager.get(dbox.id) {
+        let focus_px: Vec<RectI32> = hit_map
+            .interactive_focus_rects()
+            .into_iter()
+            .map(|r| RectI32 {
+                x: dip_to_px(r.x, dpi),
+                y: dip_to_px(r.y, dpi),
+                width: dip_to_px(r.width, dpi),
+                height: dip_to_px(r.height, dpi),
+            })
+            .collect();
+        win.set_interactive_focus_rects_px(focus_px);
+    }
+    let item_paths: BTreeMap<ItemId, PathBuf> = item_refs
+        .iter()
+        .map(|it| (it.id, PathBuf::from(&it.path)))
+        .collect();
+    dnd.update_snapshot(BoxDropSnapshot {
+        box_id: dbox.id,
+        active_tab: tab.id,
+        is_virtual_box: matches!(tab.source, TabSource::Manual | TabSource::RuleBased { .. }),
+        hit_map: hit_map.clone(),
+        item_paths,
+    });
+}
+
+pub(crate) fn build_window_specs(
+    workspace: &WorkspaceState,
+    placements: &BTreeMap<BoxId, BoxPlacement>,
+    monitors: &[MonitorDescriptor],
+) -> Vec<(BoxId, DesktopWindowConfig)> {
+    let Some(fallback) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
+        return Vec::new();
+    };
+    workspace
+        .boxes
+        .iter()
+        .filter_map(|b| {
+            let pl = placements.get(&b.id)?;
+            let mon = monitors
+                .iter()
+                .find(|m| m.stable_id == pl.monitor_id)
+                .unwrap_or(fallback);
+            let (x, y, width, height) = placement_to_screen_px(pl, mon);
+            Some((
+                b.id,
+                DesktopWindowConfig {
+                    title: format!("deskr_box_{}", b.id.0),
+                    x,
+                    y,
+                    width,
+                    height,
+                    presentation: SurfacePresentationMode::DirectComposition,
+                    corner_radius_px: 12,
+                },
+            ))
+        })
+        .collect()
+}
+
+pub(crate) fn sync_unboxed_overlay(
+    manager: &mut WindowsDesktopManager,
+    unboxed_enabled: bool,
+    desktop_folders: Option<&DesktopFolders>,
+    desktop_root: isize,
+    workspace: &WorkspaceState,
+    monitors: &[MonitorDescriptor],
+) {
+    if !unboxed_enabled {
+        let _ = manager.sync_unboxed_overlay(desktop_root, None, Vec::new());
+        return;
+    }
+    let Some(primary) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
+        return;
+    };
+    let entries = scan_desktop_entries(desktop_folders);
+    let doc = DesktopDocument::from_parts(workspace.clone(), Vec::new(), 1).unwrap_or_default();
+    let unboxed = compute_unboxed_items(&entries, &doc);
+    let rects: Vec<RectI32> = layout_unboxed_grid(&unboxed, primary.work_area_px, primary.dpi)
+        .into_iter()
+        .map(|(_, r)| r)
+        .collect();
+    let cfg = DesktopWindowConfig {
+        title: "deskr_unboxed_overlay".to_owned(),
+        x: primary.work_area_px.x,
+        y: primary.work_area_px.y,
+        width: primary.work_area_px.width.max(1),
+        height: primary.work_area_px.height.max(1),
+        presentation: SurfacePresentationMode::DirectComposition,
+        corner_radius_px: 0,
+    };
+    let _ = manager.sync_unboxed_overlay(desktop_root, Some(&cfg), rects);
+}
+
+fn scan_desktop_entries(
+    desktop_folders: Option<&DesktopFolders>,
+) -> Vec<deskr_platform::ScannedEntry> {
+    let mut entries = Vec::new();
+    if let Some(folders) = desktop_folders {
+        let scanner = WindowsFilesystem;
+        if let Ok(u) = scanner.scan_directory(&folders.user_desktop, Default::default()) {
+            entries.extend(u);
+        }
+        if let Some(ref pub_dir) = folders.public_desktop
+            && let Ok(p) = scanner.scan_directory(pub_dir, Default::default())
+        {
+            entries.extend(p);
+        }
+    }
+    entries
+}

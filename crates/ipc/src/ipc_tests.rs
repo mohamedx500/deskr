@@ -35,10 +35,7 @@ fn sample_ipc_frames() -> Vec<IpcEnvelope> {
                         width: 300.0,
                         height: 220.0,
                     },
-                    z_order: 0,
-                    frozen: false,
-                    rolled_up: false,
-                    visible: true,
+                    ..BoxPlacement::default()
                 },
             },
         ),
@@ -151,4 +148,122 @@ fn user_pipe_and_sddl_use_sid_and_protocol_version() {
         r"\\.\pipe\deskr-S-1-5-21-42-v1"
     );
     assert_eq!(user_pipe_sddl("S-1-5-21-42"), "D:(A;;GA;;;S-1-5-21-42)");
+}
+
+#[test]
+fn m1_4_config_and_box_details_ipc_roundtrip() {
+    use deskr_core::{BoxId, SortMode, TabId, TabSort, TabSource, TitleVisibility, ViewMode};
+
+    let frames = vec![
+        IpcEnvelope::request(10, IpcRequest::GetConfig),
+        IpcEnvelope::response(10, IpcResponse::Config(Box::default())),
+        IpcEnvelope::request(11, IpcRequest::UpdateConfig(Box::default())),
+        IpcEnvelope::request(12, IpcRequest::GetBoxDetails(BoxId(1))),
+        IpcEnvelope::response(
+            12,
+            IpcResponse::BoxDetails(BoxDetailsInfo {
+                id: BoxId(1),
+                title: "Media".into(),
+                active_tab: TabId(1),
+                title_visibility: TitleVisibility::Always,
+                opacity: 0.85,
+                away_opacity: 0.45,
+                placement: Some(BoxPlacement::default()),
+                tabs: vec![TabDetailsInfo {
+                    id: TabId(1),
+                    name: "Pictures".into(),
+                    source: TabSource::Manual,
+                    sort: TabSort {
+                        mode: SortMode::Name,
+                        descending: false,
+                    },
+                    view: ViewMode::default(),
+                    item_count: 3,
+                }],
+            }),
+        ),
+    ];
+    for env in &frames {
+        let bytes = encode_wire_frame(env).expect("encode");
+        assert_eq!(decode_wire_frame(&bytes).expect("decode"), *env);
+    }
+}
+
+#[test]
+fn m1_4_box_and_tab_settings_ipc_roundtrip() {
+    use deskr_core::{BoxId, SortMode, TabId, TabSort, TabSource, TitleVisibility, ViewMode};
+
+    let frames = [
+        IpcEnvelope::request(
+            13,
+            IpcRequest::UpdateBoxSettings {
+                box_id: BoxId(1),
+                title: "Work".into(),
+                frozen: true,
+                title_visibility: TitleVisibility::Mouseover,
+                opacity: 0.9,
+                away_opacity: 0.4,
+            },
+        ),
+        IpcEnvelope::request(
+            14,
+            IpcRequest::UpdateTabSettings {
+                tab_id: TabId(1),
+                sort: TabSort {
+                    mode: SortMode::DateModified,
+                    descending: true,
+                },
+                view: ViewMode::default(),
+                source: TabSource::Manual,
+            },
+        ),
+    ];
+    for env in &frames {
+        let bytes = encode_wire_frame(env).expect("encode");
+        assert_eq!(decode_wire_frame(&bytes).expect("decode"), *env);
+    }
+}
+
+#[test]
+fn m1_4_tab_lifecycle_and_wizard_ipc_roundtrip() {
+    use deskr_core::{BoxId, TabId, TabSource, ThemeMode};
+
+    let frames = [
+        IpcEnvelope::request(
+            15,
+            IpcRequest::AddTab {
+                box_id: BoxId(1),
+                name: "Docs".into(),
+                source: TabSource::Manual,
+            },
+        ),
+        IpcEnvelope::response(15, IpcResponse::TabCreated { tab_id: TabId(2) }),
+        IpcEnvelope::request(
+            16,
+            IpcRequest::RemoveTab {
+                box_id: BoxId(1),
+                tab_id: TabId(2),
+            },
+        ),
+        IpcEnvelope::request(
+            17,
+            IpcRequest::SetActiveTab {
+                box_id: BoxId(1),
+                tab_id: TabId(1),
+            },
+        ),
+        IpcEnvelope::request(18, IpcRequest::SetBoxesVisible { visible: false }),
+        IpcEnvelope::request(
+            19,
+            IpcRequest::ApplyFirstRunPreset {
+                auto_organize: true,
+                theme_mode: ThemeMode::System,
+                locale: "ar".into(),
+            },
+        ),
+    ];
+    for env in &frames {
+        let bytes = encode_wire_frame(env).expect("encode");
+        assert_eq!(decode_wire_frame(&bytes).expect("decode"), *env);
+    }
 }

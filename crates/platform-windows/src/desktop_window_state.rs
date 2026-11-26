@@ -14,13 +14,17 @@ use windows::Win32::Graphics::Gdi::ValidateRect;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, GWLP_USERDATA, GetClassNameW,
-    GetWindowLongPtrW, GetWindowRect, HTCLIENT, HTTRANSPARENT, HWND_BOTTOM, MA_NOACTIVATE, MSG,
+    GetWindowLongPtrW, GetWindowRect, HTCLIENT, HTTRANSPARENT, HWND_BOTTOM, MSG,
     MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
     SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WINDOWPOS,
-    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_NCDESTROY,
-    WM_NCHITTEST, WM_PAINT, WM_WINDOWPOSCHANGING,
+    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT,
+    WM_WINDOWPOSCHANGING,
 };
 use windows::core::BOOL;
+
+use crate::desktop_window_pointer::{
+    WindowInputState, handle_pointer_and_key_msg, nchittest_animated_height,
+};
 
 /// Configuration for creating a desktop-layer surface window.
 #[derive(Debug, Clone)]
@@ -69,6 +73,7 @@ pub(crate) struct WindowState {
     pub(crate) hit_rects: RefCell<Vec<RectI32>>,
     pub(crate) lifecycle_tx: RefCell<Option<mpsc::Sender<DesktopLifecycleEvent>>>,
     pub(crate) wakeup: RefCell<Option<Arc<dyn Fn() + Send + Sync>>>,
+    pub(crate) input: WindowInputState,
 }
 
 impl WindowState {
@@ -91,6 +96,7 @@ impl WindowState {
             hit_rects: RefCell::new(Vec::new()),
             lifecycle_tx: RefCell::new(None),
             wakeup: RefCell::new(None),
+            input: WindowInputState::new(),
         }
     }
 
@@ -136,6 +142,9 @@ pub(crate) fn handle_layer_nchittest(hwnd: HWND, lparam: LPARAM, state: &WindowS
     let lx = sx - rect.left;
     let ly = sy - rect.top;
 
+    if let Some(res) = nchittest_animated_height(ly, &state.input) {
+        return res;
+    }
     if state.passthrough_outside_hit_rects.get() {
         let rects = state.hit_rects.borrow();
         let hit = rects
@@ -292,9 +301,11 @@ fn handle_state_msg(
             .set(state.taskbar_created_count.get().saturating_add(1));
         return LRESULT(0);
     }
+    if let Some(res) = handle_pointer_and_key_msg(hwnd, msg, wparam, lparam, &state.input) {
+        return res;
+    }
     match msg {
         WM_ERASEBKGND => LRESULT(1),
-        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_PAINT if state.presentation == SurfacePresentationMode::DirectComposition => {
             // SAFETY: Validates the update region so DWM/Win32 does not spin `WM_PAINT`.
             let _ = unsafe { ValidateRect(Some(hwnd), None) };
@@ -336,6 +347,7 @@ fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM, state: &Window
         .dpi_changed_count
         .set(state.dpi_changed_count.get().saturating_add(1));
     state.last_dpi.set(dpi);
+    state.input.last_dpi.set(dpi);
     state.corner_radius_px.set(scale_corner_radius_for_dpi(
         state.base_corner_radius_96dpi,
         dpi,

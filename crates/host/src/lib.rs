@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 //! Resident `--host` mode entrypoint, lifecycle handlers, IPC dispatch, and session self-heal.
 
+mod autostart_sync;
 pub mod event_loop;
 pub mod guard_process;
+mod ipc_center_handlers;
 pub mod ipc_dispatch;
 mod ipc_doc_handlers;
 pub mod lifecycle_handlers;
@@ -12,6 +14,8 @@ pub mod session;
 mod tests;
 #[cfg(test)]
 mod tests_lifecycle;
+#[cfg(test)]
+mod tests_m1_4;
 
 use deskr_anim::SpringParams;
 use deskr_core::CoreError;
@@ -25,7 +29,7 @@ use deskr_plugin_host::PluginHost;
 use deskr_ui_kit::LayoutDirection;
 use thiserror::Error;
 
-pub use event_loop::{HostLoopDriver, run_host_event_loop, step_host_once};
+pub use event_loop::{FrameWaitHint, HostLoopDriver, run_host_event_loop, step_host_once};
 pub use guard_process::{GuardSpawnSpec, build_guard_args, spawn_guard_std};
 pub use ipc_dispatch::{HostRuntimeContext, dispatch_pending_ipc, handle_ipc_request};
 pub use lifecycle_handlers::{HostLifecycleState, LifecycleSurfaceAdapter, handle_lifecycle_event};

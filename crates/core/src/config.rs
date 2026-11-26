@@ -200,6 +200,13 @@ pub struct HotkeysConfig {
     pub open_control_center: String,
     /// Focus in-box instant filter.
     pub quick_filter_focus: String,
+    /// Quick create a new desktop box.
+    #[serde(default = "default_quick_create_box")]
+    pub quick_create_box: String,
+}
+
+fn default_quick_create_box() -> String {
+    "Ctrl+Alt+N".to_owned()
 }
 
 impl Default for HotkeysConfig {
@@ -208,6 +215,7 @@ impl Default for HotkeysConfig {
             toggle_boxes: "Ctrl+Alt+D".to_owned(),
             open_control_center: "Ctrl+Alt+Space".to_owned(),
             quick_filter_focus: "Ctrl+F".to_owned(),
+            quick_create_box: default_quick_create_box(),
         }
     }
 }

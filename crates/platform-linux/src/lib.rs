@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 //! Compiling Linux stub backend for `deskr-platform` (post-v1.0 target).
 
+mod stubs_m1_4;
+
 use std::path::{Path, PathBuf};
 
 use deskr_core::{BoxId, MonitorDescriptor};

@@ -8,8 +8,8 @@ use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, GWLP_USERDATA, IsWindow, RegisterClassExW, SetWindowLongPtrW, UnregisterClassW,
-    WNDCLASSEXW,
+    CS_DBLCLKS, DestroyWindow, GWLP_USERDATA, IsWindow, RegisterClassExW, SetWindowLongPtrW,
+    UnregisterClassW, WNDCLASSEXW,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -34,6 +34,7 @@ impl RegisteredClass {
         let wc = WNDCLASSEXW {
             cbSize: u32::try_from(std::mem::size_of::<WNDCLASSEXW>())
                 .map_err(|e| PlatformError::OperationFailed(format!("WNDCLASSEXW size: {e}")))?,
+            style: CS_DBLCLKS,
             lpfnWndProc: Some(wndproc),
             hInstance: hinstance,
             lpszClassName: PCWSTR(class_name_w.as_ptr()),

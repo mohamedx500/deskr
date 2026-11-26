@@ -6,7 +6,15 @@
 //! `WINEVENT_OUTOFCONTEXT`.
 
 #[cfg(windows)]
+pub mod autostart;
+#[cfg(windows)]
+pub mod backdrop_window;
+#[cfg(windows)]
+pub mod center_window;
+#[cfg(windows)]
 pub mod clipboard;
+#[cfg(windows)]
+pub mod context_menu;
 #[cfg(windows)]
 pub mod crash_dump;
 #[cfg(windows)]
@@ -22,11 +30,15 @@ pub mod desktop_surface;
 #[cfg(windows)]
 pub mod desktop_window;
 #[cfg(windows)]
+mod desktop_window_pointer;
+#[cfg(windows)]
 pub mod desktop_window_state;
 #[cfg(windows)]
 pub mod file_watcher;
 #[cfg(windows)]
 pub mod filesystem;
+#[cfg(windows)]
+pub mod hotkeys;
 #[cfg(windows)]
 pub mod icon_extract;
 #[cfg(windows)]
@@ -62,9 +74,15 @@ pub mod process_metrics;
 #[cfg(windows)]
 pub mod security;
 #[cfg(windows)]
+pub mod shell_ops;
+#[cfg(windows)]
 pub mod shell_watcher;
 #[cfg(windows)]
 pub mod single_instance;
+#[cfg(windows)]
+pub mod tray_icon;
+#[cfg(windows)]
+pub mod visual_prefs;
 #[cfg(windows)]
 mod win32_raii;
 

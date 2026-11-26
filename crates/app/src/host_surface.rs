@@ -1,25 +1,35 @@
-//! Windows `LifecycleSurfaceAdapter` bridging `deskr-host` to `WindowsDesktopManager` and `D2dRenderer`.
+//! Windows `LifecycleSurfaceAdapter` bridging `deskr-host` to `WindowsDesktopManager`, `D2dRenderer`, D&D, tray, hotkeys, and animations.
 #![cfg(windows)]
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
+use deskr_core::config::{HotkeysConfig, PerformanceConfig};
 use deskr_core::{
-    BoxId, BoxPlacement, DesktopDocument, MonitorDescriptor, RectI32, WorkspaceState,
-    placement_to_screen_px,
+    BoxId, BoxPlacement, Config, DesktopDocument, MonitorDescriptor, MotionConfig, RectI32,
+    WorkspaceState, placement_to_screen_px,
 };
-use deskr_features::unboxed_items::{compute_unboxed_items, layout_unboxed_grid};
-use deskr_host::LifecycleSurfaceAdapter;
+use deskr_features::persistence::DebouncedPersistence;
+use deskr_features::store::RedbStore;
+use deskr_host::{FrameWaitHint, LifecycleSurfaceAdapter};
 use deskr_platform::{
-    DesktopFolders, DesktopHierarchyInfo, DesktopHost, DirectoryScanner, MonitorTopologyProvider,
-    PlatformError, SurfacePresentationMode,
+    DesktopFolders, DesktopHierarchyInfo, DesktopHost, HostInputEvent, MonitorTopologyProvider,
+    PlatformError, TrayHost,
 };
 use deskr_platform_windows::WindowsDesktopHost;
+use deskr_platform_windows::backdrop_window::DesktopBackdropWindow;
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_platform_windows::desktop_session::set_efficiency_mode;
-use deskr_platform_windows::desktop_window::DesktopWindowConfig;
-use deskr_platform_windows::filesystem::WindowsFilesystem;
+use deskr_platform_windows::hotkeys::WindowsHotkeyHost;
+use deskr_platform_windows::tray_icon::WindowsTrayIcon;
 use deskr_render_d2d::D2dRenderer;
-use deskr_ui_kit::{NativeSurfaceHandle, RendererBackend, SurfaceConfig};
+use deskr_ui_kit::RendererBackend;
+
+use crate::host_adapter::{build_window_specs, sync_unboxed_overlay};
+use crate::host_dnd::HostDndCoordinator;
+use crate::host_input::{HostInputContext, drain_host_inputs};
+use crate::host_render::HostRenderState;
 
 pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) host: WindowsDesktopHost,
@@ -28,92 +38,21 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) surface_ids: BTreeMap<BoxId, u64>,
     pub(crate) hwnd_to_box: BTreeMap<isize, BoxId>,
     pub(crate) unboxed_enabled: bool,
+    pub(crate) backdrop_enabled: bool,
     pub(crate) desktop_folders: Option<DesktopFolders>,
-}
-
-impl WindowsSurfaceAdapter {
-    pub(crate) fn sync_initial_surfaces(
-        &mut self,
-        desktop_root: isize,
-        workspace: &WorkspaceState,
-        placements: &BTreeMap<BoxId, BoxPlacement>,
-        monitors: &[MonitorDescriptor],
-    ) {
-        let specs = build_window_specs(workspace, placements, monitors);
-        if let Ok(created) = self.manager.sync_boxes(desktop_root, &specs) {
-            for box_id in created {
-                self.ensure_d2d_surface(box_id, &specs);
-            }
-        }
-        self.sync_unboxed(desktop_root, workspace, monitors);
-    }
-
-    fn ensure_d2d_surface(&mut self, box_id: BoxId, specs: &[(BoxId, DesktopWindowConfig)]) {
-        let Some(win) = self.manager.get(box_id) else {
-            return;
-        };
-        let Some((_, cfg)) = specs.iter().find(|(id, _)| *id == box_id) else {
-            return;
-        };
-        let hwnd = win.raw_hwnd();
-        self.hwnd_to_box.insert(hwnd, box_id);
-        let sc = SurfaceConfig {
-            width: cfg.width.max(1) as u32,
-            height: cfg.height.max(1) as u32,
-            dpi: win.current_dpi().max(96) as f32,
-            premultiplied_alpha: true,
-        };
-        if let Ok(sid) = self.renderer.create_surface(NativeSurfaceHandle(hwnd), sc) {
-            self.surface_ids.insert(box_id, sid);
-        }
-    }
-
-    fn sync_unboxed(
-        &mut self,
-        desktop_root: isize,
-        workspace: &WorkspaceState,
-        monitors: &[MonitorDescriptor],
-    ) {
-        if !self.unboxed_enabled {
-            let _ = self
-                .manager
-                .sync_unboxed_overlay(desktop_root, None, Vec::new());
-            return;
-        }
-        let Some(primary) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
-            return;
-        };
-        let mut entries = Vec::new();
-        if let Some(ref folders) = self.desktop_folders {
-            let scanner = WindowsFilesystem;
-            if let Ok(u) = scanner.scan_directory(&folders.user_desktop, Default::default()) {
-                entries.extend(u);
-            }
-            if let Some(ref pub_dir) = folders.public_desktop
-                && let Ok(p) = scanner.scan_directory(pub_dir, Default::default())
-            {
-                entries.extend(p);
-            }
-        }
-        let doc = DesktopDocument::from_parts(workspace.clone(), Vec::new(), 1).unwrap_or_default();
-        let unboxed = compute_unboxed_items(&entries, &doc);
-        let rects: Vec<RectI32> = layout_unboxed_grid(&unboxed, primary.work_area_px, primary.dpi)
-            .into_iter()
-            .map(|(_, r)| r)
-            .collect();
-        let cfg = DesktopWindowConfig {
-            title: "deskr_unboxed_overlay".to_owned(),
-            x: primary.work_area_px.x,
-            y: primary.work_area_px.y,
-            width: primary.work_area_px.width.max(1),
-            height: primary.work_area_px.height.max(1),
-            presentation: SurfacePresentationMode::DirectComposition,
-            corner_radius_px: 0,
-        };
-        let _ = self
-            .manager
-            .sync_unboxed_overlay(desktop_root, Some(&cfg), rects);
-    }
+    pub(crate) render: HostRenderState,
+    pub(crate) dnd: HostDndCoordinator,
+    pub(crate) input_tx: mpsc::Sender<HostInputEvent>,
+    pub(crate) input_rx: mpsc::Receiver<HostInputEvent>,
+    pub(crate) wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub(crate) backdrop: Option<DesktopBackdropWindow>,
+    pub(crate) tray: Option<WindowsTrayIcon>,
+    pub(crate) hotkeys: Option<WindowsHotkeyHost>,
+    pub(crate) last_hotkey_cfg: HotkeysConfig,
+    pub(crate) last_locale: String,
+    pub(crate) last_perf_cfg: PerformanceConfig,
+    pub(crate) cached_monitors: Vec<MonitorDescriptor>,
+    pub(crate) cached_placements: BTreeMap<BoxId, BoxPlacement>,
 }
 
 impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
@@ -136,6 +75,8 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         placements: &BTreeMap<BoxId, BoxPlacement>,
         monitors: &[MonitorDescriptor],
     ) -> Result<(), PlatformError> {
+        self.cached_monitors = monitors.to_vec();
+        self.cached_placements = placements.clone();
         let specs = build_window_specs(workspace, placements, monitors);
         let recreated = self
             .manager
@@ -146,7 +87,17 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
             }
             self.ensure_d2d_surface(box_id, &specs);
         }
-        self.sync_unboxed(desktop_root_hwnd, workspace, monitors);
+        self.dnd.sync_box_targets(&self.manager.hwnd_entries());
+        self.sync_backdrop(desktop_root_hwnd, monitors);
+        sync_unboxed_overlay(
+            &mut self.manager,
+            self.unboxed_enabled,
+            self.desktop_folders.as_ref(),
+            desktop_root_hwnd,
+            workspace,
+            monitors,
+        );
+        self.render.mark_all_dirty();
         Ok(())
     }
 
@@ -155,6 +106,8 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         placements: &BTreeMap<BoxId, BoxPlacement>,
         monitors: &[MonitorDescriptor],
     ) -> Result<(), PlatformError> {
+        self.cached_monitors = monitors.to_vec();
+        self.cached_placements = placements.clone();
         let Some(fallback) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
             return Ok(());
         };
@@ -172,7 +125,18 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
             }
         }
         let _ = self.renderer.commit_batch();
+        self.render.mark_all_dirty();
         Ok(())
+    }
+
+    fn sync_placements_only(
+        &mut self,
+        placements: &BTreeMap<BoxId, BoxPlacement>,
+        monitors: &[MonitorDescriptor],
+    ) {
+        self.cached_monitors = monitors.to_vec();
+        self.cached_placements = placements.clone();
+        self.render.mark_all_dirty();
     }
 
     fn resize_box_dpi(
@@ -191,6 +155,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
                 dpi.max(96) as f32,
             );
             let _ = self.renderer.commit_batch();
+            self.render.mark_box_dirty(box_id);
         }
         Ok(())
     }
@@ -211,6 +176,8 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         monitors: &[MonitorDescriptor],
         unboxed_enabled: bool,
     ) -> Result<(), PlatformError> {
+        self.cached_monitors = monitors.to_vec();
+        self.cached_placements = placements.clone();
         self.unboxed_enabled = unboxed_enabled;
         let specs = build_window_specs(workspace, placements, monitors);
         let desired_ids: std::collections::BTreeSet<BoxId> =
@@ -231,41 +198,109 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         for box_id in created {
             self.ensure_d2d_surface(box_id, &specs);
         }
-        self.sync_unboxed(desktop_root_hwnd, workspace, monitors);
+        self.dnd.sync_box_targets(&self.manager.hwnd_entries());
+        self.sync_backdrop(desktop_root_hwnd, monitors);
+        sync_unboxed_overlay(
+            &mut self.manager,
+            self.unboxed_enabled,
+            self.desktop_folders.as_ref(),
+            desktop_root_hwnd,
+            workspace,
+            monitors,
+        );
+        self.render.mark_all_dirty();
         Ok(())
     }
-}
 
-fn build_window_specs(
-    workspace: &WorkspaceState,
-    placements: &BTreeMap<BoxId, BoxPlacement>,
-    monitors: &[MonitorDescriptor],
-) -> Vec<(BoxId, DesktopWindowConfig)> {
-    let Some(fallback) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
-        return Vec::new();
-    };
-    workspace
-        .boxes
-        .iter()
-        .filter_map(|b| {
-            let pl = placements.get(&b.id)?;
-            let mon = monitors
-                .iter()
-                .find(|m| m.stable_id == pl.monitor_id)
-                .unwrap_or(fallback);
-            let (x, y, width, height) = placement_to_screen_px(pl, mon);
-            Some((
-                b.id,
-                DesktopWindowConfig {
-                    title: format!("deskr_box_{}", b.id.0),
-                    x,
-                    y,
-                    width,
-                    height,
-                    presentation: SurfacePresentationMode::DirectComposition,
-                    corner_radius_px: 12,
-                },
-            ))
-        })
-        .collect()
+    fn on_visual_preferences_changed(&mut self) {
+        self.render.refresh_visual_prefs(&self.last_locale);
+    }
+
+    fn on_taskbar_created_tray(&mut self) {
+        if let Some(ref mut tray) = self.tray {
+            let _ = tray.re_register();
+        }
+    }
+
+    fn process_inputs_and_drops(
+        &mut self,
+        doc: &mut DesktopDocument,
+        config: &mut Config,
+        motion: &MotionConfig,
+        persistence: &mut DebouncedPersistence,
+        boxes_visible: &mut bool,
+        layout_dirty: &mut bool,
+        shutdown_requested: &mut bool,
+        monitors: &[MonitorDescriptor],
+        now_mono: Duration,
+        now_epoch_secs: u64,
+    ) -> bool {
+        let mut restore_defaults_requested = false;
+        let backdrop_hwnd = self.backdrop.as_ref().map(DesktopBackdropWindow::raw_hwnd);
+        {
+            let mut hctx = HostInputContext {
+                doc,
+                config,
+                motion,
+                persistence,
+                boxes_visible,
+                layout_dirty,
+                shutdown_requested,
+                restore_defaults_requested: &mut restore_defaults_requested,
+                monitors,
+                manager: &self.manager,
+                backdrop_hwnd,
+                renderer: &mut self.renderer,
+                render: &mut self.render,
+                dnd: &mut self.dnd,
+                tray: self.tray.as_mut().map(|t| t as &mut dyn TrayHost),
+                now_mono,
+                now_epoch_secs,
+            };
+            drain_host_inputs(&self.input_rx, &mut hctx);
+        }
+        let (doc_changed, _tab_switched) = self.dnd.drain_and_apply(doc, now_epoch_secs);
+        if doc_changed {
+            persistence.mark_dirty(now_mono);
+            self.render.mark_all_dirty();
+        }
+        restore_defaults_requested
+    }
+
+    fn step_frame_and_render(
+        &mut self,
+        doc: &DesktopDocument,
+        config: &Config,
+        motion: &MotionConfig,
+        boxes_visible: bool,
+        now_mono: Duration,
+    ) -> FrameWaitHint {
+        self.sync_config_side_effects(config);
+        let placements = if self.cached_placements.is_empty() {
+            &doc.state().default_layouts
+        } else {
+            &self.cached_placements
+        };
+        self.render.step_and_render(
+            &self.manager,
+            &mut self.renderer,
+            &self.surface_ids,
+            placements,
+            &self.cached_monitors,
+            doc,
+            config,
+            motion,
+            boxes_visible,
+            &self.dnd,
+            now_mono,
+        )
+    }
+
+    fn sync_icon_index(&self, store: &RedbStore, now_epoch_secs: u64) {
+        self.render.sync_icon_index(
+            store,
+            now_epoch_secs,
+            self.last_perf_cfg.icon_cache_max_entries,
+        );
+    }
 }

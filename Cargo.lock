@@ -214,6 +214,10 @@ dependencies = [
 [[package]]
 name = "deskr-anim"
 version = "0.1.0"
+dependencies = [
+ "criterion",
+ "proptest",
+]
 
 [[package]]
 name = "deskr-center"
@@ -257,6 +261,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "toml",
  "tracing",
 ]
 
@@ -359,6 +364,7 @@ dependencies = [
 name = "deskr-ui-kit"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "deskr-anim",
  "deskr-core",
  "thiserror",

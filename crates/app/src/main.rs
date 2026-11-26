@@ -1,8 +1,30 @@
 #![forbid(unsafe_code)]
 //! Single-binary CLI dispatcher for `deskr`.
 
+#[cfg(windows)]
+mod center_runtime;
 mod cli;
 mod crash_hook;
+#[cfg(windows)]
+mod host_adapter;
+#[cfg(windows)]
+mod host_dnd;
+#[cfg(windows)]
+mod host_dnd_ops;
+#[cfg(windows)]
+mod host_hotkeys;
+#[cfg(windows)]
+mod host_input;
+#[cfg(windows)]
+mod host_input_actions;
+#[cfg(windows)]
+mod host_menus;
+#[cfg(windows)]
+mod host_menus_build;
+#[cfg(windows)]
+mod host_render;
+#[cfg(windows)]
+mod host_render_scene;
 #[cfg(windows)]
 mod host_runtime;
 #[cfg(windows)]
@@ -44,7 +66,17 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
     );
     match command {
         Command::Host { dry_run } => run_host_mode(dry_run),
-        Command::Center => Ok(deskr_center::run(false)?),
+        Command::Center { tab, box_id } => {
+            #[cfg(windows)]
+            {
+                center_runtime::run_center_window(tab.as_deref(), box_id)
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (tab, box_id);
+                Ok(deskr_center::run(false)?)
+            }
+        }
         Command::Guard {
             pid,
             journal,
@@ -126,6 +158,8 @@ fn run_restore_defaults(journal: Option<&str>) -> anyhow::Result<()> {
             deskr_platform_windows::desktop_attach::ensure_default_desktop_on_current_thread()?;
         let store = windows_journal_store(journal);
         store.restore_defaults()?;
+        let autostart = deskr_platform_windows::autostart::WindowsAutostartManager::new();
+        let _ = store.restore_autostart_with(&autostart);
         println!("{PRODUCT_NAME}: restored Windows defaults from journal");
         Ok(())
     }
@@ -222,7 +256,13 @@ mod tests {
             parse_args(["--host".into(), "--dry-run".into()]).ok(),
             Some(Command::Host { dry_run: true })
         );
-        assert_eq!(parse_args(["--center".into()]).ok(), Some(Command::Center));
+        assert_eq!(
+            parse_args(["--center".into()]).ok(),
+            Some(Command::Center {
+                tab: None,
+                box_id: None
+            })
+        );
         assert_eq!(
             parse_args(["--guard".into(), "--pid".into(), "42".into()]).ok(),
             Some(Command::Guard {

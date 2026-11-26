@@ -1,0 +1,328 @@
+//! Dispatches pointer, keyboard, backdrop, hotkey, and tray events on `--host`.
+#![cfg(windows)]
+
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use deskr_core::{
+    BoxId, BoxPlacement, Config, DesktopDocument, HotkeyAction, ItemId, MonitorDescriptor,
+    MotionConfig, RectDip,
+};
+use deskr_features::persistence::DebouncedPersistence;
+use deskr_platform::{HostInputEvent, KeyModifiers, TrayCommand, TrayHost, VirtualKey};
+use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
+use deskr_render_d2d::D2dRenderer;
+use deskr_ui_kit::{BoxHitTarget, LayoutDirection};
+
+use crate::host_dnd::HostDndCoordinator;
+use crate::host_hotkeys::{estimate_cols, matches_hotkey_chord, spawn_control_center};
+use crate::host_input_actions::{apply_box_action, build_drag_context, cursor_monitor_dip};
+use crate::host_menus::{handle_backdrop_menu, handle_box_context_menu};
+use crate::host_render::HostRenderState;
+
+pub(crate) struct HostInputContext<'a> {
+    pub(crate) doc: &'a mut DesktopDocument,
+    pub(crate) config: &'a mut Config,
+    pub(crate) motion: &'a MotionConfig,
+    pub(crate) persistence: &'a mut DebouncedPersistence,
+    pub(crate) boxes_visible: &'a mut bool,
+    pub(crate) layout_dirty: &'a mut bool,
+    pub(crate) shutdown_requested: &'a mut bool,
+    pub(crate) restore_defaults_requested: &'a mut bool,
+    pub(crate) monitors: &'a [MonitorDescriptor],
+    pub(crate) manager: &'a WindowsDesktopManager,
+    pub(crate) backdrop_hwnd: Option<isize>,
+    pub(crate) renderer: &'a mut D2dRenderer,
+    pub(crate) render: &'a mut HostRenderState,
+    pub(crate) dnd: &'a mut HostDndCoordinator,
+    pub(crate) tray: Option<&'a mut dyn TrayHost>,
+    pub(crate) now_mono: Duration,
+    pub(crate) now_epoch_secs: u64,
+}
+
+pub(crate) fn drain_host_inputs(
+    rx: &mpsc::Receiver<HostInputEvent>,
+    hctx: &mut HostInputContext<'_>,
+) {
+    for ev in rx.try_iter() {
+        match ev {
+            HostInputEvent::TrayCommand(cmd) => handle_tray_command(cmd, hctx),
+            HostInputEvent::HotkeyTriggered(action) => handle_hotkey(action, hctx),
+            HostInputEvent::BackdropDoubleClick => toggle_all_boxes_visible(hctx),
+            HostInputEvent::BackdropContextMenu { screen_x, screen_y } => {
+                handle_backdrop_menu(screen_x, screen_y, hctx);
+            }
+            other => handle_box_input(other, hctx),
+        }
+    }
+}
+
+pub(crate) fn handle_tray_command(cmd: TrayCommand, hctx: &mut HostInputContext<'_>) {
+    match cmd {
+        TrayCommand::OpenControlCenter => spawn_control_center(),
+        TrayCommand::ToggleBoxesVisible => toggle_all_boxes_visible(hctx),
+        TrayCommand::RestoreDefaults => *hctx.restore_defaults_requested = true,
+        TrayCommand::ExitCleanly => *hctx.shutdown_requested = true,
+    }
+}
+
+fn handle_hotkey(action: HotkeyAction, hctx: &mut HostInputContext<'_>) {
+    match action {
+        HotkeyAction::ToggleBoxes => toggle_all_boxes_visible(hctx),
+        HotkeyAction::OpenControlCenter => spawn_control_center(),
+        HotkeyAction::QuickFilterFocus => {
+            let target_id = hctx
+                .render
+                .last_focused_box
+                .filter(|id| hctx.doc.state().boxes.iter().any(|b| b.id == *id))
+                .or_else(|| hctx.doc.state().boxes.first().map(|b| b.id));
+            if let Some(id) = target_id {
+                hctx.render
+                    .interactions
+                    .entry(id)
+                    .or_default()
+                    .focus_filter();
+                hctx.render.mark_box_dirty(id);
+            }
+        }
+        HotkeyAction::QuickCreateBox => create_default_box(hctx),
+    }
+}
+
+pub(crate) fn toggle_all_boxes_visible(hctx: &mut HostInputContext<'_>) {
+    *hctx.boxes_visible = !*hctx.boxes_visible;
+    if let Some(tray) = hctx.tray.as_deref_mut() {
+        let _ = tray.set_boxes_visible(*hctx.boxes_visible);
+    }
+    hctx.render.mark_all_dirty();
+}
+
+pub(crate) fn create_default_box(hctx: &mut HostInputContext<'_>) {
+    let idx = hctx.doc.state().boxes.len() as f32;
+    let pl = BoxPlacement {
+        rect_dip: RectDip {
+            x: 48.0 + idx * 24.0,
+            y: 48.0 + idx * 24.0,
+            width: 320.0,
+            height: 240.0,
+        },
+        ..BoxPlacement::default()
+    };
+    let title = hctx.render.catalog.box_ui.new_box_title.clone();
+    let tab = hctx.render.catalog.box_ui.untitled_tab.clone();
+    if hctx.doc.create_box(&title, &tab, pl).is_ok() {
+        hctx.persistence.mark_dirty(hctx.now_mono);
+        *hctx.layout_dirty = true;
+        hctx.render.mark_all_dirty();
+    }
+}
+
+fn handle_box_input(ev: HostInputEvent, hctx: &mut HostInputContext<'_>) {
+    let os_reduce = hctx.render.visual_prefs.reduce_animations;
+    match ev {
+        HostInputEvent::PointerEnteredBox { box_id } => {
+            hctx.render
+                .anim
+                .on_pointer_enter(box_id, hctx.motion, os_reduce);
+            hctx.render.mark_box_dirty(box_id);
+        }
+        HostInputEvent::PointerLeftBox { box_id } => {
+            hctx.render.anim.on_pointer_leave(
+                box_id,
+                Instant::now(),
+                hctx.config.boxes.cursor_away_fade_enabled,
+                hctx.config.boxes.cursor_away_delay_ms,
+                false,
+                hctx.motion,
+                os_reduce,
+            );
+            hctx.render.mark_box_dirty(box_id);
+        }
+        HostInputEvent::PointerMovedBox {
+            box_id,
+            x_dip,
+            y_dip,
+            ..
+        } => handle_pointer_moved(box_id, x_dip, y_dip, os_reduce, hctx),
+        HostInputEvent::MouseDownBox {
+            box_id,
+            button,
+            x_dip,
+            y_dip,
+            modifiers,
+        } => handle_mouse_down_box(box_id, button, x_dip, y_dip, modifiers, hctx),
+        HostInputEvent::MouseUpBox { box_id, button, .. } => {
+            let act = hctx
+                .render
+                .interactions
+                .entry(box_id)
+                .or_default()
+                .on_mouse_up(button);
+            apply_box_action(box_id, act, hctx);
+        }
+        other => handle_box_key_and_menu_input(other, hctx),
+    }
+}
+
+fn handle_mouse_down_box(
+    box_id: BoxId,
+    button: deskr_platform::MouseButton,
+    x_dip: f32,
+    y_dip: f32,
+    modifiers: KeyModifiers,
+    hctx: &mut HostInputContext<'_>,
+) {
+    hctx.render.last_focused_box = Some(box_id);
+    let ordered = ordered_tab_items(hctx.doc, box_id);
+    let drag_ctx = build_drag_context(hctx, box_id, x_dip, y_dip);
+    let Some(hit_map) = hctx.render.hit_maps.get(&box_id) else {
+        return;
+    };
+    let act = hctx
+        .render
+        .interactions
+        .entry(box_id)
+        .or_default()
+        .on_mouse_down(
+            box_id, button, x_dip, y_dip, modifiers, hit_map, &ordered, drag_ctx,
+        );
+    apply_box_action(box_id, act, hctx);
+}
+
+fn handle_pointer_moved(
+    box_id: BoxId,
+    x_dip: f32,
+    y_dip: f32,
+    os_reduce: bool,
+    hctx: &mut HostInputContext<'_>,
+) {
+    let cursor_mon = cursor_monitor_dip(hctx, box_id, x_dip, y_dip);
+    let is_dragging = hctx
+        .render
+        .interactions
+        .get(&box_id)
+        .is_some_and(deskr_features::box_interaction::BoxInteractionState::is_dragging_box);
+    let Some(hit_map) = hctx.render.hit_maps.get(&box_id) else {
+        return;
+    };
+    if !is_dragging {
+        let hovered = match hit_map.hit_test(x_dip, y_dip) {
+            BoxHitTarget::ItemTile { item_id, .. } => Some(item_id),
+            _ => None,
+        };
+        hctx.render
+            .anim
+            .on_item_hover(box_id, hovered, hctx.motion, os_reduce);
+    }
+    let act = hctx
+        .render
+        .interactions
+        .entry(box_id)
+        .or_default()
+        .on_pointer_move(box_id, x_dip, y_dip, Some(cursor_mon), hit_map);
+    apply_box_action(box_id, act, hctx);
+}
+
+fn handle_box_key_and_menu_input(ev: HostInputEvent, hctx: &mut HostInputContext<'_>) {
+    match ev {
+        HostInputEvent::DoubleClickBox {
+            box_id,
+            x_dip,
+            y_dip,
+        } => {
+            let Some(hit_map) = hctx.render.hit_maps.get(&box_id) else {
+                return;
+            };
+            let act = hctx
+                .render
+                .interactions
+                .entry(box_id)
+                .or_default()
+                .on_double_click(box_id, x_dip, y_dip, hit_map);
+            apply_box_action(box_id, act, hctx);
+        }
+        HostInputEvent::WheelBox { box_id, delta_y } => {
+            let act = hctx
+                .render
+                .interactions
+                .entry(box_id)
+                .or_default()
+                .on_wheel(delta_y, 2000.0);
+            apply_box_action(box_id, act, hctx);
+        }
+        HostInputEvent::KeyDownBox {
+            box_id,
+            key,
+            modifiers,
+        } => handle_box_keydown(box_id, key, modifiers, hctx),
+        HostInputEvent::CharBox { box_id, ch } => {
+            let act = hctx
+                .render
+                .interactions
+                .entry(box_id)
+                .or_default()
+                .on_char(ch);
+            apply_box_action(box_id, act, hctx);
+        }
+        HostInputEvent::FocusLostBox { box_id } => {
+            let inter = hctx.render.interactions.entry(box_id).or_default();
+            inter.rename = None;
+            inter.filter_focused = false;
+            inter.cancel_active_drag();
+            hctx.render.mark_box_dirty(box_id);
+        }
+        HostInputEvent::ContextMenuBox {
+            box_id,
+            x_dip,
+            y_dip,
+            screen_x,
+            screen_y,
+        } => {
+            handle_box_context_menu(box_id, x_dip, y_dip, screen_x, screen_y, hctx);
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn handle_box_keydown(
+    box_id: BoxId,
+    key: VirtualKey,
+    modifiers: KeyModifiers,
+    hctx: &mut HostInputContext<'_>,
+) {
+    hctx.render.last_focused_box = Some(box_id);
+    let effective_key =
+        if matches_hotkey_chord(key, modifiers, &hctx.config.hotkeys.quick_filter_focus) {
+            VirtualKey::FilterShortcut
+        } else {
+            key
+        };
+    let ordered = ordered_tab_items(hctx.doc, box_id);
+    let cols = estimate_cols(hctx, box_id);
+    let rtl = hctx.render.catalog.direction() == LayoutDirection::Rtl;
+    let act = hctx
+        .render
+        .interactions
+        .entry(box_id)
+        .or_default()
+        .on_key_down(
+            box_id,
+            effective_key,
+            modifiers,
+            &ordered,
+            &hctx.doc.state().items,
+            cols,
+            rtl,
+        );
+    apply_box_action(box_id, act, hctx);
+}
+
+fn ordered_tab_items(doc: &DesktopDocument, box_id: BoxId) -> Vec<ItemId> {
+    doc.state()
+        .boxes
+        .iter()
+        .find(|b| b.id == box_id)
+        .and_then(|b| b.tabs.iter().find(|t| t.id == b.active_tab))
+        .map(|t| t.item_ids.clone())
+        .unwrap_or_default()
+}

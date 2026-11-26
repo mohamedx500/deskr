@@ -41,6 +41,15 @@ pub struct DesktopIconSnapshot {
     pub modified_by_deskr: bool,
 }
 
+/// Captured pre-modification per-user autostart registry entry (`HKCU\...\Run\deskr`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct AutostartSnapshot {
+    /// Prior `Run\deskr` string value before `deskr` modified it, or `None` if absent.
+    pub original_run_value: Option<String>,
+    /// Whether `deskr` actively created or modified the `Run\deskr` entry.
+    pub modified_by_deskr: bool,
+}
+
 /// Outcome of loading `journal.json` with `.bak` fallback and corrupt-file quarantine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JournalRecovery {
@@ -81,6 +90,9 @@ pub struct StateJournal {
     pub recovered_by_guard: bool,
     /// Desktop icon baseline captured before hiding icons.
     pub desktop_icons: Option<DesktopIconSnapshot>,
+    /// Per-user autostart baseline captured before mutating `HKCU\...\Run\deskr`.
+    #[serde(default)]
+    pub autostart: Option<AutostartSnapshot>,
 }
 
 impl StateJournal {
@@ -98,6 +110,7 @@ impl StateJournal {
             clean_exit: false,
             recovered_by_guard: false,
             desktop_icons: None,
+            autostart: None,
         }
     }
 

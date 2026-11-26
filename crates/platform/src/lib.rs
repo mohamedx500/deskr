@@ -5,7 +5,11 @@ pub mod desktop;
 pub mod drag_drop;
 pub mod filesystem;
 pub mod icons;
+pub mod input;
 pub mod reliability;
+pub mod shell_ops;
+pub mod tray_hotkeys;
+pub mod visual;
 
 pub use desktop::{
     DesktopHierarchyInfo, DesktopHost, DesktopIconState, DesktopLifecycleEvent,
@@ -22,10 +26,14 @@ pub use filesystem::{
     classify_entry_kind,
 };
 pub use icons::{DecodedBitmap, IconProvider, IconRequest, IconRequestKind, IconSourceKey};
+pub use input::{HostInputEvent, KeyModifiers, MouseButton, VirtualKey};
 pub use reliability::{
     Clipboard, CrashHistoryStore, IpcClient, IpcServer, JsonCrashHistoryStore, PendingIpcFrame,
     SingleInstanceGuard, SingleInstanceLock, SingleInstanceOutcome, SystemMetadata,
 };
+pub use shell_ops::{ShellExecutor, ShellFileOps};
+pub use tray_hotkeys::{AutostartManager, HotkeyHost, TrayCommand, TrayHost, TrayMenuLabels};
+pub use visual::{OsVisualPreferences, VisualPreferencesProvider};
 
 use deskr_core::{JournalRecovery, StateJournal};
 use thiserror::Error;

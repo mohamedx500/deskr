@@ -14,6 +14,17 @@ use crate::lifecycle_handlers::{
     HostLifecycleState, LifecycleSurfaceAdapter, handle_lifecycle_event, poll_taskbar_settle,
 };
 
+/// Frame-pacing hint returned by [`LifecycleSurfaceAdapter::step_frame_and_render`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FrameWaitHint {
+    /// True when at least one spring or tween is actively animating.
+    pub anim_active: bool,
+    /// Earliest pending cursor-away fade deadline in milliseconds from now.
+    pub next_deadline_ms: Option<u32>,
+    /// Active display refresh rate in Hz (`60..=240`).
+    pub refresh_hz: u32,
+}
+
 /// Platform message/wait driver abstracting Win32 `MsgWaitForMultipleObjectsEx` for `--host`.
 pub trait HostLoopDriver {
     /// Pumps any queued OS window messages without blocking.
@@ -45,6 +56,17 @@ pub fn step_host_once(
 ) -> Result<bool, HostError> {
     driver.pump_messages();
     let now_mono = mono_start.elapsed();
+    pump_inputs_and_drops(
+        ctx,
+        lifecycle,
+        adapter,
+        host,
+        journal_store,
+        journal,
+        crash_store,
+        now_mono,
+        now_epoch_secs,
+    );
     dispatch_pending_ipc(
         ctx,
         server,
@@ -66,7 +88,51 @@ pub fn step_host_once(
         now_mono,
         now_epoch_secs,
     );
+    ctx.frame_wait_hint = adapter.step_frame_and_render(
+        &ctx.doc,
+        &ctx.config,
+        &ctx.motion,
+        ctx.boxes_visible,
+        now_mono,
+    );
     Ok(ctx.shutdown_requested)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pump_inputs_and_drops(
+    ctx: &mut HostRuntimeContext,
+    lifecycle: &HostLifecycleState,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    host: &mut dyn DesktopHost,
+    journal_store: &dyn JournalStore,
+    journal: &mut deskr_core::StateJournal,
+    crash_store: &dyn CrashHistoryStore,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) {
+    if adapter.process_inputs_and_drops(
+        &mut ctx.doc,
+        &mut ctx.config,
+        &ctx.motion,
+        &mut ctx.persistence,
+        &mut ctx.boxes_visible,
+        &mut ctx.layout_dirty,
+        &mut ctx.shutdown_requested,
+        &lifecycle.monitors,
+        now_mono,
+        now_epoch_secs,
+    ) {
+        let _ = crate::ipc_dispatch::handle_ipc_request(
+            ctx,
+            deskr_ipc::IpcRequest::RestoreDefaults,
+            host,
+            journal_store,
+            journal,
+            crash_store,
+            now_mono,
+            now_epoch_secs,
+        );
+    }
 }
 
 fn process_lifecycle_batch(
@@ -141,18 +207,7 @@ fn flush_and_sync_state(
     now_mono: Duration,
     now_epoch_secs: u64,
 ) {
-    if lifecycle.flush_requested {
-        lifecycle.flush_requested = false;
-        if ctx.persistence.is_dirty()
-            && let Some(ref store) = ctx.store
-        {
-            let _ = ctx.persistence.flush_now(now_mono, store, &ctx.doc);
-        }
-    } else if ctx.persistence.is_dirty()
-        && let Some(ref store) = ctx.store
-    {
-        let _ = ctx.persistence.poll_flush(now_mono, store, &ctx.doc);
-    }
+    flush_persistence_and_icons(ctx, lifecycle, adapter, now_mono, now_epoch_secs);
 
     if lifecycle.rescan_requested {
         lifecycle.rescan_requested = false;
@@ -183,7 +238,37 @@ fn flush_and_sync_state(
                 unboxed_enabled,
             );
         }
-        let _ = adapter.apply_placements(&lifecycle.active_placements, &lifecycle.monitors);
+        adapter.sync_placements_only(&lifecycle.active_placements, &lifecycle.monitors);
+    }
+}
+
+fn flush_persistence_and_icons(
+    ctx: &mut HostRuntimeContext,
+    lifecycle: &mut HostLifecycleState,
+    adapter: &dyn LifecycleSurfaceAdapter,
+    now_mono: Duration,
+    now_epoch_secs: u64,
+) {
+    let flushed = if lifecycle.flush_requested {
+        lifecycle.flush_requested = false;
+        if ctx.persistence.is_dirty()
+            && let Some(ref store) = ctx.store
+        {
+            ctx.persistence.flush_now(now_mono, store, &ctx.doc).is_ok()
+        } else {
+            false
+        }
+    } else if ctx.persistence.is_dirty()
+        && let Some(ref store) = ctx.store
+    {
+        ctx.persistence
+            .poll_flush(now_mono, store, &ctx.doc)
+            .unwrap_or(false)
+    } else {
+        false
+    };
+    if flushed && let Some(ref store) = ctx.store {
+        adapter.sync_icon_index(store, now_epoch_secs);
     }
 }
 
@@ -239,16 +324,30 @@ pub fn run_host_event_loop(
     Ok(())
 }
 
-fn next_wait_timeout_ms(ctx: &HostRuntimeContext, lifecycle: &HostLifecycleState) -> Option<u32> {
+pub(crate) fn next_wait_timeout_ms(
+    ctx: &HostRuntimeContext,
+    lifecycle: &HostLifecycleState,
+) -> Option<u32> {
+    if ctx.frame_wait_hint.anim_active {
+        let hz = ctx.frame_wait_hint.refresh_hz.clamp(60, 240);
+        return Some((1000 / hz).max(4));
+    }
     if lifecycle.taskbar_retry_deadline_mono_ms.is_some() {
         return Some(100);
     }
-    if ctx.persistence.is_dirty() {
-        let ms = u32::try_from(ctx.persistence.min_interval().as_millis()).unwrap_or(10_000);
-        Some(ms.max(100))
-    } else {
-        // Zero dirty writes pending -> wait INFINITE (0 idle wakeups/s!).
-        let _ = Duration::ZERO;
-        None
+    let dirty_ms = ctx.persistence.is_dirty().then(|| {
+        u32::try_from(ctx.persistence.min_interval().as_millis())
+            .unwrap_or(10_000)
+            .max(100)
+    });
+    match (ctx.frame_wait_hint.next_deadline_ms, dirty_ms) {
+        (Some(dl), Some(p)) => Some(dl.max(1).min(p)),
+        (Some(dl), None) => Some(dl.max(1)),
+        (None, Some(p)) => Some(p),
+        (None, None) => {
+            // Zero active animations, deadlines, or dirty writes -> wait INFINITE (0 idle wakeups/s!).
+            let _ = Duration::ZERO;
+            None
+        }
     }
 }

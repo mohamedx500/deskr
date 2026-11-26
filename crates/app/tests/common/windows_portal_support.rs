@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use deskr_core::config::BoxesConfig;
@@ -20,14 +21,19 @@ pub struct TempWorkspace {
     pub videos_dir: PathBuf,
 }
 
+static WS_SEQ: AtomicU64 = AtomicU64::new(1);
+
 impl TempWorkspace {
     pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        let seq = WS_SEQ.fetch_add(1, Ordering::Relaxed);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let root =
-            std::env::temp_dir().join(format!("deskr_m1_2_e2e_{}_{nanos}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "deskr_m1_2_e2e_{}_{nanos}_{seq}",
+            std::process::id()
+        ));
         let user_desktop = root.join("UserDesktop");
         let public_desktop = root.join("PublicDesktop");
         let pictures_dir = root.join("Pictures");
@@ -64,6 +70,7 @@ pub fn placement() -> BoxPlacement {
         frozen: false,
         rolled_up: false,
         visible: true,
+        ..BoxPlacement::default()
     }
 }
 

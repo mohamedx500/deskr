@@ -105,6 +105,7 @@ pub struct IconCache {
     pub(crate) gpu_count: usize,
     pub(crate) gpu_bytes: usize,
     pub(crate) gpu_evictions: u64,
+    pub(crate) live_gpu_ids: HashMap<BitmapId, (u64, usize)>,
 }
 
 impl Default for IconCache {
@@ -131,6 +132,7 @@ impl IconCache {
             gpu_count: 0,
             gpu_bytes: 0,
             gpu_evictions: 0,
+            live_gpu_ids: HashMap::new(),
         }
     }
 
@@ -180,6 +182,14 @@ impl IconCache {
     #[must_use]
     pub fn contains(&self, key: &IconCacheKey) -> bool {
         self.index.contains_key(key)
+    }
+
+    /// Returns `true` if `id` is currently GPU-resident at `current_epoch`.
+    #[must_use]
+    pub fn contains_gpu_bitmap_id(&self, id: BitmapId, current_epoch: u64) -> bool {
+        self.live_gpu_ids
+            .get(&id)
+            .is_some_and(|&(ep, _)| ep == current_epoch)
     }
 
     /// Looks up `key`, promotes it, and lazily uploads (or re-uploads after device loss) to GPU.

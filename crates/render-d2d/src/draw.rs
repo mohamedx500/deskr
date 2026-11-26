@@ -1,11 +1,12 @@
 //! Direct2D `DrawOp` interpreter over an active `ID2D1DeviceContext`.
 
-use deskr_ui_kit::{BitmapId, Color, DrawOp, Rect, UiError};
+use deskr_ui_kit::{BitmapId, Color, DrawOp, Point, Rect, UiError};
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DRAW_TEXT_OPTIONS_CLIP,
-    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
-    D2D1_INTERPOLATION_MODE_LINEAR, D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1SolidColorBrush,
+    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ELLIPSE,
+    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_ROUNDED_RECT,
+    ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
 use windows_numerics::{Matrix3x2, Vector2};
@@ -65,24 +66,7 @@ fn dispatch_op(
     clip_depth: &mut usize,
 ) -> Result<(), UiError> {
     match op {
-        DrawOp::FillRoundedRect {
-            rect,
-            radius,
-            color,
-        } => {
-            draw_rounded_rect_op(dc, brush, *rect, *radius, None, *color);
-        }
-        DrawOp::StrokeRoundedRect {
-            rect,
-            radius,
-            stroke_width,
-            color,
-        } => {
-            draw_rounded_rect_op(dc, brush, *rect, *radius, Some(*stroke_width), *color);
-        }
-        DrawOp::DrawText { request } => {
-            draw_text_op(dc, dwrite, brush, fmt_cache, request)?;
-        }
+        DrawOp::DrawText { request } => draw_text_op(dc, dwrite, brush, fmt_cache, request)?,
         DrawOp::DrawBitmap {
             bitmap,
             dest,
@@ -106,8 +90,46 @@ fn dispatch_op(
             push_transform_op(dc, transforms, offset.x, offset.y, *scale);
         }
         DrawOp::PopTransform => pop_transform_op(dc, transforms),
+        _ => dispatch_shape_op(dc, brush, op),
     }
     Ok(())
+}
+
+fn dispatch_shape_op(dc: &ID2D1DeviceContext, brush: &ID2D1SolidColorBrush, op: &DrawOp) {
+    match op {
+        DrawOp::FillRoundedRect {
+            rect,
+            radius,
+            color,
+        } => {
+            draw_rounded_rect_op(dc, brush, *rect, *radius, None, *color);
+        }
+        DrawOp::StrokeRoundedRect {
+            rect,
+            radius,
+            stroke_width,
+            color,
+        } => {
+            draw_rounded_rect_op(dc, brush, *rect, *radius, Some(*stroke_width), *color);
+        }
+        DrawOp::DrawLine {
+            p0,
+            p1,
+            stroke_width,
+            color,
+        } => {
+            draw_line_op(dc, brush, *p0, *p1, *stroke_width, *color);
+        }
+        DrawOp::StrokeCircle {
+            center,
+            radius,
+            stroke_width,
+            color,
+        } => {
+            draw_circle_op(dc, brush, *center, *radius, *stroke_width, *color);
+        }
+        _ => {}
+    }
 }
 
 fn push_transform_op(
@@ -155,6 +177,46 @@ fn draw_rounded_rect_op(
             Some(width) => dc.DrawRoundedRectangle(&rr, brush, width, None),
             None => dc.FillRoundedRectangle(&rr, brush),
         }
+    }
+}
+
+fn draw_line_op(
+    dc: &ID2D1DeviceContext,
+    brush: &ID2D1SolidColorBrush,
+    p0: Point,
+    p1: Point,
+    stroke_width: f32,
+    color: Color,
+) {
+    let pt0 = Vector2 { X: p0.x, Y: p0.y };
+    let pt1 = Vector2 { X: p1.x, Y: p1.y };
+    // SAFETY: `brush` and `dc` are valid within `BeginDraw`/`EndDraw`.
+    unsafe {
+        brush.SetColor(&to_d2d_color(color));
+        dc.DrawLine(pt0, pt1, brush, stroke_width, None);
+    }
+}
+
+fn draw_circle_op(
+    dc: &ID2D1DeviceContext,
+    brush: &ID2D1SolidColorBrush,
+    center: Point,
+    radius: f32,
+    stroke_width: f32,
+    color: Color,
+) {
+    let ellipse = D2D1_ELLIPSE {
+        point: Vector2 {
+            X: center.x,
+            Y: center.y,
+        },
+        radiusX: radius.max(0.0),
+        radiusY: radius.max(0.0),
+    };
+    // SAFETY: `brush` and `dc` are valid within `BeginDraw`/`EndDraw`.
+    unsafe {
+        brush.SetColor(&to_d2d_color(color));
+        dc.DrawEllipse(&ellipse, brush, stroke_width, None);
     }
 }
 

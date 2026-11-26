@@ -134,6 +134,7 @@ fn synthesized_placement(monitor: &MonitorDescriptor, idx: usize) -> BoxPlacemen
         frozen: false,
         rolled_up: false,
         visible: true,
+        ..BoxPlacement::default()
     }
 }
 
@@ -200,6 +201,7 @@ mod tests {
                 frozen: false,
                 rolled_up: false,
                 visible: true,
+                ..BoxPlacement::default()
             },
         );
         (st, box_id)
@@ -222,6 +224,7 @@ mod tests {
             frozen: false,
             rolled_up: false,
             visible: true,
+            ..BoxPlacement::default()
         };
         let mut topo_map = BTreeMap::new();
         topo_map.insert(box_id, saved_placement.clone());
@@ -271,6 +274,7 @@ mod tests {
                 frozen: false,
                 rolled_up: false,
                 visible: true,
+                ..BoxPlacement::default()
             },
         );
         state.topology_layouts.insert(key_single, topo_map);

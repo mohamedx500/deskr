@@ -35,7 +35,10 @@ pub fn classify_setting_change(name: Option<&str>) -> SettingChangeKind {
     };
     if raw.eq_ignore_ascii_case("SPI_SETWORKAREA") || raw.eq_ignore_ascii_case("WorkArea") {
         SettingChangeKind::WorkArea
-    } else if raw.eq_ignore_ascii_case("ImmersiveColorSet") {
+    } else if raw.eq_ignore_ascii_case("ImmersiveColorSet")
+        || raw.eq_ignore_ascii_case("WindowsThemeElement")
+        || raw.eq_ignore_ascii_case("ColorizationColor")
+    {
         SettingChangeKind::Theme
     } else if raw.eq_ignore_ascii_case("HighContrast") {
         SettingChangeKind::HighContrast
@@ -43,7 +46,10 @@ pub fn classify_setting_change(name: Option<&str>) -> SettingChangeKind {
         SettingChangeKind::ReducedMotion
     } else if raw.eq_ignore_ascii_case("UserPreferencesMask") {
         SettingChangeKind::Transparency
-    } else if raw.eq_ignore_ascii_case("DesktopDPI") || raw.eq_ignore_ascii_case("WindowMetrics") {
+    } else if raw.eq_ignore_ascii_case("DesktopDPI")
+        || raw.eq_ignore_ascii_case("WindowMetrics")
+        || raw.eq_ignore_ascii_case("TextScaleFactor")
+    {
         SettingChangeKind::DpiOrScale
     } else {
         SettingChangeKind::Other

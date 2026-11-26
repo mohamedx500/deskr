@@ -1,9 +1,11 @@
 //! Independent GPU bitmap LRU residency helpers for [`IconCache`].
 
+use std::collections::HashSet;
+
 use deskr_platform::DecodedBitmap;
 use deskr_ui_kit::{BitmapId, BitmapPixelFormat, BitmapUpload, RendererBackend, UiError};
 
-use crate::icon_cache::{GpuResident, IconCache};
+use crate::icon_cache::{GpuResident, IconCache, IconCacheKey};
 
 impl IconCache {
     pub(crate) fn touch_to_head(&mut self, idx: usize) {
@@ -102,6 +104,7 @@ impl IconCache {
             });
             self.gpu_count = self.gpu_count.saturating_add(1);
             self.gpu_bytes = self.gpu_bytes.saturating_add(byte_len);
+            self.live_gpu_ids.insert(id, (epoch, idx));
             self.push_gpu_front(idx);
         }
     }
@@ -116,6 +119,7 @@ impl IconCache {
         if let Some(slot) = self.slots.get_mut(idx).and_then(Option::as_mut)
             && let Some(gpu) = slot.gpu.take()
         {
+            self.live_gpu_ids.remove(&gpu.id);
             self.gpu_count = self.gpu_count.saturating_sub(1);
             self.gpu_bytes = self.gpu_bytes.saturating_sub(gpu.byte_len);
             if gpu.epoch == renderer.bitmap_epoch() {
@@ -125,6 +129,86 @@ impl IconCache {
                 self.gpu_evictions = self.gpu_evictions.saturating_add(1);
             }
         }
+    }
+
+    pub(crate) fn reuse_gpu_bitmap(
+        &mut self,
+        key: &IconCacheKey,
+        current_epoch: u64,
+    ) -> Option<BitmapId> {
+        let &idx = self.index.get(key)?;
+        let gpu_id = self.reuse_valid_gpu(idx, current_epoch)?;
+        self.touch_to_head(idx);
+        Some(gpu_id)
+    }
+
+    pub(crate) fn touch_gpu_bitmap_id(&mut self, id: BitmapId, current_epoch: u64) -> bool {
+        let Some(&(ep, idx)) = self.live_gpu_ids.get(&id) else {
+            return false;
+        };
+        if ep != current_epoch {
+            return false;
+        }
+        self.touch_gpu_to_head(idx);
+        true
+    }
+
+    pub(crate) fn cpu_bitmap_byte_len(&self, key: &IconCacheKey) -> Option<usize> {
+        let &idx = self.index.get(key)?;
+        self.slots
+            .get(idx)
+            .and_then(Option::as_ref)
+            .map(|s| s.bitmap.byte_len())
+    }
+
+    pub(crate) fn would_evict_pinned_gpu(
+        &self,
+        key: &IconCacheKey,
+        incoming_bytes: usize,
+        pinned: &HashSet<BitmapId>,
+    ) -> bool {
+        if pinned.is_empty()
+            || self.config.max_gpu_entries == 0
+            || incoming_bytes > self.config.max_gpu_bytes
+        {
+            return false;
+        }
+        let self_idx = self.index.get(key).copied();
+        let self_gpu = self_idx
+            .and_then(|i| self.slots.get(i).and_then(Option::as_ref))
+            .and_then(|s| s.gpu.as_ref());
+        let mut sim_count = self
+            .gpu_count
+            .saturating_sub(usize::from(self_gpu.is_some()));
+        let mut sim_bytes = self
+            .gpu_bytes
+            .saturating_sub(self_gpu.map_or(0, |g| g.byte_len));
+        let mut cur = self.gpu_tail;
+        while sim_count > 0
+            && (sim_count >= self.config.max_gpu_entries
+                || sim_bytes.saturating_add(incoming_bytes) > self.config.max_gpu_bytes)
+        {
+            let Some(idx) = cur else {
+                break;
+            };
+            let Some(gpu) = self
+                .slots
+                .get(idx)
+                .and_then(Option::as_ref)
+                .and_then(|s| s.gpu.as_ref())
+            else {
+                break;
+            };
+            if Some(idx) != self_idx {
+                if pinned.contains(&gpu.id) {
+                    return true;
+                }
+                sim_count = sim_count.saturating_sub(1);
+                sim_bytes = sim_bytes.saturating_sub(gpu.byte_len);
+            }
+            cur = gpu.prev;
+        }
+        false
     }
 
     fn touch_gpu_to_head(&mut self, idx: usize) {

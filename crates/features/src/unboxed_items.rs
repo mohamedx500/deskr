@@ -129,6 +129,7 @@ mod tests {
             frozen: false,
             rolled_up: false,
             visible: true,
+            ..BoxPlacement::default()
         };
         let (_b_id, tab_id) = doc.create_box("Work", "All", pl).expect("create_box");
         let obs = ItemObservation {

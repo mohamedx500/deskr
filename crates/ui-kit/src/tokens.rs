@@ -126,6 +126,18 @@ pub struct DesignTokens {
     pub text_secondary: Color,
     /// Single system/theme accent color.
     pub accent: Color,
+    /// Hover card/tile background fill.
+    pub hover_bg: Color,
+    /// Selected item/pill tint fill.
+    pub selected_bg: Color,
+    /// Subtle scrollbar track color.
+    pub scrollbar_track: Color,
+    /// Scrollbar thumb color.
+    pub scrollbar_thumb: Color,
+    /// Dimmed/warning foreground for missing items or banners.
+    pub warning_fg: Color,
+    /// Accessibility text scale multiplier (`1.0..=2.25`).
+    pub text_scale: f32,
     /// Active high-contrast override state.
     pub high_contrast: bool,
     /// Right-to-left layout flag.
@@ -146,6 +158,12 @@ impl DesignTokens {
             text_primary: Color::rgba(246, 248, 252, 255),
             text_secondary: Color::rgba(190, 198, 212, 235),
             accent,
+            hover_bg: Color::rgba(255, 255, 255, 24),
+            selected_bg: Color::rgba(accent.r, accent.g, accent.b, 72),
+            scrollbar_track: Color::rgba(255, 255, 255, 16),
+            scrollbar_thumb: Color::rgba(255, 255, 255, 96),
+            warning_fg: Color::rgba(250, 196, 86, 255),
+            text_scale: 1.0,
             high_contrast: false,
             rtl,
         }
@@ -164,6 +182,12 @@ impl DesignTokens {
             text_primary: Color::rgba(22, 24, 29, 255),
             text_secondary: Color::rgba(82, 88, 100, 240),
             accent,
+            hover_bg: Color::rgba(18, 22, 28, 18),
+            selected_bg: Color::rgba(accent.r, accent.g, accent.b, 56),
+            scrollbar_track: Color::rgba(18, 22, 28, 14),
+            scrollbar_thumb: Color::rgba(18, 22, 28, 84),
+            warning_fg: Color::rgba(180, 96, 12, 255),
+            text_scale: 1.0,
             high_contrast: false,
             rtl,
         }
@@ -182,6 +206,12 @@ impl DesignTokens {
             text_primary: Color::rgb(255, 255, 255),
             text_secondary: Color::rgb(255, 255, 0),
             accent,
+            hover_bg: Color::rgb(32, 32, 32),
+            selected_bg: Color::rgba(accent.r, accent.g, accent.b, 140),
+            scrollbar_track: Color::rgb(16, 16, 16),
+            scrollbar_thumb: Color::rgb(255, 255, 255),
+            warning_fg: Color::rgb(255, 255, 0),
+            text_scale: 1.0,
             high_contrast: true,
             rtl,
         }

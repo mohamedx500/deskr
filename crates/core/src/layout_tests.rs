@@ -111,6 +111,7 @@ fn move_and_resize_reject_frozen_boxes() {
         frozen: true,
         rolled_up: false,
         visible: true,
+        ..BoxPlacement::default()
     };
     let original = placement.rect_dip;
     assert_eq!(

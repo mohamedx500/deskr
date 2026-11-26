@@ -7,7 +7,8 @@ use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Direct2D::{D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1DeviceContext};
 use windows::Win32::Graphics::DirectComposition::{
-    IDCompositionTarget, IDCompositionVirtualSurface, IDCompositionVisual2,
+    IDCompositionEffectGroup, IDCompositionTarget, IDCompositionVirtualSurface,
+    IDCompositionVisual2,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -46,6 +47,8 @@ pub(crate) struct D2dCompSurface {
     _target: IDCompositionTarget,
     _visual: IDCompositionVisual2,
     surface: IDCompositionVirtualSurface,
+    effect_group: Option<IDCompositionEffectGroup>,
+    pub(crate) last_opacity: f32,
 }
 
 impl D2dCompSurface {
@@ -105,7 +108,40 @@ impl D2dCompSurface {
             _target: target,
             _visual: visual,
             surface,
+            effect_group: None,
+            last_opacity: 1.0,
         })
+    }
+
+    pub(crate) fn set_opacity(
+        &mut self,
+        device: &D2dSharedDevice,
+        opacity: f32,
+    ) -> Result<bool, SurfaceRenderErr> {
+        let op = if opacity.is_finite() {
+            opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        if (self.last_opacity - op).abs() < 1e-3 {
+            return Ok(false);
+        }
+        if self.effect_group.is_none() {
+            let group = {
+                // SAFETY: Creates a DComp effect group on the shared device for `_visual`.
+                unsafe { device.dcomp_device.CreateEffectGroup() }
+            }
+            .map_err(map_dcomp_err)?;
+            // SAFETY: `_visual` and `group` are live DComp objects on this thread.
+            unsafe { self._visual.SetEffect(&group) }.map_err(map_dcomp_err)?;
+            self.effect_group = Some(group);
+        }
+        if let Some(ref group) = self.effect_group {
+            // SAFETY: `group` is a live `IDCompositionEffectGroup` attached to `_visual`.
+            unsafe { group.SetOpacity2(op) }.map_err(map_dcomp_err)?;
+        }
+        self.last_opacity = op;
+        Ok(true)
     }
 
     pub(crate) fn resize(

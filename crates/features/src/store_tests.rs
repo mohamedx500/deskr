@@ -45,6 +45,7 @@ fn sample_doc() -> DesktopDocument {
                 frozen: false,
                 rolled_up: false,
                 visible: true,
+                ..BoxPlacement::default()
             },
         )
         .expect("create box");

@@ -34,6 +34,28 @@ pub enum DrawOp {
         /// Stroke color (straight sRGBA).
         color: Color,
     },
+    /// Draws a straight anti-aliased vector line segment.
+    DrawLine {
+        /// Line start point in DIPs.
+        p0: Point,
+        /// Line end point in DIPs.
+        p1: Point,
+        /// Stroke width in DIPs (`> 0.0`).
+        stroke_width: f32,
+        /// Stroke color (straight sRGBA).
+        color: Color,
+    },
+    /// Strokes a vector circle outline.
+    StrokeCircle {
+        /// Center point in DIPs.
+        center: Point,
+        /// Circle radius in DIPs (`>= 0.0`).
+        radius: f32,
+        /// Stroke width in DIPs (`> 0.0`).
+        stroke_width: f32,
+        /// Stroke color (straight sRGBA).
+        color: Color,
+    },
     /// Shapes and renders text using the active backend's BiDi/shaping engine.
     DrawText {
         /// Text payload, bounds, and typography style.
@@ -137,27 +159,69 @@ impl FrameScene {
             ));
         }
         for op in &self.ops {
-            if let DrawOp::DrawBitmap { dest, opacity, .. } = op {
-                if !dest.x.is_finite()
-                    || !dest.y.is_finite()
-                    || !dest.width.is_finite()
-                    || !dest.height.is_finite()
-                    || dest.width < 0.0
-                    || dest.height < 0.0
-                {
-                    return Err(UiError::InvalidMetric(
-                        "DrawBitmap dest must be finite and non-negative",
-                    ));
-                }
-                if !opacity.is_finite() || !(0.0..=1.0).contains(opacity) {
-                    return Err(UiError::InvalidMetric(
-                        "DrawBitmap opacity must be finite in 0.0..=1.0",
-                    ));
-                }
-            }
+            validate_draw_op(op)?;
         }
         Ok(())
     }
+}
+
+fn validate_draw_op(op: &DrawOp) -> Result<(), UiError> {
+    match op {
+        DrawOp::DrawBitmap { dest, opacity, .. } => {
+            if !dest.x.is_finite()
+                || !dest.y.is_finite()
+                || !dest.width.is_finite()
+                || !dest.height.is_finite()
+                || dest.width < 0.0
+                || dest.height < 0.0
+            {
+                return Err(UiError::InvalidMetric(
+                    "DrawBitmap dest must be finite and non-negative",
+                ));
+            }
+            if !opacity.is_finite() || !(0.0..=1.0).contains(opacity) {
+                return Err(UiError::InvalidMetric(
+                    "DrawBitmap opacity must be finite in 0.0..=1.0",
+                ));
+            }
+        }
+        DrawOp::DrawLine {
+            p0,
+            p1,
+            stroke_width,
+            ..
+        } => {
+            if !p0.x.is_finite()
+                || !p0.y.is_finite()
+                || !p1.x.is_finite()
+                || !p1.y.is_finite()
+                || !stroke_width.is_finite()
+                || *stroke_width <= 0.0
+            {
+                return Err(UiError::InvalidMetric(
+                    "DrawLine endpoints and stroke_width must be finite and positive",
+                ));
+            }
+        }
+        DrawOp::StrokeCircle {
+            center,
+            radius,
+            stroke_width,
+            ..
+        } if !center.x.is_finite()
+            || !center.y.is_finite()
+            || !radius.is_finite()
+            || *radius < 0.0
+            || !stroke_width.is_finite()
+            || *stroke_width <= 0.0 =>
+        {
+            return Err(UiError::InvalidMetric(
+                "StrokeCircle center, radius, and stroke_width must be valid",
+            ));
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Minimal retained surface node passed to a renderer backend.
