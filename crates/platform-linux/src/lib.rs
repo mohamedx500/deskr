@@ -10,8 +10,9 @@ use deskr_platform::{
     Clipboard, DecodedBitmap, DesktopFolders, DesktopHost, DesktopSessionProbe, DesktopSurfaceOps,
     DirectoryScanner, DirectoryWatchHandle, DragDropHost, DragOutOutcome, DropEffectMask,
     DropTargetHandler, FileWatcher, IconProvider, IconRequest, IconSourceKey, KnownFolder,
-    MonitorTopologyProvider, PlatformError, ScanOptions, ScannedEntry, SingleInstanceLock,
-    SingleInstanceOutcome, SystemMetadata, WatchConfig, WatchEventSink,
+    MonitorTopologyProvider, MonitorWallpaperInfo, PlatformError, PreblurCodec, PreblurJobSpec,
+    ScanOptions, ScannedEntry, SingleInstanceLock, SingleInstanceOutcome, SystemMetadata,
+    WallpaperQuery, WatchConfig, WatchEventSink,
 };
 
 /// Placeholder Linux desktop host stub returning `Unsupported` for runtime calls.
@@ -188,6 +189,28 @@ impl DirectoryScanner for LinuxPlatformStub {
     ) -> Result<Option<ScannedEntry>, PlatformError> {
         Err(PlatformError::Unsupported(
             "Linux directory entry inspection is post-v1.0",
+        ))
+    }
+}
+
+impl WallpaperQuery for LinuxPlatformStub {
+    fn query_monitor_wallpapers(&self) -> Result<Vec<MonitorWallpaperInfo>, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux wallpaper query is post-v1.0",
+        ))
+    }
+}
+
+impl PreblurCodec for LinuxPlatformStub {
+    fn build_blurred_cache_png(&self, _spec: &PreblurJobSpec) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux wallpaper pre-blur codec is post-v1.0",
+        ))
+    }
+
+    fn decode_cached_png_bgra(&self, _png_path: &Path) -> Result<DecodedBitmap, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux PNG pre-blur decoder is post-v1.0",
         ))
     }
 }

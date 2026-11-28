@@ -110,7 +110,12 @@ pub(crate) fn create_default_box(hctx: &mut HostInputContext<'_>) {
     };
     let title = hctx.render.catalog.box_ui.new_box_title.clone();
     let tab = hctx.render.catalog.box_ui.untitled_tab.clone();
-    if hctx.doc.create_box(&title, &tab, pl).is_ok() {
+    let default_app = hctx.config.appearance.default_box_appearance();
+    if hctx
+        .doc
+        .create_box_with_appearance(&title, &tab, pl, default_app)
+        .is_ok()
+    {
         hctx.persistence.mark_dirty(hctx.now_mono);
         *hctx.layout_dirty = true;
         hctx.render.mark_all_dirty();
@@ -127,12 +132,17 @@ fn handle_box_input(ev: HostInputEvent, hctx: &mut HostInputContext<'_>) {
             hctx.render.mark_box_dirty(box_id);
         }
         HostInputEvent::PointerLeftBox { box_id } => {
+            let hold_open = hctx
+                .render
+                .interactions
+                .get(&box_id)
+                .is_some_and(|i| i.filter_focused || i.rename.is_some());
             hctx.render.anim.on_pointer_leave(
                 box_id,
                 Instant::now(),
                 hctx.config.boxes.cursor_away_fade_enabled,
                 hctx.config.boxes.cursor_away_delay_ms,
-                false,
+                hold_open,
                 hctx.motion,
                 os_reduce,
             );

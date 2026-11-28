@@ -98,27 +98,117 @@ pub struct ItemObservation {
 }
 
 /// Normalizes a path string in pure Rust for case-insensitive fallback matching.
+///
+/// Replaces `\` with `/`, collapses duplicate slashes, `.` segments, and `..` segments
+/// (clamping at root prefixes `x:/`, `x:`, `//`, or `/`), strips trailing slashes, and lowercases.
 #[must_use]
 pub fn normalize_path_key(raw: &str) -> String {
-    let replaced: String = raw
-        .trim()
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let replaced: String = trimmed
         .chars()
         .map(|ch| if ch == '\\' { '/' } else { ch })
         .collect();
-    let trimmed = trim_trailing_slashes(&replaced);
-    trimmed.to_lowercase()
+    let (prefix, rest) = split_root_prefix(&replaced);
+    let rooted = !prefix.is_empty();
+    let mut stack: Vec<String> = Vec::new();
+    for seg in rest.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            if let Some(last) = stack.last()
+                && last != ".."
+            {
+                stack.pop();
+            } else if !rooted {
+                stack.push("..".to_owned());
+            }
+            continue;
+        }
+        stack.push(seg.to_lowercase());
+    }
+    if stack.is_empty() {
+        if rooted {
+            if prefix.starts_with("//") && prefix.len() > 2 {
+                prefix.trim_end_matches('/').to_owned()
+            } else {
+                prefix
+            }
+        } else {
+            ".".to_owned()
+        }
+    } else {
+        format!("{prefix}{}", stack.join("/"))
+    }
 }
 
-fn trim_trailing_slashes(path: &str) -> &str {
-    let mut out = path;
-    while out.len() > 1 && out.ends_with('/') {
-        let bytes = out.as_bytes();
-        if bytes.len() == 3 && bytes[1] == b':' {
-            break;
-        }
-        out = &out[..out.len() - 1];
+fn split_root_prefix(path: &str) -> (String, &str) {
+    let bytes = path.as_bytes();
+    if path.starts_with("///") {
+        return ("/".to_owned(), path.trim_start_matches('/'));
     }
-    out
+    if let Some(after_slashes) = path.strip_prefix("//") {
+        return split_unc_prefix(after_slashes);
+    }
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        let drive = (bytes[0] as char).to_ascii_lowercase();
+        if bytes.get(2) == Some(&b'/') {
+            return (format!("{drive}:/"), &path[3..]);
+        }
+        return (format!("{drive}:"), &path[2..]);
+    }
+    if let Some(rest) = path.strip_prefix('/') {
+        return ("/".to_owned(), rest);
+    }
+    (String::new(), path)
+}
+
+fn split_unc_prefix(after_slashes: &str) -> (String, &str) {
+    if let Some(after_q) = after_slashes.strip_prefix("?/") {
+        let trimmed_q = after_q.trim_start_matches('/');
+        if trimmed_q
+            .as_bytes()
+            .get(..4)
+            .is_some_and(|b| b.eq_ignore_ascii_case(b"unc/"))
+        {
+            let after_unc = trimmed_q.get(4..).unwrap_or("").trim_start_matches('/');
+            if let Some((server, after_server)) = after_unc.split_once('/') {
+                let trimmed = after_server.trim_start_matches('/');
+                let (share, rest) = match trimmed.split_once('/') {
+                    Some((s, r)) => (s, r),
+                    None => (trimmed, ""),
+                };
+                if !server.is_empty() && !share.is_empty() && share != "." && share != ".." {
+                    return (
+                        format!(
+                            "//?/unc/{}/{}/",
+                            server.to_lowercase(),
+                            share.to_lowercase()
+                        ),
+                        rest,
+                    );
+                }
+            }
+            return ("//?/unc/".to_owned(), after_unc);
+        }
+    }
+    if let Some((server, after_server)) = after_slashes.split_once('/') {
+        let trimmed = after_server.trim_start_matches('/');
+        let (share, rest) = match trimmed.split_once('/') {
+            Some((s, r)) => (s, r),
+            None => (trimmed, ""),
+        };
+        if !server.is_empty() && !share.is_empty() && share != "." && share != ".." {
+            return (
+                format!("//{}/{}/", server.to_lowercase(), share.to_lowercase()),
+                rest,
+            );
+        }
+    }
+    ("//".to_owned(), after_slashes)
 }
 
 /// Matches `observed` against existing items by `FileId` first, then normalized path fallback.

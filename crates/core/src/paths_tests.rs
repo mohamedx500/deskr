@@ -35,6 +35,7 @@ fn portable_flag_redirects_all_storage_paths_to_exe_data_dir() {
     assert_eq!(paths.journal_json, data.join("journal.json"));
     assert_eq!(paths.crash_history_json, data.join("crash_history.json"));
     assert_eq!(paths.icon_cache_dir, data.join("icon_cache"));
+    assert_eq!(paths.preblur_cache_dir, data.join("preblur_cache"));
     assert_eq!(paths.logs_dir, data.join("logs"));
 
     let _ = fs::remove_dir_all(&base);
@@ -60,6 +61,7 @@ fn installed_mode_routes_all_storage_paths_under_local_app_data() {
     assert_eq!(paths.config_toml, app_root.join("config.toml"));
     assert_eq!(paths.motion_toml, app_root.join("motion.toml"));
     assert_eq!(paths.icon_cache_dir, app_root.join("icon_cache"));
+    assert_eq!(paths.preblur_cache_dir, app_root.join("preblur_cache"));
     assert_eq!(paths.logs_dir, app_root.join("logs"));
 
     let _ = fs::remove_dir_all(&base);

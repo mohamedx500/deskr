@@ -10,6 +10,8 @@ mod device;
 #[cfg(windows)]
 mod draw;
 #[cfg(windows)]
+mod draw_bitmap;
+#[cfg(windows)]
 mod surface;
 #[cfg(windows)]
 mod surface_retry;

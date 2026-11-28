@@ -31,6 +31,54 @@ pub(crate) struct UiCtx<'a> {
     pub(crate) hits: &'a mut Vec<CenterHitEntry>,
 }
 
+/// Horizontal button/control flow layout that wraps onto subsequent rows within `max_right`.
+pub(crate) struct FlowRow {
+    start_x: f32,
+    max_right: f32,
+    x: f32,
+    pub(crate) y: f32,
+    row_h: f32,
+    gap_x: f32,
+    gap_y: f32,
+}
+
+impl FlowRow {
+    pub(crate) fn new(
+        start_x: f32,
+        y: f32,
+        max_right: f32,
+        row_h: f32,
+        gap_x: f32,
+        gap_y: f32,
+    ) -> Self {
+        Self {
+            start_x,
+            max_right,
+            x: start_x,
+            y,
+            row_h,
+            gap_x,
+            gap_y,
+        }
+    }
+
+    pub(crate) fn next_rect(&mut self, width: f32) -> Rect {
+        let max_w = (self.max_right - self.start_x).max(1.0);
+        let w = width.min(max_w);
+        if self.x > self.start_x && self.x + w > self.max_right {
+            self.x = self.start_x;
+            self.y += self.row_h + self.gap_y;
+        }
+        let rect = Rect::new(self.x, self.y, w, self.row_h);
+        self.x += w + self.gap_x;
+        rect
+    }
+
+    pub(crate) fn finish_y(&self, bottom_gap: f32) -> f32 {
+        self.y + self.row_h + bottom_gap
+    }
+}
+
 impl UiCtx<'_> {
     pub(crate) fn push_text(
         &mut self,
@@ -168,16 +216,12 @@ pub fn build_center_scene(
     }
 
     draw_left_rail(state, &cat, h, &mut ctx);
-    let mut top_y = 20.0;
+    let top_y = 20.0;
+    let mut body_y = top_y - state.scroll_y;
     if state.status.as_ref().is_some_and(|s| s.safe_mode) {
-        top_y = draw_safe_mode_banner(&cat, w, top_y, &mut ctx);
+        body_y = draw_safe_mode_banner(&cat, w, body_y, &mut ctx);
     }
-    let body = Rect::new(
-        212.0,
-        top_y - state.scroll_y,
-        (w - 232.0).max(320.0),
-        h - top_y - 20.0,
-    );
+    let body = Rect::new(212.0, body_y, (w - 232.0).max(320.0), h - top_y - 20.0);
     match state.nav {
         CenterNavTab::Boxes => build_boxes_view(state, &cat, body, &mut ctx),
         CenterNavTab::Settings => build_settings_view(state, &cat, body, &mut ctx),
@@ -245,3 +289,7 @@ fn draw_safe_mode_banner(cat: &LocaleCatalog, w: f32, y: f32, ctx: &mut UiCtx<'_
     );
     y + 56.0
 }
+
+#[cfg(test)]
+#[path = "scene_tests.rs"]
+mod tests;

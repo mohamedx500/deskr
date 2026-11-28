@@ -78,6 +78,9 @@ pub trait LifecycleSurfaceAdapter {
     /// Re-probes live OS visual/accessibility preferences and marks affected boxes dirty.
     fn on_visual_preferences_changed(&mut self) {}
 
+    /// Invalidates cached wallpaper pre-blur state after `WM_SETTINGCHANGE(Wallpaper)`.
+    fn on_wallpaper_changed(&mut self) {}
+
     /// Re-registers the system tray icon after Explorer restarts (`TaskbarCreated`).
     fn on_taskbar_created_tray(&mut self) {}
 
@@ -189,7 +192,12 @@ pub fn handle_lifecycle_event(
             SettingChangeKind::WorkArea | SettingChangeKind::DpiOrScale,
         ) => {
             adapter.on_visual_preferences_changed();
+            adapter.on_wallpaper_changed();
             handle_topology_or_workarea_change(state, adapter, workspace, snap_cfg)
+        }
+        DesktopLifecycleEvent::SettingChanged(SettingChangeKind::Wallpaper) => {
+            adapter.on_wallpaper_changed();
+            Ok(())
         }
         DesktopLifecycleEvent::SettingChanged(_) => {
             adapter.on_visual_preferences_changed();
@@ -236,6 +244,7 @@ fn handle_power_or_session_event(
             state.suspended = false;
             state.rescan_requested = true;
             let _ = adapter.set_efficiency_mode(false);
+            adapter.on_wallpaper_changed();
             handle_topology_or_workarea_change(state, adapter, workspace, snap_cfg)
         }
         DesktopLifecycleEvent::SessionLocked => {
@@ -248,6 +257,7 @@ fn handle_power_or_session_event(
             state.session_locked = false;
             state.rescan_requested = true;
             let _ = adapter.set_efficiency_mode(false);
+            adapter.on_wallpaper_changed();
             verify_z_order_if_ready(state, adapter)
         }
         DesktopLifecycleEvent::RemoteSessionChanged { is_remote } => {

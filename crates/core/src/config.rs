@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::appearance::BoxAppearance;
 use crate::config_reload::val_err;
 use crate::error::CoreError;
 use crate::snapshot::TitleVisibility;
@@ -98,6 +99,10 @@ pub struct AppearanceConfig {
     pub title_font_family: String,
     /// Box title font size in DIPs.
     pub title_font_size_dip: f32,
+    /// Optional default per-box surface color (`0xRRGGBB`); `None` uses theme surface color.
+    pub default_box_color_rgb: Option<u32>,
+    /// Enable cached pre-blurred wallpaper frosted-glass backdrop behind translucent boxes.
+    pub frosted_glass_enabled: bool,
 }
 
 impl Default for AppearanceConfig {
@@ -112,6 +117,23 @@ impl Default for AppearanceConfig {
             title_visibility: TitleVisibility::Always,
             title_font_family: "Segoe UI Variable".to_owned(),
             title_font_size_dip: 13.0,
+            default_box_color_rgb: None,
+            frosted_glass_enabled: true,
+        }
+    }
+}
+
+impl AppearanceConfig {
+    /// Builds the default [`BoxAppearance`] applied when creating a new box.
+    #[must_use]
+    pub fn default_box_appearance(&self) -> BoxAppearance {
+        BoxAppearance {
+            title_visibility: self.title_visibility,
+            opacity: self.default_box_opacity,
+            away_opacity: self.default_away_opacity,
+            color_rgb: self.default_box_color_rgb,
+            title_font_family: None,
+            title_font_size_dip: None,
         }
     }
 }

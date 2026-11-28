@@ -1,123 +1,21 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use deskr_core::{
-    Config, CrashHistory, DesktopDocument, JournalRecovery, MotionConfig, SortMode, StateJournal,
-    StoragePaths, TabSort, TabSource, ThemeMode, TitleVisibility, ViewMode,
+    CrashHistory, SortMode, StateJournal, TabSort, TabSource, ThemeMode, TitleVisibility, ViewMode,
 };
-use deskr_features::persistence::DebouncedPersistence;
 use deskr_ipc::{IpcRequest, IpcResponse};
-use deskr_platform::{
-    AutostartManager, CrashHistoryStore, DesktopHost, JournalStore, PlatformError,
-};
+use deskr_platform::PlatformError;
+
+#[path = "tests_m1_4_mocks.rs"]
+mod mocks;
 
 use crate::event_loop::{FrameWaitHint, next_wait_timeout_ms};
 use crate::ipc_dispatch::{HostRuntimeContext, handle_ipc_request};
 use crate::lifecycle_handlers::HostLifecycleState;
-
-struct MemAutostart(Arc<Mutex<BTreeMap<String, String>>>);
-
-impl AutostartManager for MemAutostart {
-    fn read_run_entry(&self, name: &str) -> Result<Option<String>, PlatformError> {
-        Ok(self.0.lock().ok().and_then(|m| m.get(name).cloned()))
-    }
-
-    fn write_run_entry(&self, name: &str, command: Option<&str>) -> Result<(), PlatformError> {
-        if let Ok(mut m) = self.0.lock() {
-            match command {
-                Some(cmd) => {
-                    m.insert(name.to_owned(), cmd.to_owned());
-                }
-                None => {
-                    m.remove(name);
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-struct DummyHost;
-impl DesktopHost for DummyHost {
-    fn backend_name(&self) -> &'static str {
-        "dummy"
-    }
-    fn register_box_surface(&mut self, _box_id: deskr_core::BoxId) -> Result<(), PlatformError> {
-        Ok(())
-    }
-    fn set_desktop_icons_visible(&mut self, _visible: bool) -> Result<(), PlatformError> {
-        Ok(())
-    }
-}
-
-struct MemJournal(RefCell<Option<StateJournal>>);
-impl JournalStore for MemJournal {
-    fn load(&self) -> Result<Option<StateJournal>, PlatformError> {
-        Ok(self.0.borrow().clone())
-    }
-    fn save(&self, journal: &StateJournal) -> Result<(), PlatformError> {
-        *self.0.borrow_mut() = Some(journal.clone());
-        Ok(())
-    }
-    fn mark_clean(&self) -> Result<(), PlatformError> {
-        Ok(())
-    }
-    fn restore_defaults(&self) -> Result<(), PlatformError> {
-        Ok(())
-    }
-    fn load_recoverable(&self) -> Result<JournalRecovery, PlatformError> {
-        Ok(match self.0.borrow().clone() {
-            Some(j) => JournalRecovery::Loaded(j),
-            None => JournalRecovery::Missing,
-        })
-    }
-}
-
-struct MemCrashes(RefCell<CrashHistory>);
-impl CrashHistoryStore for MemCrashes {
-    fn load_recoverable(&self) -> Result<CrashHistory, PlatformError> {
-        Ok(self.0.borrow().clone())
-    }
-    fn save(&self, history: &CrashHistory) -> Result<(), PlatformError> {
-        *self.0.borrow_mut() = history.clone();
-        Ok(())
-    }
-}
-
-fn ctx_with_autostart(map: Arc<Mutex<BTreeMap<String, String>>>) -> HostRuntimeContext {
-    HostRuntimeContext {
-        host_pid: 100,
-        safe_mode: false,
-        safe_mode_reason: None,
-        recent_crash_count: 0,
-        paths: StoragePaths::from_root(PathBuf::from("."), false),
-        config: Config::default(),
-        motion: MotionConfig::default(),
-        doc: DesktopDocument::new(8),
-        store: None,
-        persistence: DebouncedPersistence::default(),
-        desktop_icons_hidden: false,
-        boxes_visible: true,
-        shutdown_requested: false,
-        last_config_error: None,
-        last_motion_error: None,
-        last_store_notice: None,
-        os_build: "Windows 11 26300".into(),
-        log_level_handle: None,
-        dump_file_count: 0,
-        layout_dirty: false,
-        rescan_requested: false,
-        pending_events: Vec::new(),
-        autostart_entry_name: "deskr".into(),
-        autostart_command: Some("\"C:\\deskr.exe\" --host".into()),
-        autostart_mgr: Some(Box::new(MemAutostart(map))),
-        frame_wait_hint: FrameWaitHint::default(),
-    }
-}
+use mocks::{DummyHost, MemCrashes, MemJournal, ctx_with_autostart};
 
 #[test]
 fn wait_timeout_tracks_animation_deadline_and_zero_idle() {
@@ -231,10 +129,6 @@ fn first_run_preset_and_box_tab_ipc_work() {
 
     let box_id = ctx.doc.state().boxes[0].id;
     let tab_id = ctx.doc.state().boxes[0].tabs[0].id;
-    assert!(matches!(
-        dispatch_req(&mut ctx, IpcRequest::GetBoxDetails(box_id)),
-        IpcResponse::BoxDetails(_)
-    ));
     let upd = dispatch_req(
         &mut ctx,
         IpcRequest::UpdateBoxSettings {
@@ -244,22 +138,29 @@ fn first_run_preset_and_box_tab_ipc_work() {
             title_visibility: TitleVisibility::Mouseover,
             opacity: 0.9,
             away_opacity: 0.4,
+            color_rgb: Some(0x1E293B),
+            title_font_family: Some("Cascadia Code".into()),
+            title_font_size_dip: Some(16.0),
         },
     );
     assert_eq!(upd, IpcResponse::Ack);
-    let upd_tab = dispatch_req(
-        &mut ctx,
-        IpcRequest::UpdateTabSettings {
-            tab_id,
-            sort: TabSort {
-                mode: SortMode::Name,
-                descending: false,
-            },
-            view: ViewMode::default(),
-            source: TabSource::Manual,
+    let IpcResponse::BoxDetails(d) = dispatch_req(&mut ctx, IpcRequest::GetBoxDetails(box_id))
+    else {
+        panic!("expected BoxDetails");
+    };
+    assert_eq!(d.color_rgb, Some(0x1E293B));
+    assert_eq!(d.title_font_family.as_deref(), Some("Cascadia Code"));
+    assert_eq!(d.title_font_size_dip, Some(16.0));
+    let tab_upd = IpcRequest::UpdateTabSettings {
+        tab_id,
+        sort: TabSort {
+            mode: SortMode::Name,
+            descending: false,
         },
-    );
-    assert_eq!(upd_tab, IpcResponse::Ack);
+        view: ViewMode::default(),
+        source: TabSource::Manual,
+    };
+    assert_eq!(dispatch_req(&mut ctx, tab_upd), IpcResponse::Ack);
 }
 
 #[derive(Default)]

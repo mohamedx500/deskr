@@ -64,6 +64,11 @@ impl DesignTokens {
         };
 
         tokens.font_family = select_system_font(&appearance.title_font_family, os_build);
+        tokens.title_font_size_dip = if appearance.title_font_size_dip.is_finite() {
+            appearance.title_font_size_dip.clamp(8.0, 32.0)
+        } else {
+            13.0
+        };
         tokens.text_scale = if os.text_scale_factor.is_finite() {
             os.text_scale_factor.clamp(1.0, 2.25)
         } else {
@@ -73,10 +78,12 @@ impl DesignTokens {
         let allow_transparency = os.transparency_enabled
             && appearance.respect_transparency_effects
             && !tokens.high_contrast;
+        tokens.allow_transparency = allow_transparency;
         if !allow_transparency {
             tokens.surface_bg.a = 255;
             tokens.card_bg.a = 255;
         }
+        crate::tokens_contrast::resolve_contrast_safe_tokens(&mut tokens);
         tokens
     }
 }
@@ -111,17 +118,32 @@ fn resolve_hc_tokens(fallback_accent: Color, os: &OsVisualSnapshot, rtl: bool) -
         let bg = Color::from_rgb_u32(os.hc_bg_rgb, 255);
         let fg = Color::from_rgb_u32(os.hc_text_rgb, 255);
         if contrast_ratio(fg, bg) >= 4.5 {
+            let dark_fg = contrast_ratio(Color::rgb(0, 0, 0), bg)
+                >= contrast_ratio(Color::rgb(255, 255, 255), bg);
             tokens.surface_bg = bg;
             tokens.card_bg = bg;
             tokens.text_primary = fg;
             tokens.border_subtle = fg;
             tokens.scrollbar_thumb = fg;
+            tokens.scrollbar_track = bg;
+            tokens.hover_bg = if dark_fg {
+                Color::rgb(224, 224, 224)
+            } else {
+                Color::rgb(32, 32, 32)
+            };
+            tokens.text_secondary = if dark_fg { fg } else { Color::rgb(255, 255, 0) };
+            tokens.warning_fg = tokens.text_secondary;
             let hi = Color::from_rgb_u32(os.hc_highlight_rgb, 255);
-            if contrast_ratio(hi, bg) >= 3.0 {
+            if contrast_ratio(hi, bg) >= 4.5 {
                 tokens.accent = hi;
+            } else if contrast_ratio(tokens.accent, bg) < 4.5 {
+                tokens.accent = fg;
             }
+            tokens.selected_bg =
+                Color::rgba(tokens.accent.r, tokens.accent.g, tokens.accent.b, 140);
         }
     }
+    crate::tokens_contrast::resolve_contrast_safe_tokens(&mut tokens);
     tokens
 }
 

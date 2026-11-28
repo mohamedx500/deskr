@@ -168,6 +168,9 @@ fn m1_4_config_and_box_details_ipc_roundtrip() {
                 title_visibility: TitleVisibility::Always,
                 opacity: 0.85,
                 away_opacity: 0.45,
+                color_rgb: Some(0x1E293B),
+                title_font_family: Some("Cascadia Code".into()),
+                title_font_size_dip: Some(16.0),
                 placement: Some(BoxPlacement::default()),
                 tabs: vec![TabDetailsInfo {
                     id: TabId(1),
@@ -203,6 +206,9 @@ fn m1_4_box_and_tab_settings_ipc_roundtrip() {
                 title_visibility: TitleVisibility::Mouseover,
                 opacity: 0.9,
                 away_opacity: 0.4,
+                color_rgb: Some(0x0F3D5E),
+                title_font_family: Some("Segoe UI".into()),
+                title_font_size_dip: Some(18.0),
             },
         ),
         IpcEnvelope::request(

@@ -43,7 +43,7 @@ struct TestHarness {
 
 impl TestHarness {
     fn new(doc: DesktopDocument, config: Config) -> Self {
-        let render = HostRenderState::new(&config, "Win11".into(), None);
+        let render = HostRenderState::new(&config, std::env::temp_dir(), "Win11".into(), None);
         Self {
             doc,
             config,

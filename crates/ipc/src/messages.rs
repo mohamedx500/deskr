@@ -1,129 +1,15 @@
 //! Phase 1 IPC message payloads, summaries, and handshake contracts.
 
 use deskr_core::{
-    BoxId, BoxPlacement, CleanupScope, Config, SnapshotId, SnapshotKind, TabId, TabSort, TabSource,
-    ThemeMode, TitleVisibility, ViewMode,
+    BoxId, BoxPlacement, CleanupScope, Config, SnapshotId, TabId, TabSort, TabSource, ThemeMode,
+    TitleVisibility, ViewMode,
 };
 use serde::{Deserialize, Serialize};
 
-/// Role of the process connecting to `--host` over the named pipe.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ClientMode {
-    /// On-demand `--center` Control Center UI.
-    Center,
-    /// Watchdog `--guard` process.
-    Guard,
-    /// One-shot CLI command (`--restore-defaults`).
-    Cli,
-    /// Short-lived `--worker` process.
-    Worker,
-}
-
-/// Summary of a desktop box returned by `ListBoxes`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BoxSummary {
-    /// Box identifier.
-    pub id: BoxId,
-    /// Box title.
-    pub title: String,
-    /// Active tab identifier.
-    pub active_tab: TabId,
-    /// Number of tabs inside the box.
-    pub tab_count: usize,
-    /// Total item references across tabs.
-    pub item_count: usize,
-    /// Active placement if known.
-    pub placement: Option<BoxPlacement>,
-}
-
-/// Detailed tab projection returned inside [`BoxDetailsInfo`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TabDetailsInfo {
-    /// Tab identifier.
-    pub id: TabId,
-    /// Tab name.
-    pub name: String,
-    /// Tab source specification.
-    pub source: TabSource,
-    /// Sort settings.
-    pub sort: TabSort,
-    /// View settings.
-    pub view: ViewMode,
-    /// Number of items in tab.
-    pub item_count: usize,
-}
-
-/// Full box and tab settings returned by [`IpcRequest::GetBoxDetails`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BoxDetailsInfo {
-    /// Box identifier.
-    pub id: BoxId,
-    /// Box title.
-    pub title: String,
-    /// Active tab identifier.
-    pub active_tab: TabId,
-    /// Title bar visibility mode.
-    pub title_visibility: TitleVisibility,
-    /// Active box opacity (`0.05..=1.0`).
-    pub opacity: f32,
-    /// Cursor-away opacity (`0.05..=1.0`).
-    pub away_opacity: f32,
-    /// Active placement.
-    pub placement: Option<BoxPlacement>,
-    /// Tabs owned by this box.
-    pub tabs: Vec<TabDetailsInfo>,
-}
-
-/// Summary of a retained snapshot returned by `ListSnapshots`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SnapshotSummary {
-    /// Snapshot identifier.
-    pub id: SnapshotId,
-    /// Creation time in Unix epoch seconds.
-    pub created_epoch_secs: u64,
-    /// Named or auto-before-destructive kind.
-    pub kind: SnapshotKind,
-    /// Box count captured in this snapshot.
-    pub box_count: usize,
-}
-
-/// Live host status returned by `GetHostStatus`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HostStatusInfo {
-    /// `--host` OS process ID.
-    pub host_pid: u32,
-    /// Whether Safe Mode is active.
-    pub safe_mode: bool,
-    /// Optional human-readable Safe Mode reason.
-    #[serde(default)]
-    pub safe_mode_reason: Option<String>,
-    /// Crash count observed in the configured Safe Mode window.
-    #[serde(default)]
-    pub recent_crash_count: u32,
-    /// Active locale (`"en"` or `"ar"`).
-    pub locale: String,
-    /// Whether native desktop icons are currently hidden by `deskr`.
-    pub desktop_icons_hidden: bool,
-    /// Active box count.
-    pub box_count: usize,
-}
-
-/// Diagnostic snapshot returned by `GetDiagnostics`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DiagnosticsInfo {
-    /// Product version string.
-    pub version: String,
-    /// Whether portable mode (`portable.flag`) is active.
-    pub is_portable: bool,
-    /// Resolved data root directory.
-    pub data_dir: String,
-    /// Resolved log directory.
-    pub logs_dir: String,
-    /// Last config hot-reload validation error, if any.
-    pub last_config_error: Option<String>,
-    /// Last embedded store error or recovery notice, if any.
-    pub last_store_notice: Option<String>,
-}
+pub use crate::messages_summary::{
+    BoxDetailsInfo, BoxSummary, ClientMode, DiagnosticsInfo, HostStatusInfo, SnapshotSummary,
+    TabDetailsInfo,
+};
 
 /// Structured IPC error classification returned inside [`IpcResponse::Error`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,7 +119,7 @@ pub enum IpcRequest {
     UpdateConfig(Box<Config>),
     /// Query full box and tab details for `--center`.
     GetBoxDetails(BoxId),
-    /// Update box title, freeze, title visibility, and opacity settings.
+    /// Update box title, freeze, title visibility, opacity, color, and title font settings.
     UpdateBoxSettings {
         /// Target box identifier.
         box_id: BoxId,
@@ -247,6 +133,15 @@ pub enum IpcRequest {
         opacity: f32,
         /// Cursor-away opacity (`0.05..=1.0`).
         away_opacity: f32,
+        /// Optional per-box surface color (`0xRRGGBB`).
+        #[serde(default)]
+        color_rgb: Option<u32>,
+        /// Optional per-box title font family override.
+        #[serde(default)]
+        title_font_family: Option<String>,
+        /// Optional per-box title font size override in DIPs (`8.0..=32.0`).
+        #[serde(default)]
+        title_font_size_dip: Option<f32>,
     },
     /// Update tab sort, view mode, and source rules.
     UpdateTabSettings {

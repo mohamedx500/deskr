@@ -40,6 +40,10 @@ pub fn classify_setting_change(name: Option<&str>) -> SettingChangeKind {
         || raw.eq_ignore_ascii_case("ColorizationColor")
     {
         SettingChangeKind::Theme
+    } else if raw.eq_ignore_ascii_case("Wallpaper")
+        || raw.eq_ignore_ascii_case("SPI_SETDESKWALLPAPER")
+    {
+        SettingChangeKind::Wallpaper
     } else if raw.eq_ignore_ascii_case("HighContrast") {
         SettingChangeKind::HighContrast
     } else if raw.eq_ignore_ascii_case("SPI_SETCLIENTAREAANIMATION") {

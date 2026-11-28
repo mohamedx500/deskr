@@ -3,12 +3,14 @@
 use deskr_core::{BoxId, ItemId, TabId, TitleVisibility, ViewMode};
 
 use crate::LayoutDirection;
-use crate::box_hit::{BoxHitMap, BoxHitTarget, HitRectEntry};
+use crate::box_hit::BoxHitMap;
+use crate::box_scene_backdrop::{
+    build_title_bar, effective_header_height, push_box_backdrop, resolve_box_tokens,
+};
 use crate::box_scene_chrome::{build_filter_bar, build_tab_strip};
-use crate::box_scene_items::{build_items_area, push_action_icons, push_resize_hits};
+use crate::box_scene_items::{build_items_area, push_resize_hits};
 use crate::geometry::{Rect, mirror_rect};
 use crate::scene::{BitmapId, DrawOp, FrameScene};
-use crate::text::{FontWeight, TextAlign, TextDirection, TextRequest, TextStyle};
 use crate::tokens::{Color, DesignTokens};
 
 /// Title bar height in DIPs (`4 px` grid aligned).
@@ -52,6 +54,15 @@ pub struct BoxItemView<'a> {
     pub is_drop_target: bool,
 }
 
+/// Optional pre-blurred wallpaper bitmap crop drawn behind a frosted desktop box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoxBackdropView {
+    /// Registered GPU bitmap handle.
+    pub bitmap: BitmapId,
+    /// Source rectangle in bitmap pixels (`None` uses the full bitmap).
+    pub src: Option<Rect>,
+}
+
 /// Complete immutable snapshot used to build a desktop box frame and hit map.
 pub struct BoxSceneInput<'a> {
     /// Box identifier.
@@ -74,6 +85,14 @@ pub struct BoxSceneInput<'a> {
     pub title_visibility: TitleVisibility,
     /// True when pointer is currently inside the box.
     pub pointer_inside: bool,
+    /// Optional per-box surface color override (`0xRRGGBB`).
+    pub box_color_rgb: Option<u32>,
+    /// Optional per-box title font family override.
+    pub title_font_family: Option<&'a str>,
+    /// Optional per-box title font size override in DIPs (`8.0..=32.0`).
+    pub title_font_size_dip: Option<f32>,
+    /// Optional pre-blurred wallpaper backdrop crop.
+    pub backdrop: Option<BoxBackdropView>,
     /// Tab pills owned by this box.
     pub tabs: &'a [BoxTabPillView<'a>],
     /// Currently active tab ID.
@@ -110,6 +129,28 @@ pub fn box_chrome_height(
     has_filter: bool,
     anim_h: f32,
 ) -> f32 {
+    box_chrome_height_for_header(
+        title_visibility,
+        pointer_inside,
+        rolled_up,
+        tab_count,
+        has_filter,
+        anim_h,
+        BOX_HEADER_HEIGHT_DIP,
+    )
+}
+
+/// Computes total vertical chrome height using an explicit `header_height_dip`.
+#[must_use]
+pub fn box_chrome_height_for_header(
+    title_visibility: TitleVisibility,
+    pointer_inside: bool,
+    rolled_up: bool,
+    tab_count: usize,
+    has_filter: bool,
+    anim_h: f32,
+    header_height_dip: f32,
+) -> f32 {
     let mut y = 0.0f32;
     let show_title = should_show_title_flags(title_visibility, pointer_inside, rolled_up);
     let in_tab_mode = title_visibility == TitleVisibility::InTabMode;
@@ -117,7 +158,7 @@ pub fn box_chrome_height(
         y = if in_tab_mode {
             4.0 + BOX_TAB_STRIP_HEIGHT_DIP
         } else {
-            BOX_HEADER_HEIGHT_DIP
+            header_height_dip.max(BOX_HEADER_HEIGHT_DIP)
         };
     }
     if !in_tab_mode && (tab_count > 1 || show_title) && anim_h > y + 8.0 {
@@ -142,14 +183,42 @@ pub fn box_content_rect(
     has_filter: bool,
     direction: LayoutDirection,
 ) -> Rect {
+    box_content_rect_for_header(
+        width,
+        anim_h,
+        title_visibility,
+        pointer_inside,
+        rolled_up,
+        tab_count,
+        has_filter,
+        direction,
+        BOX_HEADER_HEIGHT_DIP,
+    )
+}
+
+/// Computes the mirrored items content viewport rectangle using an explicit `header_height_dip`.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn box_content_rect_for_header(
+    width: f32,
+    anim_h: f32,
+    title_visibility: TitleVisibility,
+    pointer_inside: bool,
+    rolled_up: bool,
+    tab_count: usize,
+    has_filter: bool,
+    direction: LayoutDirection,
+    header_height_dip: f32,
+) -> Rect {
     let w = width.max(160.0);
-    let y = box_chrome_height(
+    let y = box_chrome_height_for_header(
         title_visibility,
         pointer_inside,
         rolled_up,
         tab_count,
         has_filter,
         anim_h,
+        header_height_dip,
     );
     let logical = Rect::new(
         8.0,
@@ -168,9 +237,15 @@ pub fn build_box_scene(
     locale: &str,
     scene: &mut FrameScene,
 ) -> BoxHitMap {
+    let box_tokens = resolve_box_tokens(input, tokens);
+    let header_h = if input.title_visibility == TitleVisibility::InTabMode {
+        BOX_HEADER_HEIGHT_DIP
+    } else {
+        effective_header_height(box_tokens.title_font_size_dip, box_tokens.text_scale)
+    };
     let w = input.width.max(160.0);
-    let h = input.height.max(BOX_HEADER_HEIGHT_DIP);
-    let anim_h = input.animated_height.clamp(BOX_HEADER_HEIGHT_DIP, h);
+    let h = input.height.max(header_h);
+    let anim_h = input.animated_height.clamp(header_h, h);
     scene.clear_preserving_capacity(w, h, direction);
     let mut hit = BoxHitMap {
         width: w,
@@ -181,18 +256,42 @@ pub fn build_box_scene(
     scene.push(DrawOp::PushClip {
         rect: Rect::new(0.0, 0.0, w, anim_h),
     });
-    push_backdrop(
-        scene,
-        w,
-        anim_h,
-        input.surface_opacity,
-        input.drag_over_box,
-        tokens,
-    );
+    push_box_backdrop(scene, input, w, anim_h, &box_tokens);
 
-    let _y = build_box_chrome(input, tokens, direction, locale, anim_h, scene, &mut hit);
+    let _y = build_box_chrome(
+        input,
+        &box_tokens,
+        direction,
+        locale,
+        anim_h,
+        header_h,
+        scene,
+        &mut hit,
+    );
+    populate_box_content(
+        input,
+        &box_tokens,
+        direction,
+        locale,
+        (w, anim_h, header_h),
+        scene,
+        &mut hit,
+    );
+    scene.push(DrawOp::PopClip);
+    hit
+}
+
+fn populate_box_content(
+    input: &BoxSceneInput<'_>,
+    tokens: &DesignTokens,
+    direction: LayoutDirection,
+    locale: &str,
+    (w, anim_h, header_h): (f32, f32, f32),
+    scene: &mut FrameScene,
+    hit: &mut BoxHitMap,
+) {
     let has_filter = !input.filter_text.is_empty() || input.filter_focused;
-    let content_rect = box_content_rect(
+    let content_rect = box_content_rect_for_header(
         w,
         anim_h,
         input.title_visibility,
@@ -201,32 +300,25 @@ pub fn build_box_scene(
         input.tabs.len(),
         has_filter,
         direction,
+        header_h,
     );
     hit.content_rect = content_rect;
     if content_rect.height > 4.0 {
-        build_items_area(
-            input,
-            tokens,
-            direction,
-            locale,
-            content_rect,
-            scene,
-            &mut hit,
-        );
+        build_items_area(input, tokens, direction, locale, content_rect, scene, hit);
     }
     if !input.frozen && !input.rolled_up {
-        push_resize_hits(w, anim_h, direction, &mut hit);
+        push_resize_hits(w, anim_h, direction, hit);
     }
-    scene.push(DrawOp::PopClip);
-    hit
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_box_chrome(
     input: &BoxSceneInput<'_>,
     tokens: &DesignTokens,
     direction: LayoutDirection,
     locale: &str,
     anim_h: f32,
+    header_h: f32,
     scene: &mut FrameScene,
     hit: &mut BoxHitMap,
 ) -> f32 {
@@ -234,7 +326,16 @@ fn build_box_chrome(
     let show_title = should_show_title(input);
     let in_tab_mode = input.title_visibility == TitleVisibility::InTabMode;
     if show_title {
-        y = build_title_bar(input, tokens, direction, locale, scene, hit, in_tab_mode);
+        y = build_title_bar(
+            input,
+            tokens,
+            direction,
+            locale,
+            header_h,
+            scene,
+            hit,
+            in_tab_mode,
+        );
     }
     if !in_tab_mode && (input.tabs.len() > 1 || show_title) && anim_h > y + 8.0 {
         y = build_tab_strip(input, tokens, direction, locale, y, scene, hit);
@@ -271,112 +372,10 @@ pub(crate) fn scale_alpha(mut c: Color, factor: f32) -> Color {
     c
 }
 
-fn push_backdrop(
-    scene: &mut FrameScene,
-    w: f32,
-    h: f32,
-    opacity: f32,
-    drag_over: bool,
-    tokens: &DesignTokens,
-) {
-    let bg = if tokens.high_contrast {
-        tokens.surface_bg
-    } else {
-        scale_alpha(tokens.surface_bg, opacity)
-    };
-    let bounds = Rect::new(0.0, 0.0, w, h);
-    scene.push(DrawOp::FillRoundedRect {
-        rect: bounds,
-        radius: tokens.radii.lg,
-        color: bg,
-    });
-    scene.push(DrawOp::StrokeRoundedRect {
-        rect: Rect::new(0.5, 0.5, (w - 1.0).max(1.0), (h - 1.0).max(1.0)),
-        radius: tokens.radii.lg,
-        stroke_width: if drag_over { 2.0 } else { 1.0 },
-        color: if drag_over {
-            tokens.accent
-        } else {
-            tokens.border_subtle
-        },
-    });
-}
-
-fn build_title_bar(
-    input: &BoxSceneInput<'_>,
-    tokens: &DesignTokens,
-    dir: LayoutDirection,
-    locale: &str,
-    scene: &mut FrameScene,
-    hit: &mut BoxHitMap,
-    in_tab_mode: bool,
-) -> f32 {
-    let w = input.width.max(160.0);
-    let header = Rect::new(0.0, 0.0, w, BOX_HEADER_HEIGHT_DIP);
-    hit.entries.push(HitRectEntry {
-        rect: header,
-        target: BoxHitTarget::TitleBar,
-        grants_focus: false,
-    });
-
-    let btn_size = 24.0;
-    let menu_btn = mirror_rect(w, Rect::new(w - 32.0, 6.0, btn_size, btn_size), dir);
-    let rollup_btn = mirror_rect(w, Rect::new(w - 60.0, 6.0, btn_size, btn_size), dir);
-    let filter_btn = mirror_rect(w, Rect::new(w - 88.0, 6.0, btn_size, btn_size), dir);
-    push_action_icons(
-        scene,
-        tokens,
-        menu_btn,
-        rollup_btn,
-        filter_btn,
-        input.rolled_up,
-    );
-    for (rect, target) in [
-        (filter_btn, BoxHitTarget::FilterButton),
-        (rollup_btn, BoxHitTarget::RollupButton),
-        (menu_btn, BoxHitTarget::MenuButton),
-    ] {
-        hit.entries.push(HitRectEntry {
-            rect,
-            target,
-            grants_focus: true,
-        });
-    }
-
-    if in_tab_mode {
-        return build_tab_strip(input, tokens, dir, locale, 4.0, scene, hit);
-    }
-    let title_rect = mirror_rect(w, Rect::new(12.0, 6.0, (w - 108.0).max(40.0), 24.0), dir);
-    push_title_text(input.title, title_rect, tokens, dir, locale, scene);
-    BOX_HEADER_HEIGHT_DIP
-}
-
-fn push_title_text(
-    title: &str,
-    bounds: Rect,
-    tokens: &DesignTokens,
-    dir: LayoutDirection,
-    locale: &str,
-    scene: &mut FrameScene,
-) {
-    scene.push(DrawOp::DrawText {
-        request: TextRequest {
-            text: title.to_owned(),
-            bounds,
-            style: TextStyle {
-                font_family: tokens.font_family.clone(),
-                font_size: 13.0 * tokens.text_scale,
-                weight: FontWeight::SemiBold,
-                color: tokens.text_primary,
-                align: TextAlign::Leading,
-                direction: TextDirection::from_layout(dir),
-                locale: locale.to_owned(),
-            },
-            single_line: true,
-        },
-    });
-}
-
 #[cfg(test)]
 #[path = "box_scene_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "box_scene_contrast_tests.rs"]
+mod contrast_tests;

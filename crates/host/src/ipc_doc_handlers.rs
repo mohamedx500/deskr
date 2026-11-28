@@ -59,7 +59,11 @@ pub(crate) fn handle_create_box(
     placement: BoxPlacement,
     now_mono: Duration,
 ) -> IpcResponse {
-    match ctx.doc.create_box(title, "Main", placement) {
+    let default_app = ctx.config.appearance.default_box_appearance();
+    match ctx
+        .doc
+        .create_box_with_appearance(title, "Main", placement, default_app)
+    {
         Ok((box_id, tab_id)) => {
             ctx.persistence.mark_dirty(now_mono);
             ctx.layout_dirty = true;

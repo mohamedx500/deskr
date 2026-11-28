@@ -73,6 +73,16 @@ pub enum CenterAction {
     CycleTitleVisibility,
     /// Cycle active opacity on selected box.
     CycleBoxOpacity,
+    /// Cycle cursor-away opacity on selected box.
+    CycleAwayOpacity,
+    /// Set optional per-box surface color (`None` resets to theme default).
+    SetBoxColor(Option<u32>),
+    /// Cycle per-box title font family override.
+    CycleTitleFontFamily,
+    /// Step per-box title font size override (`-2` or `+2` DIPs).
+    StepTitleFontSize(i8),
+    /// Toggle frosted glass backdrop globally.
+    ToggleFrostedGlass,
     /// Switch active tab on selected box.
     SelectTab(TabId),
     /// Add a new manual tab to selected box.

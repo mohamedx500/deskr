@@ -2,6 +2,7 @@
 #![cfg(windows)]
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,11 +15,15 @@ use deskr_features::i18n::LocaleCatalog;
 use deskr_features::icon_cache::IconCacheConfig;
 use deskr_features::icon_viewport::IconViewportCoordinator;
 use deskr_features::store::RedbStore;
+use deskr_features::wallpaper_blur::{PreblurJobLauncher, WallpaperBackdropCache};
 use deskr_host::FrameWaitHint;
-use deskr_platform::{OsVisualPreferences, VisualPreferencesProvider};
+use deskr_platform::{OsVisualPreferences, PlatformError, VisualPreferencesProvider};
+use deskr_platform_windows::desktop_attach::spawn_on_default_desktop;
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_platform_windows::icon_extract::WindowsIconProvider;
 use deskr_platform_windows::visual_prefs::WindowsVisualPreferencesProvider;
+use deskr_platform_windows::wallpaper_query::WindowsWallpaperQuery;
+use deskr_platform_windows::wic_preblur::WindowsPreblurCodec;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::{
     BoxHitMap, DesignTokens, FrameScene, LayoutDirection, OsVisualSnapshot, RendererBackend,
@@ -27,9 +32,32 @@ use deskr_ui_kit::{
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_render_scene::render_box_entry;
 
+struct WindowsPreblurLauncher;
+
+impl PreblurJobLauncher for WindowsPreblurLauncher {
+    fn run_preblur_job(&self, manifest_path: &Path) -> Result<(), PlatformError> {
+        let exe = std::env::current_exe()
+            .map_err(|e| PlatformError::OperationFailed(format!("current_exe: {e}")))?;
+        let job_arg = format!("preblur:{}", manifest_path.display());
+        let child = spawn_on_default_desktop(&exe, &["--worker", "--job", &job_arg])?;
+        let code = child.wait()?;
+        if code == 0 {
+            Ok(())
+        } else {
+            Err(PlatformError::OperationFailed(format!(
+                "preblur worker exited with status {code}"
+            )))
+        }
+    }
+}
+
 pub(crate) struct HostRenderState {
     pub(crate) anim: BoxAnimRegistry,
     pub(crate) icons: IconViewportCoordinator,
+    pub(crate) preblur_cache: WallpaperBackdropCache,
+    pub(crate) wallpaper_query: WindowsWallpaperQuery,
+    pub(crate) preblur_codec: WindowsPreblurCodec,
+    pub(crate) last_frosted_glass: bool,
     pub(crate) interactions: BoxInteractionMap,
     pub(crate) visual_prefs: OsVisualPreferences,
     pub(crate) os_build: String,
@@ -46,6 +74,7 @@ pub(crate) struct HostRenderState {
 impl HostRenderState {
     pub(crate) fn new(
         config: &Config,
+        preblur_cache_dir: PathBuf,
         os_build: String,
         wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Self {
@@ -62,8 +91,16 @@ impl HostRenderState {
                 Arc::new(WindowsIconProvider),
                 cache_cfg,
                 2,
+                wakeup.clone(),
+            ),
+            preblur_cache: WallpaperBackdropCache::new(
+                preblur_cache_dir,
+                Some(Arc::new(WindowsPreblurLauncher)),
                 wakeup,
             ),
+            wallpaper_query: WindowsWallpaperQuery,
+            preblur_codec: WindowsPreblurCodec,
+            last_frosted_glass: config.appearance.frosted_glass_enabled,
             interactions: BoxInteractionMap::new(),
             visual_prefs,
             os_build,
@@ -130,6 +167,8 @@ impl HostRenderState {
                 placements,
                 monitors,
                 fallback_mon,
+                config,
+                boxes_visible,
                 &tokens,
                 dir,
             );
@@ -170,13 +209,26 @@ impl HostRenderState {
         if self.icons.drain_completed(4, renderer) > 0 {
             self.dirty_all = true;
         }
+        if self.preblur_cache.drain_completed() {
+            self.dirty_all = true;
+        }
         let now = Instant::now();
-        self.anim.sync_workspace(
+        let dir = self.catalog.direction();
+        let tokens = DesignTokens::resolve(
+            &config.appearance,
+            &to_ui_visual(&self.visual_prefs),
+            &self.os_build,
+            dir == LayoutDirection::Rtl,
+        );
+        self.anim.sync_workspace_with_prefs(
             doc.state(),
             placements,
             boxes_visible,
             motion,
             self.visual_prefs.reduce_animations,
+            config.boxes.cursor_away_fade_enabled,
+            config.appearance.title_font_size_dip,
+            tokens.text_scale,
         );
         let step = self.anim.step(now, motion, &self.visual_prefs);
         for id in &step.dirty_boxes {
@@ -187,14 +239,30 @@ impl HostRenderState {
                 self.dirty_boxes.insert(dbox.id);
             }
         }
-        let dir = self.catalog.direction();
-        let tokens = DesignTokens::resolve(
-            &config.appearance,
-            &to_ui_visual(&self.visual_prefs),
-            &self.os_build,
-            dir == LayoutDirection::Rtl,
-        );
+        self.release_idle_glass_if_unused(renderer, doc, config, boxes_visible, &tokens);
         (now, step, dir, tokens)
+    }
+
+    fn release_idle_glass_if_unused(
+        &mut self,
+        renderer: &mut D2dRenderer,
+        doc: &DesktopDocument,
+        config: &Config,
+        boxes_visible: bool,
+        tokens: &DesignTokens,
+    ) {
+        let any_glass_box = boxes_visible
+            && config.appearance.frosted_glass_enabled
+            && tokens.allow_transparency
+            && !tokens.high_contrast
+            && doc.state().boxes.iter().any(|b| {
+                self.anim
+                    .snapshot(b.id)
+                    .is_some_and(|s| s.backdrop_opacity < 0.99)
+            });
+        if !any_glass_box {
+            self.preblur_cache.release_gpu_resources(renderer);
+        }
     }
 }
 

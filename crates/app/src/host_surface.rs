@@ -217,6 +217,13 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         self.render.refresh_visual_prefs(&self.last_locale);
     }
 
+    fn on_wallpaper_changed(&mut self) {
+        self.render
+            .preblur_cache
+            .invalidate_wallpapers(&mut self.renderer);
+        self.render.mark_all_dirty();
+    }
+
     fn on_taskbar_created_tray(&mut self) {
         if let Some(ref mut tray) = self.tray {
             let _ = tray.re_register();

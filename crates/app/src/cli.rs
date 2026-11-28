@@ -39,6 +39,8 @@ pub enum Command {
         /// Optional explicit path to `journal.json`.
         journal: Option<String>,
     },
+    /// Request graceful shutdown of a running `--host` instance (`--shutdown`).
+    Shutdown,
     /// Print help text (`--help` / `-h`).
     Help,
     /// Print version string (`--version` / `-V`).
@@ -61,6 +63,10 @@ where
         "--guard" => parse_guard_args(iter),
         "--worker" => parse_worker_args(iter),
         "--restore-defaults" => parse_restore_args(iter),
+        "--shutdown" => {
+            reject_trailing(iter, &first)?;
+            Ok(Command::Shutdown)
+        }
         "--help" | "-h" => {
             reject_trailing(iter, &first)?;
             Ok(Command::Help)
@@ -223,6 +229,7 @@ pub fn help_text() -> String {
          \x20 {PRODUCT_NAME} --guard [--pid <PID>] [--journal <PATH>] [--clean-event <NAME>] [--crash-history <PATH>]\n\
          \x20 {PRODUCT_NAME} --worker [--job <JOB>]\n\
          \x20 {PRODUCT_NAME} --restore-defaults [--journal <PATH>]\n\
+         \x20 {PRODUCT_NAME} --shutdown\n\
          \x20 {PRODUCT_NAME} --help | --version",
         version = env!("CARGO_PKG_VERSION"),
     )
@@ -244,10 +251,11 @@ mod tests {
             &["--center", "--bogus"],
             &["--guard", "--pid", "42", "--bogus"],
             &["--guard", "--bogus"],
-            &["--worker", "--job", "matte", "--bogus"],
+            &["--worker", "--job", "preblur", "--bogus"],
             &["--worker", "--bogus"],
             &["--restore-defaults", "--bogus"],
             &["--restore-defaults", "--journal", "j.json", "--bogus"],
+            &["--shutdown", "--bogus"],
             &["--help", "--bogus"],
             &["-h", "--bogus"],
             &["--version", "--bogus"],
@@ -275,5 +283,6 @@ mod tests {
             })
         );
         assert!(parse(&["--center", "--tab", "unknown"]).is_err());
+        assert_eq!(parse(&["--shutdown"]).ok(), Some(Command::Shutdown));
     }
 }

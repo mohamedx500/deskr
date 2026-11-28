@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use deskr_core::brand::PRODUCT_NAME;
 use deskr_core::{
-    BoxId, BoxPlacement, Config, CoreError, DesktopDocument, ItemCategory, RectDip, RuleExpr,
-    StateJournal, TabId, TabSort, TabSource, ThemeMode, TitleVisibility, ViewMode,
+    BoxAppearance, BoxId, BoxPlacement, Config, CoreError, DesktopDocument, ItemCategory, RectDip,
+    RuleExpr, StateJournal, TabId, TabSort, TabSource, ThemeMode, ViewMode,
 };
 use deskr_ipc::{BoxDetailsInfo, IpcErrorCode, IpcEvent, IpcResponse, TabDetailsInfo};
 use deskr_platform::JournalStore;
@@ -104,20 +104,20 @@ pub(crate) fn handle_get_box_details(ctx: &HostRuntimeContext, box_id: BoxId) ->
         title_visibility: dbox.title_visibility,
         opacity: dbox.opacity,
         away_opacity: dbox.away_opacity,
+        color_rgb: dbox.color_rgb,
+        title_font_family: dbox.title_font_family.clone(),
+        title_font_size_dip: dbox.title_font_size_dip,
         placement: state.default_layouts.get(&box_id).cloned(),
         tabs,
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_update_box_settings(
     ctx: &mut HostRuntimeContext,
     box_id: BoxId,
     title: &str,
     frozen: bool,
-    title_visibility: TitleVisibility,
-    opacity: f32,
-    away_opacity: f32,
+    appearance: BoxAppearance,
     now_mono: Duration,
 ) -> IpcResponse {
     if let Err(e) = ctx.doc.rename_box(box_id, title) {
@@ -126,10 +126,7 @@ pub(crate) fn handle_update_box_settings(
     if let Err(e) = ctx.doc.set_box_frozen(None, box_id, frozen) {
         return map_core_err(e);
     }
-    if let Err(e) = ctx
-        .doc
-        .update_box_appearance(box_id, title_visibility, opacity, away_opacity)
-    {
+    if let Err(e) = ctx.doc.update_box_appearance(box_id, appearance) {
         return map_core_err(e);
     }
     mark_doc_updated(ctx, now_mono);
@@ -235,7 +232,8 @@ pub(crate) fn handle_apply_first_run_preset(
         return err_resp(IpcErrorCode::Internal, &e);
     }
     if will_populate {
-        populate_first_run_boxes(&mut ctx.doc, auto_organize, locale);
+        let app = ctx.config.appearance.default_box_appearance();
+        populate_first_run_boxes(&mut ctx.doc, auto_organize, locale, app);
         ctx.rescan_requested = true;
         mark_doc_updated(ctx, now_mono);
     }
@@ -252,7 +250,12 @@ fn placement_rect(x: f32, y: f32, width: f32, height: f32) -> BoxPlacement {
     }
 }
 
-fn populate_first_run_boxes(doc: &mut DesktopDocument, auto_organize: bool, locale: &str) {
+fn populate_first_run_boxes(
+    doc: &mut DesktopDocument,
+    auto_organize: bool,
+    locale: &str,
+    app: BoxAppearance,
+) {
     let is_ar = locale.eq_ignore_ascii_case("ar");
     let main_tab = if is_ar { "الرئيسية" } else { "Main" };
     if auto_organize {
@@ -260,10 +263,11 @@ fn populate_first_run_boxes(doc: &mut DesktopDocument, auto_organize: bool, loca
         let pic_tab = if is_ar { "الصور" } else { "Pictures" };
         let vid_tab = if is_ar { "الفيديو" } else { "Videos" };
         let inbox_title = if is_ar { "الوارد" } else { "Inbox" };
-        if let Ok((media_id, pic_id)) = doc.create_box(
+        if let Ok((media_id, pic_id)) = doc.create_box_with_appearance(
             media_title,
             pic_tab,
             placement_rect(32.0, 32.0, 340.0, 260.0),
+            app.clone(),
         ) {
             let _ = doc.set_tab_source(
                 pic_id,
@@ -281,10 +285,11 @@ fn populate_first_run_boxes(doc: &mut DesktopDocument, auto_organize: bool, loca
                 },
             );
         }
-        let _ = doc.create_box(
+        let _ = doc.create_box_with_appearance(
             inbox_title,
             main_tab,
             placement_rect(396.0, 32.0, 320.0, 260.0),
+            app,
         );
     } else {
         let title = if is_ar {
@@ -292,7 +297,12 @@ fn populate_first_run_boxes(doc: &mut DesktopDocument, auto_organize: bool, loca
         } else {
             "New Box"
         };
-        let _ = doc.create_box(title, main_tab, placement_rect(32.0, 32.0, 320.0, 240.0));
+        let _ = doc.create_box_with_appearance(
+            title,
+            main_tab,
+            placement_rect(32.0, 32.0, 320.0, 240.0),
+            app,
+        );
     }
 }
 

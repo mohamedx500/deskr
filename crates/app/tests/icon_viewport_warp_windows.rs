@@ -109,14 +109,11 @@ mod windows_tests {
         (win, renderer, surf)
     }
 
-    fn draw_box_frame(
-        renderer: &mut D2dRenderer,
-        surf: u64,
-        items: &[&ItemRef],
+    fn build_test_item_views<'a>(
+        items: &[&'a ItemRef],
         bitmaps: &[Option<BitmapId>],
-        view: &ViewMode,
-    ) {
-        let item_views: Vec<BoxItemView<'_>> = items
+    ) -> Vec<BoxItemView<'a>> {
+        items
             .iter()
             .zip(bitmaps.iter())
             .map(|(it, bmp)| BoxItemView {
@@ -131,7 +128,17 @@ mod windows_tests {
                 is_executable: false,
                 is_drop_target: false,
             })
-            .collect();
+            .collect()
+    }
+
+    fn draw_box_frame(
+        renderer: &mut D2dRenderer,
+        surf: u64,
+        items: &[&ItemRef],
+        bitmaps: &[Option<BitmapId>],
+        view: &ViewMode,
+    ) {
+        let item_views = build_test_item_views(items, bitmaps);
         let tabs = [BoxTabPillView {
             id: TabId(1),
             label: "All",
@@ -148,6 +155,10 @@ mod windows_tests {
             frozen: false,
             title_visibility: TitleVisibility::Always,
             pointer_inside: true,
+            box_color_rgb: None,
+            title_font_family: None,
+            title_font_size_dip: None,
+            backdrop: None,
             tabs: &tabs,
             active_tab: TabId(1),
             tab_switch_progress: 1.0,

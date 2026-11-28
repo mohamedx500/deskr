@@ -9,7 +9,8 @@ use deskr_platform::OsVisualPreferences;
 use deskr_ui_kit::BOX_HEADER_HEIGHT_DIP;
 
 use crate::box_anim_state::{
-    BoxAnimState, effective_fade_secs, secs, should_cross_fade, should_snap_all,
+    BoxAnimState, BoxSyncPrefs, box_header_height_dip, effective_fade_secs, secs,
+    should_cross_fade, should_snap_all,
 };
 
 /// Result produced each animation tick by [`BoxAnimRegistry::step`].
@@ -58,7 +59,7 @@ pub struct BoxAnimRegistry {
 }
 
 impl BoxAnimRegistry {
-    /// Synchronizes tracked boxes with `workspace` and `placements`.
+    /// Synchronizes tracked boxes with `workspace` and `placements` using default fade/font settings.
     pub fn sync_workspace(
         &mut self,
         workspace: &WorkspaceState,
@@ -67,51 +68,57 @@ impl BoxAnimRegistry {
         motion: &MotionConfig,
         os_reduce: bool,
     ) {
+        self.sync_workspace_with_prefs(
+            workspace,
+            placements,
+            boxes_visible,
+            motion,
+            os_reduce,
+            true,
+            13.0,
+            1.0,
+        );
+    }
+
+    /// Synchronizes tracked boxes with `workspace`, `placements`, cursor-away fade flag, and font scale.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sync_workspace_with_prefs(
+        &mut self,
+        workspace: &WorkspaceState,
+        placements: &BTreeMap<BoxId, BoxPlacement>,
+        boxes_visible: bool,
+        motion: &MotionConfig,
+        os_reduce: bool,
+        cursor_away_fade_enabled: bool,
+        default_title_font_size_dip: f32,
+        text_scale: f32,
+    ) {
         self.boxes
             .retain(|id, _| workspace.boxes.iter().any(|b| b.id == *id));
         let instant_mode = should_snap_all(motion, os_reduce);
+        let prefs = BoxSyncPrefs {
+            motion,
+            os_reduce,
+            instant_mode,
+            cursor_away_fade_enabled,
+        };
         for dbox in &workspace.boxes {
             let Some(pl) = placements.get(&dbox.id) else {
                 continue;
             };
+            let hdr_h = box_header_height_dip(dbox, default_title_font_size_dip, text_scale);
             let vis = boxes_visible && pl.visible;
-            let h_target = if pl.rolled_up {
-                BOX_HEADER_HEIGHT_DIP
-            } else {
-                pl.rect_dip.height.max(BOX_HEADER_HEIGHT_DIP)
-            };
             let entry = self.boxes.entry(dbox.id).or_insert_with(|| {
                 BoxAnimState::from_placement(
                     pl,
                     dbox.opacity,
                     dbox.away_opacity,
+                    hdr_h,
                     boxes_visible,
                     !instant_mode && vis,
                 )
             });
-            entry.target_active_opacity = dbox.opacity;
-            entry.target_away_opacity = dbox.away_opacity;
-            entry.target_rolled_up = pl.rolled_up;
-            entry.target_visible = vis;
-            entry.open_opacity.retarget(if vis { 1.0 } else { 0.0 });
-            entry.height_spring.retarget(h_target);
-            entry.rect_x.retarget(pl.rect_dip.x);
-            entry.rect_y.retarget(pl.rect_dip.y);
-            entry.rect_w.retarget(pl.rect_dip.width);
-            entry.rect_h.retarget(pl.rect_dip.height);
-            sync_cursor_opacity(
-                entry,
-                dbox.opacity,
-                dbox.away_opacity,
-                effective_fade_secs(motion, os_reduce),
-            );
-            if instant_mode {
-                entry.snap_all();
-                entry.drag_snap_pending = false;
-            } else if should_cross_fade(motion, os_reduce) || entry.drag_snap_pending {
-                entry.snap_geometry();
-                entry.drag_snap_pending = false;
-            }
+            entry.sync_from_doc(dbox, pl, hdr_h, vis, &prefs);
         }
     }
 
@@ -135,7 +142,7 @@ impl BoxAnimRegistry {
         st.cursor_opacity
             .start_or_retarget(st.target_active_opacity, dur, Easing::EaseOutCubic);
         if st.target_rolled_up {
-            let peek_h = st.rect_h.target.clamp(BOX_HEADER_HEIGHT_DIP, 220.0);
+            let peek_h = st.rect_h.target.clamp(st.header_height_dip, 220.0);
             st.height_spring.retarget(peek_h);
             if should_snap_all(motion, os_reduce) || should_cross_fade(motion, os_reduce) {
                 st.height_spring.snap();
@@ -161,7 +168,7 @@ impl BoxAnimRegistry {
         st.pointer_inside = false;
         st.hover_item = None;
         if st.target_rolled_up && !hold_open {
-            st.height_spring.retarget(BOX_HEADER_HEIGHT_DIP);
+            st.height_spring.retarget(st.header_height_dip);
             if should_snap_all(motion, os_reduce) || should_cross_fade(motion, os_reduce) {
                 st.height_spring.snap();
             }
@@ -294,11 +301,13 @@ impl BoxAnimRegistry {
     #[must_use]
     pub fn snapshot(&self, box_id: BoxId) -> Option<BoxAnimSnapshot> {
         let st = self.boxes.get(&box_id)?;
-        let exp_h = st.rect_h.value.max(BOX_HEADER_HEIGHT_DIP);
+        let hdr_h = st.header_height_dip.max(BOX_HEADER_HEIGHT_DIP);
+        let exp_h = st.rect_h.value.max(hdr_h);
         let open_opacity = st.open_opacity.value.clamp(0.0, 1.0);
-        let backdrop_opacity = st.target_active_opacity.clamp(0.0, 1.0);
+        let cur_opacity = st.cursor_opacity.value().clamp(0.0, 1.0);
+        let backdrop_opacity = st.target_active_opacity.max(cur_opacity).clamp(0.0, 1.0);
         let fade_ratio = if backdrop_opacity > 1e-4 {
-            (st.cursor_opacity.value() / backdrop_opacity).clamp(0.0, 1.0)
+            (cur_opacity / backdrop_opacity).clamp(0.0, 1.0)
         } else {
             1.0
         };
@@ -307,8 +316,8 @@ impl BoxAnimRegistry {
             y: st.rect_y.value,
             width: st.rect_w.value.max(160.0),
             expanded_height: exp_h,
-            animated_height: st.height_spring.value.clamp(BOX_HEADER_HEIGHT_DIP, exp_h),
-            surface_opacity: (st.open_opacity.value * st.cursor_opacity.value()).clamp(0.0, 1.0),
+            animated_height: st.height_spring.value.clamp(hdr_h, exp_h),
+            surface_opacity: (open_opacity * cur_opacity).clamp(0.0, 1.0),
             open_opacity,
             backdrop_opacity,
             visual_opacity: (open_opacity * fade_ratio).clamp(0.0, 1.0),
@@ -325,24 +334,6 @@ impl BoxAnimRegistry {
             .and_then(|s| s.hover_item.as_ref())
             .filter(|(id, _)| *id == item_id)
             .map_or(0.0, |(_, tw)| tw.value())
-    }
-}
-
-fn sync_cursor_opacity(
-    entry: &mut BoxAnimState,
-    active_opacity: f32,
-    away_opacity: f32,
-    fade_dur: f32,
-) {
-    let target = if !entry.pointer_inside && entry.faded_away {
-        away_opacity
-    } else {
-        active_opacity
-    };
-    if (entry.cursor_opacity.to - target).abs() > 1e-4 {
-        entry
-            .cursor_opacity
-            .start_or_retarget(target, fade_dur, Easing::EaseOutCubic);
     }
 }
 

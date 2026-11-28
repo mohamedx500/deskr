@@ -309,7 +309,7 @@ mod tests {
         let monitors = test_monitors();
         let manager = WindowsDesktopManager::new(None, None);
         let mut renderer = D2dRenderer::default();
-        let mut render = HostRenderState::new(&config, "Win11".into(), None);
+        let mut render = HostRenderState::new(&config, std::env::temp_dir(), "Win11".into(), None);
         let mut dnd = HostDndCoordinator::default();
         let mut hctx = HostInputContext {
             doc: &mut doc,

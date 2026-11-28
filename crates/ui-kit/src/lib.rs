@@ -4,12 +4,14 @@
 pub mod backend;
 pub mod box_hit;
 pub mod box_scene;
+mod box_scene_backdrop;
 mod box_scene_chrome;
 mod box_scene_items;
 pub mod geometry;
 pub mod scene;
 pub mod text;
 pub mod tokens;
+pub mod tokens_contrast;
 pub mod tokens_resolve;
 
 pub use backend::{
@@ -18,9 +20,11 @@ pub use backend::{
 };
 pub use box_hit::{BoxHitMap, BoxHitTarget, ResizeEdgeKind};
 pub use box_scene::{
-    BOX_FILTER_HEIGHT_DIP, BOX_HEADER_HEIGHT_DIP, BOX_TAB_STRIP_HEIGHT_DIP, BoxItemView,
-    BoxSceneInput, BoxTabPillView, box_chrome_height, box_content_rect, build_box_scene,
+    BOX_FILTER_HEIGHT_DIP, BOX_HEADER_HEIGHT_DIP, BOX_TAB_STRIP_HEIGHT_DIP, BoxBackdropView,
+    BoxItemView, BoxSceneInput, BoxTabPillView, box_chrome_height, box_chrome_height_for_header,
+    box_content_rect, box_content_rect_for_header, build_box_scene,
 };
+pub use box_scene_backdrop::effective_header_height;
 pub use deskr_anim as anim;
 pub use geometry::{HorizontalAlign, Insets, Point, Rect, Size, mirror_rect};
 pub use scene::{BitmapId, DrawOp, FrameScene, SceneNode};
@@ -29,6 +33,7 @@ pub use text::{
     contains_rtl_script,
 };
 pub use tokens::{Color, DesignTokens, ElevationLevel, RadiusScale};
+pub use tokens_contrast::{blend_over, rendered_contrast, resolve_contrast_safe_tokens};
 pub use tokens_resolve::{OsVisualSnapshot, contrast_ratio, select_system_font};
 
 use deskr_core::ThemeTokens;

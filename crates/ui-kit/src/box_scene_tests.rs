@@ -44,6 +44,10 @@ fn rtl_content_rect_clears_scrollbar_and_emits_left_resize_edge() {
         frozen: false,
         title_visibility: TitleVisibility::Always,
         pointer_inside: true,
+        box_color_rgb: None,
+        title_font_family: None,
+        title_font_size_dip: None,
+        backdrop: None,
         tabs: &tabs,
         active_tab: TabId(1),
         tab_switch_progress: 1.0,
@@ -100,6 +104,10 @@ fn box_content_rect_matches_build_box_scene_across_title_modes_and_filter() {
                 frozen: false,
                 title_visibility: vis,
                 pointer_inside: false,
+                box_color_rgb: None,
+                title_font_family: None,
+                title_font_size_dip: None,
+                backdrop: None,
                 tabs: &tabs,
                 active_tab: TabId(1),
                 tab_switch_progress: 1.0,
@@ -128,4 +136,72 @@ fn box_content_rect_matches_build_box_scene_across_title_modes_and_filter() {
             assert_eq!(hit.content_rect(), helper);
         }
     }
+}
+
+#[test]
+fn custom_box_color_enforces_contrast_and_large_title_font_expands_header() {
+    let items = sample_items(1);
+    let tabs = [BoxTabPillView {
+        id: TabId(1),
+        label: "Main",
+    }];
+    let view = ViewMode::default();
+    let tokens = DesignTokens::dark(Color::rgb(0x00, 0x78, 0xD4), false);
+    let input = BoxSceneInput {
+        box_id: BoxId(1),
+        title: "Large Custom",
+        width: 320.0,
+        height: 240.0,
+        animated_height: 240.0,
+        surface_opacity: 0.85,
+        rolled_up: false,
+        frozen: false,
+        title_visibility: TitleVisibility::Always,
+        pointer_inside: false,
+        box_color_rgb: Some(0xF8FAFC),
+        title_font_family: Some("Cascadia Code"),
+        title_font_size_dip: Some(28.0),
+        backdrop: Some(BoxBackdropView {
+            bitmap: BitmapId(42),
+            src: Some(Rect::new(10.0, 20.0, 160.0, 120.0)),
+        }),
+        tabs: &tabs,
+        active_tab: TabId(1),
+        tab_switch_progress: 1.0,
+        items: &items,
+        view: &view,
+        scroll_offset_dip: 0.0,
+        filter_text: "",
+        filter_focused: false,
+        filter_placeholder: "Filter...",
+        empty_hint: "Empty",
+        rubber_band: None,
+        drag_over_box: false,
+    };
+    let mut scene = FrameScene::default();
+    let hit = build_box_scene(&input, &tokens, LayoutDirection::Ltr, "en-US", &mut scene);
+    assert_custom_title_and_backdrop(&scene, &hit);
+}
+
+fn assert_custom_title_and_backdrop(scene: &FrameScene, hit: &BoxHitMap) {
+    assert!(matches!(
+        scene.ops.get(1),
+        Some(DrawOp::FillRoundedBitmap {
+            bitmap: BitmapId(42),
+            ..
+        })
+    ));
+    let title_draw = scene.ops.iter().find_map(|op| match op {
+        DrawOp::DrawText { request } if request.text == "Large Custom" => Some(request),
+        _ => None,
+    });
+    let req = title_draw.expect("title text draw op");
+    assert_eq!(req.style.font_family, "Cascadia Code");
+    assert!((req.style.font_size - 28.0).abs() < 0.01);
+    assert!(req.bounds.height >= 36.0);
+    assert!(
+        crate::tokens_resolve::contrast_ratio(req.style.color, Color::from_rgb_u32(0xF8FAFC, 255))
+            >= 4.5
+    );
+    assert!(hit.content_rect().y > BOX_HEADER_HEIGHT_DIP + BOX_TAB_STRIP_HEIGHT_DIP);
 }

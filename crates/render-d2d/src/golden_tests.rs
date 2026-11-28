@@ -5,7 +5,8 @@ use std::mem::ManuallyDrop;
 
 use deskr_core::{BoxId, BoxViewKind, IconSize, ItemId, TabId, TitleVisibility, ViewMode};
 use deskr_ui_kit::{
-    BoxItemView, BoxSceneInput, BoxTabPillView, Color, DesignTokens, FrameScene, LayoutDirection,
+    BitmapPixelFormat, BitmapUpload, BoxBackdropView, BoxItemView, BoxSceneInput, BoxTabPillView,
+    Color, DesignTokens, DrawOp, FrameScene, LayoutDirection, Rect, RendererBackend,
     build_box_scene,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -23,6 +24,14 @@ use crate::D2dRenderer;
 
 fn render_and_readback_bgra(scene: &FrameScene, dpi: f32) -> (u32, u32, Vec<u8>) {
     let mut renderer = D2dRenderer::new_warp().expect("WARP renderer");
+    render_with_renderer_bgra(&mut renderer, scene, dpi)
+}
+
+fn render_with_renderer_bgra(
+    renderer: &mut D2dRenderer,
+    scene: &FrameScene,
+    dpi: f32,
+) -> (u32, u32, Vec<u8>) {
     let dev = renderer.device.as_ref().expect("device");
     let scale = dpi / 96.0;
     let w = (scene.width * scale).round().max(1.0) as u32;
@@ -154,30 +163,31 @@ fn sample_items(dir: LayoutDirection) -> [BoxItemView<'static>; 2] {
     ]
 }
 
+fn sample_tabs(dir: LayoutDirection) -> [BoxTabPillView<'static>; 2] {
+    let (a, b) = if dir == LayoutDirection::Rtl {
+        ("الوسائط", "الصور")
+    } else {
+        ("Media", "Pictures")
+    };
+    [
+        BoxTabPillView {
+            id: TabId(1),
+            label: a,
+        },
+        BoxTabPillView {
+            id: TabId(2),
+            label: b,
+        },
+    ]
+}
+
 fn build_sample_box_scene(
     tokens: &DesignTokens,
     dir: LayoutDirection,
     locale: &str,
     title: &str,
 ) -> FrameScene {
-    let tabs = [
-        BoxTabPillView {
-            id: TabId(1),
-            label: if dir == LayoutDirection::Rtl {
-                "الوسائط"
-            } else {
-                "Media"
-            },
-        },
-        BoxTabPillView {
-            id: TabId(2),
-            label: if dir == LayoutDirection::Rtl {
-                "الصور"
-            } else {
-                "Pictures"
-            },
-        },
-    ];
+    let tabs = sample_tabs(dir);
     let items = sample_items(dir);
     let view = ViewMode {
         kind: BoxViewKind::Grid,
@@ -195,6 +205,10 @@ fn build_sample_box_scene(
         frozen: false,
         title_visibility: TitleVisibility::Always,
         pointer_inside: true,
+        box_color_rgb: None,
+        title_font_family: None,
+        title_font_size_dip: None,
+        backdrop: None,
         tabs: &tabs,
         active_tab: TabId(1),
         tab_switch_progress: 1.0,
@@ -253,4 +267,97 @@ fn golden_warp_renders_themes_rtl_and_multi_dpi() {
     assert_ne!(px_dark, px_rtl);
     // High contrast center pixel background is pure black opaque.
     assert_eq!(pixel_at(&px_hc, w96, 170, 220), [0, 0, 0, 255]);
+}
+
+#[test]
+fn golden_warp_fill_rounded_bitmap_preserves_transparent_corners_and_src_crop() {
+    let mut renderer = D2dRenderer::new_warp().expect("WARP renderer");
+    // 64x64 two-tone bitmap: top half pure blue [255, 0, 0, 255], bottom half pure red [0, 0, 255, 255].
+    let mut pixels = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64 {
+        for _x in 0..64 {
+            if y < 32 {
+                pixels.extend_from_slice(&[255, 0, 0, 255]);
+            } else {
+                pixels.extend_from_slice(&[0, 0, 255, 255]);
+            }
+        }
+    }
+    let bmp_id = renderer
+        .upload_bitmap(BitmapUpload {
+            width: 64,
+            height: 64,
+            stride: 64 * 4,
+            format: BitmapPixelFormat::Bgra8Premul,
+            dpi: 96.0,
+            pixels: &pixels,
+        })
+        .expect("upload bitmap");
+
+    let mut scene = FrameScene::with_capacity(320.0, 120.0, LayoutDirection::Ltr, 2);
+    scene.push(DrawOp::FillRoundedBitmap {
+        bitmap: bmp_id,
+        src: Some(Rect::new(0.0, 0.0, 64.0, 32.0)),
+        dest: Rect::new(0.0, 0.0, 320.0, 120.0),
+        radius: 12.0,
+        opacity: 1.0,
+    });
+    let (w, _h, out) = render_with_renderer_bgra(&mut renderer, &scene, 144.0);
+
+    // Corner outside rounded mask stays alpha == 0.
+    assert_eq!(pixel_at(&out, w, 0, 0)[3], 0);
+    // Bottom-half of rendered box still samples top blue half of bitmap because src=(0,0,64,32).
+    assert_eq!(pixel_at(&out, w, 240, 160), [255, 0, 0, 255]);
+
+    // Also ensure BoxBackdropView compiles cleanly in scene construction.
+    let _backdrop_hint = BoxBackdropView {
+        bitmap: bmp_id,
+        src: None,
+    };
+}
+
+#[test]
+fn golden_warp_fill_rounded_bitmap_nonzero_dest_and_partial_opacity() {
+    let mut renderer = D2dRenderer::new_warp().expect("WARP renderer");
+    // 64x64 two-tone bitmap: top half blue [255,0,0,255], bottom half green [0,255,0,255].
+    let mut pixels = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64 {
+        for _x in 0..64 {
+            if y < 32 {
+                pixels.extend_from_slice(&[255, 0, 0, 255]);
+            } else {
+                pixels.extend_from_slice(&[0, 255, 0, 255]);
+            }
+        }
+    }
+    let bmp_id = renderer
+        .upload_bitmap(BitmapUpload {
+            width: 64,
+            height: 64,
+            stride: 64 * 4,
+            format: BitmapPixelFormat::Bgra8Premul,
+            dpi: 96.0,
+            pixels: &pixels,
+        })
+        .expect("upload bitmap");
+
+    let mut scene = FrameScene::with_capacity(240.0, 160.0, LayoutDirection::Ltr, 1);
+    scene.push(DrawOp::FillRoundedBitmap {
+        bitmap: bmp_id,
+        src: Some(Rect::new(0.0, 32.0, 64.0, 32.0)),
+        dest: Rect::new(40.0, 20.0, 160.0, 80.0),
+        radius: 12.0,
+        opacity: 0.5,
+    });
+    let (w, _h, out) = render_with_renderer_bgra(&mut renderer, &scene, 96.0);
+
+    // Pixels outside `dest` and at `dest` rounded corner remain fully transparent.
+    assert_eq!(pixel_at(&out, w, 10, 10)[3], 0);
+    assert_eq!(pixel_at(&out, w, 40, 20)[3], 0);
+    // Center of `dest` (120, 60) samples bottom green half at ~50% premultiplied opacity.
+    let mid = pixel_at(&out, w, 120, 60);
+    assert_eq!(mid[0], 0);
+    assert!((125..=130).contains(&mid[1]), "green={}", mid[1]);
+    assert_eq!(mid[2], 0);
+    assert!((125..=130).contains(&mid[3]), "alpha={}", mid[3]);
 }

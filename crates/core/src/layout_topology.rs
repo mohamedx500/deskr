@@ -186,6 +186,9 @@ mod tests {
             title_visibility: TitleVisibility::default(),
             opacity: 0.85,
             away_opacity: 0.45,
+            color_rgb: None,
+            title_font_family: None,
+            title_font_size_dip: None,
         });
         st.default_layouts.insert(
             box_id,

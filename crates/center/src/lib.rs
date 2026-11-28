@@ -6,6 +6,7 @@ pub mod bridge;
 pub mod scene;
 pub mod state;
 mod views_boxes;
+mod views_boxes_appearance;
 mod views_settings;
 mod views_wizard;
 

@@ -49,20 +49,15 @@ fn apply_host_mutation(
             }
         }
         CenterAction::CreateBox => {
-            let idx = state.boxes.len() as f32;
-            let cat = state.catalog();
-            let _ = bridge.send_ipc(IpcRequest::CreateBox {
-                title: format!("{} {}", cat.box_ui.new_box_title, state.boxes.len() + 1),
-                placement: BoxPlacement {
-                    rect_dip: RectDip::new(40.0 + idx * 24.0, 40.0 + idx * 24.0, 320.0, 240.0),
-                    ..BoxPlacement::default()
-                },
-            })?;
-            state.refresh_from_host(bridge)?;
+            create_center_box(state, bridge)?;
         }
         CenterAction::ToggleBoxFrozen
         | CenterAction::CycleTitleVisibility
-        | CenterAction::CycleBoxOpacity => {
+        | CenterAction::CycleBoxOpacity
+        | CenterAction::CycleAwayOpacity
+        | CenterAction::SetBoxColor(_)
+        | CenterAction::CycleTitleFontFamily
+        | CenterAction::StepTitleFontSize(_) => {
             mutate_box_settings(state, action, bridge)?;
         }
         CenterAction::SelectTab(tab_id) => {
@@ -95,6 +90,22 @@ fn apply_host_mutation(
     Ok(())
 }
 
+fn create_center_box(
+    state: &mut CenterState,
+    bridge: &mut dyn CenterPlatformBridge,
+) -> Result<(), CenterError> {
+    let idx = state.boxes.len() as f32;
+    let cat = state.catalog();
+    let _ = bridge.send_ipc(IpcRequest::CreateBox {
+        title: format!("{} {}", cat.box_ui.new_box_title, state.boxes.len() + 1),
+        placement: BoxPlacement {
+            rect_dip: RectDip::new(40.0 + idx * 24.0, 40.0 + idx * 24.0, 320.0, 240.0),
+            ..BoxPlacement::default()
+        },
+    })?;
+    state.refresh_from_host(bridge)
+}
+
 fn mutate_box_settings(
     state: &mut CenterState,
     action: CenterAction,
@@ -106,6 +117,10 @@ fn mutate_box_settings(
     let mut frozen = b.placement.as_ref().is_some_and(|p| p.frozen);
     let mut vis = b.title_visibility;
     let mut opacity = b.opacity;
+    let mut away_opacity = b.away_opacity;
+    let mut color_rgb = b.color_rgb;
+    let mut font_family = b.title_font_family.clone();
+    let mut font_size = b.title_font_size_dip;
     match action {
         CenterAction::ToggleBoxFrozen => frozen = !frozen,
         CenterAction::CycleTitleVisibility => {
@@ -116,7 +131,20 @@ fn mutate_box_settings(
                 TitleVisibility::InTabMode => TitleVisibility::Always,
             };
         }
-        CenterAction::CycleBoxOpacity => opacity = if opacity > 0.9 { 0.72 } else { 0.95 },
+        CenterAction::CycleBoxOpacity => {
+            opacity = next_opacity_step(opacity, &[0.45, 0.72, 0.85, 0.95])
+        }
+        CenterAction::CycleAwayOpacity => {
+            away_opacity = next_opacity_step(away_opacity, &[0.25, 0.45, 0.65, 0.85]);
+        }
+        CenterAction::SetBoxColor(rgb) => color_rgb = rgb,
+        CenterAction::CycleTitleFontFamily => {
+            font_family = next_font_family(font_family.as_deref())
+        }
+        CenterAction::StepTitleFontSize(delta) => {
+            let cur = font_size.unwrap_or(state.config.appearance.title_font_size_dip);
+            font_size = Some((cur + f32::from(delta)).clamp(8.0, 32.0));
+        }
         _ => {}
     }
     let _ = bridge.send_ipc(IpcRequest::UpdateBoxSettings {
@@ -125,9 +153,30 @@ fn mutate_box_settings(
         frozen,
         title_visibility: vis,
         opacity,
-        away_opacity: b.away_opacity,
+        away_opacity,
+        color_rgb,
+        title_font_family: font_family,
+        title_font_size_dip: font_size,
     })?;
     state.refresh_from_host(bridge)
+}
+
+fn next_opacity_step(cur: f32, steps: &[f32]) -> f32 {
+    steps
+        .iter()
+        .copied()
+        .find(|&s| s > cur + 0.02)
+        .unwrap_or(steps[0])
+}
+
+fn next_font_family(cur: Option<&str>) -> Option<String> {
+    match cur {
+        None => Some("Segoe UI Variable".to_owned()),
+        Some("Segoe UI Variable") => Some("Segoe UI".to_owned()),
+        Some("Segoe UI") => Some("Cascadia Code".to_owned()),
+        Some("Cascadia Code") => Some("Tahoma".to_owned()),
+        Some(_) => None,
+    }
 }
 
 fn mutate_tab_settings(
@@ -219,6 +268,11 @@ fn apply_settings_action(
                 !state.config.boxes.cursor_away_fade_enabled;
             let _ = bridge.send_ipc(IpcRequest::UpdateConfig(Box::new(state.config.clone())))?;
         }
+        CenterAction::ToggleFrostedGlass => {
+            state.config.appearance.frosted_glass_enabled =
+                !state.config.appearance.frosted_glass_enabled;
+            let _ = bridge.send_ipc(IpcRequest::UpdateConfig(Box::new(state.config.clone())))?;
+        }
         CenterAction::ToggleDoubleClick => {
             state.config.boxes.double_click_desktop_toggles =
                 !state.config.boxes.double_click_desktop_toggles;
@@ -231,17 +285,25 @@ fn apply_settings_action(
             let _ = bridge.send_ipc(IpcRequest::RestoreDefaults)?;
         }
         CenterAction::CopyDiagnostics => {
-            if let Ok(IpcResponse::DiagnosticReport { text }) =
-                bridge.send_ipc(IpcRequest::GetDiagnosticReport)
-            {
-                bridge.copy_to_clipboard(&text)?;
-                state.status_banner = Some(state.catalog().center.copied_diagnostics);
-            }
+            copy_center_diagnostics(state, bridge)?;
             return Ok(());
         }
         _ => {}
     }
     state.refresh_from_host(bridge)
+}
+
+fn copy_center_diagnostics(
+    state: &mut CenterState,
+    bridge: &mut dyn CenterPlatformBridge,
+) -> Result<(), CenterError> {
+    if let Ok(IpcResponse::DiagnosticReport { text }) =
+        bridge.send_ipc(IpcRequest::GetDiagnosticReport)
+    {
+        bridge.copy_to_clipboard(&text)?;
+        state.status_banner = Some(state.catalog().center.copied_diagnostics);
+    }
+    Ok(())
 }
 
 const fn next_sort_mode(cur: SortMode) -> SortMode {

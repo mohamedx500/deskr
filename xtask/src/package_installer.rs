@@ -210,6 +210,15 @@ $skipShortcuts = __SKIP_SHORTCUTS__
 $exe = Join-Path $installDir "deskr.exe"
 if (Test-Path $exe) {
     & $exe --restore-defaults | Out-Null
+    & $exe --shutdown | Out-Null
+    $deadline = (Get-Date).AddMilliseconds(2000)
+    while ((Get-Date) -lt $deadline) {
+        $alive = Get-Process -Name deskr -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
+        if (-not $alive) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    $still = Get-Process -Name deskr -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
+    if ($still) { $still | Stop-Process -Force -ErrorAction SilentlyContinue }
 }
 if (-not $skipShortcuts) {
     $sm = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\deskr"

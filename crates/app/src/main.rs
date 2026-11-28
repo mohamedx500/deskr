@@ -90,8 +90,9 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             clean_event.as_deref(),
             crash_history.as_deref(),
         ),
-        Command::Worker { job } => Ok(deskr_worker::run(job.as_deref())?),
+        Command::Worker { job } => run_worker_mode(job.as_deref()),
         Command::RestoreDefaults { journal } => run_restore_defaults(journal.as_deref()),
+        Command::Shutdown => run_shutdown_command(),
         Command::Help => {
             println!("{}", help_text());
             Ok(())
@@ -135,6 +136,42 @@ fn run_guard_mode(
     {
         let _ = (journal, clean_event, crash_store);
         Ok(deskr_guard::run(pid, None, None)?)
+    }
+}
+
+fn run_worker_mode(job: Option<&str>) -> anyhow::Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        let codec = deskr_platform_windows::wic_preblur::WindowsPreblurCodec;
+        Ok(deskr_worker::run_with_codec(job, &codec)?)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let codec = deskr_platform_linux::LinuxPlatformStub;
+        Ok(deskr_worker::run_with_codec(job, &codec)?)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        Ok(deskr_worker::run(job)?)
+    }
+}
+
+fn run_shutdown_command() -> anyhow::Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(mut client) =
+            deskr_platform_windows::ipc_client::WindowsIpcClient::connect_default(
+                deskr_ipc::ClientMode::Cli,
+                500,
+            )
+        {
+            let _ = client.request(deskr_ipc::IpcRequest::Shutdown);
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok(())
     }
 }
 
@@ -281,10 +318,14 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_args(["--worker".into(), "--job".into(), "matte".into()]).ok(),
+            parse_args(["--worker".into(), "--job".into(), "preblur".into()]).ok(),
             Some(Command::Worker {
-                job: Some("matte".into())
+                job: Some("preblur".into())
             })
+        );
+        assert_eq!(
+            parse_args(["--shutdown".into()]).ok(),
+            Some(Command::Shutdown)
         );
         assert_eq!(
             parse_args(["--restore-defaults".into()]).ok(),

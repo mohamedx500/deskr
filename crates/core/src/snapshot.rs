@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::appearance::BoxAppearance;
 use crate::error::CoreError;
 use crate::items::ItemRef;
 use crate::layout::{BoxPlacement, MonitorTopologyKey};
@@ -44,6 +45,30 @@ pub struct DesktopBox {
     pub opacity: f32,
     /// Cursor-away faded opacity (`0.05..=1.0`).
     pub away_opacity: f32,
+    /// Optional per-box surface tint color (`0xRRGGBB`), overriding theme surface color.
+    #[serde(default)]
+    pub color_rgb: Option<u32>,
+    /// Optional per-box title font family override.
+    #[serde(default)]
+    pub title_font_family: Option<String>,
+    /// Optional per-box title font size override in DIPs (`8.0..=32.0`).
+    #[serde(default)]
+    pub title_font_size_dip: Option<f32>,
+}
+
+impl DesktopBox {
+    /// Returns this box's [`BoxAppearance`] projection.
+    #[must_use]
+    pub fn appearance(&self) -> BoxAppearance {
+        BoxAppearance {
+            title_visibility: self.title_visibility,
+            opacity: self.opacity,
+            away_opacity: self.away_opacity,
+            color_rgb: self.color_rgb,
+            title_font_family: self.title_font_family.clone(),
+            title_font_size_dip: self.title_font_size_dip,
+        }
+    }
 }
 
 /// Normalized, deterministic workspace state used for persistence and snapshots.
@@ -108,16 +133,7 @@ impl WorkspaceState {
             if dbox.id.0 >= self.next_box_id || !box_ids.insert(dbox.id) {
                 return Err(validation_err("boxes", "duplicate or out-of-range BoxId"));
             }
-            if !dbox.opacity.is_finite()
-                || !(0.05..=1.0).contains(&dbox.opacity)
-                || !dbox.away_opacity.is_finite()
-                || !(0.05..=1.0).contains(&dbox.away_opacity)
-            {
-                return Err(validation_err(
-                    "box.opacity",
-                    "opacity and away_opacity must be finite within 0.05..=1.0",
-                ));
-            }
+            dbox.appearance().validate()?;
             if dbox.tabs.is_empty() {
                 return Err(validation_err("tabs", "desktop box must own >= 1 tab"));
             }

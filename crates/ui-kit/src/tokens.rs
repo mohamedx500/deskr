@@ -114,6 +114,8 @@ pub struct DesignTokens {
     pub radii: RadiusScale,
     /// Primary system font family.
     pub font_family: String,
+    /// Configured box title font size in DIPs (`8.0..=32.0`).
+    pub title_font_size_dip: f32,
     /// Translucent box background fill.
     pub surface_bg: Color,
     /// Inner tile or tab card fill.
@@ -138,6 +140,8 @@ pub struct DesignTokens {
     pub warning_fg: Color,
     /// Accessibility text scale multiplier (`1.0..=2.25`).
     pub text_scale: f32,
+    /// Whether translucent/frosted surfaces are permitted by OS + config.
+    pub allow_transparency: bool,
     /// Active high-contrast override state.
     pub high_contrast: bool,
     /// Right-to-left layout flag.
@@ -148,10 +152,11 @@ impl DesignTokens {
     /// Dark Fluent-adjacent desktop palette.
     #[must_use]
     pub fn dark(accent: Color, rtl: bool) -> Self {
-        Self {
+        let mut tokens = Self {
             grid_unit: 4.0,
             radii: RadiusScale::default(),
             font_family: "Segoe UI Variable".to_owned(),
+            title_font_size_dip: 13.0,
             surface_bg: Color::rgba(24, 26, 32, 208),
             card_bg: Color::rgba(38, 42, 52, 210),
             border_subtle: Color::rgba(255, 255, 255, 42),
@@ -164,42 +169,50 @@ impl DesignTokens {
             scrollbar_thumb: Color::rgba(255, 255, 255, 96),
             warning_fg: Color::rgba(250, 196, 86, 255),
             text_scale: 1.0,
+            allow_transparency: true,
             high_contrast: false,
             rtl,
-        }
+        };
+        crate::tokens_contrast::resolve_contrast_safe_tokens(&mut tokens);
+        tokens
     }
 
     /// Light Fluent-adjacent desktop palette.
     #[must_use]
     pub fn light(accent: Color, rtl: bool) -> Self {
-        Self {
+        let mut tokens = Self {
             grid_unit: 4.0,
             radii: RadiusScale::default(),
             font_family: "Segoe UI Variable".to_owned(),
+            title_font_size_dip: 13.0,
             surface_bg: Color::rgba(248, 249, 252, 224),
             card_bg: Color::rgba(255, 255, 255, 236),
             border_subtle: Color::rgba(18, 22, 28, 36),
             text_primary: Color::rgba(22, 24, 29, 255),
-            text_secondary: Color::rgba(82, 88, 100, 240),
+            text_secondary: Color::rgba(76, 82, 94, 245),
             accent,
             hover_bg: Color::rgba(18, 22, 28, 18),
             selected_bg: Color::rgba(accent.r, accent.g, accent.b, 56),
             scrollbar_track: Color::rgba(18, 22, 28, 14),
             scrollbar_thumb: Color::rgba(18, 22, 28, 84),
-            warning_fg: Color::rgba(180, 96, 12, 255),
+            warning_fg: Color::rgba(138, 60, 0, 255),
             text_scale: 1.0,
+            allow_transparency: true,
             high_contrast: false,
             rtl,
-        }
+        };
+        crate::tokens_contrast::resolve_contrast_safe_tokens(&mut tokens);
+        tokens
     }
 
     /// High-contrast accessibility palette (>= 4.5:1 foreground contrast).
     #[must_use]
     pub fn high_contrast(accent: Color, rtl: bool) -> Self {
-        Self {
+        let mut tokens = Self {
             grid_unit: 4.0,
             radii: RadiusScale::default(),
             font_family: "Segoe UI Variable".to_owned(),
+            title_font_size_dip: 13.0,
             surface_bg: Color::rgb(0, 0, 0),
             card_bg: Color::rgb(16, 16, 16),
             border_subtle: Color::rgb(255, 255, 255),
@@ -212,9 +225,12 @@ impl DesignTokens {
             scrollbar_thumb: Color::rgb(255, 255, 255),
             warning_fg: Color::rgb(255, 255, 0),
             text_scale: 1.0,
+            allow_transparency: false,
             high_contrast: true,
             rtl,
-        }
+        };
+        crate::tokens_contrast::resolve_contrast_safe_tokens(&mut tokens);
+        tokens
     }
 }
 

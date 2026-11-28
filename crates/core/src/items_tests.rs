@@ -28,6 +28,52 @@ fn normalize_path_key_folds_slashes_trailing_separators_and_case() {
     );
     assert_eq!(normalize_path_key(r"C:\"), "c:/");
     assert_eq!(normalize_path_key("/"), "/");
+    assert_eq!(normalize_path_key(""), "");
+}
+
+#[test]
+fn normalize_path_key_collapses_dot_dotdot_duplicate_slashes_and_unc() {
+    assert_eq!(
+        normalize_path_key(r"C:\Users\Bob\..\Alice\.\Desktop\\a.txt"),
+        "c:/users/alice/desktop/a.txt"
+    );
+    assert_eq!(normalize_path_key(r"C:\..\..\Windows\"), "c:/windows");
+    assert_eq!(normalize_path_key(r"C:\..\.."), "c:/");
+    assert_eq!(
+        normalize_path_key(r"\\Server\Share\Folder\..\File.txt"),
+        "//server/share/file.txt"
+    );
+    assert_eq!(
+        normalize_path_key(r"\\server\share\..\..\x"),
+        "//server/share/x"
+    );
+    assert_eq!(normalize_path_key(r"\\server\share\"), "//server/share");
+    assert_eq!(
+        normalize_path_key(r"\\server\share\..\.."),
+        "//server/share"
+    );
+    assert_eq!(normalize_path_key("///a/b"), "/a/b");
+    assert_eq!(normalize_path_key("///"), "/");
+    assert_eq!(normalize_path_key(r"a\b\..\c\.\d//e/"), "a/c/d/e");
+    assert_eq!(normalize_path_key(r"../a/../b"), "../b");
+    assert_eq!(normalize_path_key("./."), ".");
+}
+
+#[test]
+fn normalize_path_key_preserves_extended_unc_prefix() {
+    assert_eq!(
+        normalize_path_key(r"\\?\UNC\Server\Share\..\..\x"),
+        "//?/unc/server/share/x"
+    );
+    assert_eq!(
+        normalize_path_key(r"\\?\UNC\Server\Share\..\.."),
+        "//?/unc/server/share"
+    );
+    assert_eq!(
+        normalize_path_key(r"\\?\unc\server\share\"),
+        "//?/unc/server/share"
+    );
+    assert_eq!(normalize_path_key(r"\\?\C:\a\..\b"), "//?/c:/b");
 }
 
 #[test]
@@ -166,4 +212,22 @@ fn reconcile_does_not_clobber_distinct_file_id_on_case_insensitive_path_collisio
     );
     assert_eq!(path_match, Some(ItemId(1)));
     assert_eq!(items[&ItemId(1)].source, existing_key);
+}
+
+#[test]
+fn normalize_path_key_handles_multibyte_extended_and_unc_paths_without_panicking() {
+    assert_eq!(normalize_path_key(r"\\?\C:\ü"), "//?/c:/ü");
+    assert_eq!(
+        normalize_path_key(r"\\?\C:\مجلد\ملف.txt"),
+        "//?/c:/مجلد/ملف.txt"
+    );
+    assert_eq!(normalize_path_key(r"\\?\D:\中\..\a.txt"), "//?/d:/a.txt");
+    assert_eq!(normalize_path_key(r"\\?\C:\Ä\..\Ö.txt"), "//?/c:/ö.txt");
+    assert_eq!(normalize_path_key(r"\\?\ü"), "//?/ü");
+    assert_eq!(normalize_path_key(r"\\?\ü\..\a.txt"), "//?/ü/a.txt");
+    assert_eq!(
+        normalize_path_key(r"\\?\UNC\مجلد\مشاركة\..\a.txt"),
+        "//?/unc/مجلد/مشاركة/a.txt"
+    );
+    assert_eq!(normalize_path_key(r"\\?\UNC\مجلد"), "//?/unc/مجلد");
 }

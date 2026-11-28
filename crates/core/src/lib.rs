@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Pure domain models, branding constants, layout math, configuration, and state journaling for `deskr`.
 
+pub mod appearance;
 pub mod brand;
 pub mod config;
 pub mod config_reload;
@@ -23,14 +24,20 @@ pub mod model;
 pub mod motion;
 pub mod motion_reload;
 pub mod paths;
+pub mod preblur;
+mod preblur_blur;
 pub mod rules;
 pub mod snapshot;
 pub mod sort;
 pub mod tabs;
 
+pub use appearance::{
+    BoxAppearance, MAX_BOX_OPACITY, MAX_RGB_U32, MAX_TITLE_FONT_SIZE_DIP, MIN_BOX_OPACITY,
+    MIN_TITLE_FONT_SIZE_DIP,
+};
 pub use config::{
-    CONFIG_SCHEMA_VERSION, Config, ConfigChangeMask, ConfigHotReload, LogLevel, ThemeMode,
-    fuzz_parse_config,
+    AppearanceConfig, CONFIG_SCHEMA_VERSION, Config, ConfigChangeMask, ConfigHotReload, LogLevel,
+    ThemeMode, fuzz_parse_config,
 };
 pub use crash_history::{CrashHistory, MAX_CRASH_RECORDS};
 pub use diagnostics::{DiagnosticInput, build_diagnostic_report, sanitize_pii};
@@ -63,6 +70,10 @@ pub use motion::{
 };
 pub use motion_reload::MotionHotReload;
 pub use paths::{PORTABLE_FLAG_FILE, StoragePaths};
+pub use preblur::{
+    MAX_PREBLUR_EDGE_PX, PreblurCacheKeyInput, PreblurCropPlan, PreblurJobSpec, WallpaperPosition,
+    blur_premul_bgra8, compute_preblur_cache_key, map_box_to_wallpaper_crop,
+};
 pub use rules::{
     MAX_RULE_DEPTH, RuleEvalContext, evaluate_rule, evaluate_tab_rules, glob_match_ci,
     item_extension, item_matches_category, matches_folder_portal, validate_tab_source,

@@ -252,3 +252,22 @@ fn cleanup_missing_unknown_scope_errors_and_opacity_bounds_validate() {
         })
     ));
 }
+
+#[test]
+fn legacy_desktop_box_json_without_new_appearance_fields_deserializes() {
+    let mut doc = DesktopDocument::new(2);
+    let _ = doc
+        .create_box("Legacy", "Main", default_placement())
+        .expect("box");
+    let mut val = serde_json::to_value(doc.state()).expect("to_value");
+    let obj = val["boxes"][0].as_object_mut().expect("box obj");
+    obj.remove("color_rgb");
+    obj.remove("title_font_family");
+    obj.remove("title_font_size_dip");
+    let decoded: WorkspaceState = serde_json::from_value(val).expect("deserialize legacy");
+    assert_eq!(decoded.schema_version, WORKSPACE_SCHEMA_VERSION);
+    assert_eq!(decoded.boxes[0].color_rgb, None);
+    assert_eq!(decoded.boxes[0].title_font_family, None);
+    assert_eq!(decoded.boxes[0].title_font_size_dip, None);
+    assert!(decoded.validate_invariants().is_ok());
+}

@@ -60,7 +60,7 @@ Authoritative Specification: `prompt.md` (§0–§15), Owner Requirements (`R1�
 ### `M1`: Phase 1 — Boxes MVP (**DONE**, `35d16a5`, tag `phase-1`)
 - Embedded `redb` store (`ADR-0005`), SID-ACL IPC (`ADR-0006`), 256-entry GPU icon budget (`ADR-0007`), zero-injection `UnboxedDesktopOverlay` (`ADR-0008`), `Box -> Tabs -> Items`, Manual/Portal/Rule tabs, 9 sorts, instant filter, OLE D&D, `IContextMenu`, `--guard`, Safe Mode, tray icon, `--center` skeleton + <= 3-step wizard, Phase 1 demo, packaging, and `docs/reports/phase-1.md`.
 
-### `M2-S4-Doc`: S4 Research Preservation & Approved Scope Cleanup (**IN_PROGRESS**)
+### `M2-S4-Doc`: S4 Research Preservation & Approved Scope Cleanup (**DONE**, `98bd73c`)
 - Preserve all measured S4 empirical findings in `docs/adr/0009-s4-wallpaper-host-research.md`.
 - Revert uncommitted S4 prototype code (`wallpaper_host*.rs`, `depth_matte.rs`, `image_codec.rs`, `wic_codec*.rs`, `prepare-matte`, `s4_spike/`) so no unused code remains speculatively (WIC decode/encode will be wired directly in `M2` when pre-blur and theme previews consume it).
 - Remove deferred extension and Island scaffolding (`crates/plugin-api`, `crates/plugin-host`, `ext` CLI, `EXT_EXTENSION`, `PluginHost::default()`, `SpringProfiles::island_morph`) while retaining the internal `Feature` lifecycle trait and `crates/worker/` (`--worker` for SVG-to-cursor and wallpaper pre-blur).

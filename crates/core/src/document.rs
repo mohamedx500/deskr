@@ -1,5 +1,6 @@
 //! Encapsulated workspace mutations and automatic pre-destructive snapshotting.
 
+use crate::appearance::BoxAppearance;
 use crate::error::CoreError;
 use crate::items::{
     ItemAvailability, ItemObservation, ItemRef, find_matching_item_id, mark_missing,
@@ -7,9 +8,7 @@ use crate::items::{
 };
 use crate::layout::{BoxPlacement, MonitorTopologyKey};
 use crate::model::{BoxId, ItemId, SnapshotId, TabId, TabSort, validate_non_empty_name};
-use crate::snapshot::{
-    DesktopBox, DestructiveAction, SnapshotKind, SnapshotRecord, TitleVisibility, WorkspaceState,
-};
+use crate::snapshot::{DestructiveAction, SnapshotKind, SnapshotRecord, WorkspaceState};
 use crate::tabs::{DesktopTab, TabSource, ViewMode};
 
 /// Owns [`WorkspaceState`] and [`SnapshotRecord`] history, enforcing auto-snapshots before destructive changes.
@@ -70,42 +69,19 @@ impl DesktopDocument {
         &self.snapshots
     }
 
-    /// Creates a new box with one default manual tab and initial placement.
+    /// Creates a new box with one default manual tab, initial placement, and default appearance.
     pub fn create_box(
         &mut self,
         title: &str,
         default_tab_name: &str,
         placement: BoxPlacement,
     ) -> Result<(BoxId, TabId), CoreError> {
-        let box_title = validate_non_empty_name(title)?;
-        let tab_name = validate_non_empty_name(default_tab_name)?;
-        if !placement.rect_dip.is_finite_non_neg() {
-            return Err(CoreError::Layout("invalid initial box placement".into()));
-        }
-        let box_id = BoxId(self.state.next_box_id);
-        self.state.next_box_id = self.state.next_box_id.saturating_add(1);
-        let tab_id = TabId(self.state.next_tab_id);
-        self.state.next_tab_id = self.state.next_tab_id.saturating_add(1);
-
-        let tab = DesktopTab {
-            id: tab_id,
-            name: tab_name,
-            source: TabSource::Manual,
-            sort: TabSort::default(),
-            view: ViewMode::default(),
-            item_ids: Vec::new(),
-        };
-        self.state.boxes.push(DesktopBox {
-            id: box_id,
-            title: box_title,
-            tabs: vec![tab],
-            active_tab: tab_id,
-            title_visibility: TitleVisibility::default(),
-            opacity: 0.82,
-            away_opacity: 0.45,
-        });
-        self.state.default_layouts.insert(box_id, placement);
-        Ok((box_id, tab_id))
+        self.create_box_with_appearance(
+            title,
+            default_tab_name,
+            placement,
+            BoxAppearance::default(),
+        )
     }
 
     /// Appends a new tab to `box_id`.

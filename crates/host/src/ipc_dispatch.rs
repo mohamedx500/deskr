@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use deskr_core::{
-    Config, DesktopDocument, DiagnosticInput, MotionConfig, StateJournal, StoragePaths,
-    build_diagnostic_report,
+    BoxAppearance, Config, DesktopDocument, DiagnosticInput, MotionConfig, StateJournal,
+    StoragePaths, build_diagnostic_report,
 };
 use deskr_features::logging::{LogLevelHandle, read_recent_warn_error_lines};
 use deskr_features::persistence::DebouncedPersistence;
@@ -237,14 +237,22 @@ fn dispatch_box_tab_ipc(
             title_visibility,
             opacity,
             away_opacity,
+            color_rgb,
+            title_font_family,
+            title_font_size_dip,
         } => handle_update_box_settings(
             ctx,
             box_id,
             &title,
             frozen,
-            title_visibility,
-            opacity,
-            away_opacity,
+            BoxAppearance {
+                title_visibility,
+                opacity,
+                away_opacity,
+                color_rgb,
+                title_font_family,
+                title_font_size_dip,
+            },
             now_mono,
         ),
         IpcRequest::UpdateTabSettings {

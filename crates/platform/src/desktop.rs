@@ -58,6 +58,8 @@ pub enum SettingChangeKind {
     Transparency,
     /// Light/dark theme or accent color changed (`ImmersiveColorSet`).
     Theme,
+    /// Desktop wallpaper or slideshow frame changed.
+    Wallpaper,
     /// Display scaling or font metrics changed.
     DpiOrScale,
     /// Any other unclassified setting broadcast.

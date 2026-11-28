@@ -4,7 +4,7 @@ use deskr_core::ThemeMode;
 use deskr_features::i18n::LocaleCatalog;
 use deskr_ui_kit::Rect;
 
-use crate::scene::UiCtx;
+use crate::scene::{FlowRow, UiCtx};
 use crate::state::{CenterAction, CenterState};
 
 /// Renders the 3-step onboarding flow (`Step 1` layout -> `Step 2` language/theme -> `Step 3` ready).
@@ -135,14 +135,15 @@ fn draw_step_2(
         false,
         ctx.tokens.text_secondary,
     );
+    let mut lang_row = FlowRow::new(left, 182.0, left + body_w, 38.0, 16.0, 8.0);
     ctx.push_button(
-        Rect::new(left, 182.0, 160.0, 38.0),
+        lang_row.next_rect(160.0),
         &cat.wizard.locale_en,
         state.wizard.locale == "en",
         CenterAction::WizardSelectLocale("en".into()),
     );
     ctx.push_button(
-        Rect::new(left + 176.0, 182.0, 180.0, 38.0),
+        lang_row.next_rect(180.0),
         &cat.wizard.locale_ar,
         state.wizard.locale == "ar",
         CenterAction::WizardSelectLocale("ar".into()),
@@ -154,13 +155,20 @@ fn draw_step_2(
         (ThemeMode::Dark, &cat.center.theme_dark),
         (ThemeMode::HighContrast, &cat.center.theme_hc),
     ];
-    for (idx, (mode, label)) in themes.iter().enumerate() {
-        let x = left + (idx as f32) * 136.0;
+    let mut theme_row = FlowRow::new(
+        left,
+        lang_row.finish_y(24.0),
+        left + body_w,
+        38.0,
+        10.0,
+        8.0,
+    );
+    for (mode, label) in themes {
         ctx.push_button(
-            Rect::new(x, 244.0, 126.0, 38.0),
+            theme_row.next_rect(126.0),
             label,
-            state.wizard.theme_mode == *mode,
-            CenterAction::WizardSelectTheme(*mode),
+            state.wizard.theme_mode == mode,
+            CenterAction::WizardSelectTheme(mode),
         );
     }
 }

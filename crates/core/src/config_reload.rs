@@ -140,7 +140,14 @@ pub(crate) fn validate_general_and_appearance(
     {
         return Err(val_err("appearance.opacity", "must be within 0.05..=1.0"));
     }
-    if app.title_font_family.trim().is_empty() || !(8.0..=32.0).contains(&app.title_font_size_dip) {
+    crate::appearance::validate_color_rgb(
+        "appearance.default_box_color_rgb",
+        app.default_box_color_rgb,
+    )?;
+    if app.title_font_family.trim().is_empty()
+        || !app.title_font_size_dip.is_finite()
+        || !(8.0..=32.0).contains(&app.title_font_size_dip)
+    {
         return Err(val_err("appearance.title_font", "invalid font family/size"));
     }
     Ok(())

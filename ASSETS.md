@@ -1,6 +1,6 @@
 # Assets Provenance and Licensing
 
-All assets shipped with or referenced by `deskr` must be original or permissively licensed (compatible with `MIT OR Apache-2.0` or CC0/SIL OFL where documented). Zero copied code, zero proprietary third-party assets, and zero third-party product trademarks are permitted. The floating live-activity pill is named `Island`.
+All assets shipped with or referenced by `deskr` must be original or permissively licensed (compatible with `MIT OR Apache-2.0` or CC0/SIL OFL where documented). Zero copied code, zero proprietary third-party assets, and zero third-party product trademarks are permitted.
 
 ## Asset Ledger
 

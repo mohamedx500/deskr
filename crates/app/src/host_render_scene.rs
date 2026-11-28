@@ -4,16 +4,17 @@
 use std::collections::BTreeMap;
 
 use deskr_core::{
-    BoxId, BoxPlacement, DesktopBox, DesktopDocument, ItemAvailability, ItemId, ItemKind, ItemRef,
-    MonitorDescriptor, RectDip, dip_to_px,
+    BoxId, BoxPlacement, Config, DesktopBox, DesktopDocument, ItemAvailability, ItemId, ItemKind,
+    ItemRef, MonitorDescriptor, RectDip, RectI32, TitleVisibility, dip_to_px,
 };
 use deskr_features::box_anim::{BoxAnimRegistry, BoxAnimSnapshot};
 use deskr_features::box_interaction::BoxInteractionState;
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::{
-    BOX_HEADER_HEIGHT_DIP, BoxItemView, BoxSceneInput, BoxTabPillView, DesignTokens,
-    LayoutDirection, RendererBackend, box_content_rect, build_box_scene,
+    BOX_HEADER_HEIGHT_DIP, BoxBackdropView, BoxItemView, BoxSceneInput, BoxTabPillView,
+    DesignTokens, LayoutDirection, RendererBackend, box_content_rect_for_header, build_box_scene,
+    effective_header_height,
 };
 
 use crate::host_adapter::sync_focus_and_dnd;
@@ -32,6 +33,8 @@ pub(crate) fn render_box_entry(
     placements: &BTreeMap<BoxId, BoxPlacement>,
     monitors: &[MonitorDescriptor],
     fallback_mon: Option<&MonitorDescriptor>,
+    config: &Config,
+    boxes_visible: bool,
     tokens: &DesignTokens,
     dir: LayoutDirection,
 ) -> bool {
@@ -46,7 +49,7 @@ pub(crate) fn render_box_entry(
         .and_then(|p| monitors.iter().find(|m| m.stable_id == p.monitor_id))
         .or(fallback_mon);
     let dpi = mon.map_or(96, |m| m.dpi.max(96));
-    update_window_geometry(
+    let box_px = update_window_geometry(
         st,
         manager,
         renderer,
@@ -57,8 +60,49 @@ pub(crate) fn render_box_entry(
         snap,
         tokens.high_contrast,
     );
+    let backdrop = resolve_box_backdrop(
+        st,
+        renderer,
+        box_px,
+        dpi,
+        snap,
+        config,
+        boxes_visible,
+        tokens,
+    );
     build_and_submit_box_scene(
-        st, manager, renderer, dnd, dbox, doc, pl, dpi, sid, snap, tokens, dir,
+        st, manager, renderer, dnd, dbox, doc, pl, dpi, sid, snap, tokens, dir, backdrop,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_box_backdrop(
+    st: &mut HostRenderState,
+    renderer: &mut D2dRenderer,
+    box_px: RectI32,
+    dpi: u32,
+    snap: BoxAnimSnapshot,
+    config: &Config,
+    boxes_visible: bool,
+    tokens: &DesignTokens,
+) -> Option<BoxBackdropView> {
+    let should_render_glass = boxes_visible
+        && config.appearance.frosted_glass_enabled
+        && tokens.allow_transparency
+        && !tokens.high_contrast
+        && snap.backdrop_opacity < 0.99;
+    if !should_render_glass {
+        return None;
+    }
+    let visible_ratio = (snap.animated_height / snap.expanded_height.max(1.0)).clamp(0.02, 1.0);
+    st.preblur_cache.resolve_box_backdrop(
+        &st.wallpaper_query,
+        &st.preblur_codec,
+        renderer,
+        box_px,
+        visible_ratio,
+        dpi,
+        true,
     )
 }
 
@@ -73,7 +117,7 @@ fn update_window_geometry(
     sid: u64,
     snap: BoxAnimSnapshot,
     high_contrast: bool,
-) {
+) -> RectI32 {
     let origin_x = mon.map_or(0, |m| m.work_area_px.x);
     let origin_y = mon.map_or(0, |m| m.work_area_px.y);
     let px_x = origin_x + dip_to_px(snap.x, dpi);
@@ -101,6 +145,12 @@ fn update_window_geometry(
         win.set_animated_hit_height_px(vis_h);
         win.set_visible(vis_op > 0.02);
     }
+    RectI32 {
+        x: px_x,
+        y: px_y,
+        width: px_w,
+        height: px_h,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -117,6 +167,7 @@ fn build_and_submit_box_scene(
     snap: BoxAnimSnapshot,
     tokens: &DesignTokens,
     dir: LayoutDirection,
+    backdrop: Option<BoxBackdropView>,
 ) -> bool {
     let Some(tab) = dbox
         .tabs
@@ -135,18 +186,14 @@ fn build_and_submit_box_scene(
         .iter()
         .filter_map(|id| doc.state().items.get(id))
         .collect();
-    let ui_rect = box_content_rect(
-        snap.width.max(160.0),
-        snap.animated_height
-            .clamp(BOX_HEADER_HEIGHT_DIP, snap.expanded_height),
-        dbox.title_visibility,
-        snap.pointer_inside,
-        pl.is_some_and(|p| p.rolled_up),
-        dbox.tabs.len(),
-        !inter.filter.query().is_empty() || inter.filter_focused,
+    let content_rect = compute_box_content_rect(
+        dbox,
+        pl,
+        snap,
+        tokens,
         dir,
+        !inter.filter.query().is_empty() || inter.filter_focused,
     );
-    let content_rect = RectDip::new(ui_rect.x, ui_rect.y, ui_rect.width, ui_rect.height);
     let bitmaps = st.icons.resolve_visible_icons(
         content_rect,
         &item_refs,
@@ -157,8 +204,39 @@ fn build_and_submit_box_scene(
     );
     submit_scene_for_tab(
         st, manager, renderer, dnd, dbox, tab, &item_refs, &bitmaps, pl, dpi, sid, snap, tokens,
-        dir,
+        dir, backdrop,
     )
+}
+
+fn compute_box_content_rect(
+    dbox: &DesktopBox,
+    pl: Option<&BoxPlacement>,
+    snap: BoxAnimSnapshot,
+    tokens: &DesignTokens,
+    dir: LayoutDirection,
+    filter_active: bool,
+) -> RectDip {
+    let header_h = if dbox.title_visibility == TitleVisibility::InTabMode {
+        BOX_HEADER_HEIGHT_DIP
+    } else {
+        effective_header_height(
+            dbox.title_font_size_dip
+                .unwrap_or(tokens.title_font_size_dip),
+            tokens.text_scale,
+        )
+    };
+    let ui_rect = box_content_rect_for_header(
+        snap.width.max(160.0),
+        snap.animated_height.clamp(header_h, snap.expanded_height),
+        dbox.title_visibility,
+        snap.pointer_inside,
+        pl.is_some_and(|p| p.rolled_up),
+        dbox.tabs.len(),
+        filter_active,
+        dir,
+        header_h,
+    );
+    RectDip::new(ui_rect.x, ui_rect.y, ui_rect.width, ui_rect.height)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -177,20 +255,14 @@ fn submit_scene_for_tab(
     snap: BoxAnimSnapshot,
     tokens: &DesignTokens,
     dir: LayoutDirection,
+    backdrop: Option<BoxBackdropView>,
 ) -> bool {
     let (drag_over_box, drop_tile) = {
         let ds = dnd.shared.borrow();
         (ds.active_hover_box == Some(dbox.id), ds.active_hover_tile)
     };
     let inter = st.interactions.entry(dbox.id).or_default();
-    let pills: Vec<BoxTabPillView<'_>> = dbox
-        .tabs
-        .iter()
-        .map(|t| BoxTabPillView {
-            id: t.id,
-            label: &t.name,
-        })
-        .collect();
+    let pills = build_tab_pills(dbox);
     let item_views = build_item_views(item_refs, bitmaps, inter, &st.anim, dbox.id, drop_tile);
     let scene = st.scenes.entry(dbox.id).or_default();
     let input = BoxSceneInput {
@@ -204,6 +276,10 @@ fn submit_scene_for_tab(
         frozen: pl.is_some_and(|p| p.frozen),
         title_visibility: dbox.title_visibility,
         pointer_inside: snap.pointer_inside,
+        box_color_rgb: dbox.color_rgb,
+        title_font_family: dbox.title_font_family.as_deref(),
+        title_font_size_dip: dbox.title_font_size_dip,
+        backdrop,
         tabs: &pills,
         active_tab: tab.id,
         tab_switch_progress: snap.tab_switch_progress,
@@ -221,6 +297,16 @@ fn submit_scene_for_tab(
     sync_focus_and_dnd(manager, dnd, dbox, tab, dpi, item_refs, &hit_map);
     st.hit_maps.insert(dbox.id, hit_map);
     renderer.render_frame_deferred(sid, scene).is_ok()
+}
+
+fn build_tab_pills(dbox: &DesktopBox) -> Vec<BoxTabPillView<'_>> {
+    dbox.tabs
+        .iter()
+        .map(|t| BoxTabPillView {
+            id: t.id,
+            label: &t.name,
+        })
+        .collect()
 }
 
 fn build_item_views<'a>(

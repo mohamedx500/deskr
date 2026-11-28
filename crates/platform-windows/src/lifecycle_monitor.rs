@@ -52,12 +52,13 @@ struct MonitorState {
     wts_registered: Cell<bool>,
 }
 
-const SETTING_KINDS: [SettingChangeKind; 7] = [
+const SETTING_KINDS: [SettingChangeKind; 8] = [
     SettingChangeKind::WorkArea,
     SettingChangeKind::HighContrast,
     SettingChangeKind::ReducedMotion,
     SettingChangeKind::Transparency,
     SettingChangeKind::Theme,
+    SettingChangeKind::Wallpaper,
     SettingChangeKind::DpiOrScale,
     SettingChangeKind::Other,
 ];
@@ -69,8 +70,9 @@ const fn setting_kind_bit(kind: SettingChangeKind) -> u8 {
         SettingChangeKind::ReducedMotion => 1 << 2,
         SettingChangeKind::Transparency => 1 << 3,
         SettingChangeKind::Theme => 1 << 4,
-        SettingChangeKind::DpiOrScale => 1 << 5,
-        SettingChangeKind::Other => 1 << 6,
+        SettingChangeKind::Wallpaper => 1 << 5,
+        SettingChangeKind::DpiOrScale => 1 << 6,
+        SettingChangeKind::Other => 1 << 7,
     }
 }
 

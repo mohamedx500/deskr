@@ -7,7 +7,7 @@ use crate::layout::{BoxPlacement, MonitorTopologyKey, RectDip};
 use crate::model::{
     BoxId, IconSourceKey, ItemId, SortMode, TabId, TabSort, validate_non_empty_name,
 };
-use crate::snapshot::{DestructiveAction, TitleVisibility};
+use crate::snapshot::DestructiveAction;
 use crate::tabs::{TabSource, ViewMode};
 
 impl DesktopDocument {
@@ -26,31 +26,6 @@ impl DesktopDocument {
         let clean = validate_non_empty_name(new_title)?;
         let dbox = self.find_box_mut(box_id)?;
         dbox.title = clean;
-        Ok(())
-    }
-
-    /// Updates title bar visibility and active/cursor-away opacities on `box_id`.
-    pub fn update_box_appearance(
-        &mut self,
-        box_id: BoxId,
-        title_visibility: TitleVisibility,
-        opacity: f32,
-        away_opacity: f32,
-    ) -> Result<(), CoreError> {
-        if !opacity.is_finite()
-            || !(0.05..=1.0).contains(&opacity)
-            || !away_opacity.is_finite()
-            || !(0.05..=1.0).contains(&away_opacity)
-        {
-            return Err(CoreError::Validation {
-                field: "box.opacity",
-                reason: "opacity and away_opacity must be within 0.05..=1.0".to_owned(),
-            });
-        }
-        let dbox = self.find_box_mut(box_id)?;
-        dbox.title_visibility = title_visibility;
-        dbox.opacity = opacity;
-        dbox.away_opacity = away_opacity;
         Ok(())
     }
 

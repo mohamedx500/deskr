@@ -1,17 +1,17 @@
 //! Direct2D `DrawOp` interpreter over an active `ID2D1DeviceContext`.
 
-use deskr_ui_kit::{BitmapId, Color, DrawOp, Point, Rect, UiError};
+use deskr_ui_kit::{Color, DrawOp, Point, Rect, UiError};
 use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DRAW_TEXT_OPTIONS_CLIP,
-    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ELLIPSE,
-    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_INTERPOLATION_MODE_LINEAR, D2D1_ROUNDED_RECT,
-    ID2D1DeviceContext, ID2D1SolidColorBrush,
+    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ELLIPSE, D2D1_ROUNDED_RECT, ID2D1DeviceContext,
+    ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectWrite::IDWriteFactory;
 use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::bitmap::BitmapStore;
+use crate::draw_bitmap::{draw_bitmap_op, draw_rounded_bitmap_op};
 use crate::text::{TextFormatCache, build_text_layout};
 
 pub(crate) fn render_ops(
@@ -73,6 +73,15 @@ fn dispatch_op(
             opacity,
         } => {
             draw_bitmap_op(dc, bitmaps, dpi, *bitmap, *dest, *opacity)?;
+        }
+        DrawOp::FillRoundedBitmap {
+            bitmap,
+            src,
+            dest,
+            radius,
+            opacity,
+        } => {
+            draw_rounded_bitmap_op(dc, bitmaps, *bitmap, *src, *dest, *radius, *opacity)?;
         }
         DrawOp::PushClip { rect } => {
             let clip = to_d2d_rect(*rect);
@@ -248,58 +257,12 @@ fn draw_text_op(
     Ok(())
 }
 
-fn draw_bitmap_op(
-    dc: &ID2D1DeviceContext,
-    bitmaps: &BitmapStore,
-    dpi: f32,
-    bitmap: BitmapId,
-    dest: Rect,
-    opacity: f32,
-) -> Result<(), UiError> {
-    if !dest.x.is_finite()
-        || !dest.y.is_finite()
-        || !dest.width.is_finite()
-        || !dest.height.is_finite()
-        || dest.width < 0.0
-        || dest.height < 0.0
-    {
-        return Err(UiError::InvalidMetric(
-            "DrawBitmap dest must be finite and non-negative",
-        ));
-    }
-    if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
-        return Err(UiError::InvalidMetric(
-            "DrawBitmap opacity must be finite in 0.0..=1.0",
-        ));
-    }
-    let bmp = bitmaps
-        .get(bitmap)
-        .ok_or(UiError::BitmapNotFound(bitmap.0))?;
-    if dest.width == 0.0 || dest.height == 0.0 || opacity == 0.0 {
-        return Ok(());
-    }
-    // SAFETY: `bmp` is a live `ID2D1Bitmap1` owned by `BitmapStore` on the same `ID2D1Device`.
-    let px_size = unsafe { bmp.GetPixelSize() };
-    let scale = dpi / 96.0;
-    let is_one_to_one = (dest.width * scale - px_size.width as f32).abs() < 0.5
-        && (dest.height * scale - px_size.height as f32).abs() < 0.5;
-    let interp = if is_one_to_one {
-        D2D1_INTERPOLATION_MODE_LINEAR
-    } else {
-        D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC
-    };
-    let dest_rect = to_d2d_rect(dest);
-    // SAFETY: `dc` is active inside `BeginDraw`; `bmp` is valid on the shared `ID2D1Device`.
-    unsafe { dc.DrawBitmap(bmp, Some(&dest_rect), opacity, interp, None, None) };
-    Ok(())
-}
-
 fn to_d2d_color(c: Color) -> D2D1_COLOR_F {
     let [r, g, b, a] = c.to_f32_rgba();
     D2D1_COLOR_F { r, g, b, a }
 }
 
-fn to_d2d_rect(r: Rect) -> D2D_RECT_F {
+pub(crate) fn to_d2d_rect(r: Rect) -> D2D_RECT_F {
     D2D_RECT_F {
         left: r.x,
         top: r.y,
@@ -308,7 +271,7 @@ fn to_d2d_rect(r: Rect) -> D2D_RECT_F {
     }
 }
 
-fn to_rounded_rect(r: Rect, radius: f32) -> D2D1_ROUNDED_RECT {
+pub(crate) fn to_rounded_rect(r: Rect, radius: f32) -> D2D1_ROUNDED_RECT {
     let clamped = radius.max(0.0).min(r.width * 0.5).min(r.height * 0.5);
     D2D1_ROUNDED_RECT {
         rect: to_d2d_rect(r),

@@ -10,6 +10,7 @@ pub mod reliability;
 pub mod shell_ops;
 pub mod tray_hotkeys;
 pub mod visual;
+pub mod wallpaper;
 
 pub use desktop::{
     DesktopHierarchyInfo, DesktopHost, DesktopIconState, DesktopLifecycleEvent,
@@ -34,6 +35,9 @@ pub use reliability::{
 pub use shell_ops::{ShellExecutor, ShellFileOps};
 pub use tray_hotkeys::{AutostartManager, HotkeyHost, TrayCommand, TrayHost, TrayMenuLabels};
 pub use visual::{OsVisualPreferences, VisualPreferencesProvider};
+pub use wallpaper::{
+    MonitorWallpaperInfo, PreblurCodec, PreblurJobSpec, WallpaperPosition, WallpaperQuery,
+};
 
 use deskr_core::{JournalRecovery, StateJournal};
 use thiserror::Error;

@@ -70,6 +70,19 @@ pub enum DrawOp {
         /// Opacity multiplier in `0.0..=1.0`.
         opacity: f32,
     },
+    /// Fills a rounded rectangle by sampling a pre-uploaded bitmap (`src` in bitmap pixels).
+    FillRoundedBitmap {
+        /// Registered bitmap identifier.
+        bitmap: BitmapId,
+        /// Optional source rectangle in bitmap pixels (`None` samples the full bitmap).
+        src: Option<Rect>,
+        /// Destination bounds in DIPs.
+        dest: Rect,
+        /// Corner radius in DIPs (`>= 0.0`).
+        radius: f32,
+        /// Opacity multiplier in `0.0..=1.0`.
+        opacity: f32,
+    },
     /// Pushes an axis-aligned clip rectangle onto the render stack.
     PushClip {
         /// Clip rectangle in DIPs.
@@ -168,23 +181,15 @@ impl FrameScene {
 fn validate_draw_op(op: &DrawOp) -> Result<(), UiError> {
     match op {
         DrawOp::DrawBitmap { dest, opacity, .. } => {
-            if !dest.x.is_finite()
-                || !dest.y.is_finite()
-                || !dest.width.is_finite()
-                || !dest.height.is_finite()
-                || dest.width < 0.0
-                || dest.height < 0.0
-            {
-                return Err(UiError::InvalidMetric(
-                    "DrawBitmap dest must be finite and non-negative",
-                ));
-            }
-            if !opacity.is_finite() || !(0.0..=1.0).contains(opacity) {
-                return Err(UiError::InvalidMetric(
-                    "DrawBitmap opacity must be finite in 0.0..=1.0",
-                ));
-            }
+            validate_bitmap_dest_opacity(*dest, *opacity)?;
         }
+        DrawOp::FillRoundedBitmap {
+            src,
+            dest,
+            radius,
+            opacity,
+            ..
+        } => validate_fill_rounded_bitmap(*src, *dest, *radius, *opacity)?,
         DrawOp::DrawLine {
             p0,
             p1,
@@ -220,6 +225,53 @@ fn validate_draw_op(op: &DrawOp) -> Result<(), UiError> {
             ));
         }
         _ => {}
+    }
+    Ok(())
+}
+
+fn validate_fill_rounded_bitmap(
+    src: Option<Rect>,
+    dest: Rect,
+    radius: f32,
+    opacity: f32,
+) -> Result<(), UiError> {
+    validate_bitmap_dest_opacity(dest, opacity)?;
+    if !radius.is_finite() || radius < 0.0 {
+        return Err(UiError::InvalidMetric(
+            "FillRoundedBitmap radius must be finite and non-negative",
+        ));
+    }
+    if let Some(s) = src
+        && (!s.x.is_finite()
+            || !s.y.is_finite()
+            || !s.width.is_finite()
+            || !s.height.is_finite()
+            || s.width <= 0.0
+            || s.height <= 0.0)
+    {
+        return Err(UiError::InvalidMetric(
+            "FillRoundedBitmap src must be finite with positive dimensions",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_bitmap_dest_opacity(dest: Rect, opacity: f32) -> Result<(), UiError> {
+    if !dest.x.is_finite()
+        || !dest.y.is_finite()
+        || !dest.width.is_finite()
+        || !dest.height.is_finite()
+        || dest.width < 0.0
+        || dest.height < 0.0
+    {
+        return Err(UiError::InvalidMetric(
+            "bitmap dest must be finite and non-negative",
+        ));
+    }
+    if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
+        return Err(UiError::InvalidMetric(
+            "bitmap opacity must be finite in 0.0..=1.0",
+        ));
     }
     Ok(())
 }

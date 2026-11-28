@@ -54,7 +54,7 @@ Spike S4 evaluated two zero-injection `DirectComposition` attachment candidates 
   - `destroy_bitmap` + `destroy_surface` + `set_visible(false)` verified `renderer.bitmap_count() == 0 && renderer.bitmap_bytes() == 0`; post-autopause PWS measured `22.73 MiB` (`23,838,720 B`).
 - **One-Shot Worker Matte Preparation (`deskr.exe --worker --job prepare-matte:...`)**:
   - Wall time: **`84.36 ms`**; exit code `0`; worker peak WS **`29.46 MiB`** (`30,887,936 B`); host PWS before/after `1.30 MB` -> `3.65 MB`.
-  - `Win32_Graphics_Imaging` WIC PNG decode/encode (premultiplied `GUID_WICPixelFormat32bppPBGRA` and `GUID_WICPixelFormat8bppGray` matte) validated with zero new crates in `Cargo.lock`, adding `~0.14 MB` to stripped `deskr.exe` (`2,591,744 B` / **`2.592 MB`**, well under `12.0 MB`).
+  - `Win32_Graphics_Imaging` WIC PNG decode/encode (premultiplied `GUID_WICPixelFormat32bppPBGRA` and `GUID_WICPixelFormat8bppGray` matte) validated with zero new crates in `Cargo.lock`, adding `+0.018 MB` to stripped `deskr.exe` (`2,591,744 B - 2,573,312 B = +18,432 B`; **`2.592 MB`**, well under `12.0 MB`).
 
 ### 2. Headless `s4_spike --ci` (WARP, `96/144/192` DPI, LTR/RTL)
 

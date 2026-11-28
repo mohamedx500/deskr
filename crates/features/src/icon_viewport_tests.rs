@@ -16,6 +16,7 @@ use deskr_ui_kit::{
 
 use super::*;
 
+#[derive(Default)]
 struct CountingProvider {
     calls: AtomicUsize,
 }
@@ -111,15 +112,11 @@ fn wait_and_drain_all(
     }
 }
 
-fn render_resolved_scene(
-    renderer: &mut StrictNoopRenderer,
-    surf: u64,
-    items: &[&ItemRef],
+fn build_item_views<'a>(
+    items: &'a [&ItemRef],
     bitmaps: &[Option<BitmapId>],
-    view: &ViewMode,
-    scroll_offset_dip: f32,
-) {
-    let views: Vec<BoxItemView<'_>> = items
+) -> Vec<BoxItemView<'a>> {
+    items
         .iter()
         .zip(bitmaps.iter())
         .map(|(it, bmp)| BoxItemView {
@@ -134,7 +131,18 @@ fn render_resolved_scene(
             is_executable: false,
             is_drop_target: false,
         })
-        .collect();
+        .collect()
+}
+
+fn render_resolved_scene(
+    renderer: &mut StrictNoopRenderer,
+    surf: u64,
+    items: &[&ItemRef],
+    bitmaps: &[Option<BitmapId>],
+    view: &ViewMode,
+    scroll_offset_dip: f32,
+) {
+    let views = build_item_views(items, bitmaps);
     let tabs = [BoxTabPillView {
         id: TabId(1),
         label: "All",
@@ -151,6 +159,10 @@ fn render_resolved_scene(
         frozen: false,
         title_visibility: TitleVisibility::Always,
         pointer_inside: true,
+        box_color_rgb: None,
+        title_font_family: None,
+        title_font_size_dip: None,
+        backdrop: None,
         tabs: &tabs,
         active_tab: TabId(1),
         tab_switch_progress: 1.0,
@@ -171,9 +183,7 @@ fn render_resolved_scene(
 
 #[test]
 fn lazy_viewport_only_submits_visible_items_not_1000() {
-    let provider = Arc::new(CountingProvider {
-        calls: AtomicUsize::new(0),
-    });
+    let provider = Arc::new(CountingProvider::default());
     let mut coord =
         IconViewportCoordinator::new(provider.clone(), IconCacheConfig::default(), 1, None);
     let mut renderer = NoopRenderer::default();
@@ -195,9 +205,7 @@ fn lazy_viewport_only_submits_visible_items_not_1000() {
 
 #[test]
 fn fallback_bitmaps_never_returns_evicted_gpu_bitmap_after_dpi_change() {
-    let provider = Arc::new(CountingProvider {
-        calls: AtomicUsize::new(0),
-    });
+    let provider = Arc::new(CountingProvider::default());
     let cfg = IconCacheConfig {
         max_entries: 32,
         max_bytes: 1024 * 1024,
@@ -235,9 +243,7 @@ fn fallback_bitmaps_never_returns_evicted_gpu_bitmap_after_dpi_change() {
 
 #[test]
 fn fallback_bitmaps_cleared_on_device_loss_epoch_bump() {
-    let provider = Arc::new(CountingProvider {
-        calls: AtomicUsize::new(0),
-    });
+    let provider = Arc::new(CountingProvider::default());
     let mut coord = IconViewportCoordinator::new(provider, IconCacheConfig::default(), 1, None);
     let mut renderer = NoopRenderer::default();
     let items = make_test_items(2);
@@ -276,9 +282,7 @@ fn resolve_visible_icons_stabilizes_above_max_gpu_entries_without_dead_bitmaps()
 }
 
 fn run_budget_stress_case(item_count: usize, view: ViewMode, dpi: f32, expected_gpu_cap: usize) {
-    let provider = Arc::new(CountingProvider {
-        calls: AtomicUsize::new(0),
-    });
+    let provider = Arc::new(CountingProvider::default());
     let mut coord = IconViewportCoordinator::new(provider, IconCacheConfig::default(), 1, None);
     let mut renderer = StrictNoopRenderer::default();
     let surf = renderer
@@ -332,9 +336,7 @@ fn assert_live_and_render(
 
 #[test]
 fn resolve_visible_icons_scrolling_evicts_offscreen_for_newly_visible_items() {
-    let provider = Arc::new(CountingProvider {
-        calls: AtomicUsize::new(0),
-    });
+    let provider = Arc::new(CountingProvider::default());
     let cfg = IconCacheConfig {
         max_entries: 64,
         max_bytes: 1024 * 1024,
@@ -370,9 +372,7 @@ fn resolve_visible_icons_scrolling_evicts_offscreen_for_newly_visible_items() {
 
 #[test]
 fn worker_pool_keeps_in_flight_until_drained_preventing_duplicate_submissions() {
-    let provider = Arc::new(CountingProvider {
-        calls: AtomicUsize::new(0),
-    });
+    let provider = Arc::new(CountingProvider::default());
     let pool = crate::icon_worker::IconWorkerPool::new(Arc::clone(&provider) as _, 1, 16, None);
     let key = IconCacheKey {
         source: IconSourceKey::Path("C:\\dup_check.txt".into()),

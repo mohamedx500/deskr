@@ -84,6 +84,14 @@ pub mod tray_icon;
 #[cfg(windows)]
 pub mod visual_prefs;
 #[cfg(windows)]
+pub mod wallpaper_query;
+#[cfg(windows)]
+pub mod wic_preblur;
+#[cfg(windows)]
+mod wic_preblur_io;
+#[cfg(all(windows, test))]
+mod wic_preblur_tests;
+#[cfg(windows)]
 mod win32_raii;
 
 use deskr_core::BoxId;

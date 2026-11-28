@@ -125,3 +125,51 @@ fn sync_workspace_every_frame_preserves_cursor_away_fade_and_visual_opacity() {
         snap.visual_opacity
     );
 }
+
+#[test]
+fn away_opacity_above_active_and_disabling_fade_work_cleanly() {
+    use deskr_core::BoxAppearance;
+
+    let mut doc = DesktopDocument::new(4);
+    let (box_id, _) = doc
+        .create_box_with_appearance(
+            "BrightAway",
+            "Main",
+            BoxPlacement::default(),
+            BoxAppearance {
+                opacity: 0.40,
+                away_opacity: 0.85,
+                ..BoxAppearance::default()
+            },
+        )
+        .expect("create");
+    let motion = MotionConfig::default();
+    let os = OsVisualPreferences::default();
+    let mut reg = BoxAnimRegistry::default();
+    let mut pls = BTreeMap::new();
+    pls.insert(box_id, BoxPlacement::default());
+    reg.sync_workspace_with_prefs(doc.state(), &pls, true, &motion, false, true, 13.0, 1.0);
+
+    let t0 = Instant::now();
+    reg.on_pointer_leave(box_id, t0, true, 50, false, &motion, false);
+    let mut t = t0 + Duration::from_millis(60);
+    for _ in 0..40 {
+        let _ = reg.step(t, &motion, &os);
+        t += Duration::from_millis(16);
+    }
+    let away_snap = reg.snapshot(box_id).expect("away snap");
+    assert!(
+        (away_snap.backdrop_opacity * away_snap.visual_opacity - 0.85).abs() < 0.03,
+        "expected effective away opacity ~0.85, got {}",
+        away_snap.backdrop_opacity * away_snap.visual_opacity
+    );
+
+    // Disabling cursor_away_fade_enabled while faded restores active opacity (0.40).
+    reg.sync_workspace_with_prefs(doc.state(), &pls, true, &motion, false, false, 13.0, 1.0);
+    for _ in 0..40 {
+        let _ = reg.step(t, &motion, &os);
+        t += Duration::from_millis(16);
+    }
+    let restored_snap = reg.snapshot(box_id).expect("restored snap");
+    assert!((restored_snap.surface_opacity - 0.40).abs() < 0.03);
+}

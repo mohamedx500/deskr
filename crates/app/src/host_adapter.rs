@@ -38,7 +38,12 @@ pub(crate) fn create_windows_adapter(
 ) -> WindowsSurfaceAdapter {
     let (input_tx, input_rx) = mpsc::channel();
     let wake = Some(wakeup.notifier());
-    let render = HostRenderState::new(&ctx.config, ctx.os_build.clone(), wake.clone());
+    let render = HostRenderState::new(
+        &ctx.config,
+        ctx.paths.preblur_cache_dir.clone(),
+        ctx.os_build.clone(),
+        wake.clone(),
+    );
     let mut manager = WindowsDesktopManager::new(Some(window_events_tx), wake.clone());
     manager.set_input_sink(input_tx.clone());
     let tray = WindowsTrayIcon::create(
@@ -184,6 +189,10 @@ impl WindowsSurfaceAdapter {
                 },
                 &mut self.renderer,
             );
+        }
+        if config.appearance.frosted_glass_enabled != self.render.last_frosted_glass {
+            self.render.last_frosted_glass = config.appearance.frosted_glass_enabled;
+            self.render.mark_all_dirty();
         }
         self.backdrop_enabled = !self.safe_mode
             && config.general.hide_desktop_icons

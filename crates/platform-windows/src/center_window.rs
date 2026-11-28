@@ -7,14 +7,16 @@ use std::sync::mpsc;
 
 use deskr_platform::PlatformError;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WPARAM};
-use windows::Win32::Graphics::Gdi::ValidateRect;
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ValidateRect,
+};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
+    CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
     GetWindowLongPtrW, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CLOSE,
-    WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCDESTROY, WM_PAINT, WM_SIZE, WS_OVERLAPPEDWINDOW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SIZE, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -72,8 +74,8 @@ pub struct CenterWindow {
 }
 
 impl CenterWindow {
-    /// Creates and displays a standard `WS_OVERLAPPEDWINDOW` Control Center window.
-    pub fn create(title: &str, width_px: i32, height_px: i32) -> Result<Self, PlatformError> {
+    /// Creates and displays a standard `WS_OVERLAPPEDWINDOW` Control Center window scaled to initial DPI.
+    pub fn create(title: &str, width_dip: i32, height_dip: i32) -> Result<Self, PlatformError> {
         enable_per_monitor_dpi_v2();
         let class_name = format!(
             "DeskrCenter_{}_{}",
@@ -85,12 +87,25 @@ impl CenterWindow {
             class.hinstance(),
             class.class_pcwstr(),
             title,
-            width_px.max(640),
-            height_px.max(480),
+            width_dip.max(640),
+            height_dip.max(480),
         )?;
         let (tx, rx) = mpsc::channel();
         // SAFETY: `GetDpiForWindow` queries initial DPI for valid `hwnd`.
         let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+        let (scaled_w, scaled_h) = initial_center_size_for_hwnd(hwnd, width_dip, height_dip, dpi);
+        // SAFETY: Scales initial logical DIP dimensions to physical pixels before first show.
+        let _ = unsafe {
+            SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                scaled_w,
+                scaled_h,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        };
         let state = Rc::new(CenterState {
             tx,
             last_dpi: Cell::new(dpi),
@@ -151,8 +166,8 @@ fn create_center_hwnd(
             cls,
             PCWSTR(title_w.as_ptr()),
             WS_OVERLAPPEDWINDOW,
-            120,
-            100,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
             width,
             height,
             None,
@@ -287,4 +302,63 @@ fn emit_center_pointer(msg: u32, lparam: LPARAM, state: &CenterState) {
         CenterWindowEvent::PointerMoved { x_dip, y_dip }
     };
     let _ = state.tx.send(ev);
+}
+
+/// Scales logical DIP dimensions for `dpi` and clamps them to the monitor work area.
+#[must_use]
+pub fn scale_and_clamp_center_size_px(
+    width_dip: i32,
+    height_dip: i32,
+    dpi: u32,
+    work_w_px: i32,
+    work_h_px: i32,
+) -> (i32, i32) {
+    let eff_dpi = dpi.max(96);
+    let raw_w = deskr_core::dip_to_px(width_dip.max(640) as f32, eff_dpi).max(640);
+    let raw_h = deskr_core::dip_to_px(height_dip.max(480) as f32, eff_dpi).max(480);
+    let max_w = work_w_px.max(640);
+    let max_h = work_h_px.max(480);
+    (raw_w.min(max_w), raw_h.min(max_h))
+}
+
+fn initial_center_size_for_hwnd(
+    hwnd: HWND,
+    width_dip: i32,
+    height_dip: i32,
+    dpi: u32,
+) -> (i32, i32) {
+    // SAFETY: `MonitorFromWindow` queries nearest monitor for valid `hwnd`.
+    let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    let mut mi = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `mi` has `cbSize` set to `size_of::<MONITORINFO>()`.
+    if unsafe { GetMonitorInfoW(hmon, &raw mut mi) }.as_bool() {
+        let work_w = (mi.rcWork.right - mi.rcWork.left).max(640);
+        let work_h = (mi.rcWork.bottom - mi.rcWork.top).max(480);
+        return scale_and_clamp_center_size_px(width_dip, height_dip, dpi, work_w, work_h);
+    }
+    scale_and_clamp_center_size_px(width_dip, height_dip, dpi, i32::MAX, i32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scale_and_clamp_center_size_px;
+
+    #[test]
+    fn initial_center_size_scales_with_dpi_and_clamps_to_work_area() {
+        assert_eq!(
+            scale_and_clamp_center_size_px(880, 620, 96, 1920, 1040),
+            (880, 620)
+        );
+        assert_eq!(
+            scale_and_clamp_center_size_px(880, 620, 144, 1920, 1040),
+            (1320, 930)
+        );
+        assert_eq!(
+            scale_and_clamp_center_size_px(880, 620, 192, 1920, 1040),
+            (1760, 1040)
+        );
+    }
 }
