@@ -127,6 +127,8 @@ fn duplicate_register_drop_target_on_same_host_returns_err() {
     };
     let cfg = DesktopWindowConfig {
         title: "deskr_ole_dup_test".into(),
+        x: -32_000,
+        y: -32_000,
         width: 120,
         height: 120,
         ..DesktopWindowConfig::default()

@@ -3,7 +3,7 @@
 use deskr_features::i18n::LocaleCatalog;
 use deskr_ui_kit::{
     Color, DesignTokens, DrawOp, FontWeight, FrameScene, LayoutDirection, Rect, TextAlign,
-    TextDirection, TextRequest, TextStyle, mirror_rect,
+    TextDirection, TextRequest, TextStyle, mirror_rect, rendered_contrast,
 };
 
 use crate::state::{CenterAction, CenterNavTab, CenterState};
@@ -170,6 +170,20 @@ impl UiCtx<'_> {
             },
         });
         self.hits.push(CenterHitEntry { rect, action });
+    }
+
+    pub(crate) fn push_status_banner(&mut self, logical: Rect, banner: &str) {
+        let surf = Color::rgb(
+            self.tokens.surface_bg.r,
+            self.tokens.surface_bg.g,
+            self.tokens.surface_bg.b,
+        );
+        let fg = if rendered_contrast(self.tokens.accent, surf) >= 4.5 {
+            self.tokens.accent
+        } else {
+            self.tokens.text_primary
+        };
+        self.push_text(logical, banner, 12.0, false, fg);
     }
 }
 

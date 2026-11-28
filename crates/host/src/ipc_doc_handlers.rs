@@ -65,6 +65,7 @@ pub(crate) fn handle_create_box(
         .create_box_with_appearance(title, "Main", placement, default_app)
     {
         Ok((box_id, tab_id)) => {
+            ctx.boxes_visible = true;
             ctx.persistence.mark_dirty(now_mono);
             ctx.layout_dirty = true;
             ctx.pending_events.push(IpcEvent::WorkspaceChanged);

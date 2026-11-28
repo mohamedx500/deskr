@@ -259,8 +259,8 @@ fn exercise_backdrop_and_ole_drop(tx: mpsc::Sender<deskr_platform::HostInputEven
         0,
         &DesktopWindowConfig {
             title: "deskr_m14_test_box".into(),
-            x: 40,
-            y: 40,
+            x: -32_000,
+            y: -32_000,
             width: 240,
             height: 180,
             presentation: SurfacePresentationMode::DirectComposition,
@@ -268,7 +268,7 @@ fn exercise_backdrop_and_ole_drop(tx: mpsc::Sender<deskr_platform::HostInputEven
         },
     )
     .expect("layer win");
-    let area = deskr_core::RectI32::new(0, 0, 640, 480);
+    let area = deskr_core::RectI32::new(-32_000, -32_000, 640, 480);
     let bd = DesktopBackdropWindow::create(0, area, tx, None).expect("backdrop");
     let _bd_hwnd = bd.raw_hwnd();
 

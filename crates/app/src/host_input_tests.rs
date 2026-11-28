@@ -12,7 +12,7 @@ use deskr_render_d2d::D2dRenderer;
 use super::*;
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_hotkeys::build_global_hotkey_bindings;
-use crate::host_input::handle_box_keydown;
+use crate::host_input::{create_default_box, handle_box_keydown};
 use crate::host_render::HostRenderState;
 
 fn test_mon() -> MonitorDescriptor {
@@ -198,4 +198,27 @@ fn quick_filter_focus_skips_bare_ctrl_f_globally_and_honors_custom_in_box_chord(
         &mut hctx,
     );
     assert!(hctx.render.interactions[&box_id].filter_focused);
+}
+
+#[test]
+fn create_default_box_unhides_boxes_marks_layout_dirty_and_increments_titles() {
+    let mut h = TestHarness::new(DesktopDocument::new(4), Config::default());
+    h.boxes_visible = false;
+    {
+        let mut hctx = h.ctx();
+        create_default_box(&mut hctx);
+    }
+    assert!(h.boxes_visible);
+    assert!(h.layout_dirty);
+    assert_eq!(h.doc.state().boxes.len(), 1);
+    assert!(h.doc.state().boxes[0].title.ends_with(" 1"));
+
+    h.layout_dirty = false;
+    {
+        let mut hctx = h.ctx();
+        create_default_box(&mut hctx);
+    }
+    assert!(h.layout_dirty);
+    assert_eq!(h.doc.state().boxes.len(), 2);
+    assert!(h.doc.state().boxes[1].title.ends_with(" 2"));
 }

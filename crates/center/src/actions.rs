@@ -3,11 +3,23 @@
 use deskr_core::{
     BoxPlacement, BoxViewKind, IconSize, RectDip, SortMode, TabSource, TitleVisibility,
 };
-use deskr_ipc::{IpcRequest, IpcResponse};
+use deskr_ipc::{IpcError, IpcRequest, IpcResponse};
 
 use crate::CenterError;
 use crate::bridge::CenterPlatformBridge;
 use crate::state::{CenterAction, CenterState};
+
+fn send_checked(
+    bridge: &mut dyn CenterPlatformBridge,
+    req: IpcRequest,
+) -> Result<IpcResponse, CenterError> {
+    match bridge.send_ipc(req)? {
+        IpcResponse::Error { code, message } => Err(CenterError::Ipc(IpcError::Io(
+            std::io::Error::other(format!("{code:?}: {message}")),
+        ))),
+        other => Ok(other),
+    }
+}
 
 pub(crate) fn apply_center_action(
     state: &mut CenterState,
@@ -96,14 +108,25 @@ fn create_center_box(
 ) -> Result<(), CenterError> {
     let idx = state.boxes.len() as f32;
     let cat = state.catalog();
-    let _ = bridge.send_ipc(IpcRequest::CreateBox {
-        title: format!("{} {}", cat.box_ui.new_box_title, state.boxes.len() + 1),
-        placement: BoxPlacement {
-            rect_dip: RectDip::new(40.0 + idx * 24.0, 40.0 + idx * 24.0, 320.0, 240.0),
-            ..BoxPlacement::default()
+    let resp = send_checked(
+        bridge,
+        IpcRequest::CreateBox {
+            title: format!("{} {}", cat.box_ui.new_box_title, state.boxes.len() + 1),
+            placement: BoxPlacement {
+                rect_dip: RectDip::new(40.0 + idx * 24.0, 40.0 + idx * 24.0, 320.0, 240.0),
+                ..BoxPlacement::default()
+            },
         },
-    })?;
-    state.refresh_from_host(bridge)
+    )?;
+    state.status_banner = None;
+    state.refresh_from_host(bridge)?;
+    if let IpcResponse::BoxCreated { box_id, .. } = resp
+        && let Ok(IpcResponse::BoxDetails(details)) =
+            bridge.send_ipc(IpcRequest::GetBoxDetails(box_id))
+    {
+        state.selected_box = Some(details);
+    }
+    Ok(())
 }
 
 fn mutate_box_settings(
@@ -319,3 +342,7 @@ const fn next_sort_mode(cur: SortMode) -> SortMode {
         SortMode::ReverseOrder => SortMode::None,
     }
 }
+
+#[cfg(test)]
+#[path = "actions_tests.rs"]
+mod tests;

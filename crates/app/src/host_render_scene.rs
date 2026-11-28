@@ -120,8 +120,14 @@ fn update_window_geometry(
 ) -> RectI32 {
     let origin_x = mon.map_or(0, |m| m.work_area_px.x);
     let origin_y = mon.map_or(0, |m| m.work_area_px.y);
-    let px_x = origin_x + dip_to_px(snap.x, dpi);
-    let px_y = origin_y + dip_to_px(snap.y, dpi);
+    let (px_x, px_y) = if crate::host_adapter::is_headless_test_desktop() {
+        (-32_000, -32_000)
+    } else {
+        (
+            origin_x + dip_to_px(snap.x, dpi),
+            origin_y + dip_to_px(snap.y, dpi),
+        )
+    };
     let px_w = dip_to_px(snap.width, dpi).max(160);
     let px_h = dip_to_px(snap.expanded_height, dpi).max(36);
     let prev = st.last_px_rects.get(&box_id).copied();

@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use deskr_center::{
     CenterError, CenterEvent, CenterLaunchTarget, CenterNavTab, CenterPlatformBridge,
@@ -13,6 +14,7 @@ use deskr_ipc::{ClientMode, IpcError, IpcRequest, IpcResponse};
 use deskr_platform::{Clipboard, OsVisualPreferences, SystemMetadata, VisualPreferencesProvider};
 use deskr_platform_windows::center_window::{CenterWindow, CenterWindowEvent};
 use deskr_platform_windows::clipboard::WindowsClipboard;
+use deskr_platform_windows::desktop_attach::spawn_on_default_desktop;
 use deskr_platform_windows::ipc_client::WindowsIpcClient;
 use deskr_platform_windows::security::WindowsSystemMetadata;
 use deskr_platform_windows::visual_prefs::WindowsVisualPreferencesProvider;
@@ -25,20 +27,45 @@ struct WindowsCenterBridge {
     window: Option<CenterWindow>,
     renderer: D2dRenderer,
     ipc: Option<WindowsIpcClient>,
+    host_spawn_attempted: bool,
     os_build: String,
 }
 
 impl WindowsCenterBridge {
     fn new() -> Self {
-        let ipc = WindowsIpcClient::connect_default(ClientMode::Center, 1200).ok();
+        let mut host_spawn_attempted = false;
+        let ipc = connect_or_spawn_host(&mut host_spawn_attempted);
         let os_build = WindowsSystemMetadata.os_build_string();
         Self {
             window: None,
             renderer: D2dRenderer::default(),
             ipc,
+            host_spawn_attempted,
             os_build,
         }
     }
+}
+
+fn connect_or_spawn_host(spawn_attempted: &mut bool) -> Option<WindowsIpcClient> {
+    if let Ok(client) = WindowsIpcClient::connect_default(ClientMode::Center, 500) {
+        return Some(client);
+    }
+    if *spawn_attempted || std::env::var("DESKR_NO_AUTOSTART_HOST").as_deref() == Ok("1") {
+        return None;
+    }
+    *spawn_attempted = true;
+    if let Ok(exe) = std::env::current_exe()
+        && spawn_on_default_desktop(&exe, &["--host"]).is_ok()
+    {
+        let deadline = Instant::now() + Duration::from_millis(2500);
+        while Instant::now() < deadline {
+            if let Ok(client) = WindowsIpcClient::connect_default(ClientMode::Center, 200) {
+                return Some(client);
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    }
+    None
 }
 
 impl CenterPlatformBridge for WindowsCenterBridge {
@@ -103,7 +130,7 @@ impl CenterPlatformBridge for WindowsCenterBridge {
 
     fn send_ipc(&mut self, req: IpcRequest) -> Result<IpcResponse, CenterError> {
         if self.ipc.is_none() {
-            self.ipc = WindowsIpcClient::connect_default(ClientMode::Center, 500).ok();
+            self.ipc = connect_or_spawn_host(&mut self.host_spawn_attempted);
         }
         let Some(ref mut client) = self.ipc else {
             return handle_offline_ipc(req);
@@ -111,7 +138,7 @@ impl CenterPlatformBridge for WindowsCenterBridge {
         match client.request(req.clone()) {
             Ok(resp) => Ok(resp),
             Err(_) => {
-                self.ipc = WindowsIpcClient::connect_default(ClientMode::Center, 500).ok();
+                self.ipc = connect_or_spawn_host(&mut self.host_spawn_attempted);
                 if let Some(ref mut retry) = self.ipc {
                     Ok(retry.request(req)?)
                 } else {

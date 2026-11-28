@@ -3,9 +3,7 @@
 
 #[cfg(windows)]
 mod windows_tests {
-    use deskr_platform::{DesktopHost, SurfacePresentationMode};
-    use deskr_platform_windows::WindowsDesktopHost;
-    use deskr_platform_windows::desktop_attach::ensure_default_desktop_on_current_thread;
+    use deskr_platform::SurfacePresentationMode;
     use deskr_platform_windows::desktop_surface::capture_window_pixel_rgba;
     use deskr_platform_windows::desktop_window::{
         DesktopLayerWindow, DesktopWindowConfig, pump_pending_messages,
@@ -85,20 +83,16 @@ mod windows_tests {
 
     #[test]
     fn single_line_text_paints_zero_lit_pixels_outside_bounds_right() {
-        let _desk = ensure_default_desktop_on_current_thread().ok();
-        let root_hwnd = WindowsDesktopHost
-            .detect_desktop_hierarchy()
-            .map_or(0, |h| h.desktop_root_hwnd);
         let win_cfg = DesktopWindowConfig {
             title: "deskr_test_single_line_clip".to_owned(),
-            x: 40,
-            y: 40,
+            x: -32_000,
+            y: -32_000,
             width: 300,
             height: 80,
             presentation: SurfacePresentationMode::DirectComposition,
             corner_radius_px: 0,
         };
-        let win = match DesktopLayerWindow::create(root_hwnd, &win_cfg) {
+        let win = match DesktopLayerWindow::create(0, &win_cfg) {
             Ok(w) => w,
             Err(err) => panic!("DesktopLayerWindow::create failed: {err}"),
         };

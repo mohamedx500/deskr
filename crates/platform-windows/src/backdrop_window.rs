@@ -6,16 +6,16 @@ use std::sync::{Arc, mpsc};
 
 use deskr_core::RectI32;
 use deskr_platform::{HostInputEvent, PlatformError};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::ValidateRect;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, CreateWindowExW, DefWindowProcW, GWLP_HWNDPARENT, GWLP_USERDATA, GetWindowLongPtrW,
-    HWND_BOTTOM, MA_NOACTIVATE, RegisterClassExW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos, UnregisterClassW, WINDOWPOS,
-    WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP,
-    WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    HWND_BOTTOM, LWA_ALPHA, MA_NOACTIVATE, RegisterClassExW, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowLongPtrW,
+    SetWindowPos, UnregisterClassW, WINDOWPOS, WM_CONTEXTMENU, WM_ERASEBKGND, WM_LBUTTONDBLCLK,
+    WM_MOUSEACTIVATE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_WINDOWPOSCHANGING, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -118,6 +118,22 @@ impl DesktopBackdropWindow {
         };
     }
 
+    /// Pins the backdrop to `HWND_BOTTOM` so all box and overlay surfaces remain above it.
+    pub fn pin_bottom(&self) {
+        // SAFETY: `self.hwnd` is valid on the owning UI thread; `HWND_BOTTOM` keeps backdrop below boxes.
+        let _ = unsafe {
+            SetWindowPos(
+                self.hwnd,
+                Some(HWND_BOTTOM),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        };
+    }
+
     /// Re-attaches ownership to a refreshed `desktop_root_hwnd` after Explorer restart.
     pub fn reattach(&self, desktop_root_hwnd: isize) {
         // SAFETY: Updates `GWLP_HWNDPARENT` and pins at `HWND_BOTTOM`.
@@ -143,10 +159,10 @@ fn create_backdrop_hwnd(
     class_w: &[u16],
 ) -> Result<HWND, PlatformError> {
     let owner = HWND(desktop_root_hwnd as *mut std::ffi::c_void);
-    // SAFETY: Creates non-activating transparent backdrop owned by `desktop_root_hwnd`.
-    unsafe {
+    // SAFETY: Creates non-activating `WS_EX_LAYERED` backdrop (`alpha = 1`) so DWM hit-tests empty desktop clicks.
+    let hwnd = unsafe {
         CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
             PCWSTR(class_w.as_ptr()),
             w!("deskr_backdrop"),
             WS_POPUP,
@@ -164,7 +180,10 @@ fn create_backdrop_hwnd(
         // SAFETY: Unregisters class if window creation failed.
         let _ = unsafe { UnregisterClassW(PCWSTR(class_w.as_ptr()), Some(hinstance)) };
         PlatformError::OperationFailed(format!("CreateWindowExW(Backdrop): {e}"))
-    })
+    })?;
+    // SAFETY: Alpha `1` (`0.39%`) is visually imperceptible while keeping Win32/DWM hit-testing opaque (`HTCLIENT`).
+    let _ = unsafe { SetLayeredWindowAttributes(hwnd, COLORREF(0), 1, LWA_ALPHA) };
+    Ok(hwnd)
 }
 
 impl Drop for DesktopBackdropWindow {
@@ -201,46 +220,59 @@ unsafe extern "system" fn backdrop_wndproc(
     // SAFETY: `GWLP_USERDATA` holds `BackdropState` on this UI thread.
     let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const BackdropState;
     // SAFETY: Shared `&BackdropState` on UI thread.
-    if let Some(state) = unsafe { ptr.as_ref() } {
-        match msg {
-            WM_ERASEBKGND => return LRESULT(1),
-            WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
-            WM_PAINT => {
-                // SAFETY: Validates region so `WM_PAINT` does not spin.
-                let _ = unsafe { ValidateRect(Some(hwnd), None) };
-                return LRESULT(0);
-            }
-            WM_WINDOWPOSCHANGING => {
-                // SAFETY: `lparam` points to mutable `WINDOWPOS`.
-                let wp = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
-                if (wp.flags & SWP_NOZORDER).0 == 0 {
-                    wp.hwndInsertAfter = HWND_BOTTOM;
-                }
-                return LRESULT(0);
-            }
-            WM_LBUTTONDBLCLK => {
-                emit_backdrop(state, HostInputEvent::BackdropDoubleClick);
-                return LRESULT(0);
-            }
-            WM_RBUTTONUP => {
-                let mut pt = windows::Win32::Foundation::POINT::default();
-                let _ =
-                    // SAFETY: Queries cursor screen position for context menu.
-                    unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&raw mut pt) };
-                emit_backdrop(
-                    state,
-                    HostInputEvent::BackdropContextMenu {
-                        screen_x: pt.x,
-                        screen_y: pt.y,
-                    },
-                );
-                return LRESULT(0);
-            }
-            _ => {}
-        }
+    if let Some(state) = unsafe { ptr.as_ref() }
+        && let Some(res) = handle_backdrop_msg(hwnd, msg, lparam, state)
+    {
+        return res;
     }
     // SAFETY: Default message processing.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+fn handle_backdrop_msg(
+    hwnd: HWND,
+    msg: u32,
+    lparam: LPARAM,
+    state: &BackdropState,
+) -> Option<LRESULT> {
+    match msg {
+        WM_ERASEBKGND => Some(LRESULT(1)),
+        WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)),
+        WM_PAINT => {
+            // SAFETY: Validates region so `WM_PAINT` does not spin.
+            let _ = unsafe { ValidateRect(Some(hwnd), None) };
+            Some(LRESULT(0))
+        }
+        WM_WINDOWPOSCHANGING => {
+            // SAFETY: `lparam` points to mutable `WINDOWPOS`.
+            let wp = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+            if (wp.flags & SWP_NOZORDER).0 == 0 {
+                wp.hwndInsertAfter = HWND_BOTTOM;
+            }
+            Some(LRESULT(0))
+        }
+        WM_LBUTTONDBLCLK => {
+            emit_backdrop(state, HostInputEvent::BackdropDoubleClick);
+            Some(LRESULT(0))
+        }
+        WM_RBUTTONUP | WM_CONTEXTMENU => {
+            if msg == WM_CONTEXTMENU && lparam.0 != -1 {
+                return Some(LRESULT(0));
+            }
+            let mut pt = windows::Win32::Foundation::POINT::default();
+            // SAFETY: Queries cursor screen position for context menu.
+            let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&raw mut pt) };
+            emit_backdrop(
+                state,
+                HostInputEvent::BackdropContextMenu {
+                    screen_x: pt.x,
+                    screen_y: pt.y,
+                },
+            );
+            Some(LRESULT(0))
+        }
+        _ => None,
+    }
 }
 
 fn emit_backdrop(state: &BackdropState, ev: HostInputEvent) {

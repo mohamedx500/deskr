@@ -69,6 +69,7 @@ pub(crate) struct WindowState {
     pub(crate) taskbar_created_count: Cell<u32>,
     pub(crate) close_requested: Cell<bool>,
     pub(crate) drag_drop_registered: Cell<bool>,
+    pub(crate) pinning_bottom: Cell<bool>,
     pub(crate) passthrough_outside_hit_rects: Cell<bool>,
     pub(crate) hit_rects: RefCell<Vec<RectI32>>,
     pub(crate) lifecycle_tx: RefCell<Option<mpsc::Sender<DesktopLifecycleEvent>>>,
@@ -92,6 +93,7 @@ impl WindowState {
             taskbar_created_count: Cell::new(0),
             close_requested: Cell::new(false),
             drag_drop_registered: Cell::new(false),
+            pinning_bottom: Cell::new(false),
             passthrough_outside_hit_rects: Cell::new(false),
             hit_rects: RefCell::new(Vec::new()),
             lifecycle_tx: RefCell::new(None),
@@ -316,7 +318,11 @@ fn handle_state_msg(
             // SAFETY: `lparam` points to mutable `WINDOWPOS` during `WM_WINDOWPOSCHANGING`.
             let wp = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
             if (wp.flags & SWP_NOZORDER).0 == 0 {
-                wp.hwndInsertAfter = HWND_BOTTOM;
+                if state.pinning_bottom.get() {
+                    wp.hwndInsertAfter = HWND_BOTTOM;
+                } else {
+                    wp.flags |= SWP_NOZORDER;
+                }
             }
             LRESULT(0)
         }

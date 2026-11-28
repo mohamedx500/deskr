@@ -16,8 +16,8 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, GWLP_HWNDPARENT, HWND_BOTTOM, IsWindow, IsWindowVisible, MA_NOACTIVATE,
     RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_SHOWWINDOW, SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CLOSE,
-    WM_DPICHANGED, WM_MOUSEACTIVATE, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    WM_CLOSE, WM_DPICHANGED, WM_MOUSEACTIVATE, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
@@ -77,7 +77,7 @@ impl DesktopLayerWindow {
         if cfg.presentation == SurfacePresentationMode::LayeredBitmap {
             paint_layered_argb_surface(handle.hwnd(), cfg.x, cfg.y, cfg.width, cfg.height)?;
         }
-        pin_above_desktop_root(handle.hwnd())?;
+        pin_above_desktop_root(handle.hwnd(), &state)?;
         Ok(Self {
             handle,
             state,
@@ -179,7 +179,7 @@ impl DesktopLayerWindow {
         window_rect(self.handle.hwnd())
     }
 
-    /// Repositions and resizes the window in physical pixels while maintaining `HWND_BOTTOM`.
+    /// Repositions and resizes the window in physical pixels while preserving relative Z-order.
     pub fn reposition_px(
         &self,
         x: i32,
@@ -187,12 +187,12 @@ impl DesktopLayerWindow {
         width: i32,
         height: i32,
     ) -> Result<(), PlatformError> {
-        let flags = SWP_NOACTIVATE;
+        let flags = SWP_NOACTIVATE | SWP_NOZORDER;
         // SAFETY: `self.handle.hwnd()` is a valid top-level `HWND` owned by this thread.
         unsafe {
             SetWindowPos(
                 self.handle.hwnd(),
-                Some(HWND_BOTTOM),
+                None,
                 x,
                 y,
                 width.max(1),
@@ -216,7 +216,19 @@ impl DesktopLayerWindow {
         let hwnd = self.handle.hwnd();
         // SAFETY: Updating `GWLP_HWNDPARENT` on a valid top-level `WS_POPUP` sets its owner.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, new_root_hwnd) };
-        pin_above_desktop_root(hwnd)
+        pin_above_desktop_root(hwnd, &self.state)
+    }
+
+    /// Re-pins this window to `HWND_BOTTOM` without changing visibility or geometry.
+    pub fn pin_bottom_preserving_visibility(&self) -> Result<(), PlatformError> {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        self.state.pinning_bottom.set(true);
+        // SAFETY: Re-pins owned `hwnd` to `HWND_BOTTOM` while `pinning_bottom` permits Z-order placement.
+        let res = unsafe { SetWindowPos(self.handle.hwnd(), Some(HWND_BOTTOM), 0, 0, 0, 0, flags) };
+        self.state.pinning_bottom.set(false);
+        res.map_err(|e| {
+            PlatformError::OperationFailed(format!("SetWindowPos(HWND_BOTTOM) restack failed: {e}"))
+        })
     }
 
     /// Posts `WM_DPICHANGED` with `(dpi, rect)` to verify per-monitor DPI response.
@@ -313,10 +325,13 @@ fn create_layer_hwnd(
     }
 }
 
-pub(crate) fn pin_above_desktop_root(hwnd: HWND) -> Result<(), PlatformError> {
+fn pin_above_desktop_root(hwnd: HWND, state: &WindowState) -> Result<(), PlatformError> {
     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+    state.pinning_bottom.set(true);
     // SAFETY: `HWND_BOTTOM` pins the owned window immediately above its `desktop_root_hwnd` owner.
-    unsafe { SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, flags) }.map_err(|e| {
+    let res = unsafe { SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, flags) };
+    state.pinning_bottom.set(false);
+    res.map_err(|e| {
         PlatformError::OperationFailed(format!("SetWindowPos(HWND_BOTTOM) failed: {e}"))
     })
 }

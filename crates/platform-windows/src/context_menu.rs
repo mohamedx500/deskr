@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use deskr_platform::PlatformError;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     CMF_CANRENAME, CMF_EXPLORE, CMF_NORMAL, CMINVOKECOMMANDINFOEX, GCS_VERBW, IContextMenu,
@@ -371,6 +372,8 @@ fn populate_menu(hmenu: HMENU, entries: &[DeskrMenuEntry]) {
 }
 
 fn track_menu_cmd(hwnd: HWND, hmenu: HMENU, screen_x: i32, screen_y: i32) -> u32 {
+    // SAFETY: Releases any active mouse capture before entering modal `TrackPopupMenuEx`.
+    let _ = unsafe { ReleaseCapture() };
     // SAFETY: MSDN requires `SetForegroundWindow` before `TrackPopupMenuEx`.
     let _ = unsafe { SetForegroundWindow(hwnd) };
     // SAFETY: Displays modal popup menu and returns chosen command ID (`0` if cancelled).

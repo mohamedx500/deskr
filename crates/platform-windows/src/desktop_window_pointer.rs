@@ -104,9 +104,14 @@ pub(crate) fn handle_pointer_and_key_msg(
             handle_mouse_down(hwnd, msg, lparam, box_id, input);
             Some(LRESULT(0))
         }
-        WM_LBUTTONUP | WM_RBUTTONUP => {
+        WM_LBUTTONUP => {
             handle_mouse_up(hwnd, msg, lparam, box_id, input);
             Some(LRESULT(0))
+        }
+        WM_RBUTTONUP => {
+            handle_mouse_up(hwnd, msg, lparam, box_id, input);
+            // Return `None` so `DefWindowProcW` translates `WM_RBUTTONUP` into `WM_CONTEXTMENU`.
+            None
         }
         WM_LBUTTONDBLCLK => {
             let (x_dip, y_dip) = lparam_to_dip(lparam, input.last_dpi.get());

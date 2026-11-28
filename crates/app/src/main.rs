@@ -50,13 +50,31 @@ fn main() -> anyhow::Result<()> {
         command,
         Command::Help | Command::Version | Command::Host { dry_run: true }
     ) {
-        let paths = resolve_storage_paths();
+        let paths = resolve_command_storage_paths(&command);
         install_panic_hook(&paths.logs_dir);
         if !matches!(command, Command::Host { dry_run: false }) {
             let _ = init_logging(&paths, &LoggingConfig::default());
         }
     }
     dispatch(command)
+}
+
+fn resolve_command_storage_paths(command: &Command) -> deskr_core::StoragePaths {
+    if std::env::var_os("DESKR_DATA_DIR").is_none() {
+        let journal_hint = match command {
+            Command::Guard { journal, .. } | Command::RestoreDefaults { journal } => {
+                journal.as_deref()
+            }
+            _ => None,
+        };
+        if let Some(j_path) = journal_hint
+            && let Some(parent) = std::path::Path::new(j_path).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            return deskr_core::StoragePaths::from_root(parent.to_path_buf(), false);
+        }
+    }
+    resolve_storage_paths()
 }
 
 fn dispatch(command: Command) -> anyhow::Result<()> {

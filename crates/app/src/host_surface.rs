@@ -98,6 +98,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
             workspace,
             monitors,
         );
+        self.restack_all_surfaces(workspace);
         self.render.mark_all_dirty();
         Ok(())
     }
@@ -112,12 +113,17 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         let Some(fallback) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
             return Ok(());
         };
+        let headless = crate::host_adapter::is_headless_test_desktop();
         for (&box_id, pl) in placements {
             let mon = monitors
                 .iter()
                 .find(|m| m.stable_id == pl.monitor_id)
                 .unwrap_or(fallback);
-            let (x, y, w, h) = placement_to_screen_px(pl, mon);
+            let (mut x, mut y, w, h) = placement_to_screen_px(pl, mon);
+            if headless {
+                x = -32_000;
+                y = -32_000;
+            }
             self.manager.reposition_px(box_id, x, y, w, h)?;
             if let Some(&sid) = self.surface_ids.get(&box_id) {
                 let _ =
@@ -162,7 +168,11 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
     }
 
     fn verify_z_order(&mut self, progman_hwnd: isize) -> Result<(), PlatformError> {
-        self.manager.verify_z_order_all(progman_hwnd)
+        self.manager.verify_z_order_all(progman_hwnd)?;
+        if let Some(ref bd) = self.backdrop {
+            bd.pin_bottom();
+        }
+        Ok(())
     }
 
     fn set_efficiency_mode(&self, enabled: bool) -> Result<(), PlatformError> {
@@ -209,6 +219,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
             workspace,
             monitors,
         );
+        self.restack_all_surfaces(workspace);
         self.render.mark_all_dirty();
         Ok(())
     }

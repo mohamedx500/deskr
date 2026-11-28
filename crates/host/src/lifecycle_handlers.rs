@@ -161,9 +161,9 @@ impl HostLifecycleState {
         workspace: &WorkspaceState,
         snap_cfg: &SnapConfig,
     ) -> Result<(), PlatformError> {
-        self.hierarchy = Some(adapter.detect_hierarchy()?);
         self.monitors = adapter.enumerate_monitors()?;
         self.active_placements = resolve_topology_placements(workspace, &self.monitors, snap_cfg);
+        self.hierarchy = Some(adapter.detect_hierarchy()?);
         Ok(())
     }
 }

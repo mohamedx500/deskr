@@ -115,16 +115,26 @@ fn ensure_no_conflicting_host(sid: &str) -> anyhow::Result<()> {
 
 fn connect_pipe_with_timeout(timeout_ms: u64) -> anyhow::Result<WindowsIpcClient> {
     let start = Instant::now();
-    loop {
-        if let Ok(client) = WindowsIpcClient::connect_default(ClientMode::Center, 250) {
-            return Ok(client);
+    let mut client = loop {
+        if let Ok(c) = WindowsIpcClient::connect_default(ClientMode::Center, 250) {
+            break c;
         }
         anyhow::ensure!(
             start.elapsed().as_millis() < u128::from(timeout_ms),
             "timed out connecting to live deskr --host pipe"
         );
         let _ = wait_idle_pumping_messages(Duration::from_millis(25));
+    };
+    match client.request(IpcRequest::Hello {
+        client_version: PROTOCOL_VERSION,
+        min_supported_version: PROTOCOL_VERSION,
+        client_mode: ClientMode::Center,
+        pid: std::process::id(),
+    })? {
+        IpcResponse::Welcome { server_version, .. } => assert_eq!(server_version, PROTOCOL_VERSION),
+        other => bail!("expected Welcome, got {other:?}"),
     }
+    Ok(client)
 }
 
 fn send_ack(client: &mut WindowsIpcClient, req: IpcRequest) -> anyhow::Result<()> {
@@ -134,7 +144,22 @@ fn send_ack(client: &mut WindowsIpcClient, req: IpcRequest) -> anyhow::Result<()
     }
 }
 
-fn verify_portal_and_sorts(
+fn verify_create_box_ipc(client: &mut WindowsIpcClient) -> anyhow::Result<()> {
+    let created = match client.request(IpcRequest::CreateBox {
+        title: "CustomBox".to_owned(),
+        placement: deskr_core::BoxPlacement::default(),
+    })? {
+        IpcResponse::BoxCreated { box_id, .. } => box_id,
+        other => bail!("expected BoxCreated, got {other:?}"),
+    };
+    match client.request(IpcRequest::ListBoxes)? {
+        IpcResponse::Boxes(list) => assert!(list.iter().any(|b| b.id == created)),
+        other => bail!("expected Boxes after CreateBox, got {other:?}"),
+    }
+    Ok(())
+}
+
+fn verify_portal_and_portals_step(
     client: &mut WindowsIpcClient,
     media_id: BoxId,
     ws: &PortableE2eWorkspace,
@@ -268,18 +293,10 @@ fn compiled_binary_phase1_end_to_end_portable_ipc_portals_sorts_rtl_and_guard() 
         Command::new(&ws.portable_exe)
             .arg("--host")
             .env_remove("DESKR_DATA_DIR")
+            .env("DESKR_TEST_HEADLESS_DESKTOP", "1")
             .spawn()?,
     ));
     let mut client = connect_pipe_with_timeout(4000)?;
-    match client.request(IpcRequest::Hello {
-        client_version: PROTOCOL_VERSION,
-        min_supported_version: PROTOCOL_VERSION,
-        client_mode: ClientMode::Center,
-        pid: std::process::id(),
-    })? {
-        IpcResponse::Welcome { server_version, .. } => assert_eq!(server_version, PROTOCOL_VERSION),
-        other => bail!("expected Welcome, got {other:?}"),
-    }
 
     send_ack(
         &mut client,
@@ -299,7 +316,8 @@ fn compiled_binary_phase1_end_to_end_portable_ipc_portals_sorts_rtl_and_guard() 
         .context("missing Media box after ApplyFirstRunPreset")?
         .id;
     assert!(boxes.iter().any(|b| b.title == "Inbox"));
-    let _portal_tab = verify_portal_and_sorts(&mut client, media_id, &ws)?;
+    verify_create_box_ipc(&mut client)?;
+    let _portal_tab = verify_portal_and_portals_step(&mut client, media_id, &ws)?;
     verify_rtl_and_snapshots(&mut client)?;
 
     let restore_out = Command::new(&ws.portable_exe)

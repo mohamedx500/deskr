@@ -28,11 +28,15 @@ pub(crate) fn build_boxes_view(
         CenterAction::CreateBox,
     );
     y += 44.0;
+    if let Some(ref banner) = state.status_banner {
+        ctx.push_status_banner(Rect::new(body.x, y, body.width, 22.0), banner);
+        y += 26.0;
+    }
 
     let selected_id = state.selected_box.as_ref().map(|b| b.id);
     if !state.boxes.is_empty() {
         let mut box_row = FlowRow::new(body.x, y, body.x + body.width, 32.0, 8.0, 8.0);
-        for b in state.boxes.iter().take(6) {
+        for b in &state.boxes {
             ctx.push_button(
                 box_row.next_rect(112.0),
                 &b.title,
@@ -119,7 +123,7 @@ fn draw_selected_tab_controls(
 
     if !details.tabs.is_empty() {
         let mut tab_row = FlowRow::new(body.x, y, max_right, 30.0, 8.0, 8.0);
-        for t in details.tabs.iter().take(5) {
+        for t in &details.tabs {
             ctx.push_button(
                 tab_row.next_rect(108.0),
                 &t.name,

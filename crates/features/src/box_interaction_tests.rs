@@ -190,3 +190,28 @@ fn frozen_or_rolled_up_box_ignores_drag_and_resize() {
     );
     assert!(!st.is_dragging_box());
 }
+
+#[test]
+fn menu_button_defers_open_box_menu_until_mouse_up() {
+    let hit_ltr = sample_hit_map(false, false, false);
+    let mut st = BoxInteractionState::default();
+    let down = st.on_mouse_down(
+        BoxId(1),
+        MouseButton::Left,
+        302.0,
+        18.0,
+        KeyModifiers::default(),
+        &hit_ltr,
+        &[],
+        Some(drag_ctx(402.0, 98.0, false, false, false)),
+    );
+    assert_eq!(down, BoxInteractionAction::None);
+    assert_eq!(
+        st.on_mouse_up(MouseButton::Left),
+        BoxInteractionAction::OpenBoxMenu {
+            box_id: BoxId(1),
+            anchor_dip: Some((302.0, 18.0)),
+            items: Vec::new(),
+        }
+    );
+}

@@ -6,7 +6,7 @@ use std::sync::{Arc, mpsc};
 use deskr_core::{BoxId, RectI32};
 use deskr_platform::{DesktopLifecycleEvent, HostInputEvent, PlatformError};
 
-use crate::desktop_window::{DesktopLayerWindow, DesktopWindowConfig, pin_above_desktop_root};
+use crate::desktop_window::{DesktopLayerWindow, DesktopWindowConfig};
 
 /// Owns active box surface windows (and optional unboxed overlay) pinned to `desktop_root_hwnd`.
 pub struct WindowsDesktopManager {
@@ -81,7 +81,22 @@ impl WindowsDesktopManager {
                 created.push(*box_id);
             }
         }
+        let order: Vec<BoxId> = specs.iter().map(|(id, _)| *id).collect();
+        self.restack_boxes(&order);
         Ok(created)
+    }
+
+    /// Restacks managed boxes from bottom to top (`box_order_bottom_to_top.last()` stays topmost),
+    /// keeping `unboxed_overlay` below all boxes and all surfaces below normal app windows.
+    pub fn restack_boxes(&self, box_order_bottom_to_top: &[BoxId]) {
+        for id in box_order_bottom_to_top.iter().rev() {
+            if let Some(win) = self.windows.get(id) {
+                let _ = win.pin_bottom_preserving_visibility();
+            }
+        }
+        if let Some(overlay) = &self.unboxed_overlay {
+            let _ = overlay.pin_bottom_preserving_visibility();
+        }
     }
 
     /// Re-attaches surviving windows or recreates destroyed ones after `TaskbarCreated`,
@@ -113,6 +128,8 @@ impl WindowsDesktopManager {
                 self.unboxed_overlay = None;
             }
         }
+        let order: Vec<BoxId> = specs.iter().map(|(id, _)| *id).collect();
+        self.restack_boxes(&order);
         Ok(recreated)
     }
 
@@ -143,21 +160,22 @@ impl WindowsDesktopManager {
 
     /// Re-verifies Z-order across all managed windows and re-pins any that drifted relative to `progman_hwnd`.
     pub fn verify_z_order_all(&mut self, progman_hwnd: isize) -> Result<(), PlatformError> {
-        for win in self.windows.values() {
-            let placement = win.z_order_placement(progman_hwnd);
-            if !placement.is_desktop_layer_valid() {
-                let hwnd =
-                    windows::Win32::Foundation::HWND(win.raw_hwnd() as *mut std::ffi::c_void);
-                pin_above_desktop_root(hwnd)?;
+        let drifted = self
+            .windows
+            .values()
+            .any(|w| !w.z_order_placement(progman_hwnd).is_desktop_layer_valid());
+        if drifted {
+            for win in self.windows.values().rev() {
+                win.pin_bottom_preserving_visibility()?;
             }
         }
-        if let Some(overlay) = &self.unboxed_overlay {
-            let placement = overlay.z_order_placement(progman_hwnd);
-            if !placement.is_desktop_layer_valid() {
-                let hwnd =
-                    windows::Win32::Foundation::HWND(overlay.raw_hwnd() as *mut std::ffi::c_void);
-                pin_above_desktop_root(hwnd)?;
-            }
+        if let Some(overlay) = &self.unboxed_overlay
+            && (!overlay
+                .z_order_placement(progman_hwnd)
+                .is_desktop_layer_valid()
+                || drifted)
+        {
+            overlay.pin_bottom_preserving_visibility()?;
         }
         Ok(())
     }

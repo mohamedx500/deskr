@@ -48,7 +48,11 @@ pub(crate) fn drain_host_inputs(
         match ev {
             HostInputEvent::TrayCommand(cmd) => handle_tray_command(cmd, hctx),
             HostInputEvent::HotkeyTriggered(action) => handle_hotkey(action, hctx),
-            HostInputEvent::BackdropDoubleClick => toggle_all_boxes_visible(hctx),
+            HostInputEvent::BackdropDoubleClick => {
+                if hctx.config.boxes.double_click_desktop_toggles {
+                    toggle_all_boxes_visible(hctx);
+                }
+            }
             HostInputEvent::BackdropContextMenu { screen_x, screen_y } => {
                 handle_backdrop_menu(screen_x, screen_y, hctx);
             }
@@ -98,7 +102,8 @@ pub(crate) fn toggle_all_boxes_visible(hctx: &mut HostInputContext<'_>) {
 }
 
 pub(crate) fn create_default_box(hctx: &mut HostInputContext<'_>) {
-    let idx = hctx.doc.state().boxes.len() as f32;
+    let count = hctx.doc.state().boxes.len();
+    let idx = count as f32;
     let pl = BoxPlacement {
         rect_dip: RectDip {
             x: 48.0 + idx * 24.0,
@@ -108,7 +113,7 @@ pub(crate) fn create_default_box(hctx: &mut HostInputContext<'_>) {
         },
         ..BoxPlacement::default()
     };
-    let title = hctx.render.catalog.box_ui.new_box_title.clone();
+    let title = format!("{} {}", hctx.render.catalog.box_ui.new_box_title, count + 1);
     let tab = hctx.render.catalog.box_ui.untitled_tab.clone();
     let default_app = hctx.config.appearance.default_box_appearance();
     if hctx
@@ -116,6 +121,12 @@ pub(crate) fn create_default_box(hctx: &mut HostInputContext<'_>) {
         .create_box_with_appearance(&title, &tab, pl, default_app)
         .is_ok()
     {
+        if !*hctx.boxes_visible {
+            *hctx.boxes_visible = true;
+            if let Some(tray) = hctx.tray.as_deref_mut() {
+                let _ = tray.set_boxes_visible(true);
+            }
+        }
         hctx.persistence.mark_dirty(hctx.now_mono);
         *hctx.layout_dirty = true;
         hctx.render.mark_all_dirty();

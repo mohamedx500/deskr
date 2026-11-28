@@ -31,11 +31,16 @@ use crate::host_hotkeys::register_configured_hotkeys;
 use crate::host_render::HostRenderState;
 use crate::host_surface::WindowsSurfaceAdapter;
 
+pub(crate) fn is_headless_test_desktop() -> bool {
+    std::env::var("DESKR_TEST_HEADLESS_DESKTOP").as_deref() == Ok("1")
+}
+
 pub(crate) fn create_windows_adapter(
     ctx: &HostRuntimeContext,
     window_events_tx: mpsc::Sender<DesktopLifecycleEvent>,
     wakeup: &HostWakeupSignal,
 ) -> WindowsSurfaceAdapter {
+    let headless = is_headless_test_desktop();
     let (input_tx, input_rx) = mpsc::channel();
     let wake = Some(wakeup.notifier());
     let render = HostRenderState::new(
@@ -46,24 +51,12 @@ pub(crate) fn create_windows_adapter(
     );
     let mut manager = WindowsDesktopManager::new(Some(window_events_tx), wake.clone());
     manager.set_input_sink(input_tx.clone());
-    let tray = WindowsTrayIcon::create(
-        input_tx.clone(),
-        wake.clone(),
-        render.catalog.to_tray_labels(),
-    )
-    .ok();
-    let hotkeys = WindowsHotkeyHost::create(input_tx.clone(), wake)
-        .ok()
-        .map(|mut hk| {
-            register_configured_hotkeys(&mut hk, &ctx.config);
-            hk
-        });
-    let unboxed_enabled = ctx.config.general.hide_desktop_icons
+    let (tray, hotkeys) = create_tray_and_hotkeys(headless, &input_tx, wake, &render, &ctx.config);
+    let unboxed_enabled = !headless
+        && ctx.config.general.hide_desktop_icons
         && ctx.config.general.unboxed_icons_stay_visible
         && !ctx.safe_mode;
-    let backdrop_enabled = ctx.config.general.hide_desktop_icons
-        && ctx.config.boxes.double_click_desktop_toggles
-        && !ctx.safe_mode;
+    let backdrop_enabled = !headless && ctx.config.general.hide_desktop_icons && !ctx.safe_mode;
     WindowsSurfaceAdapter {
         host: WindowsDesktopHost,
         manager,
@@ -88,6 +81,31 @@ pub(crate) fn create_windows_adapter(
         cached_monitors: Vec::new(),
         cached_placements: BTreeMap::new(),
     }
+}
+
+fn create_tray_and_hotkeys(
+    headless: bool,
+    input_tx: &mpsc::Sender<deskr_platform::HostInputEvent>,
+    wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    render: &HostRenderState,
+    config: &Config,
+) -> (Option<WindowsTrayIcon>, Option<WindowsHotkeyHost>) {
+    if headless {
+        return (None, None);
+    }
+    let tray = WindowsTrayIcon::create(
+        input_tx.clone(),
+        wake.clone(),
+        render.catalog.to_tray_labels(),
+    )
+    .ok();
+    let hotkeys = WindowsHotkeyHost::create(input_tx.clone(), wake)
+        .ok()
+        .map(|mut hk| {
+            register_configured_hotkeys(&mut hk, config);
+            hk
+        });
+    (tray, hotkeys)
 }
 
 impl WindowsSurfaceAdapter {
@@ -116,6 +134,15 @@ impl WindowsSurfaceAdapter {
             workspace,
             monitors,
         );
+        self.restack_all_surfaces(workspace);
+    }
+
+    pub(crate) fn restack_all_surfaces(&self, workspace: &WorkspaceState) {
+        let order: Vec<BoxId> = workspace.boxes.iter().map(|b| b.id).collect();
+        self.manager.restack_boxes(&order);
+        if let Some(ref bd) = self.backdrop {
+            bd.pin_bottom();
+        }
     }
 
     pub(crate) fn ensure_d2d_surface(
@@ -194,9 +221,8 @@ impl WindowsSurfaceAdapter {
             self.render.last_frosted_glass = config.appearance.frosted_glass_enabled;
             self.render.mark_all_dirty();
         }
-        self.backdrop_enabled = !self.safe_mode
-            && config.general.hide_desktop_icons
-            && config.boxes.double_click_desktop_toggles;
+        self.backdrop_enabled =
+            !is_headless_test_desktop() && !self.safe_mode && config.general.hide_desktop_icons;
     }
 }
 
@@ -243,6 +269,7 @@ pub(crate) fn build_window_specs(
     let Some(fallback) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
         return Vec::new();
     };
+    let headless = is_headless_test_desktop();
     workspace
         .boxes
         .iter()
@@ -252,7 +279,11 @@ pub(crate) fn build_window_specs(
                 .iter()
                 .find(|m| m.stable_id == pl.monitor_id)
                 .unwrap_or(fallback);
-            let (x, y, width, height) = placement_to_screen_px(pl, mon);
+            let (mut x, mut y, width, height) = placement_to_screen_px(pl, mon);
+            if headless {
+                x = -32_000;
+                y = -32_000;
+            }
             Some((
                 b.id,
                 DesktopWindowConfig {

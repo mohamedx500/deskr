@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use deskr_core::{
     BoxId, BoxPlacement, DesktopDocument, ItemId, MonitorDescriptor, MonitorTopologyKey, RectDip,
-    SnapConfig, TabSource, WorkspaceState, move_box, px_to_dip, resize_box,
+    SnapConfig, TabSource, WorkspaceState, dip_to_px, move_box, px_to_dip, resize_box,
 };
 use deskr_features::box_interaction::{BoxDragContext, BoxInteractionAction};
 use deskr_platform::{ShellExecutor, ShellFileOps};
@@ -99,11 +99,17 @@ pub(crate) fn apply_box_action(
         BoxInteractionAction::Redraw => hctx.render.mark_box_dirty(box_id),
         BoxInteractionAction::ToggleRollup(id) => toggle_rollup(id, hctx),
         BoxInteractionAction::SwitchTab(id, tab_id) => switch_tab(id, tab_id, hctx),
-        BoxInteractionAction::OpenBoxMenu { box_id, .. } => {
+        BoxInteractionAction::OpenBoxMenu {
+            box_id, anchor_dip, ..
+        } => {
             if let Some(win) = hctx.manager.get(box_id)
                 && let Ok((l, t, r, _b)) = win.bounds()
             {
-                handle_box_context_menu(box_id, 16.0, 16.0, (l + r) / 2, t + 28, hctx);
+                let dpi = win.current_dpi().max(96);
+                let (sx, sy) = anchor_dip.map_or(((l + r) / 2, t + 28), |(ax, ay)| {
+                    (l + dip_to_px(ax, dpi), t + dip_to_px(ay + 14.0, dpi))
+                });
+                handle_box_context_menu(box_id, 16.0, 16.0, sx, sy, hctx);
             }
         }
         BoxInteractionAction::LaunchItems(ids) => launch_items(&ids, hctx),

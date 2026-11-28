@@ -62,7 +62,7 @@ fn guard_clean_exit_event_skips_restore_and_crash_recording() -> anyhow::Result<
     let c_clean = dir.0.join("crashes_clean.json");
     sample_dirty_journal(10, 9999).save_atomic(&j_clean)?;
 
-    let (hold_ev, sacrificial) = spawn_waiting_target(exe, &sid, 1)?;
+    let (hold_ev, sacrificial) = spawn_waiting_target(exe, &sid, &dir.0, 1)?;
     let clean_ev_name = guard_clean_event_name(&sid, sacrificial.pid());
     let clean_ev = NamedCleanExitEvent::create(&clean_ev_name, &sid)?;
     let guard_clean = spawn_guard_for(exe, sacrificial.pid(), &j_clean, &clean_ev_name, &c_clean)?;
@@ -89,7 +89,7 @@ fn guard_forced_terminate_restores_journal_and_triggers_safe_mode() -> anyhow::R
     let c_kill = dir.0.join("crashes_kill.json");
     sample_dirty_journal(20, 8888).save_atomic(&j_kill)?;
 
-    let (_hold_ev, victim) = spawn_waiting_target(exe, &sid, 2)?;
+    let (_hold_ev, victim) = spawn_waiting_target(exe, &sid, &dir.0, 2)?;
     let kill_ev_name = guard_clean_event_name(&sid, victim.pid());
     let _kill_ev = NamedCleanExitEvent::create(&kill_ev_name, &sid)?;
     let guard_kill = spawn_guard_for(exe, victim.pid(), &j_kill, &kill_ev_name, &c_kill)?;
@@ -112,6 +112,7 @@ fn verify_offline_restore_and_three_crash_safe_mode(
     sample_dirty_journal(30, 7777).save_atomic(&j_cli)?;
     let status = Command::new(exe)
         .args(["--restore-defaults", "--journal", &j_cli.to_string_lossy()])
+        .env("DESKR_DATA_DIR", &dir.0)
         .status()?;
     assert!(status.success());
     let cli_healed = StateJournal::load(&j_cli)?.context("missing cli journal")?;
@@ -135,6 +136,7 @@ fn verify_offline_restore_and_three_crash_safe_mode(
 fn spawn_waiting_target(
     exe: &Path,
     sid: &str,
+    dir: &Path,
     tag: u64,
 ) -> anyhow::Result<(NamedCleanExitEvent, DesktopChildProcess)> {
     let seq = GUARD_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -142,6 +144,10 @@ fn spawn_waiting_target(
         "{}-hold-{tag}-{seq}",
         guard_clean_event_name(sid, std::process::id())
     );
+    let hold_journal = dir
+        .join(format!("hold_journal_{tag}_{seq}.json"))
+        .to_string_lossy()
+        .to_string();
     let hold_ev = NamedCleanExitEvent::create(&hold_ev_name, sid)?;
     let child = spawn_on_default_desktop(
         exe,
@@ -149,6 +155,8 @@ fn spawn_waiting_target(
             "--guard",
             "--pid",
             &std::process::id().to_string(),
+            "--journal",
+            &hold_journal,
             "--clean-event",
             &hold_ev_name,
         ],
@@ -219,6 +227,7 @@ fn live_host_single_instance_restore_defaults_ipc_and_clean_shutdown() -> anyhow
         Command::new(exe)
             .arg("--host")
             .env("DESKR_DATA_DIR", &dir.0)
+            .env("DESKR_TEST_HEADLESS_DESKTOP", "1")
             .spawn()?,
     ));
 
@@ -228,6 +237,7 @@ fn live_host_single_instance_restore_defaults_ipc_and_clean_shutdown() -> anyhow
     let dup = Command::new(exe)
         .arg("--host")
         .env("DESKR_DATA_DIR", &dir.0)
+        .env("DESKR_TEST_HEADLESS_DESKTOP", "1")
         .status()?;
     assert!(dup.success());
 
@@ -316,6 +326,7 @@ fn rapid_subsecond_host_kills_trigger_safe_mode() -> anyhow::Result<()> {
             Command::new(exe)
                 .arg("--host")
                 .env("DESKR_DATA_DIR", &dir.0)
+                .env("DESKR_TEST_HEADLESS_DESKTOP", "1")
                 .spawn()?,
         ));
         let mut client = connect_host_with_budget(3000)?;

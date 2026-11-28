@@ -10,6 +10,11 @@ All notable changes to `deskr` are documented in this file. The format follows K
 
 ### Added
 - Preserved all measured Spike S4 empirical findings (Win11 26H2 `OwnedPopup` vs `ChildBehindDefView` Z-order/DComp/`PrintWindow`/`Win+D`/`WM_DPICHANGED`/`TaskbarCreated` behavior, `0.0%` idle CPU/GPU, `0` wakeups, `23.84 MB` PWS, `71.6%` cropped cutout staging savings, `--worker` `84.4 ms` / `29.46 MiB` peak WS) in `docs/adr/0009-s4-wallpaper-host-research.md`.
+- **M2.1 Box Appearance & Frosted Glass**: Per-box color, active/cursor-away opacity, title font family/size, title visibility modes (`always`, `mouseover`, `never`, `in_tab_mode`), and cached `--worker` WIC pre-blurred wallpaper frosted-glass backdrop.
+
+### Fixed
+- Fixed `Create Box` across desktop box context menus (`WM_RBUTTONUP` forwarding to `DefWindowProcW`), header `...` menu buttons (deferred release after mouse capture release), empty-desktop right-click (`WS_EX_LAYERED` `alpha = 1` backdrop hit-testing), deterministic box Z-order restacking above older boxes and backdrop, and `--center` Control Center host auto-launch, selection, and WCAG-checked status banners.
+- Isolated all Windows integration and WARP rendering test surfaces off-screen (`(-32000, -32000)` / `DESKR_TEST_HEADLESS_DESKTOP=1`), gated `Win+D` (`IShellDispatch4::ToggleDesktop`) behind `DESKR_LIVE_WIND_TEST=1` so `cargo test` never minimizes user windows or displays stray boxes, and isolated `--guard` / `--restore-defaults` logs to test directories.
 
 ### Removed
 - Removed unused deferred scaffolding for Extensions (`crates/plugin-api`, `crates/plugin-host`, `ext` CLI commands, `EXT_EXTENSION`, `PluginHost::default()`, `ExtensionKind`/`PluginHostError` coupling in `deskr-features`), Island (`SpringProfiles::island_morph`), and uncommitted S4 depth-matte / `WallpaperHostWindow` prototype files while retaining `deskr-worker` (`--worker`) for Phase 2 SVG-to-cursor rasterization and wallpaper pre-blur.

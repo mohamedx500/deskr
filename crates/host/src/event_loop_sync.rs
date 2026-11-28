@@ -92,6 +92,16 @@ pub(crate) fn flush_and_sync_state(
         {
             let _ = coord.sync_watches(&ctx.doc, &ctx.config.boxes);
         }
+        if lifecycle.monitors.is_empty()
+            && let Ok(mons) = adapter.enumerate_monitors()
+        {
+            lifecycle.monitors = mons;
+        }
+        if lifecycle.hierarchy.is_none()
+            && let Ok(h) = adapter.detect_hierarchy()
+        {
+            lifecycle.hierarchy = Some(h);
+        }
         lifecycle.active_placements =
             deskr_core::resolve_topology_placements(ctx.doc.state(), &lifecycle.monitors, snap_cfg);
         if let Some(ref h) = lifecycle.hierarchy {

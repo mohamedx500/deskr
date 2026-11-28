@@ -196,11 +196,12 @@ fn run_live_host_demo(
     pipe_path: &str,
     interactive: bool,
 ) -> anyhow::Result<()> {
-    let child = Command::new(&sandbox.portable_exe)
-        .arg("--host")
-        .env_remove("DESKR_DATA_DIR")
-        .spawn()
-        .context("spawn portable deskr --host")?;
+    let mut cmd = Command::new(&sandbox.portable_exe);
+    cmd.arg("--host").env_remove("DESKR_DATA_DIR");
+    if !interactive {
+        cmd.env("DESKR_TEST_HEADLESS_DESKTOP", "1");
+    }
+    let child = cmd.spawn().context("spawn portable deskr --host")?;
     sandbox.host_child = Some(child);
 
     let mut client = DemoPipeClient::connect(pipe_path, Duration::from_secs(4))?;

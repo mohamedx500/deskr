@@ -18,7 +18,6 @@ mod windows_tests {
     use deskr_platform::{
         DecodedBitmap, IconProvider, IconRequest, PlatformError, SurfacePresentationMode,
     };
-    use deskr_platform_windows::desktop_attach::ensure_default_desktop_on_current_thread;
     use deskr_platform_windows::desktop_window::{
         DesktopLayerWindow, DesktopWindowConfig, pump_pending_messages,
     };
@@ -80,13 +79,12 @@ mod windows_tests {
         height: u32,
         dpi: f32,
     ) -> (DesktopLayerWindow, D2dRenderer, u64) {
-        let _desk = ensure_default_desktop_on_current_thread().ok();
         let win = DesktopLayerWindow::create(
             0,
             &DesktopWindowConfig {
                 title: "deskr_warp_icon_viewport_test".into(),
-                x: 16,
-                y: 16,
+                x: -32_000,
+                y: -32_000,
                 width: 640,
                 height: 360,
                 presentation: SurfacePresentationMode::DirectComposition,

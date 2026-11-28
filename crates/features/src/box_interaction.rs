@@ -50,10 +50,12 @@ pub enum BoxInteractionAction {
     ToggleRollup(BoxId),
     /// Switch active tab inside `box_id`.
     SwitchTab(BoxId, deskr_core::TabId),
-    /// Open the box context menu at `(screen_x, screen_y)`.
+    /// Open the box context menu anchored at optional box-local DIP coordinates.
     OpenBoxMenu {
         /// Target box.
         box_id: BoxId,
+        /// Optional box-local `(x_dip, y_dip)` menu anchor.
+        anchor_dip: Option<(f32, f32)>,
         /// Optional selected items (`empty` => box header/background menu).
         items: Vec<ItemId>,
     },
@@ -119,6 +121,8 @@ pub struct BoxInteractionState {
     drag_candidate: Option<(ItemId, Point)>,
     /// Active box move or resize drag state.
     box_drag: Option<BoxDragState>,
+    /// Armed header `...` menu button press waiting for primary button release.
+    pending_menu_press: Option<(BoxId, f32, f32)>,
 }
 
 /// Maps per-box interaction states keyed by [`BoxId`].
@@ -154,6 +158,7 @@ impl BoxInteractionState {
         self.drag_candidate = None;
         self.box_drag = None;
         self.rubber_band = None;
+        self.pending_menu_press = None;
     }
 
     /// Handles pointer press inside `box_id` using `hit_map` and `ordered_items`.
@@ -169,6 +174,7 @@ impl BoxInteractionState {
         ordered_items: &[ItemId],
         drag_ctx: Option<BoxDragContext>,
     ) -> BoxInteractionAction {
+        self.pending_menu_press = None;
         let hit = hit_map.hit_test(x_dip, y_dip);
         if button == MouseButton::Right {
             if let BoxHitTarget::ItemTile { item_id, .. } = hit
@@ -206,10 +212,10 @@ impl BoxInteractionState {
                 self.filter_focused = true;
                 BoxInteractionAction::Redraw
             }
-            BoxHitTarget::MenuButton => BoxInteractionAction::OpenBoxMenu {
-                box_id,
-                items: Vec::new(),
-            },
+            BoxHitTarget::MenuButton => {
+                self.pending_menu_press = Some((box_id, x_dip, y_dip));
+                BoxInteractionAction::None
+            }
             BoxHitTarget::TitleBar => {
                 self.arm_box_drag(BoxDragKind::Move, drag_ctx, false);
                 BoxInteractionAction::None
@@ -303,13 +309,20 @@ impl BoxInteractionState {
         BoxInteractionAction::None
     }
 
-    /// Completes box drag / rubber-band / drag candidate on mouse button release.
+    /// Completes box drag / rubber-band / drag candidate / menu button on mouse button release.
     pub fn on_mouse_up(&mut self, button: MouseButton) -> BoxInteractionAction {
         if button != MouseButton::Left {
             return BoxInteractionAction::None;
         }
         self.drag_candidate = None;
         self.box_drag = None;
+        if let Some((box_id, ax, ay)) = self.pending_menu_press.take() {
+            return BoxInteractionAction::OpenBoxMenu {
+                box_id,
+                anchor_dip: Some((ax, ay)),
+                items: Vec::new(),
+            };
+        }
         if self.rubber_band.take().is_some() {
             BoxInteractionAction::Redraw
         } else {

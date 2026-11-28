@@ -79,8 +79,8 @@ fn live_desktop_layer_window_lifecycle_peek_noactivate_dpi_and_wind() -> anyhow:
 fn sample_window_config() -> DesktopWindowConfig {
     DesktopWindowConfig {
         title: "deskr_m1_3_lifecycle_probe".to_owned(),
-        x: 120,
-        y: 120,
+        x: -32_000,
+        y: -32_000,
         width: 300,
         height: 200,
         presentation: SurfacePresentationMode::DirectComposition,
@@ -111,7 +111,7 @@ fn verify_window_properties_and_dpi(
         },
     )?;
 
-    win.dispatch_synthetic_dpi_change(144, (120, 120, 570, 420))?;
+    win.dispatch_synthetic_dpi_change(144, (-32_000, -32_000, -31_550, -31_700))?;
     assert_eq!(win.corner_radius_px(), 18);
     let dpi_events: Vec<DesktopLifecycleEvent> = win_rx.try_iter().collect();
     assert!(matches!(
@@ -130,12 +130,16 @@ fn verify_wind_and_lifecycle_monitor(
     box_id: BoxId,
 ) -> anyhow::Result<()> {
     let win = manager.get(box_id).context("missing box window")?;
-    toggle_desktop_win_d()?;
-    let _ = wait_idle_pumping_messages(Duration::from_millis(200));
     assert!(win.is_valid_and_visible());
     assert!(win.z_order_placement(progman_hwnd).is_desktop_layer_valid());
-    toggle_desktop_win_d()?;
-    let _ = wait_idle_pumping_messages(Duration::from_millis(200));
+    if std::env::var("DESKR_LIVE_WIND_TEST").as_deref() == Ok("1") {
+        toggle_desktop_win_d()?;
+        let _ = wait_idle_pumping_messages(Duration::from_millis(200));
+        assert!(win.is_valid_and_visible());
+        assert!(win.z_order_placement(progman_hwnd).is_desktop_layer_valid());
+        toggle_desktop_win_d()?;
+        let _ = wait_idle_pumping_messages(Duration::from_millis(200));
+    }
 
     monitor.dispatch_synthetic_events_for_test();
     let _ = wait_idle_pumping_messages(Duration::from_millis(220));
