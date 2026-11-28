@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
-use deskr_core::SnapConfig;
+use deskr_core::{SnapConfig, WorkspaceState, resolve_topology_placements};
 use deskr_features::portal_inbox::PortalInboxCoordinator;
+use deskr_platform::PlatformError;
 
 use crate::HostError;
 use crate::ipc_dispatch::HostRuntimeContext;
@@ -148,4 +149,93 @@ fn flush_persistence_and_icons(
     if flushed && let Some(ref store) = ctx.store {
         adapter.sync_icon_index(store, now_epoch_secs);
     }
+}
+
+/// Completes any pending `TaskbarCreated` Explorer-settle retry once `SHELLDLL_DefView` appears.
+pub fn poll_taskbar_settle(
+    state: &mut HostLifecycleState,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    workspace: &WorkspaceState,
+    snap_cfg: &SnapConfig,
+    hide_icons_enabled: bool,
+    safe_mode: bool,
+    now_mono_ms: u64,
+) {
+    let Some(deadline_ms) = state.taskbar_retry_deadline_mono_ms else {
+        return;
+    };
+    if now_mono_ms > deadline_ms {
+        state.taskbar_retry_deadline_mono_ms = None;
+        return;
+    }
+    if try_complete_taskbar_recovery(
+        state,
+        adapter,
+        workspace,
+        snap_cfg,
+        hide_icons_enabled,
+        safe_mode,
+    ) {
+        state.taskbar_retry_deadline_mono_ms = None;
+    }
+}
+
+pub(crate) fn handle_taskbar_created(
+    state: &mut HostLifecycleState,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    workspace: &WorkspaceState,
+    snap_cfg: &SnapConfig,
+    hide_icons_enabled: bool,
+    safe_mode: bool,
+) -> Result<(), PlatformError> {
+    state.taskbar_recoveries = state.taskbar_recoveries.saturating_add(1);
+    adapter.on_taskbar_created_tray();
+    if !try_complete_taskbar_recovery(
+        state,
+        adapter,
+        workspace,
+        snap_cfg,
+        hide_icons_enabled,
+        safe_mode,
+    ) {
+        state.taskbar_retry_deadline_mono_ms = Some(u64::MAX);
+    }
+    state.rescan_requested = true;
+    Ok(())
+}
+
+fn try_complete_taskbar_recovery(
+    state: &mut HostLifecycleState,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    workspace: &WorkspaceState,
+    snap_cfg: &SnapConfig,
+    hide_icons_enabled: bool,
+    safe_mode: bool,
+) -> bool {
+    let Ok(hierarchy) = adapter.detect_hierarchy() else {
+        return false;
+    };
+    if let Ok(monitors) = adapter.enumerate_monitors() {
+        state.monitors = monitors;
+    }
+    state.active_placements = resolve_topology_placements(workspace, &state.monitors, snap_cfg);
+    if adapter
+        .reattach_or_recreate_boxes(
+            hierarchy.desktop_root_hwnd,
+            workspace,
+            &state.active_placements,
+            &state.monitors,
+        )
+        .is_err()
+    {
+        return false;
+    }
+    state.hierarchy = Some(hierarchy.clone());
+    if hide_icons_enabled && !safe_mode {
+        if hierarchy.defview_hwnd.is_none() {
+            return false;
+        }
+        return adapter.set_desktop_icons_visible(false).is_ok();
+    }
+    true
 }

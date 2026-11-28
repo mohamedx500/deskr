@@ -111,6 +111,13 @@ pub enum DesktopLifecycleEvent {
     },
     /// Foreground window or minimize transition completed (trigger Z-order check).
     ForegroundOrMinimizeEnded,
+    /// Event-driven display power or OS battery-saver notification (`PBT_POWERSETTINGCHANGE`).
+    PowerSettingChanged {
+        /// `Some(true)` when console display is powered off, `Some(false)` when on/dimmed.
+        display_off: Option<bool>,
+        /// `Some(true)` when Energy Saver / Battery Saver engaged, `Some(false)` when disengaged.
+        battery_saver: Option<bool>,
+    },
     /// Interactive Windows session or logoff is ending (`WM_ENDSESSION`).
     SessionEnding,
 }

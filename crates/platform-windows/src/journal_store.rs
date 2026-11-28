@@ -81,11 +81,20 @@ impl WindowsJournalStore {
     }
 
     fn apply_journal_restore(&self, journal: &mut StateJournal) -> Result<(), PlatformError> {
-        if let Some(ref icons) = journal.desktop_icons
+        if let Some(ref mut icons) = journal.desktop_icons
             && icons.modified_by_deskr
-            && icons.original_defview_visible
         {
-            restore_icons_with_explorer_settle()?;
+            if icons.original_defview_visible {
+                restore_icons_with_explorer_settle()?;
+            }
+            icons.modified_by_deskr = false;
+        }
+        if let Some(ref mut wp) = journal.wallpaper
+            && wp.modified_by_deskr
+        {
+            let mut mgr = crate::wallpaper_manager::WindowsWallpaperManager;
+            deskr_platform::WallpaperManager::restore_snapshot(&mut mgr, wp)?;
+            wp.modified_by_deskr = false;
         }
         if !journal.clean_exit {
             journal.recovered_by_guard = true;

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::messages_summary::{
     BoxDetailsInfo, BoxSummary, ClientMode, DiagnosticsInfo, HostStatusInfo, SnapshotSummary,
-    TabDetailsInfo,
+    TabDetailsInfo, WallpaperStatusInfo,
 };
 
 /// Structured IPC error classification returned inside [`IpcResponse::Error`].
@@ -191,6 +191,15 @@ pub enum IpcRequest {
         /// Chosen locale (`"en"` or `"ar"`).
         locale: String,
     },
+    /// Query live local wallpaper engine status (`M2.2`).
+    GetWallpaperStatus,
+    /// Manually advance to the next local slideshow image (`M2.2`).
+    NextWallpaperSlide,
+    /// Import local image files or folders into `[wallpaper]` (`empty` imports user Pictures folder).
+    ImportWallpaperPaths {
+        /// File or folder paths to import.
+        paths: Vec<String>,
+    },
     /// Request graceful `--host` shutdown.
     Shutdown,
 }
@@ -250,6 +259,8 @@ pub enum IpcResponse {
         /// Newly assigned tab ID.
         tab_id: TabId,
     },
+    /// Live wallpaper engine status (`M2.2`).
+    WallpaperStatus(WallpaperStatusInfo),
     /// Generic success acknowledgement.
     Ack,
     /// Structured command error.

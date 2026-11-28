@@ -75,6 +75,7 @@ pub(crate) fn handle_update_config(
     ctx.last_config_error = None;
     ctx.layout_dirty = true;
     ctx.rescan_requested = true;
+    ctx.wallpaper.dirty = true;
     ctx.pending_events
         .push(IpcEvent::ConfigReloaded { locale_changed });
     IpcResponse::Ack

@@ -84,6 +84,10 @@ pub mod tray_icon;
 #[cfg(windows)]
 pub mod visual_prefs;
 #[cfg(windows)]
+pub mod wallpaper_manager;
+#[cfg(windows)]
+pub mod wallpaper_pause_probe;
+#[cfg(windows)]
 pub mod wallpaper_query;
 #[cfg(windows)]
 pub mod wic_preblur;

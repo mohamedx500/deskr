@@ -185,6 +185,7 @@ fn sample_host_ctx() -> HostRuntimeContext {
         autostart_command: None,
         autostart_mgr: None,
         frame_wait_hint: FrameWaitHint::default(),
+        wallpaper: HostWallpaperRuntime::default(),
     }
 }
 

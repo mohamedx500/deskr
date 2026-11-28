@@ -13,12 +13,13 @@ use deskr_features::store::RedbStore;
 use deskr_host::guard_process::{GuardSpawnSpec, build_guard_args};
 use deskr_host::{
     FrameWaitHint, HostError, HostLifecycleState, HostLoopDriver, HostRuntimeContext,
-    begin_session, end_session, run_host_event_loop, startup_self_heal_with_crashes,
+    HostWallpaperRuntime, begin_session, end_session, run_host_event_loop,
+    startup_self_heal_with_crashes,
 };
 use deskr_ipc::{ClientMode, IpcEvent, IpcRequest, user_pipe_name};
 use deskr_platform::{
-    DesktopLifecycleEvent, JsonCrashHistoryStore, SingleInstanceLock, SingleInstanceOutcome,
-    SystemMetadata,
+    DesktopLifecycleEvent, DirectoryScanner, JsonCrashHistoryStore, KnownFolder,
+    SingleInstanceLock, SingleInstanceOutcome, SystemMetadata,
 };
 use deskr_platform_windows::WindowsDesktopHost;
 use deskr_platform_windows::autostart::WindowsAutostartManager;
@@ -35,6 +36,7 @@ use deskr_platform_windows::lifecycle_monitor::LifecycleMonitor;
 use deskr_platform_windows::ole_drag_drop::OleStaGuard;
 use deskr_platform_windows::security::{NamedCleanExitEvent, WindowsSystemMetadata};
 use deskr_platform_windows::single_instance::WindowsSingleInstanceLock;
+use deskr_platform_windows::wallpaper_manager::WindowsWallpaperManager;
 
 use crate::crash_hook::{init_logging, resolve_storage_paths};
 
@@ -238,6 +240,12 @@ fn cleanup_host_session(
     ipc_server: &mut WindowsIpcServer,
     guard_child: &DesktopChildProcess,
 ) {
+    let mut wp_mgr = WindowsWallpaperManager;
+    let _ = deskr_features::wallpaper_engine::restore_journaled_wallpaper(
+        &mut wp_mgr,
+        journal_store,
+        journal,
+    );
     let _ = end_session(host_only, journal_store, journal);
     let _ = clean_event.signal();
     ipc_server.stop();
@@ -286,6 +294,7 @@ fn build_host_context(
         .ok()
         .and_then(|raw| MotionConfig::parse_and_validate(&raw).ok())
         .unwrap_or_default();
+    let wallpaper = build_wallpaper_runtime(&loaded.config);
     HostRuntimeContext {
         host_pid: pid,
         safe_mode: heal.safe_mode_active,
@@ -315,6 +324,21 @@ fn build_host_context(
         autostart_command: WindowsAutostartManager::current_host_command().ok(),
         autostart_mgr: Some(Box::new(WindowsAutostartManager::new())),
         frame_wait_hint: FrameWaitHint::default(),
+        wallpaper,
+    }
+}
+
+fn build_wallpaper_runtime(config: &Config) -> HostWallpaperRuntime {
+    HostWallpaperRuntime {
+        engine: Default::default(),
+        manager: (!crate::host_adapter::is_headless_test_desktop()).then(|| {
+            Box::new(WindowsWallpaperManager) as Box<dyn deskr_platform::WallpaperManager>
+        }),
+        default_pictures_dir: deskr_platform_windows::filesystem::WindowsFilesystem
+            .known_folder(KnownFolder::Pictures)
+            .ok(),
+        dirty: config.wallpaper.mode != deskr_core::WallpaperMode::Disabled,
+        next_deadline_ms: None,
     }
 }
 
@@ -371,19 +395,5 @@ fn drive_host_loop(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::derive_session_id;
-    use std::time::Duration;
-
-    #[test]
-    fn derive_session_id_is_distinct_within_same_second_and_nonzero() {
-        let a = derive_session_id(Duration::from_nanos(1_795_577_708_000_100_000), 1001);
-        let b = derive_session_id(Duration::from_nanos(1_795_577_708_000_100_000), 1002);
-        let c = derive_session_id(Duration::from_nanos(1_795_577_708_100_000_000), 1001);
-        assert_ne!(a, 0);
-        assert_ne!(a, b);
-        assert_ne!(a, c);
-        assert_ne!(b, c);
-        assert_eq!(derive_session_id(Duration::ZERO, 0), 1);
-    }
-}
+#[path = "host_runtime_tests.rs"]
+mod tests;

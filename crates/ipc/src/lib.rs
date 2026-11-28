@@ -13,6 +13,7 @@ use thiserror::Error;
 pub use messages::{
     BoxDetailsInfo, BoxSummary, ClientMode, DiagnosticsInfo, HostStatusInfo, IpcErrorCode,
     IpcEvent, IpcPayload, IpcRequest, IpcResponse, SnapshotSummary, TabDetailsInfo,
+    WallpaperStatusInfo,
 };
 
 /// Current IPC wire protocol version.

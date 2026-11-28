@@ -105,10 +105,12 @@ where
         match flag.as_str() {
             "--tab" if tab.is_none() => {
                 let Some(val) = iter.next() else {
-                    bail!("--center --tab requires 'boxes' or 'settings'");
+                    bail!("--center --tab requires 'boxes', 'wallpapers', or 'settings'");
                 };
-                if val != "boxes" && val != "settings" {
-                    bail!("invalid --center --tab '{val}'; expected 'boxes' or 'settings'");
+                if !matches!(val.as_str(), "boxes" | "wallpapers" | "settings") {
+                    bail!(
+                        "invalid --center --tab '{val}'; expected 'boxes', 'wallpapers', or 'settings'"
+                    );
                 }
                 tab = Some(val);
             }

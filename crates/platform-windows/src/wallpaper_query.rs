@@ -156,7 +156,7 @@ fn query_via_spi_fallback() -> Result<Vec<MonitorWallpaperInfo>, PlatformError> 
         .collect())
 }
 
-fn spi_wallpaper_path() -> Option<PathBuf> {
+pub(crate) fn spi_wallpaper_path() -> Option<PathBuf> {
     let mut buf = [0u16; 260];
     // SAFETY: `buf` is a writable 260-`u16` buffer matching `SPI_GETDESKWALLPAPER`.
     let ok = unsafe {

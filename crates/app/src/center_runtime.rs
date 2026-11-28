@@ -219,6 +219,7 @@ fn write_config_atomic(cfg: &Config, path: &Path) -> Result<(), CenterError> {
 pub fn run_center_window(tab: Option<&str>, box_id: Option<u64>) -> anyhow::Result<()> {
     let nav = match tab {
         Some("boxes") => Some(CenterNavTab::Boxes),
+        Some("wallpapers") => Some(CenterNavTab::Wallpapers),
         Some("settings") => Some(CenterNavTab::Settings),
         _ => None,
     };

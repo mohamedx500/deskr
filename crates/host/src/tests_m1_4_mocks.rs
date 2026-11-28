@@ -112,5 +112,6 @@ pub fn ctx_with_autostart(map: Arc<Mutex<BTreeMap<String, String>>>) -> HostRunt
         autostart_command: Some("\"C:\\deskr.exe\" --host".into()),
         autostart_mgr: Some(Box::new(MemAutostart(map))),
         frame_wait_hint: FrameWaitHint::default(),
+        wallpaper: crate::wallpaper_sync::HostWallpaperRuntime::default(),
     }
 }

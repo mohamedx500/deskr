@@ -25,6 +25,8 @@ pub mod tab_sources;
 pub mod unboxed_items;
 pub mod wallpaper_blur;
 mod wallpaper_blur_lru;
+pub mod wallpaper_engine;
+mod wallpaper_engine_sources;
 pub mod watcher_coalescer;
 mod watcher_coalescer_merge;
 mod watcher_coalescer_ops;

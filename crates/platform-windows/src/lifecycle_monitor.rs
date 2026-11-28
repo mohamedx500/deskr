@@ -5,7 +5,9 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 
-use deskr_platform::{DesktopLifecycleEvent, PlatformError, SettingChangeKind};
+#[cfg(test)]
+use deskr_platform::SettingChangeKind;
+use deskr_platform::{DesktopLifecycleEvent, PlatformError};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
@@ -24,7 +26,10 @@ use windows::core::{PCWSTR, w};
 
 use crate::desktop_session::{is_input_desktop_default, is_remote_session};
 use crate::desktop_surface::is_window_cloaked;
-use crate::lifecycle_classify::read_setting_string;
+use crate::lifecycle_classify::{
+    PowerNotifyGuard, SETTING_KINDS, classify_power_broadcast, read_setting_string,
+    setting_kind_bit,
+};
 pub use crate::lifecycle_classify::{
     classify_power_event, classify_setting_change, classify_wts_event,
 };
@@ -50,30 +55,6 @@ struct MonitorState {
     pending_display: Cell<bool>,
     pending_settings_mask: Cell<u8>,
     wts_registered: Cell<bool>,
-}
-
-const SETTING_KINDS: [SettingChangeKind; 8] = [
-    SettingChangeKind::WorkArea,
-    SettingChangeKind::HighContrast,
-    SettingChangeKind::ReducedMotion,
-    SettingChangeKind::Transparency,
-    SettingChangeKind::Theme,
-    SettingChangeKind::Wallpaper,
-    SettingChangeKind::DpiOrScale,
-    SettingChangeKind::Other,
-];
-
-const fn setting_kind_bit(kind: SettingChangeKind) -> u8 {
-    match kind {
-        SettingChangeKind::WorkArea => 1 << 0,
-        SettingChangeKind::HighContrast => 1 << 1,
-        SettingChangeKind::ReducedMotion => 1 << 2,
-        SettingChangeKind::Transparency => 1 << 3,
-        SettingChangeKind::Theme => 1 << 4,
-        SettingChangeKind::Wallpaper => 1 << 5,
-        SettingChangeKind::DpiOrScale => 1 << 6,
-        SettingChangeKind::Other => 1 << 7,
-    }
 }
 
 impl MonitorState {
@@ -102,6 +83,7 @@ impl Drop for HookGuard {
 pub struct LifecycleMonitor {
     handle: OwnedHwnd,
     rx: mpsc::Receiver<DesktopLifecycleEvent>,
+    _power: PowerNotifyGuard,
     _hooks: HookGuard,
 }
 
@@ -129,11 +111,13 @@ impl LifecycleMonitor {
             pending_settings_mask: Cell::new(0),
             wts_registered: Cell::new(wts_ok),
         });
+        let power = PowerNotifyGuard::register(hwnd);
         let handle = OwnedHwnd::attach_state(hwnd, class, &state);
         let hooks = install_hooks(tx, wakeup)?;
         Ok(Self {
             handle,
             rx,
+            _power: power,
             _hooks: hooks,
         })
     }
@@ -326,7 +310,7 @@ fn dispatch_monitor_msg(
         WM_SETTINGCHANGE => arm_coalesce_setting(hwnd, lparam, state),
         WM_TIMER if wparam.0 == COALESCE_TIMER_ID => flush_coalesced_timer(hwnd, state),
         WM_POWERBROADCAST => {
-            if let Some(ev) = classify_power_event(wparam.0 as u32) {
+            if let Some(ev) = classify_power_broadcast(wparam.0 as u32, lparam) {
                 state.emit(ev);
             }
             LRESULT(1)

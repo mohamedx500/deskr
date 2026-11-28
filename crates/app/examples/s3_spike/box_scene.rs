@@ -268,8 +268,8 @@ mod tests {
     fn create_warp_test_box() -> (DesktopLayerWindow, D2dRenderer, u64) {
         let cfg = DesktopWindowConfig {
             title: "deskr_s3_warp_box_test".to_owned(),
-            x: 16,
-            y: 16,
+            x: -32_000,
+            y: -32_000,
             width: BOX_W as i32,
             height: BOX_H as i32,
             presentation: SurfacePresentationMode::DirectComposition,

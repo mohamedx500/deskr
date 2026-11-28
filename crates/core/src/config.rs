@@ -7,6 +7,7 @@ use crate::config_reload::val_err;
 use crate::error::CoreError;
 use crate::snapshot::TitleVisibility;
 use crate::tabs::BoxViewKind;
+use crate::wallpaper::WallpaperConfig;
 
 /// Current `config.toml` schema version.
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
@@ -309,6 +310,8 @@ pub struct Config {
     pub performance: PerformanceConfig,
     /// Logging configuration.
     pub logging: LoggingConfig,
+    /// Local wallpaper engine settings (`M2.2`).
+    pub wallpaper: WallpaperConfig,
 }
 
 impl Default for Config {
@@ -322,6 +325,7 @@ impl Default for Config {
             hotkeys: HotkeysConfig::default(),
             performance: PerformanceConfig::default(),
             logging: LoggingConfig::default(),
+            wallpaper: WallpaperConfig::default(),
         }
     }
 }
@@ -357,7 +361,8 @@ impl Config {
         }
         crate::config_reload::validate_general_and_appearance(&self.general, &self.appearance)?;
         crate::config_reload::validate_layout_and_boxes(&self.layout, &self.boxes, &self.hotkeys)?;
-        crate::config_reload::validate_perf_and_logging(&self.performance, &self.logging)
+        crate::config_reload::validate_perf_and_logging(&self.performance, &self.logging)?;
+        self.wallpaper.validate()
     }
 }
 

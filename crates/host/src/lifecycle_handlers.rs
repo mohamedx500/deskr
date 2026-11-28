@@ -13,6 +13,8 @@ use deskr_platform::{
 };
 
 use crate::event_loop::FrameWaitHint;
+use crate::event_loop_sync::handle_taskbar_created;
+pub use crate::event_loop_sync::poll_taskbar_settle;
 
 /// Platform surface operations driven by [`handle_lifecycle_event`].
 pub trait LifecycleSurfaceAdapter {
@@ -151,6 +153,10 @@ pub struct HostLifecycleState {
     pub taskbar_retry_deadline_mono_ms: Option<u64>,
     /// Counter of `TaskbarCreated` recoveries processed.
     pub taskbar_recoveries: u32,
+    /// Whether console display is currently powered off (`GUID_CONSOLE_DISPLAY_STATE == 0`).
+    pub display_off: bool,
+    /// Latest event-driven Battery Saver / Energy Saver status (`GUID_POWER_SAVING_STATUS`).
+    pub battery_saver: Option<bool>,
 }
 
 impl HostLifecycleState {
@@ -209,12 +215,15 @@ pub fn handle_lifecycle_event(
         }
         DesktopLifecycleEvent::PowerSuspend
         | DesktopLifecycleEvent::PowerResume
-        | DesktopLifecycleEvent::SessionLocked
+        | DesktopLifecycleEvent::PowerSettingChanged { .. } => {
+            handle_power_event(state, event, adapter, workspace, snap_cfg)
+        }
+        DesktopLifecycleEvent::SessionLocked
         | DesktopLifecycleEvent::SessionUnlocked
         | DesktopLifecycleEvent::RemoteSessionChanged { .. }
         | DesktopLifecycleEvent::DesktopSwitched { .. }
         | DesktopLifecycleEvent::SessionEnding => {
-            handle_power_or_session_event(state, event, adapter, workspace, snap_cfg)
+            handle_session_event(state, event, adapter, workspace, snap_cfg)
         }
         DesktopLifecycleEvent::VirtualDesktopCloakedChanged { .. }
         | DesktopLifecycleEvent::ForegroundOrMinimizeEnded => {
@@ -226,7 +235,7 @@ pub fn handle_lifecycle_event(
     }
 }
 
-fn handle_power_or_session_event(
+fn handle_power_event(
     state: &mut HostLifecycleState,
     event: DesktopLifecycleEvent,
     adapter: &mut dyn LifecycleSurfaceAdapter,
@@ -247,6 +256,30 @@ fn handle_power_or_session_event(
             adapter.on_wallpaper_changed();
             handle_topology_or_workarea_change(state, adapter, workspace, snap_cfg)
         }
+        DesktopLifecycleEvent::PowerSettingChanged {
+            display_off,
+            battery_saver,
+        } => {
+            if let Some(off) = display_off {
+                state.display_off = off;
+            }
+            if let Some(bs) = battery_saver {
+                state.battery_saver = Some(bs);
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn handle_session_event(
+    state: &mut HostLifecycleState,
+    event: DesktopLifecycleEvent,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    workspace: &WorkspaceState,
+    snap_cfg: &SnapConfig,
+) -> Result<(), PlatformError> {
+    match event {
         DesktopLifecycleEvent::SessionLocked => {
             state.session_locked = true;
             state.flush_requested = true;
@@ -280,95 +313,6 @@ fn handle_power_or_session_event(
         }
         _ => Ok(()),
     }
-}
-
-/// Completes any pending `TaskbarCreated` Explorer-settle retry once `SHELLDLL_DefView` appears.
-pub fn poll_taskbar_settle(
-    state: &mut HostLifecycleState,
-    adapter: &mut dyn LifecycleSurfaceAdapter,
-    workspace: &WorkspaceState,
-    snap_cfg: &SnapConfig,
-    hide_icons_enabled: bool,
-    safe_mode: bool,
-    now_mono_ms: u64,
-) {
-    let Some(deadline_ms) = state.taskbar_retry_deadline_mono_ms else {
-        return;
-    };
-    if now_mono_ms > deadline_ms {
-        state.taskbar_retry_deadline_mono_ms = None;
-        return;
-    }
-    if try_complete_taskbar_recovery(
-        state,
-        adapter,
-        workspace,
-        snap_cfg,
-        hide_icons_enabled,
-        safe_mode,
-    ) {
-        state.taskbar_retry_deadline_mono_ms = None;
-    }
-}
-
-fn handle_taskbar_created(
-    state: &mut HostLifecycleState,
-    adapter: &mut dyn LifecycleSurfaceAdapter,
-    workspace: &WorkspaceState,
-    snap_cfg: &SnapConfig,
-    hide_icons_enabled: bool,
-    safe_mode: bool,
-) -> Result<(), PlatformError> {
-    state.taskbar_recoveries = state.taskbar_recoveries.saturating_add(1);
-    adapter.on_taskbar_created_tray();
-    if !try_complete_taskbar_recovery(
-        state,
-        adapter,
-        workspace,
-        snap_cfg,
-        hide_icons_enabled,
-        safe_mode,
-    ) {
-        state.taskbar_retry_deadline_mono_ms = Some(u64::MAX);
-    }
-    state.rescan_requested = true;
-    Ok(())
-}
-
-fn try_complete_taskbar_recovery(
-    state: &mut HostLifecycleState,
-    adapter: &mut dyn LifecycleSurfaceAdapter,
-    workspace: &WorkspaceState,
-    snap_cfg: &SnapConfig,
-    hide_icons_enabled: bool,
-    safe_mode: bool,
-) -> bool {
-    let Ok(hierarchy) = adapter.detect_hierarchy() else {
-        return false;
-    };
-    if let Ok(monitors) = adapter.enumerate_monitors() {
-        state.monitors = monitors;
-    }
-    state.active_placements = resolve_topology_placements(workspace, &state.monitors, snap_cfg);
-    if adapter
-        .reattach_or_recreate_boxes(
-            hierarchy.desktop_root_hwnd,
-            workspace,
-            &state.active_placements,
-            &state.monitors,
-        )
-        .is_err()
-    {
-        return false;
-    }
-    state.hierarchy = Some(hierarchy.clone());
-    if hide_icons_enabled && !safe_mode {
-        if hierarchy.defview_hwnd.is_none() {
-            return false;
-        }
-        return adapter.set_desktop_icons_visible(false).is_ok();
-    }
-    true
 }
 
 fn handle_topology_or_workarea_change(

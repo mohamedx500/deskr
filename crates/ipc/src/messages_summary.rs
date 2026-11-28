@@ -2,7 +2,7 @@
 
 use deskr_core::{
     BoxId, BoxPlacement, SnapshotId, SnapshotKind, TabId, TabSort, TabSource, TitleVisibility,
-    ViewMode,
+    ViewMode, WallpaperMode,
 };
 use serde::{Deserialize, Serialize};
 
@@ -132,4 +132,17 @@ pub struct DiagnosticsInfo {
     pub last_config_error: Option<String>,
     /// Last embedded store error or recovery notice, if any.
     pub last_store_notice: Option<String>,
+}
+
+/// Live local wallpaper engine status returned by `GetWallpaperStatus`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WallpaperStatusInfo {
+    /// Active configured wallpaper mode.
+    pub mode: WallpaperMode,
+    /// Active auto-pause reason (`None` when running or disabled).
+    pub paused_reason: Option<String>,
+    /// Number of discovered local slideshow image candidates.
+    pub candidate_count: usize,
+    /// Active `(monitor_id_or_all, image_path)` pairs applied by `deskr`.
+    pub active_monitors: Vec<(String, String)>,
 }

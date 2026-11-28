@@ -26,6 +26,8 @@ pub struct ConfigChangeMask {
     pub persistence_debounce: bool,
     /// Log level or rotation limits changed.
     pub logging: bool,
+    /// Local wallpaper mode, schedule, or images changed.
+    pub wallpaper: bool,
 }
 
 impl ConfigChangeMask {
@@ -45,6 +47,7 @@ impl ConfigChangeMask {
             persistence_debounce: old.performance.persistence_debounce_secs
                 != new.performance.persistence_debounce_secs,
             logging: old.logging != new.logging,
+            wallpaper: old.wallpaper != new.wallpaper,
         }
     }
 }

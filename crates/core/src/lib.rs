@@ -30,6 +30,7 @@ pub mod rules;
 pub mod snapshot;
 pub mod sort;
 pub mod tabs;
+pub mod wallpaper;
 
 pub use appearance::{
     BoxAppearance, MAX_BOX_OPACITY, MAX_RGB_U32, MAX_TITLE_FONT_SIZE_DIP, MIN_BOX_OPACITY,
@@ -53,7 +54,7 @@ pub use items::{
 };
 pub use journal::{
     AutostartSnapshot, DesktopIconSnapshot, IconHideMechanism, JournalRecovery, StateJournal,
-    default_journal_path,
+    WallpaperMonitorEntry, WallpaperSnapshot, default_journal_path,
 };
 pub use layout::{
     BoxPlacement, ItemSlot, MonitorDescriptor, MonitorTopologyKey, RectDip, RectI32, SnapConfig,
@@ -89,4 +90,8 @@ pub use sort::{
 pub use tabs::{
     BoxViewKind, DateField, DatePredicate, DesktopTab, IconSize, ItemCategory, RuleExpr, TabSource,
     ViewMode,
+};
+pub use wallpaper::{
+    LocalWallTime, SlideshowSchedule, WallpaperAutoPausePolicy, WallpaperConfig, WallpaperMode,
+    is_supported_wallpaper_extension,
 };

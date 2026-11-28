@@ -168,6 +168,8 @@ fn check_state_across_views(tag: &str, st: &mut CenterState, w: f32, h: f32) {
         st.config.general.locale = loc.into();
         st.nav = CenterNavTab::Boxes;
         assert_scene_invariants(&format!("{tag}/{loc}/boxes"), st, w, h);
+        st.nav = CenterNavTab::Wallpapers;
+        assert_scene_invariants(&format!("{tag}/{loc}/wallpapers"), st, w, h);
         st.nav = CenterNavTab::Settings;
         assert_scene_invariants(&format!("{tag}/{loc}/settings"), st, w, h);
     }
@@ -267,7 +269,11 @@ fn safe_mode_scroll_sweeps_have_no_overlaps_or_low_contrast_in_en_and_ar() {
         });
         for loc in ["en", "ar"] {
             st.config.general.locale = loc.into();
-            for nav in [CenterNavTab::Boxes, CenterNavTab::Settings] {
+            for nav in [
+                CenterNavTab::Boxes,
+                CenterNavTab::Wallpapers,
+                CenterNavTab::Settings,
+            ] {
                 st.nav = nav;
                 for scroll_y in [0.0, 60.0, 120.0, 240.0, 400.0] {
                     st.scroll_y = scroll_y;

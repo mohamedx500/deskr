@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
+use crate::preblur::WallpaperPosition;
 
 static TEMP_WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -47,6 +48,30 @@ pub struct AutostartSnapshot {
     /// Prior `Run\deskr` string value before `deskr` modified it, or `None` if absent.
     pub original_run_value: Option<String>,
     /// Whether `deskr` actively created or modified the `Run\deskr` entry.
+    pub modified_by_deskr: bool,
+}
+
+/// Per-monitor wallpaper path recorded inside [`WallpaperSnapshot`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WallpaperMonitorEntry {
+    /// Shell monitor device path or stable identifier.
+    pub monitor_id: String,
+    /// Original image path assigned to this monitor (`None` if unset/solid).
+    pub image_path: Option<String>,
+}
+
+/// Captured pre-modification OS desktop wallpaper state (`IDesktopWallpaper` + `SPI_GETDESKWALLPAPER`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct WallpaperSnapshot {
+    /// Original per-monitor wallpaper assignments.
+    pub per_monitor: Vec<WallpaperMonitorEntry>,
+    /// Original global fallback wallpaper path.
+    pub global_image_path: Option<String>,
+    /// Original OS fit mode (`DWPOS_*`).
+    pub original_position: WallpaperPosition,
+    /// Original solid desktop background color (`0x00RRGGBB`).
+    pub original_bg_rgb: u32,
+    /// Whether `deskr` actively mutated the OS wallpaper during this session.
     pub modified_by_deskr: bool,
 }
 
@@ -93,6 +118,9 @@ pub struct StateJournal {
     /// Per-user autostart baseline captured before mutating `HKCU\...\Run\deskr`.
     #[serde(default)]
     pub autostart: Option<AutostartSnapshot>,
+    /// Desktop wallpaper baseline captured before mutating `IDesktopWallpaper`.
+    #[serde(default)]
+    pub wallpaper: Option<WallpaperSnapshot>,
 }
 
 impl StateJournal {
@@ -111,17 +139,22 @@ impl StateJournal {
             recovered_by_guard: false,
             desktop_icons: None,
             autostart: None,
+            wallpaper: None,
         }
     }
 
     /// Returns `true` when the previous session exited uncleanly after modifying OS state.
     #[must_use]
     pub fn needs_recovery(&self) -> bool {
-        !self.clean_exit
-            && self
-                .desktop_icons
-                .as_ref()
-                .is_some_and(|snapshot| snapshot.modified_by_deskr)
+        let icons_dirty = self
+            .desktop_icons
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.modified_by_deskr);
+        let wallpaper_dirty = self
+            .wallpaper
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.modified_by_deskr);
+        !self.clean_exit && (icons_dirty || wallpaper_dirty)
     }
 
     /// Returns the last-known-good `.bak` sibling path for `path`.

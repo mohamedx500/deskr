@@ -1,10 +1,10 @@
 //! State model and `--host` IPC synchronization for `--center`.
 
-use deskr_core::{BoxId, Config, SnapshotId, TabId, ThemeMode};
+use deskr_core::{BoxId, Config, SnapshotId, TabId, ThemeMode, WallpaperMode, WallpaperPosition};
 use deskr_features::i18n::LocaleCatalog;
 use deskr_ipc::{
     BoxDetailsInfo, BoxSummary, DiagnosticsInfo, HostStatusInfo, IpcRequest, IpcResponse,
-    SnapshotSummary,
+    SnapshotSummary, WallpaperStatusInfo,
 };
 use deskr_platform::OsVisualPreferences;
 use deskr_ui_kit::{LayoutDirection, OsVisualSnapshot};
@@ -12,12 +12,14 @@ use deskr_ui_kit::{LayoutDirection, OsVisualSnapshot};
 use crate::CenterError;
 use crate::bridge::CenterPlatformBridge;
 
-/// Left-rail navigation tabs active in Phase 1 (`Boxes`, `Settings`).
+/// Left-rail navigation tabs active in Control Center (`Boxes`, `Wallpapers`, `Settings`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CenterNavTab {
     /// Desktop box, tab, view, sort, and snapshot controls.
     #[default]
     Boxes,
+    /// Local `IDesktopWallpaper` modes, fit, schedules, and auto-pause controls (`M2.2`).
+    Wallpapers,
     /// Language, theme, autostart, desktop icons, hotkeys, and diagnostics.
     Settings,
 }
@@ -117,6 +119,30 @@ pub enum CenterAction {
     RestoreDefaults,
     /// Copy PII-scrubbed diagnostic report to clipboard.
     CopyDiagnostics,
+    /// Switch local wallpaper mode (`Disabled`, `StaticPerMonitor`, `Slideshow`, `DayNight`).
+    SetWallpaperMode(WallpaperMode),
+    /// Switch OS wallpaper fit mode (`Fill`, `Fit`, `Stretch`, `Tile`, `Center`, `Span`).
+    SetWallpaperFit(WallpaperPosition),
+    /// Cycle slideshow schedule (`IntervalSecs`, `TimeOfDayHours`, `OnLogin`).
+    CycleWallpaperSchedule,
+    /// Toggle slideshow shuffle order.
+    ToggleWallpaperShuffle,
+    /// Manually advance to the next local slideshow image.
+    NextWallpaperSlide,
+    /// Import the user's Pictures folder into local slideshow sources.
+    ImportPicturesFolder,
+    /// Toggle auto-pause on fullscreen apps and games.
+    TogglePauseFullscreen,
+    /// Toggle auto-pause when desktop is covered.
+    TogglePauseCovered,
+    /// Toggle auto-pause on Battery Saver.
+    TogglePauseBattery,
+    /// Toggle auto-pause when screen is off or session is locked.
+    TogglePauseLocked,
+    /// Toggle auto-pause in Remote Desktop sessions.
+    TogglePauseRemote,
+    /// Toggle auto-pause on user inactivity.
+    TogglePauseIdle,
 }
 
 /// Complete Control Center UI state projected from `--host` over IPC.
@@ -134,6 +160,8 @@ pub struct CenterState {
     pub snapshots: Vec<SnapshotSummary>,
     /// Host diagnostic metadata.
     pub diagnostics: Option<DiagnosticsInfo>,
+    /// Live local wallpaper engine status (`M2.2`).
+    pub wallpaper_status: Option<WallpaperStatusInfo>,
     /// Current left-rail section.
     pub nav: CenterNavTab,
     /// First-run wizard state.
@@ -161,6 +189,7 @@ impl CenterState {
             selected_box: None,
             snapshots: Vec::new(),
             diagnostics: None,
+            wallpaper_status: None,
             nav: CenterNavTab::Boxes,
             wizard: WizardState::default(),
             scroll_y: 0.0,
@@ -241,6 +270,11 @@ impl CenterState {
         }
         if let Ok(IpcResponse::Diagnostics(diag)) = bridge.send_ipc(IpcRequest::GetDiagnostics) {
             self.diagnostics = Some(diag);
+        }
+        if let Ok(IpcResponse::WallpaperStatus(ws)) =
+            bridge.send_ipc(IpcRequest::GetWallpaperStatus)
+        {
+            self.wallpaper_status = Some(ws);
         }
         Ok(())
     }

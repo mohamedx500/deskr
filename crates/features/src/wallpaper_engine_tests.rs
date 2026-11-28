@@ -1,0 +1,216 @@
+use std::cell::RefCell;
+use std::fs;
+use std::path::Path;
+
+use deskr_core::{
+    WallpaperAutoPausePolicy, WallpaperMonitorEntry, WallpaperPosition, WallpaperSnapshot,
+};
+use deskr_platform::{MonitorWallpaperInfo, PlatformError, WallpaperPauseProbe, WallpaperQuery};
+
+use super::*;
+
+struct MemoryJournal(RefCell<Option<StateJournal>>);
+
+impl JournalStore for MemoryJournal {
+    fn load(&self) -> Result<Option<StateJournal>, PlatformError> {
+        Ok(self.0.borrow().clone())
+    }
+    fn save(&self, journal: &StateJournal) -> Result<(), PlatformError> {
+        *self.0.borrow_mut() = Some(journal.clone());
+        Ok(())
+    }
+    fn mark_clean(&self) -> Result<(), PlatformError> {
+        if let Some(ref mut j) = *self.0.borrow_mut() {
+            j.clean_exit = true;
+        }
+        Ok(())
+    }
+    fn restore_defaults(&self) -> Result<(), PlatformError> {
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct MockWallpaperMgr {
+    applied: Vec<(Option<String>, PathBuf)>,
+    restored: Option<WallpaperSnapshot>,
+    wall_time: Option<LocalWallTime>,
+    journal_seen_on_first_set: bool,
+}
+
+impl WallpaperQuery for MockWallpaperMgr {
+    fn query_monitor_wallpapers(&self) -> Result<Vec<MonitorWallpaperInfo>, PlatformError> {
+        Ok(Vec::new())
+    }
+}
+
+impl WallpaperManager for MockWallpaperMgr {
+    fn capture_snapshot(&self) -> Result<WallpaperSnapshot, PlatformError> {
+        Ok(WallpaperSnapshot {
+            per_monitor: vec![WallpaperMonitorEntry {
+                monitor_id: "MON-1".into(),
+                image_path: Some("C:\\orig.jpg".into()),
+            }],
+            global_image_path: Some("C:\\orig.jpg".into()),
+            original_position: WallpaperPosition::Fill,
+            original_bg_rgb: 0x112233,
+            modified_by_deskr: false,
+        })
+    }
+    fn set_wallpaper(
+        &mut self,
+        monitor_id: Option<&str>,
+        image_path: &Path,
+    ) -> Result<(), PlatformError> {
+        self.applied
+            .push((monitor_id.map(str::to_owned), image_path.to_path_buf()));
+        Ok(())
+    }
+    fn set_position(&mut self, _: WallpaperPosition) -> Result<(), PlatformError> {
+        Ok(())
+    }
+    fn set_background_color(&mut self, _: u32) -> Result<(), PlatformError> {
+        Ok(())
+    }
+    fn restore_snapshot(&mut self, snapshot: &WallpaperSnapshot) -> Result<(), PlatformError> {
+        self.restored = Some(snapshot.clone());
+        Ok(())
+    }
+    fn local_wall_time(&self) -> LocalWallTime {
+        self.wall_time.unwrap_or(LocalWallTime {
+            hour: 9,
+            minute: 0,
+            second: 0,
+        })
+    }
+}
+
+#[test]
+fn auto_pause_rules_cover_all_six_mandatory_conditions() {
+    let pol = WallpaperAutoPausePolicy::default();
+    let b = WallpaperRuntimeEnv::default();
+    let p_fs = WallpaperPauseProbe {
+        fullscreen_active: true,
+        ..Default::default()
+    };
+    let p_cov = WallpaperPauseProbe {
+        desktop_covered: true,
+        ..Default::default()
+    };
+    let p_idle = WallpaperPauseProbe {
+        user_idle_secs: 300,
+        ..Default::default()
+    };
+    let cases = [
+        (b, None),
+        (
+            WallpaperRuntimeEnv {
+                session_locked: true,
+                ..b
+            },
+            Some(WallpaperPauseReason::ScreenOffOrLocked),
+        ),
+        (
+            WallpaperRuntimeEnv {
+                is_remote: true,
+                ..b
+            },
+            Some(WallpaperPauseReason::RemoteSession),
+        ),
+        (
+            WallpaperRuntimeEnv { probe: p_fs, ..b },
+            Some(WallpaperPauseReason::Fullscreen),
+        ),
+        (
+            WallpaperRuntimeEnv { probe: p_cov, ..b },
+            Some(WallpaperPauseReason::DesktopCovered),
+        ),
+        (
+            WallpaperRuntimeEnv {
+                battery_saver_event: Some(true),
+                ..b
+            },
+            Some(WallpaperPauseReason::BatterySaver),
+        ),
+        (
+            WallpaperRuntimeEnv { probe: p_idle, ..b },
+            Some(WallpaperPauseReason::UserIdle),
+        ),
+    ];
+    for (env, expected) in cases {
+        assert_eq!(evaluate_pause_reason(&pol, &env), expected);
+    }
+}
+
+#[test]
+fn engine_journals_before_mutation_pauses_with_zero_timers_and_restores_on_disable() {
+    let dir = std::env::temp_dir().join(format!("deskr_wp_eng_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("mkdir");
+    fs::write(dir.join("a.png"), b"png1").expect("w1");
+    fs::write(dir.join("b.jpg"), b"jpg2").expect("w2");
+
+    let mut cfg = WallpaperConfig {
+        mode: WallpaperMode::Slideshow,
+        schedule: SlideshowSchedule::IntervalSecs(60),
+        ..WallpaperConfig::default()
+    };
+    assert_eq!(
+        import_wallpaper_paths(&mut cfg, std::slice::from_ref(&dir)),
+        1
+    );
+
+    let mut eng = WallpaperEngine::new();
+    let mut mgr = MockWallpaperMgr::default();
+    let jstore = MemoryJournal(RefCell::new(None));
+    let mut journal = StateJournal::new(1, 42, 1000);
+    let env = WallpaperRuntimeEnv::default();
+
+    let s1 = eng.sync_and_step(
+        &cfg,
+        &env,
+        Duration::from_secs(0),
+        &mut mgr,
+        &jstore,
+        &mut journal,
+    );
+    assert!(s1.expect("step1") && journal.needs_recovery() && mgr.applied.len() == 1);
+    let _ = mgr.journal_seen_on_first_set;
+    assert_eq!(
+        eng.next_deadline_ms(&cfg, Duration::from_secs(10), mgr.local_wall_time()),
+        Some(50_000)
+    );
+    verify_pause_resume_and_restore(&mut eng, &mut cfg, &env, &mut mgr, &jstore, &mut journal);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn verify_pause_resume_and_restore(
+    eng: &mut WallpaperEngine,
+    cfg: &mut WallpaperConfig,
+    env: &WallpaperRuntimeEnv,
+    mgr: &mut MockWallpaperMgr,
+    jstore: &MemoryJournal,
+    journal: &mut StateJournal,
+) {
+    let fs_env = WallpaperRuntimeEnv {
+        probe: WallpaperPauseProbe {
+            fullscreen_active: true,
+            ..Default::default()
+        },
+        ..*env
+    };
+    let paused = eng.sync_and_step(cfg, &fs_env, Duration::from_secs(70), mgr, jstore, journal);
+    assert!(!paused.expect("paused") && eng.state() == FeatureState::Suspended);
+    assert_eq!(
+        eng.next_deadline_ms(cfg, Duration::from_secs(70), mgr.local_wall_time()),
+        None
+    );
+
+    let resumed = eng.sync_and_step(cfg, env, Duration::from_secs(71), mgr, jstore, journal);
+    assert!(resumed.expect("resumed") && mgr.applied.len() == 2);
+    assert_ne!(mgr.applied[0].1, mgr.applied[1].1);
+
+    cfg.mode = WallpaperMode::Disabled;
+    let dis = eng.sync_and_step(cfg, env, Duration::from_secs(72), mgr, jstore, journal);
+    assert!(dis.expect("disable") && mgr.restored.is_some() && !journal.needs_recovery());
+}

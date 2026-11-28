@@ -9,6 +9,7 @@ use deskr_ui_kit::{
 use crate::state::{CenterAction, CenterNavTab, CenterState};
 use crate::views_boxes::build_boxes_view;
 use crate::views_settings::build_settings_view;
+use crate::views_wallpapers::build_wallpapers_view;
 use crate::views_wizard::build_wizard_scene;
 
 /// Clickable region inside the Control Center scene.
@@ -238,6 +239,7 @@ pub fn build_center_scene(
     let body = Rect::new(212.0, body_y, (w - 232.0).max(320.0), h - top_y - 20.0);
     match state.nav {
         CenterNavTab::Boxes => build_boxes_view(state, &cat, body, &mut ctx),
+        CenterNavTab::Wallpapers => build_wallpapers_view(state, &cat, body, &mut ctx),
         CenterNavTab::Settings => build_settings_view(state, &cat, body, &mut ctx),
     }
     hits
@@ -265,6 +267,12 @@ fn draw_left_rail(state: &CenterState, cat: &LocaleCatalog, h: f32, ctx: &mut Ui
     );
     ctx.push_button(
         Rect::new(12.0, 108.0, 168.0, 36.0),
+        &cat.center.nav_wallpapers,
+        state.nav == CenterNavTab::Wallpapers,
+        CenterAction::SelectNav(CenterNavTab::Wallpapers),
+    );
+    ctx.push_button(
+        Rect::new(12.0, 152.0, 168.0, 36.0),
         &cat.center.nav_settings,
         state.nav == CenterNavTab::Settings,
         CenterAction::SelectNav(CenterNavTab::Settings),

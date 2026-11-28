@@ -92,6 +92,7 @@ fn host_ctx_for_test(root: PathBuf, subkey: &str) -> HostRuntimeContext {
         autostart_command: Some("\"C:\\deskr.exe\" --host".into()),
         autostart_mgr: Some(Box::new(WindowsAutostartManager::with_subkey(subkey))),
         frame_wait_hint: FrameWaitHint::default(),
+        wallpaper: deskr_host::HostWallpaperRuntime::default(),
     }
 }
 

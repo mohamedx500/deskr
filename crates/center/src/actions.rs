@@ -9,7 +9,7 @@ use crate::CenterError;
 use crate::bridge::CenterPlatformBridge;
 use crate::state::{CenterAction, CenterState};
 
-fn send_checked(
+pub(crate) fn send_checked(
     bridge: &mut dyn CenterPlatformBridge,
     req: IpcRequest,
 ) -> Result<IpcResponse, CenterError> {
@@ -260,46 +260,13 @@ fn apply_settings_action(
     action: CenterAction,
     bridge: &mut dyn CenterPlatformBridge,
 ) -> Result<(), CenterError> {
+    if apply_config_toggle_action(state, &action, bridge)? {
+        return state.refresh_from_host(bridge);
+    }
     match action {
-        CenterAction::SetLocale(loc) => {
-            state.config.general.locale = loc;
-            let _ = bridge.send_ipc(IpcRequest::UpdateConfig(Box::new(state.config.clone())))?;
-        }
-        CenterAction::SetThemeMode(tm) => {
-            state.config.appearance.theme_mode = tm;
-            let _ = bridge.send_ipc(IpcRequest::UpdateConfig(Box::new(state.config.clone())))?;
-        }
         CenterAction::ToggleAutostart => {
             let next = !state.config.general.autostart;
             let _ = bridge.send_ipc(IpcRequest::SetAutostart { enabled: next })?;
-        }
-        CenterAction::ToggleHideIcons => {
-            let next_hidden = !state.config.general.hide_desktop_icons;
-            state.config.general.hide_desktop_icons = next_hidden;
-            let _ = bridge.send_ipc(IpcRequest::SetDesktopIconsVisible {
-                visible: !next_hidden,
-            })?;
-            let _ = bridge.send_ipc(IpcRequest::UpdateConfig(Box::new(state.config.clone())))?;
-        }
-        CenterAction::ToggleUnboxedIcons => {
-            state.config.general.unboxed_icons_stay_visible =
-                !state.config.general.unboxed_icons_stay_visible;
-            let _ = bridge.send_ipc(IpcRequest::UpdateConfig(Box::new(state.config.clone())))?;
-        }
-        CenterAction::ToggleCursorFade => {
-            state.config.boxes.cursor_away_fade_enabled =
-                !state.config.boxes.cursor_away_fade_enabled;
-            let _ = bridge.send_ipc(IpcRequest::UpdateConfig(Box::new(state.config.clone())))?;
-        }
-        CenterAction::ToggleFrostedGlass => {
-            state.config.appearance.frosted_glass_enabled =
-                !state.config.appearance.frosted_glass_enabled;
-            let _ = bridge.send_ipc(IpcRequest::UpdateConfig(Box::new(state.config.clone())))?;
-        }
-        CenterAction::ToggleDoubleClick => {
-            state.config.boxes.double_click_desktop_toggles =
-                !state.config.boxes.double_click_desktop_toggles;
-            let _ = bridge.send_ipc(IpcRequest::UpdateConfig(Box::new(state.config.clone())))?;
         }
         CenterAction::ClearSafeMode => {
             let _ = bridge.send_ipc(IpcRequest::ClearSafeMode)?;
@@ -311,9 +278,50 @@ fn apply_settings_action(
             copy_center_diagnostics(state, bridge)?;
             return Ok(());
         }
-        _ => {}
+        other => {
+            if crate::actions_wallpaper::apply_wallpaper_action(state, other, bridge)? {
+                return Ok(());
+            }
+        }
     }
     state.refresh_from_host(bridge)
+}
+
+fn apply_config_toggle_action(
+    state: &mut CenterState,
+    action: &CenterAction,
+    bridge: &mut dyn CenterPlatformBridge,
+) -> Result<bool, CenterError> {
+    match action {
+        CenterAction::SetLocale(loc) => state.config.general.locale = loc.clone(),
+        CenterAction::SetThemeMode(tm) => state.config.appearance.theme_mode = *tm,
+        CenterAction::ToggleHideIcons => {
+            let next_hidden = !state.config.general.hide_desktop_icons;
+            state.config.general.hide_desktop_icons = next_hidden;
+            let _ = bridge.send_ipc(IpcRequest::SetDesktopIconsVisible {
+                visible: !next_hidden,
+            })?;
+        }
+        CenterAction::ToggleUnboxedIcons => {
+            state.config.general.unboxed_icons_stay_visible =
+                !state.config.general.unboxed_icons_stay_visible;
+        }
+        CenterAction::ToggleCursorFade => {
+            state.config.boxes.cursor_away_fade_enabled =
+                !state.config.boxes.cursor_away_fade_enabled;
+        }
+        CenterAction::ToggleFrostedGlass => {
+            state.config.appearance.frosted_glass_enabled =
+                !state.config.appearance.frosted_glass_enabled;
+        }
+        CenterAction::ToggleDoubleClick => {
+            state.config.boxes.double_click_desktop_toggles =
+                !state.config.boxes.double_click_desktop_toggles;
+        }
+        _ => return Ok(false),
+    }
+    let _ = bridge.send_ipc(IpcRequest::UpdateConfig(Box::new(state.config.clone())))?;
+    Ok(true)
 }
 
 fn copy_center_diagnostics(

@@ -36,7 +36,8 @@ pub use shell_ops::{ShellExecutor, ShellFileOps};
 pub use tray_hotkeys::{AutostartManager, HotkeyHost, TrayCommand, TrayHost, TrayMenuLabels};
 pub use visual::{OsVisualPreferences, VisualPreferencesProvider};
 pub use wallpaper::{
-    MonitorWallpaperInfo, PreblurCodec, PreblurJobSpec, WallpaperPosition, WallpaperQuery,
+    MonitorWallpaperInfo, PreblurCodec, PreblurJobSpec, WallpaperManager, WallpaperPauseProbe,
+    WallpaperPosition, WallpaperQuery,
 };
 
 use deskr_core::{JournalRecovery, StateJournal};

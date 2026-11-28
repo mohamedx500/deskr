@@ -14,6 +14,7 @@ use crate::ipc_dispatch::{HostRuntimeContext, dispatch_pending_ipc};
 use crate::lifecycle_handlers::{
     HostLifecycleState, LifecycleSurfaceAdapter, handle_lifecycle_event, poll_taskbar_settle,
 };
+use crate::wallpaper_sync::sync_host_wallpaper;
 
 /// Frame-pacing hint returned by [`LifecycleSurfaceAdapter::step_frame_and_render`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -80,6 +81,15 @@ pub fn step_host_once(
         snap_cfg,
         now_mono,
         now_epoch_secs,
+    );
+    sync_host_wallpaper(
+        ctx,
+        lifecycle,
+        adapter,
+        journal_store,
+        journal,
+        now_mono,
+        false,
     );
     ctx.frame_wait_hint = adapter.step_frame_and_render(
         &ctx.doc,
@@ -177,7 +187,11 @@ fn process_lifecycle_batch(
     snap_cfg: &SnapConfig,
     now_mono: Duration,
 ) -> Result<(), HostError> {
-    for ev in driver.drain_lifecycle_events() {
+    let events = driver.drain_lifecycle_events();
+    if !events.is_empty() {
+        ctx.wallpaper.dirty = true;
+    }
+    for ev in events {
         handle_lifecycle_event(
             lifecycle,
             ev,
@@ -275,14 +289,12 @@ pub(crate) fn next_wait_timeout_ms(
             .unwrap_or(10_000)
             .max(100)
     });
-    match (ctx.frame_wait_hint.next_deadline_ms, dirty_ms) {
-        (Some(dl), Some(p)) => Some(dl.max(1).min(p)),
-        (Some(dl), None) => Some(dl.max(1)),
-        (None, Some(p)) => Some(p),
-        (None, None) => {
-            // Zero active animations, deadlines, or dirty writes -> wait INFINITE (0 idle wakeups/s!).
-            let _ = Duration::ZERO;
-            None
-        }
-    }
+    [
+        ctx.frame_wait_hint.next_deadline_ms.map(|d| d.max(1)),
+        dirty_ms,
+        ctx.wallpaper.next_deadline_ms.map(|d| d.max(50)),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
 }

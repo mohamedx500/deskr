@@ -27,6 +27,10 @@ use crate::ipc_doc_handlers::{
     handle_set_icons_visible, handle_update_box_layout, list_boxes_response,
     list_snapshots_response,
 };
+use crate::wallpaper_sync::{
+    HostWallpaperRuntime, handle_import_wallpaper_paths, handle_next_wallpaper_slide,
+    wallpaper_status_response,
+};
 
 /// Runtime document, configuration, Safe Mode, and IPC state owned on `--host`'s UI thread.
 pub struct HostRuntimeContext {
@@ -82,6 +86,8 @@ pub struct HostRuntimeContext {
     pub autostart_mgr: Option<Box<dyn AutostartManager>>,
     /// Latest frame scheduling hint from the animation/render coordinator.
     pub frame_wait_hint: FrameWaitHint,
+    /// Resident local wallpaper engine runtime state (`M2.2`).
+    pub wallpaper: HostWallpaperRuntime,
 }
 
 /// Drains and executes all pending IPC frames from `server`, broadcasting queued events.
@@ -219,6 +225,11 @@ fn handle_center_and_settings_ipc(
             theme_mode,
             locale,
         } => handle_apply_first_run_preset(ctx, auto_organize, theme_mode, &locale, now_mono),
+        IpcRequest::GetWallpaperStatus => wallpaper_status_response(ctx),
+        IpcRequest::NextWallpaperSlide => {
+            handle_next_wallpaper_slide(ctx, journal_store, journal, now_mono)
+        }
+        IpcRequest::ImportWallpaperPaths { paths } => handle_import_wallpaper_paths(ctx, paths),
         other => dispatch_box_tab_ipc(ctx, other, now_mono, now_epoch_secs),
     }
 }
