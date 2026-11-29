@@ -2,6 +2,7 @@
 //! Compiling Linux stub backend for `deskr-platform` (post-v1.0 target).
 
 mod stubs_m1_4;
+mod stubs_m2;
 
 use std::path::{Path, PathBuf};
 

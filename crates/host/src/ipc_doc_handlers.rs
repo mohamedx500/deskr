@@ -223,6 +223,7 @@ pub(crate) fn handle_reload_config(ctx: &mut HostRuntimeContext) -> IpcResponse 
             ctx.layout_dirty = true;
             ctx.rescan_requested = true;
             ctx.wallpaper.dirty = true;
+            ctx.cursors.dirty = true;
             ctx.pending_events
                 .push(IpcEvent::ConfigReloaded { locale_changed });
             IpcResponse::Ack
@@ -275,18 +276,26 @@ pub(crate) fn handle_restore_defaults(
     };
     let _ = restore_autostart_journal(ctx.autostart_mgr.as_deref(), entry_name, journal);
     crate::wallpaper_sync::restore_host_wallpaper(ctx, journal_store, journal);
+    crate::cursor_sync::restore_host_cursors(ctx, journal_store, journal);
     ctx.desktop_icons_hidden = false;
     ctx.config.general.hide_desktop_icons = false;
     ctx.config.general.unboxed_icons_stay_visible = false;
     ctx.config.general.autostart = false;
     ctx.config.wallpaper.mode = deskr_core::WallpaperMode::Disabled;
+    ctx.config.cursors.enabled = false;
+    ctx.config.cursors.click_ripple_enabled = false;
+    ctx.config.cursors.spotlight_enabled = false;
     ctx.wallpaper.dirty = true;
+    ctx.cursors.dirty = true;
     let _ = persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
     if let Some(ref mut icons) = journal.desktop_icons {
         icons.modified_by_deskr = false;
     }
     if let Some(ref mut wp) = journal.wallpaper {
         wp.modified_by_deskr = false;
+    }
+    if let Some(ref mut cur) = journal.cursors {
+        cur.modified_by_deskr = false;
     }
     journal.clean_exit = false;
     journal.recovered_by_guard = false;

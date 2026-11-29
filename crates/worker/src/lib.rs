@@ -4,14 +4,16 @@
 use std::fs;
 use std::path::Path;
 
-use deskr_core::PreblurJobSpec;
 use deskr_core::brand::PRODUCT_NAME;
+use deskr_core::{CursorRasterJobSpec, PreblurJobSpec, parse_svg_cursor, rasterize_svg_to_cur};
 use deskr_ipc::PROTOCOL_VERSION;
 use deskr_platform::{PlatformError, PreblurCodec};
 use thiserror::Error;
 
 /// Prefix for `--worker --job preblur:<manifest_json_path>` jobs.
 pub const PREBLUR_JOB_PREFIX: &str = "preblur:";
+/// Prefix for `--worker --job cursor-svg:<manifest_json_path>` jobs (`M2.3`).
+pub const CURSOR_SVG_JOB_PREFIX: &str = "cursor-svg:";
 
 /// Errors raised by `--worker` task execution.
 #[derive(Debug, Error)]
@@ -54,6 +56,15 @@ pub fn run_with_codec(job: Option<&str>, codec: &dyn PreblurCodec) -> Result<(),
     if job_name == "noop" {
         return run(Some("noop"));
     }
+    if let Some(manifest_path) = job_name.strip_prefix(CURSOR_SVG_JOB_PREFIX) {
+        let trimmed = manifest_path.trim();
+        if trimmed.is_empty() {
+            return Err(WorkerError::InvalidManifest(
+                "missing cursor-svg manifest path".into(),
+            ));
+        }
+        return run_cursor_svg_manifest(Path::new(trimmed));
+    }
     if let Some(manifest_path) = job_name.strip_prefix(PREBLUR_JOB_PREFIX) {
         let trimmed = manifest_path.trim();
         if trimmed.is_empty() {
@@ -78,6 +89,54 @@ fn run_preblur_manifest(path: &Path, codec: &dyn PreblurCodec) -> Result<(), Wor
         product = PRODUCT_NAME,
         out = %spec.out_png_path.display(),
         "completed preblur worker job"
+    );
+    Ok(())
+}
+
+fn run_cursor_svg_manifest(path: &Path) -> Result<(), WorkerError> {
+    let raw = fs::read_to_string(path).map_err(|err| {
+        WorkerError::InvalidManifest(format!("failed to read {}: {err}", path.display()))
+    })?;
+    let spec = CursorRasterJobSpec::from_json_str(&raw)
+        .map_err(|err| WorkerError::InvalidManifest(format!("bad cursor-svg JSON: {err}")))?;
+    for entry in &spec.entries {
+        let svg_text = fs::read_to_string(&entry.svg_path).map_err(|err| {
+            WorkerError::InvalidManifest(format!(
+                "failed to read SVG {}: {err}",
+                entry.svg_path.display()
+            ))
+        })?;
+        let doc = parse_svg_cursor(&svg_text)
+            .map_err(|err| WorkerError::InvalidManifest(format!("invalid SVG cursor: {err}")))?;
+        let cur_bytes = rasterize_svg_to_cur(&doc, &spec.sizes_px, entry.hotspot_norm)
+            .map_err(|err| WorkerError::InvalidManifest(format!("SVG rasterize failed: {err}")))?;
+        if let Some(parent) = entry.out_cur_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).map_err(|err| {
+                PlatformError::OperationFailed(format!("mkdir {}: {err}", parent.display()))
+            })?;
+        }
+        let tmp = entry.out_cur_path.with_extension("cur.tmp");
+        fs::write(&tmp, &cur_bytes).map_err(|err| {
+            PlatformError::OperationFailed(format!("write {}: {err}", tmp.display()))
+        })?;
+        if entry.out_cur_path.exists() {
+            let _ = fs::remove_file(&entry.out_cur_path);
+        }
+        fs::rename(&tmp, &entry.out_cur_path).map_err(|err| {
+            PlatformError::OperationFailed(format!(
+                "rename {} -> {}: {err}",
+                tmp.display(),
+                entry.out_cur_path.display()
+            ))
+        })?;
+    }
+    let _ = fs::remove_file(path);
+    tracing::info!(
+        product = PRODUCT_NAME,
+        count = spec.entries.len(),
+        "completed cursor-svg worker job"
     );
     Ok(())
 }

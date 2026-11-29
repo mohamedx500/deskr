@@ -220,6 +220,7 @@ pub fn run_center_window(tab: Option<&str>, box_id: Option<u64>) -> anyhow::Resu
     let nav = match tab {
         Some("boxes") => Some(CenterNavTab::Boxes),
         Some("wallpapers") => Some(CenterNavTab::Wallpapers),
+        Some("cursors") => Some(CenterNavTab::Cursors),
         Some("settings") => Some(CenterNavTab::Settings),
         _ => None,
     };

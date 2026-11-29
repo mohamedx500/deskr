@@ -146,3 +146,22 @@ pub struct WallpaperStatusInfo {
     /// Active `(monitor_id_or_all, image_path)` pairs applied by `deskr`.
     pub active_monitors: Vec<(String, String)>,
 }
+
+/// Live custom cursor engine status returned by `GetCursorStatus` (`M2.3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CursorStatusInfo {
+    /// Whether custom cursors are currently active.
+    pub enabled: bool,
+    /// Active pack identifier.
+    pub active_pack: String,
+    /// Base cursor size in pixels at 96 DPI.
+    pub size_px: u16,
+    /// Installed cursor pack identifiers.
+    pub available_packs: Vec<String>,
+    /// Number of configured per-role cursor overrides.
+    pub override_count: usize,
+    /// Whether opt-in click ripple is enabled.
+    pub click_ripple_enabled: bool,
+    /// Whether opt-in cursor spotlight is enabled.
+    pub spotlight_enabled: bool,
+}

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::appearance::BoxAppearance;
 use crate::config_reload::val_err;
+use crate::cursors::CursorConfig;
 use crate::error::CoreError;
 use crate::snapshot::TitleVisibility;
 use crate::tabs::BoxViewKind;
@@ -312,6 +313,8 @@ pub struct Config {
     pub logging: LoggingConfig,
     /// Local wallpaper engine settings (`M2.2`).
     pub wallpaper: WallpaperConfig,
+    /// Custom cursor pack, size, and opt-in overlay settings (`M2.3`).
+    pub cursors: CursorConfig,
 }
 
 impl Default for Config {
@@ -326,6 +329,7 @@ impl Default for Config {
             performance: PerformanceConfig::default(),
             logging: LoggingConfig::default(),
             wallpaper: WallpaperConfig::default(),
+            cursors: CursorConfig::default(),
         }
     }
 }
@@ -362,7 +366,8 @@ impl Config {
         crate::config_reload::validate_general_and_appearance(&self.general, &self.appearance)?;
         crate::config_reload::validate_layout_and_boxes(&self.layout, &self.boxes, &self.hotkeys)?;
         crate::config_reload::validate_perf_and_logging(&self.performance, &self.logging)?;
-        self.wallpaper.validate()
+        self.wallpaper.validate()?;
+        self.cursors.validate()
     }
 }
 

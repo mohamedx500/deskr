@@ -170,6 +170,8 @@ fn check_state_across_views(tag: &str, st: &mut CenterState, w: f32, h: f32) {
         assert_scene_invariants(&format!("{tag}/{loc}/boxes"), st, w, h);
         st.nav = CenterNavTab::Wallpapers;
         assert_scene_invariants(&format!("{tag}/{loc}/wallpapers"), st, w, h);
+        st.nav = CenterNavTab::Cursors;
+        assert_scene_invariants(&format!("{tag}/{loc}/cursors"), st, w, h);
         st.nav = CenterNavTab::Settings;
         assert_scene_invariants(&format!("{tag}/{loc}/settings"), st, w, h);
     }
@@ -272,6 +274,7 @@ fn safe_mode_scroll_sweeps_have_no_overlaps_or_low_contrast_in_en_and_ar() {
             for nav in [
                 CenterNavTab::Boxes,
                 CenterNavTab::Wallpapers,
+                CenterNavTab::Cursors,
                 CenterNavTab::Settings,
             ] {
                 st.nav = nav;

@@ -19,6 +19,7 @@ use deskr_platform::{
 };
 use deskr_platform_windows::WindowsDesktopHost;
 use deskr_platform_windows::backdrop_window::DesktopBackdropWindow;
+use deskr_platform_windows::cursor_overlay::WindowsCursorOverlay;
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_platform_windows::desktop_session::set_efficiency_mode;
 use deskr_platform_windows::hotkeys::WindowsHotkeyHost;
@@ -47,6 +48,7 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) input_rx: mpsc::Receiver<HostInputEvent>,
     pub(crate) wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
     pub(crate) backdrop: Option<DesktopBackdropWindow>,
+    pub(crate) cursor_overlay: Option<WindowsCursorOverlay>,
     pub(crate) tray: Option<WindowsTrayIcon>,
     pub(crate) hotkeys: Option<WindowsHotkeyHost>,
     pub(crate) last_hotkey_cfg: HotkeysConfig,

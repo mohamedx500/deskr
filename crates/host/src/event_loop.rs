@@ -9,6 +9,7 @@ use deskr_platform::{
 };
 
 use crate::HostError;
+use crate::cursor_sync::sync_host_cursors;
 use crate::event_loop_sync::{apply_coordinator_batches, flush_and_sync_state};
 use crate::ipc_dispatch::{HostRuntimeContext, dispatch_pending_ipc};
 use crate::lifecycle_handlers::{
@@ -82,6 +83,25 @@ pub fn step_host_once(
         now_mono,
         now_epoch_secs,
     );
+    sync_host_features(ctx, lifecycle, adapter, journal_store, journal, now_mono);
+    ctx.frame_wait_hint = adapter.step_frame_and_render(
+        &ctx.doc,
+        &ctx.config,
+        &ctx.motion,
+        ctx.boxes_visible,
+        now_mono,
+    );
+    Ok(ctx.shutdown_requested)
+}
+
+fn sync_host_features(
+    ctx: &mut HostRuntimeContext,
+    lifecycle: &HostLifecycleState,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    journal_store: &dyn JournalStore,
+    journal: &mut deskr_core::StateJournal,
+    now_mono: Duration,
+) {
     sync_host_wallpaper(
         ctx,
         lifecycle,
@@ -91,14 +111,12 @@ pub fn step_host_once(
         now_mono,
         false,
     );
-    ctx.frame_wait_hint = adapter.step_frame_and_render(
-        &ctx.doc,
-        &ctx.config,
-        &ctx.motion,
-        ctx.boxes_visible,
-        now_mono,
+    sync_host_cursors(
+        ctx,
+        ctx.config.appearance.custom_accent_rgb,
+        journal_store,
+        journal,
     );
-    Ok(ctx.shutdown_requested)
 }
 
 #[allow(clippy::too_many_arguments)]

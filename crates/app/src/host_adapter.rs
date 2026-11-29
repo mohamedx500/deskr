@@ -17,6 +17,7 @@ use deskr_platform::{
 };
 use deskr_platform_windows::WindowsDesktopHost;
 use deskr_platform_windows::backdrop_window::DesktopBackdropWindow;
+use deskr_platform_windows::cursor_overlay::WindowsCursorOverlay;
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_platform_windows::desktop_session::HostWakeupSignal;
 use deskr_platform_windows::desktop_window::DesktopWindowConfig;
@@ -57,6 +58,7 @@ pub(crate) fn create_windows_adapter(
         && ctx.config.general.unboxed_icons_stay_visible
         && !ctx.safe_mode;
     let backdrop_enabled = !headless && ctx.config.general.hide_desktop_icons && !ctx.safe_mode;
+    let cursor_overlay = sync_cursor_overlay_instance(None, headless, ctx.safe_mode, &ctx.config);
     WindowsSurfaceAdapter {
         host: WindowsDesktopHost,
         manager,
@@ -73,6 +75,7 @@ pub(crate) fn create_windows_adapter(
         input_rx,
         wakeup: Some(wakeup.notifier()),
         backdrop: None,
+        cursor_overlay,
         tray,
         hotkeys,
         last_hotkey_cfg: ctx.config.hotkeys.clone(),
@@ -223,7 +226,42 @@ impl WindowsSurfaceAdapter {
         }
         self.backdrop_enabled =
             !is_headless_test_desktop() && !self.safe_mode && config.general.hide_desktop_icons;
+        self.cursor_overlay = sync_cursor_overlay_instance(
+            self.cursor_overlay.take(),
+            is_headless_test_desktop(),
+            self.safe_mode,
+            config,
+        );
     }
+}
+
+fn sync_cursor_overlay_instance(
+    existing: Option<WindowsCursorOverlay>,
+    headless: bool,
+    safe_mode: bool,
+    config: &Config,
+) -> Option<WindowsCursorOverlay> {
+    let want = !headless
+        && !safe_mode
+        && (config.cursors.click_ripple_enabled || config.cursors.spotlight_enabled);
+    if !want {
+        return None;
+    }
+    let accent = config.appearance.custom_accent_rgb;
+    if let Some(ov) = existing {
+        ov.configure(
+            config.cursors.click_ripple_enabled,
+            config.cursors.spotlight_enabled,
+            accent,
+        );
+        return Some(ov);
+    }
+    WindowsCursorOverlay::create(
+        config.cursors.click_ripple_enabled,
+        config.cursors.spotlight_enabled,
+        accent,
+    )
+    .ok()
 }
 
 pub(crate) fn sync_focus_and_dnd(

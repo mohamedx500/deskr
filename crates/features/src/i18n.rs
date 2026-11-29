@@ -73,6 +73,7 @@ pub struct CenterStrings {
     pub window_title: String,
     pub nav_boxes: String,
     pub nav_wallpapers: String,
+    pub nav_cursors: String,
     pub nav_settings: String,
     pub safe_mode_banner: String,
     pub clear_safe_mode: String,
@@ -151,6 +152,16 @@ pub struct CenterStrings {
     pub wp_candidates: String,
     pub wp_status_active: String,
     pub wp_status_paused: String,
+    pub cursors_heading: String,
+    pub cur_preview: String,
+    pub cur_roles_unit: String,
+    pub cur_enable: String,
+    pub cur_pack_vector: String,
+    pub cur_size_heading: String,
+    pub cur_click_ripple: String,
+    pub cur_spotlight: String,
+    pub cur_export_pack: String,
+    pub cur_restore_defaults: String,
 }
 
 /// First-run wizard strings (`[wizard]`).

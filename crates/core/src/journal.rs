@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
+use crate::cursors::CursorSnapshot;
 use crate::preblur::WallpaperPosition;
 
 static TEMP_WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -121,6 +122,9 @@ pub struct StateJournal {
     /// Desktop wallpaper baseline captured before mutating `IDesktopWallpaper`.
     #[serde(default)]
     pub wallpaper: Option<WallpaperSnapshot>,
+    /// System cursor scheme baseline captured before mutating `HKCU\Control Panel\Cursors`.
+    #[serde(default)]
+    pub cursors: Option<CursorSnapshot>,
 }
 
 impl StateJournal {
@@ -140,6 +144,7 @@ impl StateJournal {
             desktop_icons: None,
             autostart: None,
             wallpaper: None,
+            cursors: None,
         }
     }
 
@@ -154,7 +159,11 @@ impl StateJournal {
             .wallpaper
             .as_ref()
             .is_some_and(|snapshot| snapshot.modified_by_deskr);
-        !self.clean_exit && (icons_dirty || wallpaper_dirty)
+        let cursors_dirty = self
+            .cursors
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.modified_by_deskr);
+        !self.clean_exit && (icons_dirty || wallpaper_dirty || cursors_dirty)
     }
 
     /// Returns the last-known-good `.bak` sibling path for `path`.

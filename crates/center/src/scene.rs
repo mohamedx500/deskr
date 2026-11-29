@@ -8,6 +8,7 @@ use deskr_ui_kit::{
 
 use crate::state::{CenterAction, CenterNavTab, CenterState};
 use crate::views_boxes::build_boxes_view;
+use crate::views_cursors::build_cursors_view;
 use crate::views_settings::build_settings_view;
 use crate::views_wallpapers::build_wallpapers_view;
 use crate::views_wizard::build_wizard_scene;
@@ -240,6 +241,7 @@ pub fn build_center_scene(
     match state.nav {
         CenterNavTab::Boxes => build_boxes_view(state, &cat, body, &mut ctx),
         CenterNavTab::Wallpapers => build_wallpapers_view(state, &cat, body, &mut ctx),
+        CenterNavTab::Cursors => build_cursors_view(state, &cat, body, &mut ctx),
         CenterNavTab::Settings => build_settings_view(state, &cat, body, &mut ctx),
     }
     hits
@@ -259,24 +261,20 @@ fn draw_left_rail(state: &CenterState, cat: &LocaleCatalog, h: f32, ctx: &mut Ui
         true,
         ctx.tokens.text_primary,
     );
-    ctx.push_button(
-        Rect::new(12.0, 64.0, 168.0, 36.0),
-        &cat.center.nav_boxes,
-        state.nav == CenterNavTab::Boxes,
-        CenterAction::SelectNav(CenterNavTab::Boxes),
-    );
-    ctx.push_button(
-        Rect::new(12.0, 108.0, 168.0, 36.0),
-        &cat.center.nav_wallpapers,
-        state.nav == CenterNavTab::Wallpapers,
-        CenterAction::SelectNav(CenterNavTab::Wallpapers),
-    );
-    ctx.push_button(
-        Rect::new(12.0, 152.0, 168.0, 36.0),
-        &cat.center.nav_settings,
-        state.nav == CenterNavTab::Settings,
-        CenterAction::SelectNav(CenterNavTab::Settings),
-    );
+    let tabs = [
+        (CenterNavTab::Boxes, &cat.center.nav_boxes),
+        (CenterNavTab::Wallpapers, &cat.center.nav_wallpapers),
+        (CenterNavTab::Cursors, &cat.center.nav_cursors),
+        (CenterNavTab::Settings, &cat.center.nav_settings),
+    ];
+    for (idx, (tab, lbl)) in tabs.into_iter().enumerate() {
+        ctx.push_button(
+            Rect::new(12.0, 64.0 + (idx as f32) * 44.0, 168.0, 36.0),
+            lbl,
+            state.nav == tab,
+            CenterAction::SelectNav(tab),
+        );
+    }
 }
 
 fn draw_safe_mode_banner(cat: &LocaleCatalog, w: f32, y: f32, ctx: &mut UiCtx<'_>) -> f32 {

@@ -200,6 +200,20 @@ pub enum IpcRequest {
         /// File or folder paths to import.
         paths: Vec<String>,
     },
+    /// Query live custom cursor engine status (`M2.3`).
+    GetCursorStatus,
+    /// Import a cursor pack directory containing `pack.toml` (`M2.3`).
+    ImportCursorPack {
+        /// Source cursor pack directory path.
+        path: String,
+    },
+    /// Export the active cursor pack + overrides into `dest_dir` (`M2.3`).
+    ExportCursorPack {
+        /// Destination parent directory (`empty` exports under `<data_dir>/cursors/exports`).
+        dest_dir: String,
+    },
+    /// Restore Windows default per-user cursors immediately (`M2.3`).
+    RestoreDefaultCursors,
     /// Request graceful `--host` shutdown.
     Shutdown,
 }
@@ -261,6 +275,13 @@ pub enum IpcResponse {
     },
     /// Live wallpaper engine status (`M2.2`).
     WallpaperStatus(WallpaperStatusInfo),
+    /// Live custom cursor engine status (`M2.3`).
+    CursorStatus(crate::messages_summary::CursorStatusInfo),
+    /// Confirmation of an exported cursor pack folder (`M2.3`).
+    CursorPackExported {
+        /// Exported directory path on disk.
+        path: String,
+    },
     /// Generic success acknowledgement.
     Ack,
     /// Structured command error.

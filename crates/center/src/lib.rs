@@ -2,12 +2,14 @@
 //! On-demand `--center` Control Center UI entrypoint for `deskr` (exits cleanly on close).
 
 mod actions;
+mod actions_cursors;
 mod actions_wallpaper;
 pub mod bridge;
 pub mod scene;
 pub mod state;
 mod views_boxes;
 mod views_boxes_appearance;
+mod views_cursors;
 mod views_settings;
 mod views_wallpapers;
 mod views_wizard;

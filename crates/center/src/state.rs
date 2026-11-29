@@ -3,8 +3,8 @@
 use deskr_core::{BoxId, Config, SnapshotId, TabId, ThemeMode, WallpaperMode, WallpaperPosition};
 use deskr_features::i18n::LocaleCatalog;
 use deskr_ipc::{
-    BoxDetailsInfo, BoxSummary, DiagnosticsInfo, HostStatusInfo, IpcRequest, IpcResponse,
-    SnapshotSummary, WallpaperStatusInfo,
+    BoxDetailsInfo, BoxSummary, CursorStatusInfo, DiagnosticsInfo, HostStatusInfo, IpcRequest,
+    IpcResponse, SnapshotSummary, WallpaperStatusInfo,
 };
 use deskr_platform::OsVisualPreferences;
 use deskr_ui_kit::{LayoutDirection, OsVisualSnapshot};
@@ -20,6 +20,8 @@ pub enum CenterNavTab {
     Boxes,
     /// Local `IDesktopWallpaper` modes, fit, schedules, and auto-pause controls (`M2.2`).
     Wallpapers,
+    /// Custom cursor packs, DPI size scaling, live preview, overlays, and default restore (`M2.3`).
+    Cursors,
     /// Language, theme, autostart, desktop icons, hotkeys, and diagnostics.
     Settings,
 }
@@ -143,6 +145,20 @@ pub enum CenterAction {
     TogglePauseRemote,
     /// Toggle auto-pause on user inactivity.
     TogglePauseIdle,
+    /// Toggle custom cursors on or off (`M2.3`).
+    ToggleCursorsEnabled,
+    /// Select active cursor pack identifier (`M2.3`).
+    SelectCursorPack(String),
+    /// Set cursor base size in pixels (`32`, `48`, `64`, `96`).
+    SetCursorSize(u16),
+    /// Toggle opt-in click ripple overlay.
+    ToggleCursorRipple,
+    /// Toggle opt-in cursor spotlight halo.
+    ToggleCursorSpotlight,
+    /// Export active cursor pack to disk.
+    ExportCursorPack,
+    /// Restore Windows default cursors immediately.
+    RestoreDefaultCursors,
 }
 
 /// Complete Control Center UI state projected from `--host` over IPC.
@@ -162,6 +178,8 @@ pub struct CenterState {
     pub diagnostics: Option<DiagnosticsInfo>,
     /// Live local wallpaper engine status (`M2.2`).
     pub wallpaper_status: Option<WallpaperStatusInfo>,
+    /// Live custom cursor engine status (`M2.3`).
+    pub cursor_status: Option<CursorStatusInfo>,
     /// Current left-rail section.
     pub nav: CenterNavTab,
     /// First-run wizard state.
@@ -190,6 +208,7 @@ impl CenterState {
             snapshots: Vec::new(),
             diagnostics: None,
             wallpaper_status: None,
+            cursor_status: None,
             nav: CenterNavTab::Boxes,
             wizard: WizardState::default(),
             scroll_y: 0.0,
@@ -275,6 +294,9 @@ impl CenterState {
             bridge.send_ipc(IpcRequest::GetWallpaperStatus)
         {
             self.wallpaper_status = Some(ws);
+        }
+        if let Ok(IpcResponse::CursorStatus(cs)) = bridge.send_ipc(IpcRequest::GetCursorStatus) {
+            self.cursor_status = Some(cs);
         }
         Ok(())
     }

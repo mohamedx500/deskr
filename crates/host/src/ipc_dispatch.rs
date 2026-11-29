@@ -15,6 +15,10 @@ use deskr_ipc::{
 };
 use deskr_platform::{AutostartManager, CrashHistoryStore, DesktopHost, IpcServer, JournalStore};
 
+use crate::cursor_sync::{
+    HostCursorRuntime, cursor_status_response, handle_export_cursor_pack,
+    handle_import_cursor_pack, handle_restore_default_cursors,
+};
 use crate::event_loop::FrameWaitHint;
 use crate::ipc_center_handlers::{
     handle_add_tab, handle_apply_first_run_preset, handle_get_box_details, handle_remove_tab,
@@ -88,6 +92,8 @@ pub struct HostRuntimeContext {
     pub frame_wait_hint: FrameWaitHint,
     /// Resident local wallpaper engine runtime state (`M2.2`).
     pub wallpaper: HostWallpaperRuntime,
+    /// Resident custom cursor engine runtime state (`M2.3`).
+    pub cursors: HostCursorRuntime,
 }
 
 /// Drains and executes all pending IPC frames from `server`, broadcasting queued events.
@@ -230,6 +236,14 @@ fn handle_center_and_settings_ipc(
             handle_next_wallpaper_slide(ctx, journal_store, journal, now_mono)
         }
         IpcRequest::ImportWallpaperPaths { paths } => handle_import_wallpaper_paths(ctx, paths),
+        IpcRequest::GetCursorStatus => cursor_status_response(ctx),
+        IpcRequest::ImportCursorPack { path } => handle_import_cursor_pack(ctx, &path),
+        IpcRequest::ExportCursorPack { dest_dir } => {
+            handle_export_cursor_pack(ctx, &dest_dir, ctx.config.appearance.custom_accent_rgb)
+        }
+        IpcRequest::RestoreDefaultCursors => {
+            handle_restore_default_cursors(ctx, journal_store, journal)
+        }
         other => dispatch_box_tab_ipc(ctx, other, now_mono, now_epoch_secs),
     }
 }

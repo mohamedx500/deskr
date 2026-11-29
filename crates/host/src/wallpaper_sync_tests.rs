@@ -191,6 +191,7 @@ fn make_test_ctx(dir: &Path, pics: PathBuf, log: SharedWpLog) -> HostRuntimeCont
             dirty: true,
             next_deadline_ms: None,
         },
+        cursors: crate::cursor_sync::HostCursorRuntime::default(),
     }
 }
 

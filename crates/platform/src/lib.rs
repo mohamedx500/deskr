@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Platform abstraction traits implemented by OS-specific backends.
 
+pub mod cursors;
 pub mod desktop;
 pub mod drag_drop;
 pub mod filesystem;
@@ -12,6 +13,7 @@ pub mod tray_hotkeys;
 pub mod visual;
 pub mod wallpaper;
 
+pub use cursors::CursorManager;
 pub use desktop::{
     DesktopHierarchyInfo, DesktopHost, DesktopIconState, DesktopLifecycleEvent,
     DesktopSessionProbe, DesktopSurfaceOps, DesktopTopology, MonitorTopologyProvider,

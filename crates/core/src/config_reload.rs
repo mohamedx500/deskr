@@ -28,6 +28,8 @@ pub struct ConfigChangeMask {
     pub logging: bool,
     /// Local wallpaper mode, schedule, or images changed.
     pub wallpaper: bool,
+    /// Custom cursor pack, size, overrides, or overlays changed.
+    pub cursors: bool,
 }
 
 impl ConfigChangeMask {
@@ -48,6 +50,7 @@ impl ConfigChangeMask {
                 != new.performance.persistence_debounce_secs,
             logging: old.logging != new.logging,
             wallpaper: old.wallpaper != new.wallpaper,
+            cursors: old.cursors != new.cursors,
         }
     }
 }

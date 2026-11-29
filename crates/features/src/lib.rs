@@ -7,6 +7,8 @@ pub mod box_interaction;
 mod box_interaction_drag;
 mod box_interaction_keys;
 pub mod crash_store;
+pub mod cursor_engine;
+mod cursor_packs;
 pub mod i18n;
 pub mod icon_cache;
 pub mod icon_cache_gpu;

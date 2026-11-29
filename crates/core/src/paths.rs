@@ -26,6 +26,10 @@ pub struct StoragePaths {
     pub icon_cache_dir: PathBuf,
     /// Bounded on-disk wallpaper pre-blur cache directory (`preblur_cache`).
     pub preblur_cache_dir: PathBuf,
+    /// Installed and rasterized cursor packs directory (`cursors`).
+    pub cursors_dir: PathBuf,
+    /// Installed and exported `.deskrtheme` bundles directory (`themes`).
+    pub themes_dir: PathBuf,
     /// Rotating log and diagnostic dump directory (`logs`).
     pub logs_dir: PathBuf,
     /// Whether `portable.flag` activated portable mode.
@@ -51,6 +55,8 @@ impl StoragePaths {
             crash_history_json: root_dir.join("crash_history.json"),
             icon_cache_dir: root_dir.join("icon_cache"),
             preblur_cache_dir: root_dir.join("preblur_cache"),
+            cursors_dir: root_dir.join("cursors"),
+            themes_dir: root_dir.join("themes"),
             logs_dir: root_dir.join("logs"),
             root_dir,
             is_portable,

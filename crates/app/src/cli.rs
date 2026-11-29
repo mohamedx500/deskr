@@ -107,9 +107,12 @@ where
                 let Some(val) = iter.next() else {
                     bail!("--center --tab requires 'boxes', 'wallpapers', or 'settings'");
                 };
-                if !matches!(val.as_str(), "boxes" | "wallpapers" | "settings") {
+                if !matches!(
+                    val.as_str(),
+                    "boxes" | "wallpapers" | "cursors" | "settings"
+                ) {
                     bail!(
-                        "invalid --center --tab '{val}'; expected 'boxes', 'wallpapers', or 'settings'"
+                        "invalid --center --tab '{val}'; expected 'boxes', 'wallpapers', 'cursors', or 'settings'"
                     );
                 }
                 tab = Some(val);

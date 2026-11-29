@@ -96,6 +96,13 @@ impl WindowsJournalStore {
             deskr_platform::WallpaperManager::restore_snapshot(&mut mgr, wp)?;
             wp.modified_by_deskr = false;
         }
+        if let Some(ref mut cur) = journal.cursors
+            && cur.modified_by_deskr
+        {
+            let mut cmgr = crate::cursor_manager::WindowsCursorManager::new();
+            deskr_platform::CursorManager::restore_snapshot(&mut cmgr, cur)?;
+            cur.modified_by_deskr = false;
+        }
         if !journal.clean_exit {
             journal.recovered_by_guard = true;
         }

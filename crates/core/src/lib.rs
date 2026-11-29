@@ -6,6 +6,11 @@ pub mod brand;
 pub mod config;
 pub mod config_reload;
 pub mod crash_history;
+pub mod cursor_builtin;
+pub mod cursor_format;
+pub mod cursor_svg;
+mod cursor_svg_parse;
+pub mod cursors;
 pub mod diagnostics;
 pub mod document;
 pub mod document_box_ops;
@@ -41,6 +46,18 @@ pub use config::{
     ThemeMode, fuzz_parse_config,
 };
 pub use crash_history::{CrashHistory, MAX_CRASH_RECORDS};
+pub use cursor_builtin::builtin_vector_svg_for_role;
+pub use cursor_format::{
+    CursorBinaryMeta, CursorBitmapFrame, CursorFormatKind, encode_cur_frames, fuzz_parse_cursor,
+    validate_cursor_bytes,
+};
+pub use cursor_svg::{
+    ParsedSvgCursor, fuzz_parse_svg_cursor, parse_svg_cursor, rasterize_svg_to_cur,
+};
+pub use cursors::{
+    BUILTIN_VECTOR_PACK_ID, CURSOR_PACK_SCHEMA_VERSION, CursorConfig, CursorPackManifest,
+    CursorRasterEntry, CursorRasterJobSpec, CursorRole, CursorSnapshot,
+};
 pub use diagnostics::{DiagnosticInput, build_diagnostic_report, sanitize_pii};
 pub use document::DesktopDocument;
 pub use document_routing::{CanonicalMediaDemoIds, RouteDestination, RouteOutcome};

@@ -115,6 +115,7 @@ fn make_ctx(dir: &TempDirGuard, safe_mode: bool, crashes: u32) -> HostRuntimeCon
         autostart_mgr: None,
         frame_wait_hint: deskr_host::FrameWaitHint::default(),
         wallpaper: deskr_host::HostWallpaperRuntime::default(),
+        cursors: deskr_host::HostCursorRuntime::default(),
     }
 }
 

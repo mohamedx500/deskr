@@ -18,6 +18,10 @@ pub mod context_menu;
 #[cfg(windows)]
 pub mod crash_dump;
 #[cfg(windows)]
+pub mod cursor_manager;
+#[cfg(windows)]
+pub mod cursor_overlay;
+#[cfg(windows)]
 pub mod desktop_attach;
 #[cfg(windows)]
 pub mod desktop_hierarchy;
@@ -71,6 +75,8 @@ mod ole_drop_target;
 pub mod process_io;
 #[cfg(windows)]
 pub mod process_metrics;
+#[cfg(windows)]
+pub(crate) mod reg_hkcu;
 #[cfg(windows)]
 pub mod security;
 #[cfg(windows)]

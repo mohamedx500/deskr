@@ -30,6 +30,8 @@ mod host_render_scene;
 #[cfg(windows)]
 mod host_runtime;
 #[cfg(windows)]
+mod host_runtime_init;
+#[cfg(windows)]
 mod host_surface;
 
 use cli::{Command, help_text, parse_args};
