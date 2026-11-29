@@ -35,7 +35,7 @@ fn draw_opacity_and_font_rows(
     ctx: &mut UiCtx<'_>,
 ) -> f32 {
     let max_right = body.x + body.width;
-    let mut op_row = FlowRow::new(body.x, y, max_right, 32.0, 10.0, 8.0);
+    let mut op_row = FlowRow::new(body.x, y, max_right, ctx.row_h(32.0), 10.0, 8.0);
     ctx.push_button(
         op_row.next_rect(165.0),
         &format!("{}: {:.0}%", cat.center.opacity, details.opacity * 100.0),
@@ -61,7 +61,7 @@ fn draw_opacity_and_font_rows(
     let font_size = details
         .title_font_size_dip
         .unwrap_or(state.config.appearance.title_font_size_dip);
-    let mut font_row = FlowRow::new(body.x, font_y, max_right, 32.0, 8.0, 8.0);
+    let mut font_row = FlowRow::new(body.x, font_y, max_right, ctx.row_h(32.0), 8.0, 8.0);
     ctx.push_button(
         font_row.next_rect(210.0),
         &format!("{}: {}", cat.center.title_font, font_label),
@@ -97,7 +97,14 @@ fn draw_color_swatch_row(
         false,
         ctx.tokens.text_secondary,
     );
-    let mut row = FlowRow::new(body.x + 104.0, y, body.x + body.width, 30.0, 6.0, 8.0);
+    let mut row = FlowRow::new(
+        body.x + 104.0,
+        y,
+        body.x + body.width,
+        ctx.row_h(30.0),
+        6.0,
+        8.0,
+    );
     ctx.push_button(
         row.next_rect(118.0),
         &cat.center.box_color_default,

@@ -24,6 +24,7 @@ pub mod store;
 pub mod store_icons;
 pub mod store_migrations;
 pub mod tab_sources;
+mod theme_bundle_io;
 pub mod theme_engine;
 pub mod unboxed_items;
 pub mod wallpaper_blur;

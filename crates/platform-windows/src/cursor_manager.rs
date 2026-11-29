@@ -9,12 +9,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use deskr_core::{CursorRasterJobSpec, CursorRole, CursorSnapshot, validate_cursor_bytes};
 use deskr_platform::{CursorManager, PlatformError};
-use windows::Win32::System::Threading::CREATE_NO_WINDOW;
-use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyCursor, LoadCursorFromFileW, SPI_SETCURSORS, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE,
-    SystemParametersInfoW,
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::Threading::{
+    CREATE_NO_WINDOW, OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
-use windows::core::PCWSTR;
+use windows::Win32::UI::WindowsAndMessaging::{
+    DestroyCursor, GetForegroundWindow, GetWindowThreadProcessId, LoadCursorFromFileW,
+    SPI_SETCURSORS, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW,
+};
+use windows::core::{PCWSTR, PWSTR};
 
 use crate::reg_hkcu::{
     create_key_write, delete_test_subkey, open_key_read, read_dword_val, read_string_val, to_wide,
@@ -173,6 +177,54 @@ impl CursorManager for WindowsCursorManager {
             ))),
         }
     }
+
+    fn foreground_process_name(&self) -> Option<String> {
+        query_foreground_process_basename()
+    }
+}
+
+struct OwnedProcHandle(HANDLE);
+impl Drop for OwnedProcHandle {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: Closes owned `OpenProcess` handle once on scope exit.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+fn query_foreground_process_basename() -> Option<String> {
+    // SAFETY: Queries current foreground `HWND` without mutating focus.
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.0.is_null() {
+        return None;
+    }
+    let mut pid = 0u32;
+    // SAFETY: `pid` is a valid stack `u32` receiving the owning process ID.
+    let _ = unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: Opens target process strictly for `PROCESS_QUERY_LIMITED_INFORMATION`.
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let handle = OwnedProcHandle(raw);
+    let mut buf = [0u16; 260];
+    let mut len = buf.len() as u32;
+    // SAFETY: `buf` has capacity `len` UTF-16 code units for `QueryFullProcessImageNameW`.
+    unsafe {
+        QueryFullProcessImageNameW(
+            handle.0,
+            PROCESS_NAME_FORMAT(0),
+            PWSTR(buf.as_mut_ptr()),
+            &raw mut len,
+        )
+    }
+    .ok()?;
+    let full = String::from_utf16_lossy(&buf[..len as usize]);
+    Path::new(&full)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
 }
 
 fn verify_loadable_cursor_file(path: &Path) -> Result<(), PlatformError> {

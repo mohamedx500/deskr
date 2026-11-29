@@ -16,14 +16,14 @@ pub(crate) fn build_settings_view(
     let mut y = body.y;
     let max_right = body.x + body.width;
     ctx.push_text(
-        Rect::new(body.x, y, body.width, 24.0),
+        Rect::new(body.x, y, body.width, ctx.line_h(24.0)),
         &cat.center.language,
         14.0,
         true,
         ctx.tokens.text_primary,
     );
-    y += 28.0;
-    let mut lang_row = FlowRow::new(body.x, y, max_right, 32.0, 10.0, 8.0);
+    y += ctx.line_h(28.0);
+    let mut lang_row = FlowRow::new(body.x, y, max_right, ctx.row_h(32.0), 10.0, 8.0);
     ctx.push_button(
         lang_row.next_rect(140.0),
         &cat.center.locale_en,
@@ -39,20 +39,20 @@ pub(crate) fn build_settings_view(
     y = lang_row.finish_y(12.0);
 
     ctx.push_text(
-        Rect::new(body.x, y, body.width, 24.0),
+        Rect::new(body.x, y, body.width, ctx.line_h(24.0)),
         &cat.center.theme,
         14.0,
         true,
         ctx.tokens.text_primary,
     );
-    y += 30.0;
+    y += ctx.line_h(30.0);
     let themes = [
         (ThemeMode::System, &cat.center.theme_system),
         (ThemeMode::Light, &cat.center.theme_light),
         (ThemeMode::Dark, &cat.center.theme_dark),
         (ThemeMode::HighContrast, &cat.center.theme_hc),
     ];
-    let mut theme_row = FlowRow::new(body.x, y, max_right, 32.0, 8.0, 8.0);
+    let mut theme_row = FlowRow::new(body.x, y, max_right, ctx.row_h(32.0), 8.0, 8.0);
     for (tm, lbl) in themes {
         ctx.push_button(
             theme_row.next_rect(116.0),
@@ -106,14 +106,16 @@ fn draw_behavior_toggles(
             CenterAction::ToggleDoubleClick,
         ),
     ];
+    let btn_h = ctx.row_h(32.0);
+    let step_y = btn_h + 6.0;
     for (label, enabled, action) in toggles {
         ctx.push_button(
-            Rect::new(body.x, y, body.width.min(440.0), 32.0),
+            Rect::new(body.x, y, body.width.min(440.0), btn_h),
             label,
             enabled,
             action,
         );
-        y += 38.0;
+        y += step_y;
     }
     y + 6.0
 }
@@ -133,14 +135,14 @@ fn draw_diagnostics_footer(
         state.config.hotkeys.open_control_center
     );
     ctx.push_text(
-        Rect::new(body.x, y, body.width, 22.0),
+        Rect::new(body.x, y, body.width, ctx.line_h(22.0)),
         &hk,
         11.5,
         false,
         ctx.tokens.text_secondary,
     );
-    y += 30.0;
-    let mut row = FlowRow::new(body.x, y, body.x + body.width, 34.0, 12.0, 8.0);
+    y += ctx.line_h(30.0);
+    let mut row = FlowRow::new(body.x, y, body.x + body.width, ctx.row_h(34.0), 12.0, 8.0);
     ctx.push_button(
         row.next_rect(220.0),
         &cat.center.restore_defaults,

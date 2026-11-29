@@ -83,6 +83,14 @@ impl FlowRow {
 }
 
 impl UiCtx<'_> {
+    pub(crate) fn row_h(&self, base: f32) -> f32 {
+        (base * self.tokens.text_scale.max(1.0)).ceil()
+    }
+
+    pub(crate) fn line_h(&self, base: f32) -> f32 {
+        (base * self.tokens.text_scale.max(1.0)).ceil()
+    }
+
     pub(crate) fn push_text(
         &mut self,
         logical: Rect,
@@ -91,14 +99,21 @@ impl UiCtx<'_> {
         bold: bool,
         color: Color,
     ) {
-        let rect = mirror_rect(self.container_w, logical, self.dir);
+        let font_size = size * self.tokens.text_scale;
+        let scaled = Rect::new(
+            logical.x,
+            logical.y,
+            logical.width,
+            logical.height.max(font_size + 4.0),
+        );
+        let rect = mirror_rect(self.container_w, scaled, self.dir);
         self.scene.push(DrawOp::DrawText {
             request: TextRequest {
                 text: text.to_owned(),
                 bounds: rect,
                 style: TextStyle {
                     font_family: self.tokens.font_family.clone(),
-                    font_size: size * self.tokens.text_scale,
+                    font_size,
                     weight: if bold {
                         FontWeight::SemiBold
                     } else {
@@ -121,21 +136,16 @@ impl UiCtx<'_> {
         selected: bool,
         action: CenterAction,
     ) {
-        let rect = mirror_rect(self.container_w, logical, self.dir);
-        let idx = self.hits.len();
-        let hovered = self.hovered_idx == Some(idx);
-        let bg = if selected {
-            self.tokens.selected_bg
-        } else if hovered {
-            self.tokens.hover_bg
-        } else {
-            self.tokens.card_bg
-        };
-        let border = if selected {
-            self.tokens.accent
-        } else {
-            self.tokens.border_subtle
-        };
+        let min_h = (12.5 * self.tokens.text_scale + 12.0).ceil();
+        let sized = Rect::new(
+            logical.x,
+            logical.y,
+            logical.width,
+            logical.height.max(min_h),
+        );
+        let rect = mirror_rect(self.container_w, sized, self.dir);
+        let hovered = self.hovered_idx == Some(self.hits.len());
+        let (bg, border) = button_colors(selected, hovered, self.tokens);
         self.scene.push(DrawOp::FillRoundedRect {
             rect,
             radius: self.tokens.radii.md,
@@ -156,19 +166,7 @@ impl UiCtx<'_> {
                     (rect.width - 20.0).max(8.0),
                     rect.height - 12.0,
                 ),
-                style: TextStyle {
-                    font_family: self.tokens.font_family.clone(),
-                    font_size: 12.5 * self.tokens.text_scale,
-                    weight: if selected {
-                        FontWeight::SemiBold
-                    } else {
-                        FontWeight::Regular
-                    },
-                    color: self.tokens.text_primary,
-                    align: TextAlign::Center,
-                    direction: TextDirection::from_layout(self.dir),
-                    locale: self.locale.to_owned(),
-                },
+                style: button_text_style(selected, self.tokens, self.dir, self.locale),
                 single_line: true,
             },
         });
@@ -187,6 +185,43 @@ impl UiCtx<'_> {
             self.tokens.text_primary
         };
         self.push_text(logical, banner, 12.0, false, fg);
+    }
+}
+
+fn button_colors(selected: bool, hovered: bool, tokens: &DesignTokens) -> (Color, Color) {
+    let bg = if selected {
+        tokens.selected_bg
+    } else if hovered {
+        tokens.hover_bg
+    } else {
+        tokens.card_bg
+    };
+    let border = if selected {
+        tokens.accent
+    } else {
+        tokens.border_subtle
+    };
+    (bg, border)
+}
+
+fn button_text_style(
+    selected: bool,
+    tokens: &DesignTokens,
+    dir: LayoutDirection,
+    locale: &str,
+) -> TextStyle {
+    TextStyle {
+        font_family: tokens.font_family.clone(),
+        font_size: 12.5 * tokens.text_scale,
+        weight: if selected {
+            FontWeight::SemiBold
+        } else {
+            FontWeight::Regular
+        },
+        color: tokens.text_primary,
+        align: TextAlign::Center,
+        direction: TextDirection::from_layout(dir),
+        locale: locale.to_owned(),
     }
 }
 
@@ -270,9 +305,12 @@ fn draw_left_rail(state: &CenterState, cat: &LocaleCatalog, h: f32, ctx: &mut Ui
         (CenterNavTab::Cursors, &cat.center.nav_cursors),
         (CenterNavTab::Settings, &cat.center.nav_settings),
     ];
+    let btn_h = ctx.row_h(36.0);
+    let step_y = btn_h + 8.0;
+    let start_y = ctx.line_h(28.0) + 36.0;
     for (idx, (tab, lbl)) in tabs.into_iter().enumerate() {
         ctx.push_button(
-            Rect::new(12.0, 64.0 + (idx as f32) * 44.0, 168.0, 36.0),
+            Rect::new(12.0, start_y + (idx as f32) * step_y, 168.0, btn_h),
             lbl,
             state.nav == tab,
             CenterAction::SelectNav(tab),
@@ -281,9 +319,11 @@ fn draw_left_rail(state: &CenterState, cat: &LocaleCatalog, h: f32, ctx: &mut Ui
 }
 
 fn draw_safe_mode_banner(cat: &LocaleCatalog, w: f32, y: f32, ctx: &mut UiCtx<'_>) -> f32 {
+    let btn_h = ctx.row_h(32.0);
+    let banner_h = (btn_h + 12.0).max(44.0);
     let banner = mirror_rect(
         ctx.container_w,
-        Rect::new(212.0, y, w - 232.0, 44.0),
+        Rect::new(212.0, y, w - 232.0, banner_h),
         ctx.dir,
     );
     ctx.scene.push(DrawOp::FillRoundedRect {
@@ -305,12 +345,12 @@ fn draw_safe_mode_banner(cat: &LocaleCatalog, w: f32, y: f32, ctx: &mut UiCtx<'_
         ctx.tokens.warning_fg,
     );
     ctx.push_button(
-        Rect::new(w - 172.0, y + 6.0, 144.0, 32.0),
+        Rect::new(w - 172.0, y + 6.0, 144.0, btn_h),
         &cat.center.clear_safe_mode,
         false,
         CenterAction::ClearSafeMode,
     );
-    y + 56.0
+    y + banner_h + 12.0
 }
 
 #[cfg(test)]

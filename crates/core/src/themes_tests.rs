@@ -44,4 +44,10 @@ fn zip_rejects_traversal_paths_and_journal_tracks_personalization_recovery() {
         ..PersonalizationSnapshot::default()
     });
     assert!(journal.needs_recovery());
+
+    let p = PersonalizationConfig {
+        desktop_icon_spacing_px: Some(30),
+        ..PersonalizationConfig::default()
+    };
+    assert!(p.validate().is_err());
 }

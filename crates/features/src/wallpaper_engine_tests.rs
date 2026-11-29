@@ -8,6 +8,7 @@ use deskr_core::{
 use deskr_platform::{MonitorWallpaperInfo, PlatformError, WallpaperPauseProbe, WallpaperQuery};
 
 use super::*;
+use crate::wallpaper_engine_sources::MAX_WALLPAPER_FILE_BYTES;
 
 struct MemoryJournal(RefCell<Option<StateJournal>>);
 
@@ -213,4 +214,114 @@ fn verify_pause_resume_and_restore(
     cfg.mode = WallpaperMode::Disabled;
     let dis = eng.sync_and_step(cfg, env, Duration::from_secs(72), mgr, jstore, journal);
     assert!(dis.expect("disable") && mgr.restored.is_some() && !journal.needs_recovery());
+}
+
+#[test]
+fn empty_slideshow_and_daynight_have_no_deadline_or_dirty_journal() {
+    let dir = std::env::temp_dir().join(format!("deskr_wp_empty_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("mkdir");
+    fs::write(dir.join("note.txt"), b"txt").expect("txt");
+    let mut cfg = WallpaperConfig {
+        mode: WallpaperMode::Slideshow,
+        schedule: SlideshowSchedule::IntervalSecs(1800),
+        ..WallpaperConfig::default()
+    };
+    assert_eq!(import_wallpaper_paths(&mut cfg, &[dir.join("note.txt")]), 0);
+    assert!(cfg.default_image.is_none());
+    let (mut eng, mut mgr, jstore) = (
+        WallpaperEngine::new(),
+        MockWallpaperMgr::default(),
+        MemoryJournal(RefCell::new(None)),
+    );
+    let mut j = StateJournal::new(1, 42, 1000);
+    let env = WallpaperRuntimeEnv::default();
+    let applied = eng
+        .sync_and_step(
+            &cfg,
+            &env,
+            Duration::from_secs(0),
+            &mut mgr,
+            &jstore,
+            &mut j,
+        )
+        .expect("empty step");
+    assert!(!applied && !j.needs_recovery() && mgr.applied.is_empty());
+    assert_eq!(
+        eng.next_deadline_ms(&cfg, Duration::from_secs(0), mgr.local_wall_time()),
+        None
+    );
+    let dn = WallpaperConfig {
+        mode: WallpaperMode::DayNight,
+        ..WallpaperConfig::default()
+    };
+    assert_eq!(
+        eng.next_deadline_ms(&dn, Duration::from_secs(0), mgr.local_wall_time()),
+        None
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn tod_single_hour_advances_day2() {
+    let dir = std::env::temp_dir().join(format!("deskr_wp_tod2_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("mkdir");
+    fs::write(dir.join("1.png"), b"p1").expect("w1");
+    fs::write(dir.join("2.png"), b"p2").expect("w2");
+    let mut cfg = WallpaperConfig {
+        mode: WallpaperMode::Slideshow,
+        schedule: SlideshowSchedule::TimeOfDayHours(vec![8]),
+        ..WallpaperConfig::default()
+    };
+    assert_eq!(
+        import_wallpaper_paths(&mut cfg, std::slice::from_ref(&dir)),
+        1
+    );
+    assert!(cfg.default_image.is_none());
+    let mut eng = WallpaperEngine::new();
+    let mut mgr = MockWallpaperMgr::default();
+    let jstore = MemoryJournal(RefCell::new(None));
+    let mut j = StateJournal::new(1, 42, 1000);
+    let env = WallpaperRuntimeEnv::default();
+    mgr.wall_time = Some(LocalWallTime {
+        hour: 8,
+        minute: 0,
+        second: 0,
+    });
+    let mut step = |secs| {
+        eng.sync_and_step(
+            &cfg,
+            &env,
+            Duration::from_secs(secs),
+            &mut mgr,
+            &jstore,
+            &mut j,
+        )
+        .expect("step")
+    };
+    assert!(step(0));
+    assert!(!step(300));
+    assert!(step(86_400));
+    assert_eq!(mgr.applied.len(), 2);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn oversized_and_traversal_wallpaper_paths_rejected() {
+    let dir = std::env::temp_dir().join(format!("deskr_wp_reject_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("mkdir");
+    fs::write(dir.join("1.png"), b"p1").expect("w1");
+    let mut cfg = WallpaperConfig::default();
+    let big = dir.join("big.png");
+    fs::File::create(&big)
+        .expect("f")
+        .set_len(MAX_WALLPAPER_FILE_BYTES + 1)
+        .expect("len");
+    assert_eq!(
+        import_wallpaper_paths(&mut cfg, &[big, dir.join("..").join("1.png")]),
+        0
+    );
+    let _ = fs::remove_dir_all(&dir);
 }

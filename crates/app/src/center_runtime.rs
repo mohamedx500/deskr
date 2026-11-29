@@ -109,6 +109,7 @@ impl CenterPlatformBridge for WindowsCenterBridge {
                     CenterEvent::Clicked { x_dip, y_dip }
                 }
                 CenterWindowEvent::Wheel { delta_y } => CenterEvent::Wheel { delta_y },
+                CenterWindowEvent::FilesDropped(paths) => CenterEvent::FilesDropped(paths),
                 CenterWindowEvent::Closed => CenterEvent::Closed,
             })
             .collect()
@@ -151,6 +152,41 @@ impl CenterPlatformBridge for WindowsCenterBridge {
     fn copy_to_clipboard(&mut self, text: &str) -> Result<(), CenterError> {
         WindowsClipboard.set_text(text)?;
         Ok(())
+    }
+
+    fn pick_cursor_pack_folder(&mut self) -> Option<String> {
+        let hwnd = self.window.as_ref().map_or(0, CenterWindow::raw_hwnd);
+        deskr_platform_windows::shell_dialogs::pick_folder_dialog(hwnd, "Import cursor pack")
+    }
+
+    fn pick_cursor_file(&mut self) -> Option<String> {
+        let hwnd = self.window.as_ref().map_or(0, CenterWindow::raw_hwnd);
+        deskr_platform_windows::shell_dialogs::pick_open_file_dialog(
+            hwnd,
+            "Choose cursor file",
+            "Cursor files (*.cur;*.ani;*.svg)",
+            "*.cur;*.ani;*.svg",
+        )
+    }
+
+    fn pick_theme_bundle_file(&mut self) -> Option<String> {
+        let hwnd = self.window.as_ref().map_or(0, CenterWindow::raw_hwnd);
+        deskr_platform_windows::shell_dialogs::pick_open_file_dialog(
+            hwnd,
+            "Import .deskrtheme bundle",
+            "deskr theme (*.deskrtheme)",
+            "*.deskrtheme",
+        )
+    }
+
+    fn pick_wallpaper_files(&mut self) -> Vec<String> {
+        let hwnd = self.window.as_ref().map_or(0, CenterWindow::raw_hwnd);
+        deskr_platform_windows::shell_dialogs::pick_open_files_dialog(
+            hwnd,
+            "Choose wallpaper images",
+            "Images (*.png;*.jpg;*.jpeg;*.bmp;*.webp)",
+            "*.png;*.jpg;*.jpeg;*.bmp;*.webp",
+        )
     }
 }
 

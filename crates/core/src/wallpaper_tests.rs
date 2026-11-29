@@ -22,9 +22,19 @@ fn wallpaper_config_validates_bounds_and_roundtrips_toml() {
     bad_hours.wallpaper.night_start_hour = 12;
     assert!(bad_hours.validate().is_err());
 
-    let mut bad_tod = cfg;
+    let mut bad_tod = cfg.clone();
     bad_tod.wallpaper.schedule = SlideshowSchedule::TimeOfDayHours(vec![24]);
     assert!(bad_tod.validate().is_err());
+
+    let mut bad_path = cfg;
+    bad_path
+        .wallpaper
+        .imported_images
+        .push(r"sub\..\wall.png".into());
+    assert!(bad_path.validate().is_err());
+    bad_path.wallpaper.imported_images.clear();
+    bad_path.wallpaper.default_image = Some("../escape.jpg".into());
+    assert!(bad_path.validate().is_err());
 }
 
 #[test]

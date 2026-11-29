@@ -14,10 +14,12 @@
 
 ### Option A: Standard-User Documented `HKCU` + Shell AppBar APIs Only (Selected for v1.0)
 - **Taskbar alignment** (`Left` / `Center` on Windows 11): `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarAl` (`REG_DWORD` `0` or `1`) + non-blocking `SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, ..., "TraySettings", SMTO_ABORTIFHUNG, 250)`.
-- **Taskbar auto-hide**: `SHAppBarMessage(ABM_GETSTATE / ABM_SETSTATE)` (`ABS_AUTOHIDE`) via `Win32_UI_Shell`.
+- **Taskbar auto-hide**: `SHAppBarMessage(ABM_GETSTATE / ABM_SETSTATE)` (`ABS_AUTOHIDE`) via `Win32_UI_Shell` targeting `FindWindowW("Shell_TrayWnd", NULL)`.
 - **Shell transparency**: `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\EnableTransparency` (`REG_DWORD` `0` or `1`).
 - **Desktop icon logical size**: `HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop\IconSize` (`REG_DWORD` `16..=128`).
+- **Desktop icon spacing**: `HKCU\Control Panel\Desktop\WindowMetrics\IconSpacing` & `IconVerticalSpacing` (`REG_SZ` negative twips `-15 * spacing_px`, `48..=150` px).
 - **Desktop icon visibility**: Non-destructive `SHELLDLL_DefView` visibility + `ADR-0008` `UnboxedDesktopOverlay` (already shipped in Phase 1).
+- **Explicitly Omitted Non-Documented Tweaks**: Windows 11 24H2/26H2 removed support for `TaskbarSi` (taskbar size) without binary shell patching, and Windows exposes no documented per-user `HKCU` toggle to hide desktop icon text labels without renaming shortcuts or injecting/subclassing `SysListView32`; both are intentionally omitted under the v1.0 standard-user boundary (users wanting label-free desktop tiles use `deskr` boxes).
 
 ### Option B: Undocumented `StuckRects3` Binary Patching or `SetWindowCompositionAttribute` Injection
 - Mutating undocumented binary offsets inside `StuckRects3` requires restarting `explorer.exe` to take effect (disrupting open file copy dialogs and tray state), and calling `SetWindowCompositionAttribute` on `Shell_TrayWnd` from an external process races with DWM/Explorer updates and conflicts directly with dedicated taskbar transparency tools.
@@ -28,8 +30,8 @@
 ## Decision
 
 We adopt **Option A** exclusively in `deskr` v1.0:
-1. **Opt-In Only (`personalization.enabled = false` by default)**: `deskr` never touches taskbar alignment, auto-hide, shell transparency, or desktop icon metrics unless the user explicitly enables `[themes.personalization]` or applies a `.deskrtheme` bundle that specifies personalization fields and the user has personalization enabled.
-2. **Pre-Mutation Transactional Journaling**: Before mutating any value, `PersonalizationManager` captures `PersonalizationSnapshot` (`original_taskbar_al`, `original_auto_hide`, `original_transparency`, `original_icon_size`, `modified_by_deskr = true`) into `journal.json` (`.bak` LKG paired). Restoration runs automatically on clean `--host` exit, `--guard` crash recovery, startup self-heal, Control Center **Revert Theme**, and `--restore-defaults`.
+1. **Opt-In Only (`personalization.enabled = false` by default)**: `deskr` never touches taskbar alignment, auto-hide, shell transparency, or desktop icon metrics unless the user explicitly enables `[themes.personalization]`. Untrusted `.deskrtheme` bundles never auto-enable `personalization.enabled = true`.
+2. **Pre-Mutation Transactional Journaling & Selective Restore**: Before mutating any value, `PersonalizationManager` captures `PersonalizationSnapshot` (including `IconSpacing`/`IconVerticalSpacing` and per-field `modified_*` dirty flags) into `journal.json` (`.bak` LKG paired). Restoration touches **only** the fields `deskr` actually modified (never calling `SHAppBarMessage(ABM_SETSTATE)` if auto-hide was not enabled by `deskr`) and runs automatically on clean `--host` exit, `--guard` crash recovery, startup self-heal, Control Center **Revert Theme**, and `--restore-defaults`.
 3. **Zero-Conflict Interoperability with External Tools**:
    - **TranslucentTB**: Controls live XAML/DWM composition attributes on `Shell_TrayWnd` / `Shell_SecondaryTrayWnd`. Because `deskr` never calls `SetWindowCompositionAttribute` or subclasses `Shell_TrayWnd`, TranslucentTB and `deskr` run simultaneously with zero Z-order, message-loop, or DWM state contention. Users running TranslucentTB should leave `deskr`'s `taskbar_transparency` unset (`None`) so TranslucentTB owns taskbar backdrop styling.
    - **Windhawk**: Injects user-selected mods into target processes at the user's own administrative opt-in. Because `deskr` uses `OwnedPopup` desktop-layer windows (`GWLP_HWNDPARENT = desktop_root_hwnd`), `WINEVENT_OUTOFCONTEXT` hooks, and standard `IDesktopWallpaper` / `SPI_SETCURSORS` APIs, `deskr` neither interferes with Windhawk's engine nor depends on it.

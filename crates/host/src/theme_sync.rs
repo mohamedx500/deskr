@@ -150,3 +150,7 @@ fn finalize_theme_mutation(ctx: &mut HostRuntimeContext, now_mono: Duration) -> 
     ctx.pending_events.push(IpcEvent::WorkspaceChanged);
     theme_status_response(ctx)
 }
+
+#[cfg(test)]
+#[path = "theme_sync_tests.rs"]
+mod tests;

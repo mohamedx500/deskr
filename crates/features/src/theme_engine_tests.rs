@@ -36,6 +36,7 @@ impl PersonalizationManager for FakePersMgr {
             original_transparency: Some(1),
             original_icon_size: Some(48),
             modified_by_deskr: false,
+            ..PersonalizationSnapshot::default()
         })
     }
     fn apply_personalization(&mut self, _: &PersonalizationConfig) -> Result<(), PlatformError> {
@@ -81,8 +82,19 @@ fn theme_apply_export_import_one_click_revert_and_personalization_journal_roundt
     assert_eq!(cfg.appearance.theme_mode, ThemeMode::Light);
     assert!(!cfg.cursors.enabled);
     assert!(!can_revert_theme(&themes_dir));
+    let _ = fs::remove_dir_all(&dir);
+}
 
-    // 4. Personalization journals BEFORE mutation and restores on disable
+#[test]
+fn personalization_journal_and_per_box_revert_roundtrip() {
+    let dir = std::env::temp_dir().join(format!("deskr_theme_pers_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let themes_dir = dir.join("themes");
+    let mut cfg = Config::default();
+    let mut doc = DesktopDocument::new(4);
+    let (box_id, _) = doc
+        .create_box("Work", "Main", BoxPlacement::default())
+        .expect("box");
     let mut eng = ThemeEngine::new();
     let mut pmgr = FakePersMgr::default();
     let jstore = MemJournal(RefCell::new(None));
@@ -97,13 +109,21 @@ fn theme_apply_export_import_one_click_revert_and_personalization_journal_roundt
             .expect("p1")
     );
     assert!(journal.needs_recovery() && pmgr.applied == 1);
-
     pcfg.enabled = false;
     assert!(
         eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal)
             .expect("p2")
     );
     assert!(!journal.needs_recovery() && pmgr.restored == 1);
-
+    let custom_app = deskr_core::BoxAppearance {
+        color_rgb: Some(0x112233),
+        ..deskr_core::BoxAppearance::default()
+    };
+    let _ = doc.update_box_appearance(box_id, custom_app);
+    assert!(!cfg.themes.personalization.enabled);
+    let _ = apply_theme_by_id("slate_dark", &mut cfg, &mut doc, &themes_dir).expect("apply2");
+    assert_eq!(doc.state().boxes[0].color_rgb, None);
+    assert!(revert_last_theme(&mut cfg, &mut doc, &themes_dir).expect("rev2"));
+    assert_eq!(doc.state().boxes[0].color_rgb, Some(0x112233));
     let _ = fs::remove_dir_all(&dir);
 }

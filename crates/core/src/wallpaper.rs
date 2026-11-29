@@ -1,6 +1,7 @@
 //! Local wallpaper configuration, schedules, auto-pause policy, and wall-clock math (`M2.2`).
 
 use std::collections::BTreeMap;
+use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
 
@@ -180,8 +181,42 @@ impl WallpaperConfig {
             }
             SlideshowSchedule::OnLogin => {}
         }
+        validate_wallpaper_paths(self)?;
         Ok(())
     }
+}
+
+fn validate_wallpaper_paths(cfg: &WallpaperConfig) -> Result<(), CoreError> {
+    if let Some(ref p) = cfg.default_image {
+        reject_parent_dir("wallpaper.default_image", p)?;
+    }
+    if let Some(ref p) = cfg.day_image {
+        reject_parent_dir("wallpaper.day_image", p)?;
+    }
+    if let Some(ref p) = cfg.night_image {
+        reject_parent_dir("wallpaper.night_image", p)?;
+    }
+    for p in &cfg.slideshow_folders {
+        reject_parent_dir("wallpaper.slideshow_folders", p)?;
+    }
+    for p in &cfg.imported_images {
+        reject_parent_dir("wallpaper.imported_images", p)?;
+    }
+    for p in cfg.per_monitor_images.values() {
+        reject_parent_dir("wallpaper.per_monitor_images", p)?;
+    }
+    Ok(())
+}
+
+fn reject_parent_dir(field: &'static str, raw: &str) -> Result<(), CoreError> {
+    if raw.trim().is_empty()
+        || Path::new(raw)
+            .components()
+            .any(|c| c == Component::ParentDir)
+    {
+        return Err(val_err(field, "path must be non-empty without '..'"));
+    }
+    Ok(())
 }
 
 /// Local wall-clock time (`00:00:00..=23:59:59`) used for deterministic schedule math.

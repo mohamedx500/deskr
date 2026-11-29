@@ -14,28 +14,29 @@ pub(crate) fn build_boxes_view(
     ctx: &mut UiCtx<'_>,
 ) {
     let mut y = body.y;
+    let hdr_h = ctx.row_h(34.0);
     ctx.push_text(
-        Rect::new(body.x, y, body.width - 150.0, 28.0),
+        Rect::new(body.x, y, body.width - 150.0, ctx.line_h(28.0)),
         &cat.center.boxes_heading,
         17.0,
         true,
         ctx.tokens.text_primary,
     );
     ctx.push_button(
-        Rect::new(body.x + body.width - 140.0, y, 140.0, 34.0),
+        Rect::new(body.x + body.width - 140.0, y, 140.0, hdr_h),
         &cat.center.create_box_btn,
         false,
         CenterAction::CreateBox,
     );
-    y += 44.0;
+    y += hdr_h + 10.0;
     if let Some(ref banner) = state.status_banner {
-        ctx.push_status_banner(Rect::new(body.x, y, body.width, 22.0), banner);
-        y += 26.0;
+        ctx.push_status_banner(Rect::new(body.x, y, body.width, ctx.line_h(22.0)), banner);
+        y += ctx.line_h(26.0);
     }
 
     let selected_id = state.selected_box.as_ref().map(|b| b.id);
     if !state.boxes.is_empty() {
-        let mut box_row = FlowRow::new(body.x, y, body.x + body.width, 32.0, 8.0, 8.0);
+        let mut box_row = FlowRow::new(body.x, y, body.x + body.width, ctx.row_h(32.0), 8.0, 8.0);
         for b in &state.boxes {
             ctx.push_button(
                 box_row.next_rect(112.0),
@@ -46,7 +47,7 @@ pub(crate) fn build_boxes_view(
         }
         y = box_row.finish_y(12.0);
     } else {
-        y += 44.0;
+        y += ctx.row_h(32.0) + 12.0;
     }
 
     if let Some(ref details) = state.selected_box {
@@ -70,7 +71,7 @@ fn draw_selected_box_controls(
         TitleVisibility::Never => &cat.center.title_never,
         TitleVisibility::InTabMode => &cat.center.title_tab,
     };
-    let mut row = FlowRow::new(body.x, y, body.x + body.width, 34.0, 10.0, 8.0);
+    let mut row = FlowRow::new(body.x, y, body.x + body.width, ctx.row_h(34.0), 10.0, 8.0);
     ctx.push_button(
         row.next_rect(160.0),
         &cat.center.freeze_box,
@@ -104,7 +105,14 @@ fn draw_selected_tab_controls(
         ctx.tokens.text_primary,
     );
     let max_right = body.x + body.width;
-    let mut hdr_row = FlowRow::new(body.x + 180.0, y - 4.0, max_right, 30.0, 8.0, 8.0);
+    let mut hdr_row = FlowRow::new(
+        body.x + 180.0,
+        y - 4.0,
+        max_right,
+        ctx.row_h(30.0),
+        8.0,
+        8.0,
+    );
     ctx.push_button(
         hdr_row.next_rect(110.0),
         &cat.center.add_tab,
@@ -122,7 +130,7 @@ fn draw_selected_tab_controls(
     let mut y = hdr_row.finish_y(10.0);
 
     if !details.tabs.is_empty() {
-        let mut tab_row = FlowRow::new(body.x, y, max_right, 30.0, 8.0, 8.0);
+        let mut tab_row = FlowRow::new(body.x, y, max_right, ctx.row_h(30.0), 8.0, 8.0);
         for t in &details.tabs {
             ctx.push_button(
                 tab_row.next_rect(108.0),
@@ -133,7 +141,7 @@ fn draw_selected_tab_controls(
         }
         y = tab_row.finish_y(10.0);
     } else {
-        y += 40.0;
+        y += ctx.row_h(30.0) + 10.0;
     }
 
     if let Some(tab) = details.tabs.iter().find(|t| t.id == details.active_tab) {
@@ -154,7 +162,7 @@ fn draw_active_tab_options(
         BoxViewKind::Grid => &cat.box_menu.view_grid,
         BoxViewKind::List => &cat.box_menu.view_list,
     };
-    let mut row = FlowRow::new(body.x, y, body.x + body.width, 34.0, 12.0, 8.0);
+    let mut row = FlowRow::new(body.x, y, body.x + body.width, ctx.row_h(34.0), 12.0, 8.0);
     ctx.push_button(
         row.next_rect(220.0),
         &format!("{}: {}", cat.center.sort_mode, sort_name),
@@ -174,13 +182,13 @@ fn draw_active_tab_options(
     );
     let y = row.finish_y(6.0);
     ctx.push_text(
-        Rect::new(body.x, y, body.width, 22.0),
+        Rect::new(body.x, y, body.width, ctx.line_h(22.0)),
         &format!("{}: {}", cat.box_menu.rules, source_summary(&tab.source)),
         12.5,
         false,
         ctx.tokens.text_secondary,
     );
-    y + 30.0
+    y + ctx.line_h(30.0)
 }
 
 fn source_summary(source: &TabSource) -> String {
@@ -206,7 +214,14 @@ fn draw_snapshots_section(
         ctx.tokens.text_primary,
     );
     let max_right = body.x + body.width;
-    let mut hdr_row = FlowRow::new(body.x + 180.0, y - 4.0, max_right, 30.0, 8.0, 8.0);
+    let mut hdr_row = FlowRow::new(
+        body.x + 180.0,
+        y - 4.0,
+        max_right,
+        ctx.row_h(30.0),
+        8.0,
+        8.0,
+    );
     ctx.push_button(
         hdr_row.next_rect(150.0),
         &cat.center.create_snapshot,
@@ -214,7 +229,7 @@ fn draw_snapshots_section(
         CenterAction::CreateSnapshot,
     );
     let y = hdr_row.finish_y(12.0);
-    let mut snap_row = FlowRow::new(body.x, y, max_right, 30.0, 8.0, 8.0);
+    let mut snap_row = FlowRow::new(body.x, y, max_right, ctx.row_h(30.0), 8.0, 8.0);
     for snap in state.snapshots.iter().take(3) {
         ctx.push_button(
             snap_row.next_rect(148.0),

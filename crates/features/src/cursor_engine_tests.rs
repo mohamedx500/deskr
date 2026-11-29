@@ -139,3 +139,53 @@ fn cursor_engine_rasterizes_builtin_pack_journals_before_apply_exports_and_resto
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+fn seed_dev_pack(cfg: &CursorConfig, cursors_dir: &Path, dir: &Path) {
+    let exp = export_cursor_pack_dir(cfg, cursors_dir, 0x0078D4, &dir.join("exp")).expect("exp");
+    let raw = fs::read_to_string(exp.join("pack.toml")).expect("toml");
+    fs::write(
+        exp.join("pack.toml"),
+        raw.replace("deskr_vector", "dev_pack"),
+    )
+    .expect("write");
+    import_cursor_pack_dir(&exp, cursors_dir).expect("imp");
+}
+
+#[test]
+fn per_app_cursor_profiles_switch_only_when_effective_pack_changes() {
+    let dir = std::env::temp_dir().join(format!("deskr_cur_app_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let cdir = dir.join("cursors");
+    let mut cfg = CursorConfig {
+        enabled: true,
+        active_pack: BUILTIN_VECTOR_PACK_ID.to_owned(),
+        size_px: 32,
+        ..CursorConfig::default()
+    };
+    let (mut eng, mut mgr, jstore) = (
+        CursorEngine::new(),
+        FakeCursorMgr::default(),
+        MemJournal(RefCell::new(None)),
+    );
+    let mut j = StateJournal::new(1, 77, 500);
+    let sync = |eng: &mut CursorEngine,
+                cfg: &CursorConfig,
+                mgr: &mut FakeCursorMgr,
+                j: &mut StateJournal,
+                app| {
+        eng.sync_and_apply_for_app(cfg, false, 0x0078D4, &cdir, app, mgr, &jstore, j)
+    };
+    assert!(sync(&mut eng, &cfg, &mut mgr, &mut j, None).expect("init"));
+    seed_dev_pack(&cfg, &cdir, &dir);
+    cfg.per_app_profiles
+        .insert("code.exe".into(), "dev_pack".into());
+    cfg.per_app_profiles
+        .insert("missing.exe".into(), "nonexistent_pack".into());
+    assert!(sync(&mut eng, &cfg, &mut mgr, &mut j, Some("code.exe")).expect("code"));
+    assert_eq!(mgr.applied_count, 2);
+    assert!(sync(&mut eng, &cfg, &mut mgr, &mut j, Some("notepad.exe")).expect("notepad"));
+    assert_eq!(mgr.applied_count, 3);
+    assert!(!sync(&mut eng, &cfg, &mut mgr, &mut j, Some("missing.exe")).expect("fallback"));
+    assert_eq!(mgr.applied_count, 3);
+    let _ = fs::remove_dir_all(&dir);
+}

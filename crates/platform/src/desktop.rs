@@ -111,6 +111,8 @@ pub enum DesktopLifecycleEvent {
     },
     /// Foreground window or minimize transition completed (trigger Z-order check).
     ForegroundOrMinimizeEnded,
+    /// User activity resumed (`GUID_SESSION_USER_PRESENCE` or `UserIdle`-only input wakeup).
+    UserActivityResumed,
     /// Event-driven display power or OS battery-saver notification (`PBT_POWERSETTINGCHANGE`).
     PowerSettingChanged {
         /// `Some(true)` when console display is powered off, `Some(false)` when on/dimmed.

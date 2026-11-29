@@ -14,6 +14,7 @@ pub use crate::wallpaper_engine_sources::{
 };
 use crate::wallpaper_engine_sources::{
     apply_day_night_wallpaper, apply_static_wallpapers, ensure_baseline_journaled,
+    has_applicable_static_image, resolve_day_night_path,
 };
 use crate::{Feature, FeatureError, FeatureId, FeatureManifest, FeatureState};
 
@@ -86,6 +87,17 @@ impl WallpaperEngine {
     #[must_use]
     pub fn active_monitors(&self) -> &[(String, String)] {
         &self.active_monitors
+    }
+
+    /// Marks `StaticPerMonitor` dirty on monitor hotplug/topology change so new displays receive wallpaper.
+    pub fn mark_topology_dirty(&mut self) {
+        if self
+            .applied_cfg
+            .as_ref()
+            .is_some_and(|c| c.mode == WallpaperMode::StaticPerMonitor)
+        {
+            self.last_applied_mono = None;
+        }
     }
 
     /// Synchronizes config/pause state and applies due transitions via `mgr` (journaling first).
@@ -165,22 +177,30 @@ impl WallpaperEngine {
         let secs = match cfg.mode {
             WallpaperMode::Disabled | WallpaperMode::StaticPerMonitor => return None,
             WallpaperMode::DayNight => {
+                if cfg.day_image.is_none() && cfg.night_image.is_none() {
+                    return None;
+                }
                 wall_time.secs_until_next_hour_in(&[cfg.day_start_hour, cfg.night_start_hour])?
             }
-            WallpaperMode::Slideshow => match &cfg.schedule {
-                SlideshowSchedule::OnLogin => return None,
-                SlideshowSchedule::TimeOfDayHours(hours) => {
-                    wall_time.secs_until_next_hour_in(hours)?
+            WallpaperMode::Slideshow => {
+                if self.candidates.is_empty() {
+                    return None;
                 }
-                SlideshowSchedule::IntervalSecs(interval) => {
-                    let Some(last) = self.last_applied_mono else {
-                        return Some(1);
-                    };
-                    interval
-                        .saturating_sub(now_mono.saturating_sub(last).as_secs())
-                        .max(1)
+                match &cfg.schedule {
+                    SlideshowSchedule::OnLogin => return None,
+                    SlideshowSchedule::TimeOfDayHours(hours) => {
+                        wall_time.secs_until_next_hour_in(hours)?
+                    }
+                    SlideshowSchedule::IntervalSecs(interval) => {
+                        let Some(last) = self.last_applied_mono else {
+                            return Some(1);
+                        };
+                        interval
+                            .saturating_sub(now_mono.saturating_sub(last).as_secs())
+                            .max(1)
+                    }
                 }
-            },
+            }
         };
         Some(secs.saturating_mul(1000).min(u64::from(u32::MAX)) as u32)
     }
@@ -203,8 +223,12 @@ impl WallpaperEngine {
                     .last_applied_mono
                     .is_none_or(|t| now_mono.saturating_sub(t).as_secs() >= *secs),
                 SlideshowSchedule::TimeOfDayHours(hours) => {
-                    self.last_applied_mono.is_none()
-                        || (hours.contains(&wt.hour) && self.last_tod_hour != Some(wt.hour))
+                    let Some(last) = self.last_applied_mono else {
+                        return true;
+                    };
+                    hours.contains(&wt.hour)
+                        && (self.last_tod_hour != Some(wt.hour)
+                            || now_mono.saturating_sub(last) >= Duration::from_secs(3600))
                 }
             },
         }
@@ -219,10 +243,19 @@ impl WallpaperEngine {
         journal_store: &dyn JournalStore,
         journal: &mut StateJournal,
     ) -> Result<bool, FeatureError> {
+        let wt = mgr.local_wall_time();
+        let has_image = match cfg.mode {
+            WallpaperMode::Disabled => false,
+            WallpaperMode::StaticPerMonitor => has_applicable_static_image(cfg),
+            WallpaperMode::Slideshow => !self.candidates.is_empty(),
+            WallpaperMode::DayNight => resolve_day_night_path(cfg, wt).is_some(),
+        };
+        if !has_image {
+            return Ok(false);
+        }
         ensure_baseline_journaled(mgr, journal_store, journal)?;
         mgr.set_background_color(cfg.background_rgb)?;
         mgr.set_position(cfg.fit)?;
-        let wt = mgr.local_wall_time();
         let applied = match cfg.mode {
             WallpaperMode::Disabled => false,
             WallpaperMode::StaticPerMonitor => {

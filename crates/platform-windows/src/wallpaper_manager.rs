@@ -18,7 +18,7 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     SPI_SETDESKWALLPAPER, SPIF_SENDWININICHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW,
 };
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{HSTRING, PCWSTR, w};
 
 use crate::wallpaper_pause_probe::probe_windows_pause_state;
 use crate::wallpaper_query::{WindowsWallpaperQuery, spi_wallpaper_path};
@@ -93,16 +93,18 @@ impl WallpaperManager for WindowsWallpaperManager {
         }
         let _com = StaComGuard::ensure_sta();
         let img_w = HSTRING::from(image_path.as_os_str());
+        if let Some(mon) = monitor_id {
+            let wp = create_desktop_wallpaper_com()?;
+            let dev_path = resolve_device_path_for(&wp, mon).ok_or_else(|| {
+                PlatformError::OperationFailed(format!("monitor '{mon}' is disconnected"))
+            })?;
+            let dev_w = HSTRING::from(dev_path);
+            // SAFETY: `dev_w` and `img_w` are valid UTF-16 strings for `IDesktopWallpaper::SetWallpaper`.
+            return unsafe { wp.SetWallpaper(&dev_w, &img_w) }.map_err(|e| {
+                PlatformError::OperationFailed(format!("IDesktopWallpaper::SetWallpaper: {e}"))
+            });
+        }
         if let Ok(wp) = create_desktop_wallpaper_com() {
-            if let Some(mon) = monitor_id
-                && let Some(dev_path) = resolve_device_path_for(&wp, mon)
-            {
-                let dev_w = HSTRING::from(dev_path);
-                // SAFETY: `dev_w` and `img_w` are valid UTF-16 strings for `IDesktopWallpaper::SetWallpaper`.
-                return unsafe { wp.SetWallpaper(&dev_w, &img_w) }.map_err(|e| {
-                    PlatformError::OperationFailed(format!("IDesktopWallpaper::SetWallpaper: {e}"))
-                });
-            }
             // SAFETY: `PCWSTR::null()` applies `img_w` across all active monitors.
             if unsafe { wp.SetWallpaper(PCWSTR::null(), &img_w) }.is_ok() {
                 return Ok(());
@@ -133,21 +135,26 @@ impl WallpaperManager for WindowsWallpaperManager {
         if !snapshot.modified_by_deskr {
             return Ok(());
         }
-        let _ = self.set_background_color(snapshot.original_bg_rgb);
-        let _ = self.set_position(snapshot.original_position);
-        let mut any_applied = false;
-        for entry in &snapshot.per_monitor {
-            if let Some(ref p) = entry.image_path {
-                let path = Path::new(p);
-                if path.is_file() && self.set_wallpaper(Some(&entry.monitor_id), path).is_ok() {
-                    any_applied = true;
+        self.set_background_color(snapshot.original_bg_rgb)?;
+        self.set_position(snapshot.original_position)?;
+        for step in plan_snapshot_restore(snapshot) {
+            match step {
+                RestoreStep::SetMonitor(mon, path) => {
+                    if let Err(err) = self.set_wallpaper(Some(&mon), Path::new(&path))
+                        && !is_disconnected_err(&err)
+                    {
+                        return Err(err);
+                    }
                 }
-            }
-        }
-        if !any_applied && let Some(ref global) = snapshot.global_image_path {
-            let path = Path::new(global);
-            if path.is_file() {
-                let _ = self.set_wallpaper(None, path);
+                RestoreStep::ClearMonitor(mon) => {
+                    self.clear_wallpaper(Some(&mon))?;
+                }
+                RestoreStep::SetGlobal(path) => {
+                    self.set_wallpaper(None, Path::new(&path))?;
+                }
+                RestoreStep::ClearGlobal => {
+                    self.clear_wallpaper(None)?;
+                }
             }
         }
         Ok(())
@@ -176,19 +183,84 @@ fn create_desktop_wallpaper_com() -> Result<IDesktopWallpaper, PlatformError> {
 }
 
 fn resolve_device_path_for(wp: &IDesktopWallpaper, requested_id: &str) -> Option<String> {
+    let trimmed = requested_id.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
     // SAFETY: Queries active monitor count from `IDesktopWallpaper`.
     let count = unsafe { wp.GetMonitorDevicePathCount() }.ok()?;
     for idx in 0..count {
         if let Some(dev) = read_device_path_at(wp, idx)
-            && (dev.eq_ignore_ascii_case(requested_id) || dev.contains(requested_id))
+            && !dev.is_empty()
+            && dev.eq_ignore_ascii_case(trimmed)
         {
             return Some(dev);
         }
     }
-    (count == 1)
-        .then(|| read_device_path_at(wp, 0))
-        .flatten()
-        .filter(|d| !d.is_empty())
+    None
+}
+
+impl WindowsWallpaperManager {
+    fn clear_wallpaper(&self, monitor_id: Option<&str>) -> Result<(), PlatformError> {
+        let _com = StaComGuard::ensure_sta();
+        if let Some(mon) = monitor_id {
+            let wp = create_desktop_wallpaper_com()?;
+            let Some(dev_path) = resolve_device_path_for(&wp, mon) else {
+                return Ok(());
+            };
+            let dev_w = HSTRING::from(dev_path);
+            // SAFETY: Clearing wallpaper via empty string on an active monitor restores solid color.
+            return unsafe { wp.SetWallpaper(&dev_w, w!("")) }.map_err(|e| {
+                PlatformError::OperationFailed(format!(
+                    "IDesktopWallpaper::SetWallpaper(clear): {e}"
+                ))
+            });
+        }
+        if let Ok(wp) = create_desktop_wallpaper_com() {
+            // SAFETY: Empty string with null monitor clears desktop wallpaper to solid color.
+            if unsafe { wp.SetWallpaper(PCWSTR::null(), w!("")) }.is_ok() {
+                return Ok(());
+            }
+        }
+        set_wallpaper_spi_fallback(&HSTRING::new())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RestoreStep {
+    SetMonitor(String, String),
+    ClearMonitor(String),
+    SetGlobal(String),
+    ClearGlobal,
+}
+
+fn plan_snapshot_restore(snapshot: &WallpaperSnapshot) -> Vec<RestoreStep> {
+    let mut steps = Vec::new();
+    let mut any_image = false;
+    for entry in &snapshot.per_monitor {
+        if let Some(ref p) = entry.image_path
+            && Path::new(p).is_file()
+        {
+            steps.push(RestoreStep::SetMonitor(entry.monitor_id.clone(), p.clone()));
+            any_image = true;
+        } else if entry.image_path.is_none() {
+            steps.push(RestoreStep::ClearMonitor(entry.monitor_id.clone()));
+        }
+    }
+    if !any_image {
+        if let Some(ref global) = snapshot.global_image_path
+            && Path::new(global).is_file()
+        {
+            steps.push(RestoreStep::SetGlobal(global.clone()));
+        } else {
+            steps.push(RestoreStep::ClearGlobal);
+        }
+    }
+    steps
+}
+
+fn is_disconnected_err(err: &PlatformError) -> bool {
+    matches!(err, PlatformError::OperationFailed(msg) if msg.contains("is disconnected"))
 }
 
 fn read_device_path_at(wp: &IDesktopWallpaper, idx: u32) -> Option<String> {
@@ -244,7 +316,36 @@ mod tests {
         assert!(!snap.modified_by_deskr);
         let probe = mgr.probe_pause_state();
         let wt = mgr.local_wall_time();
+        assert!(!probe.screen_off);
         assert!(wt.hour <= 23 && wt.minute <= 59 && wt.second <= 59);
-        let _ = probe.user_idle_secs;
+    }
+
+    #[test]
+    fn restore_plan_clears_solid_color_desktops_and_empty_monitor_id_does_not_match() {
+        let solid = WallpaperSnapshot {
+            per_monitor: vec![deskr_core::WallpaperMonitorEntry {
+                monitor_id: "MON-1".into(),
+                image_path: None,
+            }],
+            global_image_path: None,
+            original_position: WallpaperPosition::Fill,
+            original_bg_rgb: 0x112233,
+            modified_by_deskr: true,
+        };
+        assert_eq!(
+            plan_snapshot_restore(&solid),
+            vec![
+                RestoreStep::ClearMonitor("MON-1".into()),
+                RestoreStep::ClearGlobal
+            ]
+        );
+        let _com = StaComGuard::ensure_sta();
+        if let Ok(wp) = create_desktop_wallpaper_com() {
+            assert_eq!(resolve_device_path_for(&wp, ""), None);
+            assert_eq!(resolve_device_path_for(&wp, "DISCONNECTED_MON_XYZ"), None);
+        }
+        let mut mgr = WindowsWallpaperManager;
+        let err = mgr.set_wallpaper(Some("DISCONNECTED_MON_XYZ"), Path::new(file!()));
+        assert!(err.is_err());
     }
 }

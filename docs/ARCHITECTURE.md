@@ -38,7 +38,7 @@
            +---> deskr-core <+
 
   xtask (standalone governance, demo, perf-gate, packaging CLI)
-  fuzz/ (excluded Cargo package: fuzz_config, fuzz_motion)
+  fuzz/ (excluded Cargo package: fuzz_config, fuzz_motion, fuzz_preblur, fuzz_cursor, fuzz_svg_cursor, fuzz_theme)
 ```
 
 ---
@@ -117,6 +117,7 @@ Enforced automatically on every check by `cargo xtask lint-deps`:
 | `ADR-0007` | 256-Entry GPU Bitmap Budget & Two-Tier `IconCache` | Active (`Phase 1`) |
 | `ADR-0008` | Zero-Injection `UnboxedDesktopOverlay` | Active (`Phase 1`) |
 | `ADR-0009` | Spike S4 Wallpaper Host & Depth-Matte Research Findings (Deferred Post-v1.0) | Preserved (`M2-S4-Doc`) |
+| `ADR-0010` | User-Mode System Personalization Boundaries & External Mod Interoperability | Active (`Phase 2`) |
 | **Post-v1.0 Backlog** | Island & Live Activity API, Extension System (`S5`, `plugin-api`/`plugin-host`), Video/Shader/Depth Wallpapers, Depth-Effect Clock, Global Search, Private Boxes, Smart Tabs, Deferred Widgets | Deferred Post-v1.0 |
 
 Platform-agnostic crates (`9` crates: `deskr-core`, `deskr-anim`, `deskr-ui-kit`, `deskr-platform`, `deskr-platform-linux`, `deskr-ipc`, `deskr-features`, `deskr-center`, `deskr-worker`) cross-check and test cleanly on `x86_64-unknown-linux-gnu`.

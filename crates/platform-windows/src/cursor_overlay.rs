@@ -88,6 +88,7 @@ impl WindowsCursorOverlay {
         let raw_ptr = Rc::into_raw(Rc::clone(&inner));
         // SAFETY: Stores `Rc<RefCell<OverlayInner>>` in `GWLP_USERDATA`; reclaimed in `WM_NCDESTROY`.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw_ptr as isize) };
+        crate::raw_input_coord::set_overlay_mouse_hwnd(hwnd);
         register_mouse_raw_input(hwnd, true)?;
         let out = Self { hwnd, inner };
         out.refresh_now();
@@ -114,6 +115,7 @@ impl WindowsCursorOverlay {
 impl Drop for WindowsCursorOverlay {
     fn drop(&mut self) {
         let _ = register_mouse_raw_input(self.hwnd, false);
+        crate::raw_input_coord::clear_overlay_mouse_hwnd();
         if !self.hwnd.0.is_null() {
             // SAFETY: Destroys owned `HWND`; `WM_NCDESTROY` reclaims `GWLP_USERDATA`.
             let _ = unsafe { DestroyWindow(self.hwnd) };
@@ -202,6 +204,9 @@ unsafe extern "system" fn overlay_wndproc(
 }
 
 fn handle_raw_mouse(hwnd: HWND, hraw: HRAWINPUT, st: &mut OverlayInner) {
+    if crate::raw_input_coord::is_user_idle_wakeup_armed() {
+        crate::raw_input_coord::trigger_user_activity_resumed();
+    }
     let mut raw = RAWINPUT::default();
     let mut size = std::mem::size_of::<RAWINPUT>() as u32;
     let hdr_sz = std::mem::size_of::<RAWINPUTHEADER>() as u32;

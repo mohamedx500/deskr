@@ -48,7 +48,15 @@ impl CenterPlatformBridge for MockBridge {
                 box_count: 0,
             })),
             IpcRequest::GetConfig => {
-                let mut c = deskr_core::Config::default();
+                let mut c = self
+                    .sent
+                    .iter()
+                    .rev()
+                    .find_map(|r| match r {
+                        IpcRequest::UpdateConfig(cfg) => Some((**cfg).clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
                 c.general.first_run_completed = self.first_run_done;
                 Ok(IpcResponse::Config(Box::new(c)))
             }
@@ -77,6 +85,18 @@ impl CenterPlatformBridge for MockBridge {
     fn copy_to_clipboard(&mut self, text: &str) -> Result<(), CenterError> {
         self.clipboard = Some(text.to_owned());
         Ok(())
+    }
+    fn pick_cursor_pack_folder(&mut self) -> Option<String> {
+        Some(r"C:\packs\my_pack".into())
+    }
+    fn pick_cursor_file(&mut self) -> Option<String> {
+        Some(r"C:\packs\arrow.cur".into())
+    }
+    fn pick_theme_bundle_file(&mut self) -> Option<String> {
+        Some(r"C:\themes\demo.deskrtheme".into())
+    }
+    fn pick_wallpaper_files(&mut self) -> Vec<String> {
+        vec![r"C:\walls\a.png".into()]
     }
 }
 
@@ -184,4 +204,59 @@ fn offline_ipc_error_shows_status_banner_without_closing_center() {
     };
     assert!(run_with_bridge(&mut bridge).is_ok());
     assert_eq!(bridge.step, 2);
+}
+
+#[test]
+fn center_picker_drop_cursor_role_and_theme_actions_dispatch_expected_ipc() {
+    let mut bridge = MockBridge {
+        renderer: NoopRenderer::default(),
+        events: Vec::new(),
+        sent: Vec::new(),
+        clipboard: None,
+        first_run_done: true,
+    };
+    let mut st = CenterState::new(OsVisualPreferences::default(), "Windows 11 26300".into());
+    st.nav = CenterNavTab::Wallpapers;
+    actions::apply_center_action(
+        &mut st,
+        CenterAction::DropWallpaperFiles(vec![std::path::PathBuf::from(r"C:\walls\drop.png")]),
+        &mut bridge,
+    )
+    .expect("drop wp");
+    actions::apply_center_action(&mut st, CenterAction::ImportCursorPack, &mut bridge)
+        .expect("imp cur");
+    actions::apply_center_action(&mut st, CenterAction::CycleCursorRole, &mut bridge)
+        .expect("cycle role");
+    actions::apply_center_action(&mut st, CenterAction::PickCursorRoleOverride, &mut bridge)
+        .expect("pick role");
+    assert_eq!(st.config.cursors.per_role_overrides.len(), 1);
+    actions::apply_center_action(&mut st, CenterAction::ClearCursorRoleOverride, &mut bridge)
+        .expect("clear role");
+    assert!(st.config.cursors.per_role_overrides.is_empty());
+    actions::apply_center_action(&mut st, CenterAction::ImportThemeBundle, &mut bridge)
+        .expect("imp theme");
+    actions::apply_center_action(&mut st, CenterAction::CycleDesktopIconSpacing, &mut bridge)
+        .expect("spacing");
+    assert_eq!(
+        st.config.themes.personalization.desktop_icon_spacing_px,
+        Some(75)
+    );
+    assert!(
+        bridge
+            .sent
+            .iter()
+            .any(|r| matches!(r, IpcRequest::ImportWallpaperPaths { .. }))
+    );
+    assert!(
+        bridge
+            .sent
+            .iter()
+            .any(|r| matches!(r, IpcRequest::ImportCursorPack { .. }))
+    );
+    assert!(
+        bridge
+            .sent
+            .iter()
+            .any(|r| matches!(r, IpcRequest::ImportThemeBundle { .. }))
+    );
 }

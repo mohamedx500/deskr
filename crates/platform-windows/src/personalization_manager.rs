@@ -7,18 +7,19 @@ use windows::Win32::UI::Shell::{
     ABM_GETSTATE, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+    FindWindowW, HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
 };
-use windows::core::w;
+use windows::core::{PCWSTR, w};
 
 use crate::reg_hkcu::{
-    create_key_write, delete_test_subkey, open_key_read, read_dword_val, write_dword_val,
-    write_or_delete_dword,
+    create_key_write, delete_test_subkey, open_key_read, read_dword_val, read_string_val,
+    write_dword_val, write_or_delete_dword, write_or_delete_str, write_string_val,
 };
 
 const ADV_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
 const PERS_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const DESK_BAG_SUBKEY: &str = r"Software\Microsoft\Windows\Shell\Bags\1\Desktop";
+const METRICS_SUBKEY: &str = r"Control Panel\Desktop\WindowMetrics";
 
 /// Standard-user `HKCU` + `SHAppBarMessage` personalization manager with test subkey isolation.
 #[derive(Debug, Clone)]
@@ -79,8 +80,12 @@ impl WindowsPersonalizationManager {
             let k = create_key_write(sk)?;
             return write_dword_val(k.0, "AutoHide", u32::from(auto_hide));
         }
+        // SAFETY: Queries existing `Shell_TrayWnd` handle for `APPBARDATA.hWnd`.
+        let tray_hwnd = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) };
+        let tray_hwnd = tray_hwnd.unwrap_or_default();
         let mut abd = APPBARDATA {
             cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+            hWnd: tray_hwnd,
             lParam: LPARAM(if auto_hide {
                 (ABS_AUTOHIDE | ABS_ALWAYSONTOP) as isize
             } else {
@@ -129,11 +134,27 @@ impl PersonalizationManager for WindowsPersonalizationManager {
             Some(k) => read_dword_val(k.0, "IconSize")?,
             None => None,
         };
+        let (original_icon_spacing, original_icon_v_spacing) =
+            match open_key_read(self.key_for(METRICS_SUBKEY))? {
+                Some(k) => (
+                    read_string_val(k.0, "IconSpacing")?,
+                    read_string_val(k.0, "IconVerticalSpacing")?,
+                ),
+                None => (None, None),
+            };
         Ok(PersonalizationSnapshot {
             original_taskbar_al,
             original_auto_hide: self.read_auto_hide()?,
             original_transparency,
             original_icon_size,
+            original_icon_spacing,
+            original_icon_v_spacing,
+            modified_fields_tracked: false,
+            modified_taskbar_al: false,
+            modified_auto_hide: false,
+            modified_transparency: false,
+            modified_icon_size: false,
+            modified_icon_spacing: false,
             modified_by_deskr: false,
         })
     }
@@ -158,6 +179,12 @@ impl PersonalizationManager for WindowsPersonalizationManager {
             let k = create_key_write(self.key_for(DESK_BAG_SUBKEY))?;
             write_dword_val(k.0, "IconSize", u32::from(icon_sz.clamp(16, 128)))?;
         }
+        if let Some(spacing_px) = cfg.desktop_icon_spacing_px {
+            let twips = (-15 * i32::from(spacing_px.clamp(48, 150))).to_string();
+            let k = create_key_write(self.key_for(METRICS_SUBKEY))?;
+            write_string_val(k.0, "IconSpacing", &twips, false)?;
+            write_string_val(k.0, "IconVerticalSpacing", &twips, false)?;
+        }
         self.notify_shell_settings();
         Ok(())
     }
@@ -166,21 +193,41 @@ impl PersonalizationManager for WindowsPersonalizationManager {
         &mut self,
         snapshot: &PersonalizationSnapshot,
     ) -> Result<(), PlatformError> {
-        let adv = create_key_write(self.key_for(ADV_SUBKEY))?;
-        write_or_delete_dword(adv.0, "TaskbarAl", snapshot.original_taskbar_al)?;
-        drop(adv);
-
-        let pers = create_key_write(self.key_for(PERS_SUBKEY))?;
-        write_or_delete_dword(pers.0, "EnableTransparency", snapshot.original_transparency)?;
-        drop(pers);
-
-        let bag = create_key_write(self.key_for(DESK_BAG_SUBKEY))?;
-        write_or_delete_dword(bag.0, "IconSize", snapshot.original_icon_size)?;
-        drop(bag);
-
-        if let Some(orig_ah) = snapshot.original_auto_hide {
+        let tracked = snapshot.modified_fields_tracked;
+        if !tracked || snapshot.modified_taskbar_al {
+            let adv = create_key_write(self.key_for(ADV_SUBKEY))?;
+            write_or_delete_dword(adv.0, "TaskbarAl", snapshot.original_taskbar_al)?;
+        }
+        if !tracked || snapshot.modified_transparency {
+            let pers = create_key_write(self.key_for(PERS_SUBKEY))?;
+            write_or_delete_dword(pers.0, "EnableTransparency", snapshot.original_transparency)?;
+        }
+        if !tracked || snapshot.modified_icon_size {
+            let bag = create_key_write(self.key_for(DESK_BAG_SUBKEY))?;
+            write_or_delete_dword(bag.0, "IconSize", snapshot.original_icon_size)?;
+        }
+        if !tracked || snapshot.modified_icon_spacing {
+            let met = create_key_write(self.key_for(METRICS_SUBKEY))?;
+            write_or_delete_str(
+                met.0,
+                "IconSpacing",
+                snapshot.original_icon_spacing.as_deref(),
+                false,
+            )?;
+            write_or_delete_str(
+                met.0,
+                "IconVerticalSpacing",
+                snapshot.original_icon_v_spacing.as_deref(),
+                false,
+            )?;
+        }
+        if (!tracked || snapshot.modified_auto_hide)
+            && let Some(orig_ah) = snapshot.original_auto_hide
+        {
             self.write_auto_hide(orig_ah)?;
-        } else if let Some(ref sk) = self.test_subkey {
+        } else if (!tracked || snapshot.modified_auto_hide)
+            && let Some(ref sk) = self.test_subkey
+        {
             let k = create_key_write(sk)?;
             write_or_delete_dword(k.0, "AutoHide", None)?;
         }

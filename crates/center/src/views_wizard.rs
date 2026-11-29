@@ -39,10 +39,11 @@ pub(crate) fn build_wizard_scene(
         _ => draw_step_3(state, cat, left, body_w, ctx),
     }
 
-    let foot_y = (h - 68.0).max(320.0);
+    let foot_h = ctx.row_h(36.0);
+    let foot_y = (h - foot_h - 32.0).max(320.0);
     if state.wizard.step > 1 {
         ctx.push_button(
-            Rect::new(left, foot_y, 120.0, 36.0),
+            Rect::new(left, foot_y, 120.0, foot_h),
             &cat.wizard.back,
             false,
             CenterAction::WizardBack,
@@ -50,14 +51,14 @@ pub(crate) fn build_wizard_scene(
     }
     if state.wizard.step < 3 {
         ctx.push_button(
-            Rect::new(w - 180.0, foot_y, 132.0, 36.0),
+            Rect::new(w - 180.0, foot_y, 132.0, foot_h),
             &cat.wizard.next,
             true,
             CenterAction::WizardNext,
         );
     } else {
         ctx.push_button(
-            Rect::new(w - 180.0, foot_y, 132.0, 36.0),
+            Rect::new(w - 180.0, foot_y, 132.0, foot_h),
             &cat.wizard.finish,
             true,
             CenterAction::WizardFinish,
@@ -135,7 +136,9 @@ fn draw_step_2(
         false,
         ctx.tokens.text_secondary,
     );
-    let mut lang_row = FlowRow::new(left, 182.0, left + body_w, 38.0, 16.0, 8.0);
+    let btn_h = ctx.row_h(44.0);
+    let mut lang_row = FlowRow::new(left, 182.0, left + body_w, ctx.row_h(38.0), 16.0, 8.0);
+    let _ = btn_h;
     ctx.push_button(
         lang_row.next_rect(160.0),
         &cat.wizard.locale_en,
@@ -159,7 +162,7 @@ fn draw_step_2(
         left,
         lang_row.finish_y(24.0),
         left + body_w,
-        38.0,
+        ctx.row_h(38.0),
         10.0,
         8.0,
     );

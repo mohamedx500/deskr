@@ -9,6 +9,9 @@ use crate::config::ThemeMode;
 use crate::config_reload::val_err;
 use crate::cursors::BUILTIN_VECTOR_PACK_ID;
 use crate::error::CoreError;
+pub use crate::personalization::{
+    PersonalizationConfig, PersonalizationSnapshot, TaskbarAlignment,
+};
 use crate::preblur::WallpaperPosition;
 use crate::zip_store::{read_stored_zip, validate_archive_entry_path, write_stored_zip};
 
@@ -16,63 +19,6 @@ use crate::zip_store::{read_stored_zip, validate_archive_entry_path, write_store
 pub const THEME_MANIFEST_SCHEMA_VERSION: u32 = 1;
 /// Canonical file extension for exported theme bundles.
 pub const DESKRTHEME_EXTENSION: &str = "deskrtheme";
-
-/// Documented user-mode Windows 11 taskbar alignment (`HKCU\...\Explorer\Advanced\TaskbarAl`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum TaskbarAlignment {
-    /// Left-aligned taskbar (`TaskbarAl = 0`).
-    Left,
-    /// Center-aligned taskbar (`TaskbarAl = 1`).
-    #[default]
-    Center,
-}
-
-/// Optional user-mode Windows taskbar and desktop-icon personalization (`prompt.md` §5.7).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct PersonalizationConfig {
-    /// Whether `deskr` actively manages user-mode taskbar/desktop personalization.
-    pub enabled: bool,
-    /// Optional Windows 11 taskbar alignment (`TaskbarAl`).
-    pub taskbar_alignment: Option<TaskbarAlignment>,
-    /// Optional taskbar auto-hide state (`SHAppBarMessage(ABM_SETSTATE)`).
-    pub taskbar_auto_hide: Option<bool>,
-    /// Optional OS shell transparency toggle (`Personalize\EnableTransparency`).
-    pub taskbar_transparency: Option<bool>,
-    /// Optional desktop icon logical pixel size (`32`, `48`, or `96`).
-    pub desktop_icon_size_px: Option<u16>,
-}
-
-impl PersonalizationConfig {
-    /// Validates optional icon size bounds (`16..=128`).
-    pub fn validate(&self) -> Result<(), CoreError> {
-        if let Some(sz) = self.desktop_icon_size_px
-            && !(16..=128).contains(&sz)
-        {
-            return Err(val_err(
-                "themes.personalization.desktop_icon_size_px",
-                "must be within 16..=128",
-            ));
-        }
-        Ok(())
-    }
-}
-
-/// Captured pre-modification user-mode taskbar & desktop icon state for restoration (`M2.4`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct PersonalizationSnapshot {
-    /// Original `Explorer\Advanced\TaskbarAl` DWORD (`None` if absent).
-    pub original_taskbar_al: Option<u32>,
-    /// Original `ABM_GETSTATE` auto-hide flag (`None` if unmodified).
-    pub original_auto_hide: Option<bool>,
-    /// Original `Personalize\EnableTransparency` DWORD (`None` if absent).
-    pub original_transparency: Option<u32>,
-    /// Original `Desktop\IconSize` DWORD (`None` if absent).
-    pub original_icon_size: Option<u32>,
-    /// Whether `deskr` actively mutated user-mode personalization during this session.
-    pub modified_by_deskr: bool,
-}
 
 /// `[themes]` section inside `config.toml` (`M2.4`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -131,6 +77,12 @@ pub struct ThemeManifest {
     pub cursor_pack_id: String,
     /// Base cursor size in pixels (`24..=128`).
     pub cursor_size_px: u16,
+    /// Optional bundled custom cursor pack files inside the zip (`"cursors/<pack>/..."`).
+    #[serde(default)]
+    pub cursor_pack_files: Vec<String>,
+    /// Optional icon pack slug (`None` uses Windows OS shell icons via `IShellItemImageFactory`).
+    #[serde(default)]
+    pub icon_pack_id: Option<String>,
     /// Bundled preview asset path inside the zip (e.g. `"preview.svg"`).
     pub preview_entry: String,
     /// Optional user-mode personalization settings bundled with the theme.
@@ -183,6 +135,17 @@ impl ThemeManifest {
         if let Some(ref wp) = self.wallpaper_entry {
             validate_archive_entry_path(wp)?;
         }
+        for cp in &self.cursor_pack_files {
+            validate_archive_entry_path(cp)?;
+        }
+        if let Some(ref ip) = self.icon_pack_id
+            && (ip.trim().is_empty()
+                || !ip
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        {
+            return Err(val_err("theme_manifest", "invalid icon_pack_id"));
+        }
         if let Some(ref p) = self.personalization {
             p.validate()?;
         }
@@ -221,6 +184,11 @@ impl DeskrThemeBundle {
                 "missing declared wallpaper_entry file",
             ));
         }
+        for cp in &self.manifest.cursor_pack_files {
+            if !self.files.contains_key(cp) {
+                return Err(val_err("deskrtheme", "missing declared cursor pack file"));
+            }
+        }
         let mut all = self.files.clone();
         all.insert(
             "manifest.toml".to_owned(),
@@ -248,6 +216,11 @@ impl DeskrThemeBundle {
                 "deskrtheme",
                 "archive missing wallpaper_entry asset",
             ));
+        }
+        for cp in &manifest.cursor_pack_files {
+            if !entries.contains_key(cp) {
+                return Err(val_err("deskrtheme", "archive missing cursor pack asset"));
+            }
         }
         Ok(Self {
             manifest,
@@ -334,6 +307,8 @@ fn make_builtin(
         cursor_enabled,
         cursor_pack_id: BUILTIN_VECTOR_PACK_ID.to_owned(),
         cursor_size_px: 32,
+        cursor_pack_files: Vec::new(),
+        icon_pack_id: None,
         preview_entry: "preview.svg".to_owned(),
         personalization: None,
     }

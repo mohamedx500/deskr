@@ -1,5 +1,6 @@
 //! Control Center custom cursor action handlers (`M2.3`).
 
+use deskr_core::CursorRole;
 use deskr_ipc::{IpcRequest, IpcResponse};
 
 use crate::CenterError;
@@ -29,23 +30,79 @@ pub(crate) fn apply_cursor_action(
         CenterAction::ToggleCursorSpotlight => {
             state.config.cursors.spotlight_enabled = !state.config.cursors.spotlight_enabled;
         }
+        other => return apply_pack_or_role_action(state, other, bridge),
+    }
+    let _ = send_checked(
+        bridge,
+        IpcRequest::UpdateConfig(Box::new(state.config.clone())),
+    )?;
+    state.refresh_from_host(bridge)?;
+    Ok(true)
+}
+
+fn apply_pack_or_role_action(
+    state: &mut CenterState,
+    action: CenterAction,
+    bridge: &mut dyn CenterPlatformBridge,
+) -> Result<bool, CenterError> {
+    match action {
+        CenterAction::ImportCursorPack => {
+            if let Some(path) = bridge.pick_cursor_pack_folder() {
+                if let IpcResponse::CursorStatus(cs) =
+                    send_checked(bridge, IpcRequest::ImportCursorPack { path })?
+                {
+                    state.status_banner = Some(cs.active_pack);
+                }
+                state.refresh_from_host(bridge)?;
+            }
+            Ok(true)
+        }
         CenterAction::ExportCursorPack => {
-            let resp = send_checked(
-                bridge,
-                IpcRequest::ExportCursorPack {
-                    dest_dir: String::new(),
-                },
-            )?;
-            if let IpcResponse::CursorPackExported { path } = resp {
+            let req = IpcRequest::ExportCursorPack {
+                dest_dir: String::new(),
+            };
+            if let IpcResponse::CursorPackExported { path } = send_checked(bridge, req)? {
                 state.status_banner = Some(path);
             }
             state.refresh_from_host(bridge)?;
-            return Ok(true);
+            Ok(true)
         }
         CenterAction::RestoreDefaultCursors => {
             let _ = send_checked(bridge, IpcRequest::RestoreDefaultCursors)?;
             state.refresh_from_host(bridge)?;
+            Ok(true)
+        }
+        other => apply_role_override_action(state, other, bridge),
+    }
+}
+
+fn apply_role_override_action(
+    state: &mut CenterState,
+    action: CenterAction,
+    bridge: &mut dyn CenterPlatformBridge,
+) -> Result<bool, CenterError> {
+    match action {
+        CenterAction::CycleCursorRole => {
+            let idx = CursorRole::ALL
+                .iter()
+                .position(|&r| r == state.selected_cursor_role)
+                .unwrap_or(0);
+            state.selected_cursor_role = CursorRole::ALL[(idx + 1) % CursorRole::ALL.len()];
             return Ok(true);
+        }
+        CenterAction::PickCursorRoleOverride => {
+            let Some(path) = bridge.pick_cursor_file() else {
+                return Ok(true);
+            };
+            let key = state.selected_cursor_role.key_name().to_owned();
+            state.config.cursors.per_role_overrides.insert(key, path);
+        }
+        CenterAction::ClearCursorRoleOverride => {
+            state
+                .config
+                .cursors
+                .per_role_overrides
+                .remove(state.selected_cursor_role.key_name());
         }
         _ => return Ok(false),
     }

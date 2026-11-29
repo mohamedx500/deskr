@@ -13,7 +13,7 @@ pub enum Command {
     },
     /// Run Control Center UI (`--center`), optionally targeting a tab and box.
     Center {
-        /// Optional initial tab (`boxes` or `settings`).
+        /// Optional initial tab (`boxes`, `wallpapers`, `themes`, `cursors`, or `settings`).
         tab: Option<String>,
         /// Optional initial box ID to select.
         box_id: Option<u64>,
@@ -105,7 +105,9 @@ where
         match flag.as_str() {
             "--tab" if tab.is_none() => {
                 let Some(val) = iter.next() else {
-                    bail!("--center --tab requires 'boxes', 'wallpapers', or 'settings'");
+                    bail!(
+                        "--center --tab requires 'boxes', 'wallpapers', 'themes', 'cursors', or 'settings'"
+                    );
                 };
                 if !matches!(
                     val.as_str(),

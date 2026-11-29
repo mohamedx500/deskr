@@ -182,6 +182,8 @@ pub struct CursorConfig {
     pub click_ripple_enabled: bool,
     /// Opt-in cursor spotlight halo (`0` cost/windows/timers when `false`).
     pub spotlight_enabled: bool,
+    /// Opt-in per-application cursor pack overrides keyed by lowercase `.exe` basename (`M2.3`).
+    pub per_app_profiles: BTreeMap<String, String>,
 }
 
 impl Default for CursorConfig {
@@ -193,6 +195,7 @@ impl Default for CursorConfig {
             per_role_overrides: BTreeMap::new(),
             click_ripple_enabled: false,
             spotlight_enabled: false,
+            per_app_profiles: BTreeMap::new(),
         }
     }
 }
@@ -230,6 +233,7 @@ impl CursorConfig {
                 ));
             }
         }
+        crate::cursor_profiles::validate_per_app_profiles(&self.per_app_profiles)?;
         Ok(())
     }
 

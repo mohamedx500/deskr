@@ -13,6 +13,11 @@ use deskr_core::{
 use deskr_platform::{JournalStore, PersonalizationManager, PlatformError};
 use deskr_ui_kit::LayoutDirection;
 
+use crate::theme_bundle_io::{
+    collect_custom_cursor_pack_entries, install_bundled_cursor_pack,
+    restore_revert_box_appearances, save_revert_box_appearances,
+    should_clear_unpacked_theme_wallpaper,
+};
 use crate::{Feature, FeatureError, FeatureId, FeatureManifest, FeatureState};
 
 const REVERT_SNAPSHOT_FILE: &str = "last_revert_config.toml";
@@ -58,6 +63,7 @@ pub fn import_deskrtheme_file(
     fs::write(&dst, &raw)
         .map_err(|e| PlatformError::OperationFailed(format!("save {}: {e}", dst.display())))?;
     unpack_bundle_assets(&bundle, themes_dir)?;
+    install_bundled_cursor_pack(&bundle, themes_dir)?;
     Ok(bundle.manifest)
 }
 
@@ -104,7 +110,8 @@ pub fn export_deskrtheme_file(
             wp_entry = Some(rel);
         }
     }
-    let manifest = build_export_manifest(cfg, &id, wp_entry);
+    let cursor_pack_files = collect_custom_cursor_pack_entries(cfg, themes_dir, &mut files);
+    let manifest = build_export_manifest(cfg, &id, wp_entry, cursor_pack_files);
     files.insert(
         "preview.svg".to_owned(),
         generate_theme_preview_svg(&manifest),
@@ -125,7 +132,12 @@ pub fn export_deskrtheme_file(
     Ok(dst)
 }
 
-fn build_export_manifest(cfg: &Config, id: &str, wp_entry: Option<String>) -> ThemeManifest {
+fn build_export_manifest(
+    cfg: &Config,
+    id: &str,
+    wp_entry: Option<String>,
+    cursor_pack_files: Vec<String>,
+) -> ThemeManifest {
     ThemeManifest {
         schema_version: THEME_MANIFEST_SCHEMA_VERSION,
         id: id.to_owned(),
@@ -143,6 +155,8 @@ fn build_export_manifest(cfg: &Config, id: &str, wp_entry: Option<String>) -> Th
         cursor_enabled: cfg.cursors.enabled,
         cursor_pack_id: cfg.cursors.active_pack.clone(),
         cursor_size_px: cfg.cursors.size_px,
+        cursor_pack_files,
+        icon_pack_id: None,
         preview_entry: "preview.svg".to_owned(),
         personalization: cfg
             .themes
@@ -171,6 +185,7 @@ pub fn apply_theme_by_id(
         let prev_toml = cfg.to_toml_string()?;
         fs::write(&revert_path, prev_toml.as_bytes())
             .map_err(|e| PlatformError::OperationFailed(format!("save revert config: {e}")))?;
+        save_revert_box_appearances(doc, themes_dir)?;
     }
     apply_manifest_to_config_and_doc(&manifest, cfg, doc, themes_dir);
     Ok(manifest)
@@ -198,12 +213,18 @@ fn apply_manifest_to_config_and_doc(
             cfg.wallpaper.mode = WallpaperMode::StaticPerMonitor;
             cfg.wallpaper.default_image = Some(unpacked.to_string_lossy().into_owned());
         }
+    } else if should_clear_unpacked_theme_wallpaper(m, cfg, themes_dir) {
+        cfg.wallpaper.mode = WallpaperMode::Disabled;
+        cfg.wallpaper.default_image = None;
     }
     cfg.cursors.enabled = m.cursor_enabled;
     cfg.cursors.active_pack = m.cursor_pack_id.clone();
     cfg.cursors.size_px = m.cursor_size_px;
     if let Some(ref pers) = m.personalization {
+        // ADR-0010 opt-in invariant: an untrusted .deskrtheme never enables personalization on its own.
+        let was_enabled = cfg.themes.personalization.enabled;
         cfg.themes.personalization = pers.clone();
+        cfg.themes.personalization.enabled = was_enabled;
     }
     cfg.themes.active_theme_id = Some(m.id.clone());
 
@@ -226,10 +247,7 @@ pub fn revert_last_theme(
     let restored = Config::parse_and_validate(&raw)?;
     let box_app = restored.appearance.default_box_appearance();
     *cfg = restored;
-    let box_ids: Vec<_> = doc.state().boxes.iter().map(|b| b.id).collect();
-    for id in box_ids {
-        let _ = doc.update_box_appearance(id, box_app.clone());
-    }
+    restore_revert_box_appearances(doc, &box_app, themes_dir);
     let _ = fs::remove_file(&revert_path);
     Ok(true)
 }
@@ -305,8 +323,17 @@ impl ThemeEngine {
             .is_some_and(|p| p.modified_by_deskr)
         {
             let mut snap = mgr.capture_snapshot()?;
+            snap.modified_fields_tracked = true;
             snap.modified_by_deskr = true;
             journal.personalization = Some(snap);
+        }
+        if let Some(ref mut snap) = journal.personalization {
+            snap.modified_fields_tracked = true;
+            snap.modified_taskbar_al |= cfg.taskbar_alignment.is_some();
+            snap.modified_auto_hide |= cfg.taskbar_auto_hide.is_some();
+            snap.modified_transparency |= cfg.taskbar_transparency.is_some();
+            snap.modified_icon_size |= cfg.desktop_icon_size_px.is_some();
+            snap.modified_icon_spacing |= cfg.desktop_icon_spacing_px.is_some();
             journal_store.save(journal)?;
         }
         mgr.apply_personalization(cfg)?;

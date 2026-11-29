@@ -54,6 +54,7 @@ mod windows_tests {
             taskbar_auto_hide: Some(true),
             taskbar_transparency: Some(false),
             desktop_icon_size_px: Some(32),
+            desktop_icon_spacing_px: Some(96),
         };
         assert!(eng.sync_personalization(&pcfg, false, &mut mgr, &jstore, &mut journal)?);
         let snap = mgr.capture_snapshot()?;
@@ -61,6 +62,7 @@ mod windows_tests {
         assert_eq!(snap.original_auto_hide, Some(true));
         assert_eq!(snap.original_transparency, Some(0));
         assert_eq!(snap.original_icon_size, Some(32));
+        assert_eq!(snap.original_icon_spacing.as_deref(), Some("-1440"));
 
         pcfg.enabled = false;
         assert!(eng.sync_personalization(&pcfg, false, &mut mgr, &jstore, &mut journal)?);
@@ -68,8 +70,33 @@ mod windows_tests {
         assert_eq!(restored.original_taskbar_al, None);
         assert_eq!(restored.original_auto_hide, None);
         assert_eq!(restored.original_icon_size, None);
+        assert_eq!(restored.original_icon_spacing, None);
         mgr.cleanup_test_subkey();
+
+        verify_restore_defaults_cli_clears_tracked_personalization_journal(&dir)?;
         let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    fn verify_restore_defaults_cli_clears_tracked_personalization_journal(
+        dir: &Path,
+    ) -> anyhow::Result<()> {
+        let j_path = dir.join("journal_pers_cli.json");
+        let mut j = StateJournal::new(99, 1234, 1_700_000_000);
+        j.personalization = Some(deskr_core::PersonalizationSnapshot {
+            modified_fields_tracked: true,
+            modified_by_deskr: true,
+            ..Default::default()
+        });
+        j.save_atomic(&j_path)?;
+        let status = std::process::Command::new(env!("CARGO_BIN_EXE_deskr"))
+            .args(["--restore-defaults", "--journal", &j_path.to_string_lossy()])
+            .env("DESKR_DATA_DIR", dir)
+            .status()?;
+        assert!(status.success());
+        let healed = StateJournal::load(&j_path)?
+            .ok_or_else(|| anyhow::anyhow!("missing healed journal"))?;
+        assert!(healed.clean_exit && !healed.needs_recovery());
         Ok(())
     }
 }

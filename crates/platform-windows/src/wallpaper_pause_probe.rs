@@ -157,9 +157,11 @@ fn mark_grid_cells(search: &mut CoverageSearch, r: RECT) {
         return;
     }
     let gx0 = (((ix0 - wa.x) as i64 * 16) / i64::from(wa.width)).clamp(0, 16) as usize;
-    let gx1 = (((ix1 - wa.x) as i64 * 16) / i64::from(wa.width)).clamp(0, 16) as usize;
+    let gx1 = (((ix1 - wa.x) as i64 * 16 + i64::from(wa.width) - 1) / i64::from(wa.width))
+        .clamp(0, 16) as usize;
     let gy0 = (((iy0 - wa.y) as i64 * 16) / i64::from(wa.height)).clamp(0, 16) as usize;
-    let gy1 = (((iy1 - wa.y) as i64 * 16) / i64::from(wa.height)).clamp(0, 16) as usize;
+    let gy1 = (((iy1 - wa.y) as i64 * 16 + i64::from(wa.height) - 1) / i64::from(wa.height))
+        .clamp(0, 16) as usize;
     for gy in gy0..gy1 {
         for gx in gx0..gx1 {
             let bit = gy * 16 + gx;
@@ -181,4 +183,51 @@ fn is_shell_or_deskr_window(hwnd: HWND) -> bool {
         || cls.eq_ignore_ascii_case("Shell_TrayWnd")
         || cls.eq_ignore_ascii_case("Shell_SecondaryTrayWnd")
         || cls.starts_with("Deskr")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grid_coverage_rounds_up_1px_inset_and_excludes_secondary_monitor() {
+        let mut s = CoverageSearch {
+            work_area: RectI32 {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1032,
+            },
+            covered_cells: [0; 4],
+        };
+        mark_grid_cells(
+            &mut s,
+            RECT {
+                left: 0,
+                top: 0,
+                right: 1919,
+                bottom: 1031,
+            },
+        );
+        let covered: u32 = s.covered_cells.iter().map(|w| w.count_ones()).sum();
+        assert!(
+            covered >= 244,
+            "expected >= 244 covered cells, got {covered}"
+        );
+
+        let mut sec = CoverageSearch {
+            work_area: s.work_area,
+            covered_cells: [0; 4],
+        };
+        mark_grid_cells(
+            &mut sec,
+            RECT {
+                left: -1920,
+                top: 0,
+                right: 0,
+                bottom: 1080,
+            },
+        );
+        assert_eq!(sec.covered_cells, [0; 4]);
+    }
 }

@@ -66,12 +66,12 @@ Authoritative Specification: `prompt.md` (§0–§15), Owner Requirements (`R1�
 - Remove deferred extension and Island scaffolding (`crates/plugin-api`, `crates/plugin-host`, `ext` CLI, `EXT_EXTENSION`, `PluginHost::default()`, `SpringProfiles::island_morph`) while retaining the internal `Feature` lifecycle trait and `crates/worker/` (`--worker` for SVG-to-cursor and wallpaper pre-blur).
 - Update `docs/PLAN.md`, `CHANGELOG.md`, docs, crate `README.md`s, and CI (`15` workspace crates) and pass all fmt/clippy/lint-deps/doc/deny/Linux/test/`perf-gate` checks.
 
-### `M2`: Phase 2 — Look and Feel (Box Appearance, Local Wallpapers, Cursors, Themes)
+### `M2`: Phase 2 — Look and Feel (Box Appearance, Local Wallpapers, Cursors, Themes) (**DONE**, tag `phase-2`)
 - **Deliverables**:
   - Box appearance: per-box color, active and cursor-away opacity, title font, title visibility modes (`always`, `mouseover`, `never`, tab mode), cached pre-blurred wallpaper crop frosted glass via `--worker` (with WIC decode/encode wired directly for pre-blur & theme previews).
   - Local wallpapers: static per monitor (fit modes), local slideshow (interval, time of day, login), day/night sets using documented Windows `IDesktopWallpaper` COM API (0 resident RAM/GPU), local folders & D&D import, mandatory auto-pause rules, transactional snapshot/restore.
   - Cursors: all Windows cursor roles, `.cur`/`.ani` and SVG rasterized per DPI via `--worker`, live preview, per-role override, size scaling, export/share, transactional snapshot & multi-path restore (`exit`/`--guard`/`--restore-defaults`), opt-in click-ripple/spotlight.
-  - Themes & personalization: `.deskrtheme` zip bundle + one-click apply/revert, user-mode taskbar & desktop icon tweaks, interoperability ADR for external tweaking tools.
+  - Themes & personalization: `.deskrtheme` zip bundle + one-click apply/revert, user-mode taskbar & desktop icon tweaks, interoperability ADR (`ADR-0010`) for external tweaking tools.
 - **Acceptance Gate**: Image/cursor/theme parser fuzz targets + unit/proptest/golden tests pass; Phase 2 demo passes; `perf-gate` green (`<= 30 MB` boxes-only, `0.0%` idle CPU/GPU, `<= 1` wakeup/s, `<= 2 ms` frame p95); `CHANGELOG.md` + `docs/reports/phase-2.md` updated; tagged build `phase-2`.
 
 ### `M3`: Phase 3 — Core Widgets & Control Center Polish

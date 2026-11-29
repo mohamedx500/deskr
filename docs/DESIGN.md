@@ -1,4 +1,4 @@
-# `deskr` Design System & Phase 1 UI Specification
+# `deskr` Design System & Phase 1–2 UI Specification
 
 `deskr` follows a calm, native-feeling Windows 11 Fluent aesthetic paired with responsive, interruptible spring motion (`prompt.md` §6). Visual clarity, low cognitive load, and zero promotional noise take priority over decorative effects.
 
@@ -76,7 +76,7 @@ Implemented in `crates/ui-kit/src/box_scene*.rs`, `crates/ui-kit/src/box_hit.rs`
 - **Control Center (`crates/center/`, `crates/platform-windows/src/center_window.rs`)**:
   - On-demand `880 x 620` DIP `WS_OVERLAPPEDWINDOW` supporting `WM_DPICHANGED` scaling; exits cleanly on `WM_CLOSE` so zero UI memory remains resident.
   - `<= 3`-step First-Run Wizard: Step 1 Layout Preset (`Auto-organize` creating `Media` [`Pictures` + `Videos`] + `Inbox` vs `Clean Start`), Step 2 Language (`en` / `ar`) & Theme (`System` / `Light` / `Dark` / `High Contrast`), Step 3 Ready confirmation.
-  - Left/Right Navigation Rail (`Boxes`, `Settings`), Safe Mode banner + exit action, per-box/tab/sort/view/snapshot management, autostart toggle, `Restore Windows defaults`, and PII-scrubbed `Copy diagnostic report`.
+  - Left/Right Navigation Rail (`Boxes`, `Wallpapers`, `Themes`, `Cursors`, `Settings`), Safe Mode banner + exit action, per-box/tab/sort/view/snapshot/appearance management, local `IDesktopWallpaper` modes & auto-pause toggles, `.deskrtheme` presets + one-click revert/export + user-mode taskbar/icon tweaks, 17-role custom cursors + live vector preview + opt-in ripple/spotlight overlays, autostart toggle, `Restore Windows defaults`, and PII-scrubbed `Copy diagnostic report`.
 - **System Tray (`crates/platform-windows/src/tray_icon.rs`)**:
   - `NOTIFYICON_VERSION_4` with programmatic `16x16` DIB icon, automatic `TaskbarCreated` re-registration, and localized popup menu (`Open Control Center`, `Toggle Boxes`, `Restore Windows defaults`, `Exit`).
 

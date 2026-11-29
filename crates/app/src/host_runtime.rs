@@ -60,6 +60,10 @@ impl HostLoopDriver for WindowsLoopDriver {
         let _outcome: WaitOutcome = self.wakeup.wait(timeout_ms.unwrap_or(u32::MAX))?;
         Ok(())
     }
+
+    fn set_user_idle_input_wakeup(&mut self, armed: bool) {
+        self.monitor.set_user_idle_input_wakeup(armed);
+    }
 }
 
 /// Runs the full Windows resident `--host` lifecycle until clean shutdown.
@@ -259,6 +263,7 @@ fn drive_host_loop(
     let (window_events_tx, window_events_rx) = mpsc::channel();
     let mut adapter = crate::host_adapter::create_windows_adapter(ctx, window_events_tx, &wakeup);
     let _ = lifecycle.initialize(&adapter, ctx.doc.state(), &snap_cfg);
+    lifecycle.is_remote = deskr_platform_windows::desktop_session::is_remote_session();
     let mut coordinator = crate::host_portal::init_windows_portal_coordinator(
         ctx,
         &mut lifecycle,

@@ -303,3 +303,65 @@ fn verify_power_pause_and_restore(
     assert_eq!(*log.restored.lock().expect("lock"), 1);
     assert!(!journal.needs_recovery());
 }
+
+#[test]
+fn host_rejects_dotdot_import_and_marks_static_dirty_on_display_changed() {
+    let dir = std::env::temp_dir().join(format!("deskr_host_wp2_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let pics = dir.join("pics");
+    fs::create_dir_all(&pics).expect("mkdir");
+    let img = pics.join("static.png");
+    fs::write(&img, b"png").expect("w");
+
+    let log = SharedWpLog::default();
+    let mut ctx = make_test_ctx(&dir, pics, log.clone());
+    ctx.config.wallpaper.mode = WallpaperMode::StaticPerMonitor;
+    ctx.config.wallpaper.default_image = Some(img.to_string_lossy().into_owned());
+    let mut lc = HostLifecycleState::default();
+    let mut adapter = NoopAdapter {
+        wallpaper_invalidations: 0,
+    };
+    let mut host = NoopHost;
+    let jstore = MemJournal(RefCell::new(None));
+    let cstore = MemCrashes(RefCell::new(CrashHistory::new()));
+    let mut journal = StateJournal::new(1, 7, 100);
+
+    let bad = handle_ipc_request(
+        &mut ctx,
+        IpcRequest::ImportWallpaperPaths {
+            paths: vec![r"sub\..\static.png".into()],
+        },
+        &mut host,
+        &jstore,
+        &mut journal,
+        &cstore,
+        Duration::from_secs(1),
+        100,
+    );
+    assert!(matches!(bad, IpcResponse::Error { .. }));
+
+    sync_host_wallpaper(
+        &mut ctx,
+        &lc,
+        &mut adapter,
+        &jstore,
+        &mut journal,
+        Duration::from_secs(1),
+        true,
+    );
+    assert_eq!(log.applied.lock().expect("lock").len(), 1);
+    ctx.wallpaper.engine.mark_topology_dirty();
+    ctx.wallpaper.dirty = true;
+    sync_host_wallpaper(
+        &mut ctx,
+        &lc,
+        &mut adapter,
+        &jstore,
+        &mut journal,
+        Duration::from_secs(2),
+        false,
+    );
+    assert_eq!(log.applied.lock().expect("lock").len(), 2);
+    let _ = &mut lc;
+    let _ = fs::remove_dir_all(&dir);
+}

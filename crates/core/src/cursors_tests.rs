@@ -127,3 +127,30 @@ fn cursor_config_pack_manifest_job_spec_and_journal_recovery_validate() {
     });
     assert!(journal.needs_recovery());
 }
+
+#[test]
+fn per_app_cursor_profiles_validate_and_resolve_case_insensitively() {
+    use crate::cursor_profiles::resolve_pack_for_process;
+    let mut cfg = CursorConfig {
+        active_pack: "deskr_vector".into(),
+        ..CursorConfig::default()
+    };
+    cfg.per_app_profiles
+        .insert("Code.exe".into(), "dev_pack".into());
+    assert!(cfg.validate().is_ok());
+
+    assert_eq!(
+        resolve_pack_for_process(&cfg, Some(r"C:\Program Files\VSCode\code.exe")),
+        "dev_pack"
+    );
+    assert_eq!(
+        resolve_pack_for_process(&cfg, Some("notepad.exe")),
+        "deskr_vector"
+    );
+    assert_eq!(resolve_pack_for_process(&cfg, None), "deskr_vector");
+
+    let mut bad = cfg.clone();
+    bad.per_app_profiles
+        .insert(r"sub\code.exe".into(), "dev_pack".into());
+    assert!(bad.validate().is_err());
+}

@@ -23,6 +23,18 @@ pub(crate) fn apply_theme_action(
             state.refresh_from_host(bridge)?;
             Ok(true)
         }
+        CenterAction::ImportThemeBundle => {
+            if let Some(path) = bridge.pick_theme_bundle_file() {
+                let resp = send_checked(bridge, IpcRequest::ImportThemeBundle { path })?;
+                if let IpcResponse::ThemeStatus(ts) = resp
+                    && let Some(id) = ts.active_theme_id
+                {
+                    state.status_banner = Some(id);
+                }
+                state.refresh_from_host(bridge)?;
+            }
+            Ok(true)
+        }
         CenterAction::ExportThemeBundle => {
             let resp = send_checked(
                 bridge,
@@ -67,6 +79,15 @@ fn apply_personalization_toggle(
                 _ => 32,
             };
             p.desktop_icon_size_px = Some(next);
+            p.enabled = true;
+        }
+        CenterAction::CycleDesktopIconSpacing => {
+            p.desktop_icon_spacing_px = match p.desktop_icon_spacing_px {
+                None => Some(75),
+                Some(75) => Some(96),
+                Some(96) => Some(120),
+                _ => None,
+            };
             p.enabled = true;
         }
         _ => return Ok(false),

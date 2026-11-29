@@ -7,7 +7,7 @@ use windows::Win32::System::Power::{
     UnregisterPowerSettingNotification,
 };
 use windows::Win32::System::SystemServices::{
-    GUID_CONSOLE_DISPLAY_STATE, GUID_POWER_SAVING_STATUS,
+    GUID_CONSOLE_DISPLAY_STATE, GUID_POWER_SAVING_STATUS, GUID_SESSION_USER_PRESENCE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DEVICE_NOTIFY_WINDOW_HANDLE, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE,
@@ -43,8 +43,12 @@ pub(crate) struct PowerNotifyGuard(Vec<HPOWERNOTIFY>);
 
 impl PowerNotifyGuard {
     pub(crate) fn register(hwnd: HWND) -> Self {
-        let mut handles = Vec::with_capacity(2);
-        for guid in [GUID_CONSOLE_DISPLAY_STATE, GUID_POWER_SAVING_STATUS] {
+        let mut handles = Vec::with_capacity(3);
+        for guid in [
+            GUID_CONSOLE_DISPLAY_STATE,
+            GUID_POWER_SAVING_STATUS,
+            GUID_SESSION_USER_PRESENCE,
+        ] {
             // SAFETY: Registers `hwnd` for event-driven OS display-state and battery-saver broadcasts.
             if let Ok(h) = unsafe {
                 RegisterPowerSettingNotification(HANDLE(hwnd.0), &guid, DEVICE_NOTIFY_WINDOW_HANDLE)
@@ -156,6 +160,8 @@ pub(crate) fn classify_power_broadcast(
             display_off: None,
             battery_saver: Some(dword != 0),
         })
+    } else if setting.PowerSetting == GUID_SESSION_USER_PRESENCE {
+        (dword == 0).then_some(DesktopLifecycleEvent::UserActivityResumed)
     } else {
         None
     }

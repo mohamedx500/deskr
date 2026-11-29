@@ -25,4 +25,9 @@ pub trait CursorManager: Send {
 
     /// Executes `spec` inside a short-lived `--worker --job cursor-svg:<manifest>` child process.
     fn run_svg_raster_job(&self, spec: &CursorRasterJobSpec) -> Result<(), PlatformError>;
+
+    /// Returns the lowercase `.exe` basename of the current foreground window (`None` if unavailable).
+    fn foreground_process_name(&self) -> Option<String> {
+        None
+    }
 }

@@ -15,16 +15,16 @@ pub(crate) fn build_wallpapers_view(
 ) {
     let mut y = body.y;
     ctx.push_text(
-        Rect::new(body.x, y, body.width, 26.0),
+        Rect::new(body.x, y, body.width, ctx.line_h(26.0)),
         &cat.center.wallpapers_heading,
         17.0,
         true,
         ctx.tokens.text_primary,
     );
-    y += 32.0;
+    y += ctx.line_h(32.0);
     if let Some(ref banner) = state.status_banner {
-        ctx.push_status_banner(Rect::new(body.x, y, body.width, 22.0), banner);
-        y += 26.0;
+        ctx.push_status_banner(Rect::new(body.x, y, body.width, ctx.line_h(22.0)), banner);
+        y += ctx.line_h(26.0);
     }
     y = draw_mode_and_status(state, cat, body, y, ctx);
     y = draw_fit_row(state, cat, body, y, ctx);
@@ -45,7 +45,7 @@ fn draw_mode_and_status(
         (WallpaperMode::Slideshow, &cat.center.wp_mode_slideshow),
         (WallpaperMode::DayNight, &cat.center.wp_mode_day_night),
     ];
-    let mut row = FlowRow::new(body.x, y, body.x + body.width, 32.0, 8.0, 8.0);
+    let mut row = FlowRow::new(body.x, y, body.x + body.width, ctx.row_h(32.0), 8.0, 8.0);
     for (mode, lbl) in modes {
         ctx.push_button(
             row.next_rect(120.0),
@@ -71,13 +71,21 @@ fn draw_mode_and_status(
         None => cat.center.wp_status_active.clone(),
     };
     ctx.push_text(
-        Rect::new(body.x, y, body.width, 22.0),
+        Rect::new(body.x, y, body.width, ctx.line_h(22.0)),
         &format!("{}: {} | {}", cat.center.wp_candidates, count, st_lbl),
         12.0,
         false,
         ctx.tokens.text_secondary,
     );
-    y + 28.0
+    y += ctx.line_h(22.0);
+    ctx.push_text(
+        Rect::new(body.x, y, body.width, ctx.line_h(20.0)),
+        &cat.center.wp_drop_hint,
+        11.5,
+        false,
+        ctx.tokens.text_secondary,
+    );
+    y + ctx.line_h(26.0)
 }
 
 fn draw_fit_row(
@@ -88,13 +96,13 @@ fn draw_fit_row(
     ctx: &mut UiCtx<'_>,
 ) -> f32 {
     ctx.push_text(
-        Rect::new(body.x, y, body.width, 22.0),
+        Rect::new(body.x, y, body.width, ctx.line_h(22.0)),
         &cat.center.wp_fit,
         13.5,
         true,
         ctx.tokens.text_primary,
     );
-    y += 26.0;
+    y += ctx.line_h(26.0);
     let fits = [
         (WallpaperPosition::Fill, &cat.center.wp_fit_fill),
         (WallpaperPosition::Fit, &cat.center.wp_fit_fit),
@@ -103,7 +111,7 @@ fn draw_fit_row(
         (WallpaperPosition::Center, &cat.center.wp_fit_center),
         (WallpaperPosition::Span, &cat.center.wp_fit_span),
     ];
-    let mut fit_row = FlowRow::new(body.x, y, body.x + body.width, 30.0, 8.0, 8.0);
+    let mut fit_row = FlowRow::new(body.x, y, body.x + body.width, ctx.row_h(30.0), 8.0, 8.0);
     for (fit, lbl) in fits {
         ctx.push_button(
             fit_row.next_rect(86.0),
@@ -127,7 +135,7 @@ fn draw_schedule_row(
         SlideshowSchedule::TimeOfDayHours(_) => &cat.center.wp_sched_tod,
         SlideshowSchedule::OnLogin => &cat.center.wp_sched_login,
     };
-    let mut act_row = FlowRow::new(body.x, y, body.x + body.width, 32.0, 8.0, 8.0);
+    let mut act_row = FlowRow::new(body.x, y, body.x + body.width, ctx.row_h(32.0), 8.0, 8.0);
     ctx.push_button(
         act_row.next_rect(196.0),
         &format!("{}: {}", cat.center.wp_schedule, sched_lbl),
@@ -152,6 +160,12 @@ fn draw_schedule_row(
         false,
         CenterAction::ImportPicturesFolder,
     );
+    ctx.push_button(
+        act_row.next_rect(176.0),
+        &cat.center.wp_pick_files,
+        false,
+        CenterAction::PickWallpaperPaths,
+    );
     act_row.finish_y(12.0)
 }
 
@@ -163,13 +177,13 @@ fn draw_autopause_toggles(
     ctx: &mut UiCtx<'_>,
 ) {
     ctx.push_text(
-        Rect::new(body.x, y, body.width, 22.0),
+        Rect::new(body.x, y, body.width, ctx.line_h(22.0)),
         &cat.center.wp_autopause_heading,
         13.5,
         true,
         ctx.tokens.text_primary,
     );
-    y += 28.0;
+    y += ctx.line_h(28.0);
     let ap = &state.config.wallpaper.auto_pause;
     let toggles = [
         (
@@ -204,8 +218,10 @@ fn draw_autopause_toggles(
         ),
     ];
     let w = body.width.min(400.0);
+    let btn_h = ctx.row_h(30.0);
+    let step_y = btn_h + 6.0;
     for (label, enabled, action) in toggles {
-        ctx.push_button(Rect::new(body.x, y, w, 30.0), label, enabled, action);
-        y += 36.0;
+        ctx.push_button(Rect::new(body.x, y, w, btn_h), label, enabled, action);
+        y += step_y;
     }
 }

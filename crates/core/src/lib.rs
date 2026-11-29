@@ -8,6 +8,7 @@ pub mod config_reload;
 pub mod crash_history;
 pub mod cursor_builtin;
 pub mod cursor_format;
+pub mod cursor_profiles;
 pub mod cursor_svg;
 mod cursor_svg_parse;
 pub mod cursors;
@@ -29,6 +30,7 @@ pub mod model;
 pub mod motion;
 pub mod motion_reload;
 pub mod paths;
+pub mod personalization;
 pub mod preblur;
 mod preblur_blur;
 pub mod rules;
@@ -52,6 +54,10 @@ pub use cursor_builtin::builtin_vector_svg_for_role;
 pub use cursor_format::{
     CursorBinaryMeta, CursorBitmapFrame, CursorFormatKind, encode_cur_frames, fuzz_parse_cursor,
     validate_cursor_bytes,
+};
+pub use cursor_profiles::{
+    MAX_PER_APP_CURSOR_PROFILES, normalize_process_key, resolve_pack_for_process,
+    validate_per_app_profiles,
 };
 pub use cursor_svg::{
     ParsedSvgCursor, fuzz_parse_svg_cursor, parse_svg_cursor, rasterize_svg_to_cur,

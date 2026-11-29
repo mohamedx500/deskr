@@ -1,5 +1,7 @@
 //! Platform-agnostic bridge traits for the `--center` Control Center UI.
 
+use std::path::PathBuf;
+
 use deskr_ipc::{IpcRequest, IpcResponse};
 use deskr_platform::OsVisualPreferences;
 use deskr_ui_kit::{NativeSurfaceHandle, RendererBackend};
@@ -7,7 +9,7 @@ use deskr_ui_kit::{NativeSurfaceHandle, RendererBackend};
 use crate::CenterError;
 
 /// Window events delivered by the OS window host to `deskr-center`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum CenterEvent {
     /// Window client area resized (`width_px`, `height_px`, `dpi`).
     Resized {
@@ -37,6 +39,8 @@ pub enum CenterEvent {
         /// Vertical scroll delta in DIPs.
         delta_y: f32,
     },
+    /// Local files or folders dropped onto Control Center (`WM_DROPFILES`).
+    FilesDropped(Vec<PathBuf>),
     /// User closed the Control Center window (exit cleanly to return memory to OS).
     Closed,
 }
@@ -71,4 +75,24 @@ pub trait CenterPlatformBridge {
 
     /// Copies UTF-8 text to the OS clipboard.
     fn copy_to_clipboard(&mut self, text: &str) -> Result<(), CenterError>;
+
+    /// Opens a native folder picker for importing a custom cursor pack (`None` if cancelled/headless).
+    fn pick_cursor_pack_folder(&mut self) -> Option<String> {
+        None
+    }
+
+    /// Opens a native file picker for a single cursor role override (`.cur`, `.ani`, or `.svg`).
+    fn pick_cursor_file(&mut self) -> Option<String> {
+        None
+    }
+
+    /// Opens a native file picker for importing a `.deskrtheme` bundle.
+    fn pick_theme_bundle_file(&mut self) -> Option<String> {
+        None
+    }
+
+    /// Opens a native multi-file picker for local wallpaper images.
+    fn pick_wallpaper_files(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }

@@ -143,20 +143,30 @@ pub fn export_cursor_pack_dir(
     Ok(out_dir)
 }
 
-/// Resolves all role cursor files, rasterizing any `.svg` sources via `--worker` first.
+/// Resolves all role cursor files for `cfg.active_pack`, rasterizing `.svg` sources via `--worker`.
 pub fn prepare_role_files(
     cfg: &CursorConfig,
     cursors_dir: &Path,
     accent_rgb: u32,
     mgr: &dyn CursorManager,
 ) -> Result<BTreeMap<CursorRole, PathBuf>, FeatureError> {
-    if cfg.active_pack == BUILTIN_VECTOR_PACK_ID {
+    prepare_role_files_for_pack(&cfg.active_pack, cfg, cursors_dir, accent_rgb, mgr)
+}
+
+/// Resolves all role cursor files for `pack_id`, rasterizing `.svg` sources via `--worker` first.
+pub fn prepare_role_files_for_pack(
+    pack_id: &str,
+    cfg: &CursorConfig,
+    cursors_dir: &Path,
+    accent_rgb: u32,
+    mgr: &dyn CursorManager,
+) -> Result<BTreeMap<CursorRole, PathBuf>, FeatureError> {
+    if pack_id == BUILTIN_VECTOR_PACK_ID {
         let _ = ensure_builtin_vector_pack(cursors_dir, accent_rgb)?;
     }
-    let pack_dir = cursors_dir.join(&cfg.active_pack);
-    let raw = fs::read_to_string(pack_dir.join("pack.toml")).map_err(|e| {
-        PlatformError::OperationFailed(format!("missing pack '{}': {e}", cfg.active_pack))
-    })?;
+    let pack_dir = cursors_dir.join(pack_id);
+    let raw = fs::read_to_string(pack_dir.join("pack.toml"))
+        .map_err(|e| PlatformError::OperationFailed(format!("missing pack '{pack_id}': {e}")))?;
     let manifest = CursorPackManifest::parse_and_validate(&raw)?;
     let cache_dir = cursors_dir.join(".raster_cache").join(format!(
         "{}_{}_{:06X}",

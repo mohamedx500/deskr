@@ -1,6 +1,7 @@
 //! Standard focusable, resizable `WS_OVERLAPPEDWINDOW` host for `--center` Control Center.
 
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -15,7 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
     GetWindowLongPtrW, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, SW_SHOW,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEMOVE,
+    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEMOVE,
     WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SIZE, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
@@ -27,7 +28,7 @@ use crate::win32_raii::{OwnedHwnd, RegisteredClass};
 static CENTER_CLASS_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// Window events emitted by [`CenterWindow`] to `deskr-center`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum CenterWindowEvent {
     /// Client area resized (`width_px`, `height_px`, `dpi`).
     Resized {
@@ -57,6 +58,8 @@ pub enum CenterWindowEvent {
         /// Scroll delta in DIPs.
         delta_y: f32,
     },
+    /// Local files or folders dropped onto Control Center (`WM_DROPFILES`).
+    FilesDropped(Vec<PathBuf>),
     /// Window close requested (`WM_CLOSE` / `WM_DESTROY`).
     Closed,
 }
@@ -111,6 +114,7 @@ impl CenterWindow {
             last_dpi: Cell::new(dpi),
         });
         let handle = OwnedHwnd::attach_state(hwnd, class, &state);
+        crate::center_window_drop::enable_file_drop(handle.hwnd());
         // SAFETY: Displays standard `--center` window activated for user interaction.
         let _ = unsafe { ShowWindow(handle.hwnd(), SW_SHOW) };
         Ok(Self { handle, rx, state })
@@ -243,6 +247,13 @@ fn handle_center_msg(
         WM_MOUSEWHEEL => {
             let delta = ((wparam.0 >> 16) as u16 as i16) as f32 / 120.0 * 36.0;
             let _ = state.tx.send(CenterWindowEvent::Wheel { delta_y: delta });
+            LRESULT(0)
+        }
+        WM_DROPFILES => {
+            let paths = crate::center_window_drop::extract_dropped_paths(wparam);
+            if !paths.is_empty() {
+                let _ = state.tx.send(CenterWindowEvent::FilesDropped(paths));
+            }
             LRESULT(0)
         }
         WM_CLOSE => {

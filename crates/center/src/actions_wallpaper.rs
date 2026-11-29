@@ -49,6 +49,16 @@ pub(crate) fn apply_wallpaper_action(
             state.refresh_from_host(bridge)?;
             return Ok(true);
         }
+        CenterAction::PickWallpaperPaths => {
+            return import_and_refresh(state, bridge.pick_wallpaper_files(), bridge);
+        }
+        CenterAction::DropWallpaperFiles(paths) => {
+            let raw: Vec<String> = paths
+                .into_iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
+            return import_and_refresh(state, raw, bridge);
+        }
         _ => return Ok(false),
     }
     let _ = send_checked(
@@ -56,6 +66,22 @@ pub(crate) fn apply_wallpaper_action(
         IpcRequest::UpdateConfig(Box::new(state.config.clone())),
     )?;
     state.refresh_from_host(bridge)?;
+    Ok(true)
+}
+
+fn import_and_refresh(
+    state: &mut CenterState,
+    paths: Vec<String>,
+    bridge: &mut dyn CenterPlatformBridge,
+) -> Result<bool, CenterError> {
+    if !paths.is_empty() {
+        let resp = send_checked(bridge, IpcRequest::ImportWallpaperPaths { paths })?;
+        if let deskr_ipc::IpcResponse::WallpaperStatus(ws) = resp {
+            let label = state.catalog().center.wp_candidates;
+            state.status_banner = Some(format!("{label}: {}", ws.candidate_count));
+        }
+        state.refresh_from_host(bridge)?;
+    }
     Ok(true)
 }
 

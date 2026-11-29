@@ -2,7 +2,10 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+
+/// Maximum allowed local wallpaper file size (`64 MiB`).
+pub const MAX_WALLPAPER_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 use deskr_core::config::fnv1a_64;
 use deskr_core::{
@@ -113,11 +116,14 @@ pub fn discover_slideshow_candidates(cfg: &WallpaperConfig) -> Vec<PathBuf> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for folder in &cfg.slideshow_folders {
-        if let Ok(entries) = fs::read_dir(folder) {
+        let folder_path = Path::new(folder);
+        if is_safe_wallpaper_dir(folder_path)
+            && let Ok(entries) = fs::read_dir(folder_path)
+        {
             let mut dir_files: Vec<PathBuf> = entries
                 .filter_map(Result::ok)
                 .map(|e| e.path())
-                .filter(|p| p.is_file() && is_supported_path(p))
+                .filter(|p| is_safe_wallpaper_file(p))
                 .collect();
             dir_files.sort();
             for p in dir_files {
@@ -129,7 +135,7 @@ pub fn discover_slideshow_candidates(cfg: &WallpaperConfig) -> Vec<PathBuf> {
     }
     for raw in &cfg.imported_images {
         let p = PathBuf::from(raw);
-        if p.is_file() && is_supported_path(&p) && seen.insert(normalize_path_key(raw)) {
+        if is_safe_wallpaper_file(&p) && seen.insert(normalize_path_key(raw)) {
             out.push(p);
         }
     }
@@ -154,6 +160,32 @@ fn shuffle_deterministic(items: &mut [PathBuf]) {
     }
 }
 
+pub(crate) fn has_parent_dir(path: &Path) -> bool {
+    path.components().any(|c| c == Component::ParentDir)
+}
+
+pub(crate) fn is_safe_wallpaper_file(path: &Path) -> bool {
+    if has_parent_dir(path) || !is_supported_path(path) {
+        return false;
+    }
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    !meta.file_type().is_symlink()
+        && meta.file_type().is_file()
+        && meta.len() <= MAX_WALLPAPER_FILE_BYTES
+}
+
+pub(crate) fn is_safe_wallpaper_dir(path: &Path) -> bool {
+    if has_parent_dir(path) {
+        return false;
+    }
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    !meta.file_type().is_symlink() && meta.file_type().is_dir()
+}
+
 fn is_supported_path(path: &Path) -> bool {
     is_supported_wallpaper_extension(&path.to_string_lossy())
 }
@@ -162,7 +194,7 @@ fn is_supported_path(path: &Path) -> bool {
 pub fn import_wallpaper_paths(cfg: &mut WallpaperConfig, paths: &[PathBuf]) -> usize {
     let mut added = 0usize;
     for p in paths {
-        if p.is_dir() {
+        if is_safe_wallpaper_dir(p) {
             let s = p.to_string_lossy().into_owned();
             let key = normalize_path_key(&s);
             if !cfg
@@ -173,7 +205,7 @@ pub fn import_wallpaper_paths(cfg: &mut WallpaperConfig, paths: &[PathBuf]) -> u
                 cfg.slideshow_folders.push(s);
                 added += 1;
             }
-        } else if p.is_file() && is_supported_path(p) {
+        } else if is_safe_wallpaper_file(p) {
             let s = p.to_string_lossy().into_owned();
             let key = normalize_path_key(&s);
             if !cfg
@@ -181,9 +213,6 @@ pub fn import_wallpaper_paths(cfg: &mut WallpaperConfig, paths: &[PathBuf]) -> u
                 .iter()
                 .any(|f| normalize_path_key(f) == key)
             {
-                if cfg.default_image.is_none() {
-                    cfg.default_image = Some(s.clone());
-                }
                 cfg.imported_images.push(s);
                 added += 1;
             }
@@ -228,6 +257,28 @@ pub(crate) fn ensure_baseline_journaled(
     Ok(())
 }
 
+pub(crate) fn has_applicable_static_image(cfg: &WallpaperConfig) -> bool {
+    let has_def = cfg
+        .default_image
+        .as_deref()
+        .is_some_and(|p| is_safe_wallpaper_file(Path::new(p)));
+    has_def
+        || cfg
+            .per_monitor_images
+            .values()
+            .any(|p| is_safe_wallpaper_file(Path::new(p)))
+}
+
+pub(crate) fn resolve_day_night_path(cfg: &WallpaperConfig, wt: LocalWallTime) -> Option<&str> {
+    let is_day = wt.is_daytime(cfg.day_start_hour, cfg.night_start_hour);
+    let chosen = if is_day {
+        cfg.day_image.as_deref().or(cfg.night_image.as_deref())
+    } else {
+        cfg.night_image.as_deref().or(cfg.day_image.as_deref())
+    }?;
+    is_safe_wallpaper_file(Path::new(chosen)).then_some(chosen)
+}
+
 pub(crate) fn apply_static_wallpapers(
     cfg: &WallpaperConfig,
     mgr: &mut dyn WallpaperManager,
@@ -237,19 +288,28 @@ pub(crate) fn apply_static_wallpapers(
     let mut any = false;
     if let Some(ref def_img) = cfg.default_image {
         let p = Path::new(def_img);
-        if p.is_file() {
+        if is_safe_wallpaper_file(p) {
             mgr.set_wallpaper(None, p)?;
             active_monitors.push(("*".to_owned(), def_img.clone()));
             any = true;
         }
     }
+    let live_monitors = mgr.query_monitor_wallpapers().unwrap_or_default();
     for (mon_id, img) in &cfg.per_monitor_images {
         let p = Path::new(img);
-        if p.is_file() {
-            mgr.set_wallpaper(Some(mon_id), p)?;
-            active_monitors.push((mon_id.clone(), img.clone()));
-            any = true;
+        if !is_safe_wallpaper_file(p) {
+            continue;
         }
+        if !live_monitors.is_empty()
+            && !live_monitors
+                .iter()
+                .any(|m| m.monitor_id.eq_ignore_ascii_case(mon_id))
+        {
+            continue;
+        }
+        mgr.set_wallpaper(Some(mon_id), p)?;
+        active_monitors.push((mon_id.clone(), img.clone()));
+        any = true;
     }
     Ok(any)
 }
@@ -262,20 +322,12 @@ pub(crate) fn apply_day_night_wallpaper(
     active_monitors: &mut Vec<(String, String)>,
 ) -> Result<bool, FeatureError> {
     let is_day = wt.is_daytime(cfg.day_start_hour, cfg.night_start_hour);
-    let chosen = if is_day {
-        cfg.day_image.as_ref().or(cfg.night_image.as_ref())
-    } else {
-        cfg.night_image.as_ref().or(cfg.day_image.as_ref())
-    };
-    let Some(path_str) = chosen else {
+    let Some(path_str) = resolve_day_night_path(cfg, wt) else {
         return Ok(false);
     };
     let p = Path::new(path_str);
-    if !p.is_file() {
-        return Ok(false);
-    }
     mgr.set_wallpaper(None, p)?;
     *last_daytime = Some(is_day);
-    *active_monitors = vec![("*".to_owned(), path_str.clone())];
+    *active_monitors = vec![("*".to_owned(), path_str.to_owned())];
     Ok(true)
 }

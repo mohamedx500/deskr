@@ -1,12 +1,12 @@
 //! Host-side local wallpaper engine synchronization, IPC handlers, and session restore (`M2.2`).
 
-use std::path::PathBuf;
+use std::path::{Component, PathBuf};
 use std::time::Duration;
 
 use deskr_core::{StateJournal, WallpaperMode};
 use deskr_features::wallpaper_engine::{
-    WallpaperEngine, WallpaperPauseReason, WallpaperRuntimeEnv, import_wallpaper_paths,
-    restore_journaled_wallpaper,
+    WallpaperEngine, WallpaperPauseReason, WallpaperRuntimeEnv, discover_slideshow_candidates,
+    import_wallpaper_paths, restore_journaled_wallpaper,
 };
 use deskr_ipc::{IpcErrorCode, IpcEvent, IpcResponse, WallpaperStatusInfo};
 use deskr_platform::{JournalStore, WallpaperManager};
@@ -92,6 +92,17 @@ pub(crate) fn sync_host_wallpaper(
 }
 
 pub(crate) fn wallpaper_status_response(ctx: &HostRuntimeContext) -> IpcResponse {
+    let candidate_count = if ctx.wallpaper.engine.state() != deskr_features::FeatureState::Disabled
+        && !ctx.wallpaper.dirty
+    {
+        ctx.wallpaper.engine.candidate_count()
+    } else if ctx.config.wallpaper.slideshow_folders.is_empty()
+        && ctx.config.wallpaper.imported_images.is_empty()
+    {
+        0
+    } else {
+        discover_slideshow_candidates(&ctx.config.wallpaper).len()
+    };
     IpcResponse::WallpaperStatus(WallpaperStatusInfo {
         mode: ctx.config.wallpaper.mode,
         paused_reason: ctx
@@ -100,7 +111,7 @@ pub(crate) fn wallpaper_status_response(ctx: &HostRuntimeContext) -> IpcResponse
             .pause_reason()
             .map(WallpaperPauseReason::as_str)
             .map(str::to_owned),
-        candidate_count: ctx.wallpaper.engine.candidate_count(),
+        candidate_count,
         active_monitors: ctx.wallpaper.engine.active_monitors().to_vec(),
     })
 }
@@ -134,6 +145,16 @@ pub(crate) fn handle_import_wallpaper_paths(
     ctx: &mut HostRuntimeContext,
     raw_paths: Vec<String>,
 ) -> IpcResponse {
+    if raw_paths.iter().any(|raw| {
+        std::path::Path::new(raw)
+            .components()
+            .any(|c| c == Component::ParentDir)
+    }) {
+        return err_resp(
+            IpcErrorCode::Validation,
+            "wallpaper path must not contain '..'",
+        );
+    }
     let resolved: Vec<PathBuf> = if raw_paths.is_empty() {
         ctx.wallpaper.default_pictures_dir.iter().cloned().collect()
     } else {
@@ -166,3 +187,7 @@ pub(crate) fn restore_host_wallpaper(
 #[cfg(test)]
 #[path = "wallpaper_sync_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "wallpaper_sync_idle_tests.rs"]
+mod idle_tests;

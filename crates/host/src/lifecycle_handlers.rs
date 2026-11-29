@@ -232,6 +232,7 @@ pub fn handle_lifecycle_event(
             }
             Ok(())
         }
+        DesktopLifecycleEvent::UserActivityResumed => Ok(()),
     }
 }
 

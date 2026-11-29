@@ -39,36 +39,54 @@ fn assert_scene_invariants(tag: &str, state: &CenterState, w: f32, h: f32) {
     }
     for op in &scene.ops {
         if let DrawOp::DrawText { request } = op {
-            assert!(
-                request.bounds.x >= 0.0 && request.bounds.right() <= w,
-                "{tag}: text {:?} bounds out of [0, {w}]: {:?}",
-                request.text,
-                request.bounds
-            );
-            if !is_button_text_bounds(request.bounds, &hits) {
-                for (i, h_entry) in hits.iter().enumerate() {
-                    assert!(
-                        request.bounds.intersect(h_entry.rect).is_none(),
-                        "{tag}: non-button text {:?} {:?} overlaps hit[{i}]={:?}",
-                        request.text,
-                        request.bounds,
-                        h_entry.rect
-                    );
-                }
-            }
-            let pt = Point::new(request.bounds.x + 2.0, request.bounds.y + 2.0);
-            let mut bg = surf;
-            for fill_op in &scene.ops {
-                if let DrawOp::FillRoundedRect { rect, color, .. } = fill_op
-                    && rect.contains(pt)
-                {
-                    bg = blend_over(*color, bg);
-                }
-            }
-            let cr = rendered_contrast(request.style.color, bg);
-            assert!(cr >= 4.5, "{tag} text={:?} cr={cr:.3} < 4.5", request.text);
+            assert_text_op_invariants(tag, request, w, surf, &scene.ops, &hits);
         }
     }
+}
+
+fn assert_text_op_invariants(
+    tag: &str,
+    request: &deskr_ui_kit::TextRequest,
+    w: f32,
+    surf: deskr_ui_kit::Color,
+    ops: &[DrawOp],
+    hits: &[CenterHitEntry],
+) {
+    assert!(
+        request.bounds.x >= 0.0 && request.bounds.right() <= w,
+        "{tag}: text {:?} bounds out of [0, {w}]: {:?}",
+        request.text,
+        request.bounds
+    );
+    if !is_button_text_bounds(request.bounds, hits) {
+        for (i, h_entry) in hits.iter().enumerate() {
+            assert!(
+                request.bounds.intersect(h_entry.rect).is_none(),
+                "{tag}: non-button text {:?} {:?} overlaps hit[{i}]={:?}",
+                request.text,
+                request.bounds,
+                h_entry.rect
+            );
+        }
+    }
+    let pt = Point::new(request.bounds.x + 2.0, request.bounds.y + 2.0);
+    let mut bg = surf;
+    for fill_op in ops {
+        if let DrawOp::FillRoundedRect { rect, color, .. } = fill_op
+            && rect.contains(pt)
+        {
+            bg = blend_over(*color, bg);
+        }
+    }
+    let cr = rendered_contrast(request.style.color, bg);
+    assert!(cr >= 4.5, "{tag} text={:?} cr={cr:.3} < 4.5", request.text);
+    assert!(
+        request.style.font_size <= request.bounds.height + 0.5,
+        "{tag} text={:?} font_size={:.1} clipped in height={:.1}",
+        request.text,
+        request.style.font_size,
+        request.bounds.height
+    );
 }
 
 fn hc_prefs(bg: u32, fg: u32, hi: u32) -> OsVisualPreferences {
@@ -325,4 +343,40 @@ fn safe_mode_banner_is_visible_at_zero_scroll_and_scrolls_clear_above_body() {
         .expect("create box at scroll 60");
     assert!(clear60.rect.bottom() <= 0.0);
     assert!(create60.rect.y > 0.0 && clear60.rect.intersect(create60.rect).is_none());
+}
+
+#[test]
+fn text_scale_2x_does_not_clip_buttons_or_overlap_and_scrolls_to_bottom() {
+    let (boxes, det_frost, snaps) = sample_boxes_and_details(Some(0xF1F5F9));
+    let os = OsVisualPreferences {
+        text_scale_factor: 2.0,
+        ..OsVisualPreferences::default()
+    };
+    let mut st = CenterState::new(os, "Windows 11 26300".into());
+    st.config.general.first_run_completed = true;
+    st.boxes = boxes;
+    st.selected_box = Some(det_frost);
+    st.snapshots = snaps;
+    for loc in ["en", "ar"] {
+        st.config.general.locale = loc.into();
+        for nav in [
+            CenterNavTab::Boxes,
+            CenterNavTab::Wallpapers,
+            CenterNavTab::Themes,
+            CenterNavTab::Cursors,
+            CenterNavTab::Settings,
+        ] {
+            st.nav = nav;
+            st.scroll_y = 0.0;
+            assert_scene_invariants(&format!("ts2/{loc}/{nav:?}"), &st, 640.0, 480.0);
+            assert_scene_invariants(&format!("ts2_880/{loc}/{nav:?}"), &st, 880.0, 620.0);
+        }
+    }
+    let mut scene = FrameScene::default();
+    st.nav = CenterNavTab::Wallpapers;
+    let hits = build_center_scene(&st, 640.0, 480.0, &mut scene);
+    let max_sc = crate::compute_max_scroll(&hits, st.scroll_y, 480, 96);
+    st.scroll_y = max_sc;
+    let hits_btm = build_center_scene(&st, 640.0, 480.0, &mut scene);
+    assert!(hits_btm.last().is_some_and(|h| h.rect.bottom() <= 480.0));
 }

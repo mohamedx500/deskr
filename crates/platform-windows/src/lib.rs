@@ -12,6 +12,8 @@ pub mod backdrop_window;
 #[cfg(windows)]
 pub mod center_window;
 #[cfg(windows)]
+mod center_window_drop;
+#[cfg(windows)]
 pub mod clipboard;
 #[cfg(windows)]
 pub mod context_menu;
@@ -78,9 +80,13 @@ pub mod process_io;
 #[cfg(windows)]
 pub mod process_metrics;
 #[cfg(windows)]
+mod raw_input_coord;
+#[cfg(windows)]
 pub(crate) mod reg_hkcu;
 #[cfg(windows)]
 pub mod security;
+#[cfg(windows)]
+pub mod shell_dialogs;
 #[cfg(windows)]
 pub mod shell_ops;
 #[cfg(windows)]

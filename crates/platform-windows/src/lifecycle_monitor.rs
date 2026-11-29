@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, GWLP_USERDATA,
     GetWindowLongPtrW, KillTimer, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, PostMessageW,
     RegisterWindowMessageW, SendMessageW, SetTimer, SetWindowLongPtrW, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_DESTROY, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_NCDESTROY,
+    WINEVENT_SKIPOWNPROCESS, WM_DESTROY, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_INPUT, WM_NCDESTROY,
     WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_TIMER, WM_WTSSESSION_CHANGE,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
@@ -113,6 +113,7 @@ impl LifecycleMonitor {
         });
         let power = PowerNotifyGuard::register(hwnd);
         let handle = OwnedHwnd::attach_state(hwnd, class, &state);
+        crate::raw_input_coord::set_lifecycle_sink(hwnd, tx.clone(), wakeup.clone());
         let hooks = install_hooks(tx, wakeup)?;
         Ok(Self {
             handle,
@@ -120,6 +121,11 @@ impl LifecycleMonitor {
             _power: power,
             _hooks: hooks,
         })
+    }
+
+    /// Arms or disarms zero-hook `RIDEV_INPUTSINK` wakeup strictly while paused on `UserIdle`.
+    pub fn set_user_idle_input_wakeup(&self, armed: bool) {
+        crate::raw_input_coord::set_user_idle_wakeup_armed(armed);
     }
 
     /// Returns the underlying hidden watcher `HWND` as `isize`.
@@ -328,7 +334,12 @@ fn dispatch_monitor_msg(
             }
             LRESULT(0)
         }
+        WM_INPUT => {
+            crate::raw_input_coord::trigger_user_activity_resumed();
+            LRESULT(0)
+        }
         WM_DESTROY => {
+            crate::raw_input_coord::clear_lifecycle_sink();
             if state.wts_registered.replace(false) {
                 // SAFETY: Unregisters WTS session notifications before window destruction.
                 let _ = unsafe { WTSUnRegisterSessionNotification(hwnd) };

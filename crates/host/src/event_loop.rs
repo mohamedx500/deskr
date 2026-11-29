@@ -39,6 +39,9 @@ pub trait HostLoopDriver {
 
     /// Waits at `0.0%` idle CPU until OS messages, wakeup event, or `timeout_ms` elapses.
     fn wait_for_events(&mut self, timeout_ms: Option<u32>) -> Result<(), HostError>;
+
+    /// Arms or disarms zero-hook `UserIdle` RawInput wakeup strictly while paused on `UserIdle`.
+    fn set_user_idle_input_wakeup(&mut self, _armed: bool) {}
 }
 
 /// Executes one iteration of `--host` event processing and returns `true` if shutdown was requested.
@@ -84,7 +87,15 @@ pub fn step_host_once(
         now_mono,
         now_epoch_secs,
     );
-    sync_host_features(ctx, lifecycle, adapter, journal_store, journal, now_mono);
+    sync_host_features(
+        ctx,
+        lifecycle,
+        driver,
+        adapter,
+        journal_store,
+        journal,
+        now_mono,
+    );
     ctx.frame_wait_hint = adapter.step_frame_and_render(
         &ctx.doc,
         &ctx.config,
@@ -98,6 +109,7 @@ pub fn step_host_once(
 fn sync_host_features(
     ctx: &mut HostRuntimeContext,
     lifecycle: &HostLifecycleState,
+    driver: &mut dyn HostLoopDriver,
     adapter: &mut dyn LifecycleSurfaceAdapter,
     journal_store: &dyn JournalStore,
     journal: &mut deskr_core::StateJournal,
@@ -112,6 +124,9 @@ fn sync_host_features(
         now_mono,
         false,
     );
+    let paused_idle = ctx.wallpaper.engine.pause_reason()
+        == Some(deskr_features::wallpaper_engine::WallpaperPauseReason::UserIdle);
+    driver.set_user_idle_input_wakeup(paused_idle);
     sync_host_cursors(
         ctx,
         ctx.config.appearance.custom_accent_rgb,
@@ -212,6 +227,15 @@ fn process_lifecycle_batch(
         ctx.wallpaper.dirty = true;
     }
     for ev in events {
+        if matches!(
+            ev,
+            DesktopLifecycleEvent::ForegroundOrMinimizeEnded
+                | DesktopLifecycleEvent::DesktopSwitched { .. }
+        ) && ctx.config.cursors.enabled
+            && !ctx.config.cursors.per_app_profiles.is_empty()
+        {
+            ctx.cursors.dirty = true;
+        }
         handle_lifecycle_event(
             lifecycle,
             ev,

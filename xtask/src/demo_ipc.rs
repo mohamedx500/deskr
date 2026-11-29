@@ -95,6 +95,87 @@ pub fn pipe_exists(pipe_path: &str) -> bool {
         .is_ok()
 }
 
+pub fn expect_ack(client: &mut DemoPipeClient, req: Value) -> anyhow::Result<()> {
+    let resp = client.request(req)?;
+    anyhow::ensure!(resp == json!("Ack"), "expected Ack, got {resp}");
+    Ok(())
+}
+
+pub fn exercise_phase2_look_and_feel(
+    client: &mut DemoPipeClient,
+    media_id: u64,
+    pictures_dir: &std::path::Path,
+) -> anyhow::Result<()> {
+    exercise_phase2_appearance_and_wallpaper(client, media_id, pictures_dir)?;
+    exercise_phase2_themes_and_cursors(client)
+}
+
+fn exercise_phase2_appearance_and_wallpaper(
+    client: &mut DemoPipeClient,
+    media_id: u64,
+    pictures_dir: &std::path::Path,
+) -> anyhow::Result<()> {
+    expect_ack(
+        client,
+        json!({
+            "UpdateBoxSettings": {
+                "box_id": media_id,
+                "title": "Media",
+                "frozen": false,
+                "title_visibility": "Always",
+                "opacity": 0.88,
+                "away_opacity": 0.45,
+                "color_rgb": 0x1E293Bu32,
+                "title_font_family": "Segoe UI Variable",
+                "title_font_size_dip": 14.0
+            }
+        }),
+    )?;
+    let wp = client.request(json!({
+        "ImportWallpaperPaths": { "paths": [pictures_dir.to_string_lossy()] }
+    }))?;
+    anyhow::ensure!(
+        wp.get("WallpaperStatus").is_some(),
+        "expected WallpaperStatus, got {wp}"
+    );
+    Ok(())
+}
+
+fn exercise_phase2_themes_and_cursors(client: &mut DemoPipeClient) -> anyhow::Result<()> {
+    let applied = client.request(json!({ "ApplyTheme": { "theme_id": "slate_dark" } }))?;
+    anyhow::ensure!(
+        applied.pointer("/ThemeStatus/active_theme_id") == Some(&json!("slate_dark")),
+        "expected slate_dark active: {applied}"
+    );
+    std::thread::sleep(Duration::from_millis(120));
+    let cur = client.request(json!("GetCursorStatus"))?;
+    anyhow::ensure!(
+        cur.pointer("/CursorStatus/enabled") == Some(&json!(true)),
+        "expected cursors enabled by slate_dark: {cur}"
+    );
+    let exp_cur = client.request(json!({ "ExportCursorPack": { "dest_dir": "" } }))?;
+    anyhow::ensure!(
+        exp_cur.get("CursorPackExported").is_some(),
+        "ExportCursorPack failed: {exp_cur}"
+    );
+    let exp_th = client.request(json!({ "ExportThemeBundle": { "out_path": "" } }))?;
+    anyhow::ensure!(
+        exp_th.get("ThemeExported").is_some(),
+        "ExportThemeBundle failed: {exp_th}"
+    );
+    let rev = client.request(json!("RevertTheme"))?;
+    anyhow::ensure!(
+        rev.pointer("/ThemeStatus/can_revert") == Some(&json!(false)),
+        "RevertTheme failed: {rev}"
+    );
+    let rest_cur = client.request(json!("RestoreDefaultCursors"))?;
+    anyhow::ensure!(
+        rest_cur.pointer("/CursorStatus/enabled") == Some(&json!(false)),
+        "RestoreDefaultCursors failed: {rest_cur}"
+    );
+    Ok(())
+}
+
 pub fn run_subsystem_demos() -> anyhow::Result<()> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| std::ffi::OsString::from("cargo"));
     let checks: &[&[&str]] = &[
@@ -114,6 +195,22 @@ pub fn run_subsystem_demos() -> anyhow::Result<()> {
             "deskr",
             "--test",
             "m1_4_integration_windows",
+            "--locked",
+        ],
+        &[
+            "test",
+            "-p",
+            "deskr",
+            "--test",
+            "cursors_windows",
+            "--locked",
+        ],
+        &[
+            "test",
+            "-p",
+            "deskr",
+            "--test",
+            "themes_windows",
             "--locked",
         ],
         &[

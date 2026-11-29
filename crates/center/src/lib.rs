@@ -147,16 +147,16 @@ fn process_center_events(
 ) -> Result<(bool, bool), CenterError> {
     let mut dirty = false;
     let mut closed = false;
-    for &ev in events {
+    for ev in events {
         match ev {
             CenterEvent::Resized {
                 width_px,
                 height_px,
                 dpi: d,
             } => {
-                *w_px = width_px.max(1);
-                *h_px = height_px.max(1);
-                *dpi = d.max(96);
+                *w_px = (*width_px).max(1);
+                *h_px = (*height_px).max(1);
+                *dpi = (*d).max(96);
                 bridge
                     .renderer_mut()
                     .resize_surface(sid, *w_px, *h_px, *dpi as f32)?;
@@ -165,7 +165,7 @@ fn process_center_events(
             CenterEvent::PointerMoved { x_dip, y_dip } => {
                 let next = hits
                     .iter()
-                    .position(|h| h.rect.contains(Point::new(x_dip, y_dip)));
+                    .position(|h| h.rect.contains(Point::new(*x_dip, *y_dip)));
                 if next != state.hovered_idx {
                     state.hovered_idx = next;
                     dirty = true;
@@ -174,24 +174,73 @@ fn process_center_events(
             CenterEvent::Clicked { x_dip, y_dip } => {
                 if let Some(entry) = hits
                     .iter()
-                    .find(|h| h.rect.contains(Point::new(x_dip, y_dip)))
+                    .find(|h| h.rect.contains(Point::new(*x_dip, *y_dip)))
                 {
-                    if let Err(err) =
-                        actions::apply_center_action(state, entry.action.clone(), bridge)
-                    {
-                        state.status_banner = Some(err.to_string());
-                    }
+                    run_center_action_safe(state, entry.action.clone(), bridge);
                     dirty = true;
                 }
             }
             CenterEvent::Wheel { delta_y } => {
-                state.scroll_y = (state.scroll_y - delta_y).clamp(0.0, 400.0);
+                let max_sc = compute_max_scroll(hits, state.scroll_y, *h_px, *dpi);
+                state.scroll_y = (state.scroll_y - *delta_y).clamp(0.0, max_sc);
+                dirty = true;
+            }
+            CenterEvent::FilesDropped(paths) => {
+                handle_files_dropped(state, paths.clone(), bridge);
                 dirty = true;
             }
             CenterEvent::Closed => closed = true,
         }
     }
     Ok((dirty, closed))
+}
+
+fn run_center_action_safe(
+    state: &mut CenterState,
+    action: CenterAction,
+    bridge: &mut dyn CenterPlatformBridge,
+) {
+    if let Err(err) = actions::apply_center_action(state, action, bridge) {
+        state.status_banner = Some(err.to_string());
+    }
+}
+
+fn handle_files_dropped(
+    state: &mut CenterState,
+    paths: Vec<std::path::PathBuf>,
+    bridge: &mut dyn CenterPlatformBridge,
+) {
+    if let Some(theme_file) = paths.iter().find(|p| {
+        p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case(deskr_core::DESKRTHEME_EXTENSION))
+    }) {
+        let req = deskr_ipc::IpcRequest::ImportThemeBundle {
+            path: theme_file.to_string_lossy().into_owned(),
+        };
+        if let Err(err) = actions::send_checked(bridge, req) {
+            state.status_banner = Some(err.to_string());
+        } else {
+            let _ = state.refresh_from_host(bridge);
+        }
+        return;
+    }
+    run_center_action_safe(state, CenterAction::DropWallpaperFiles(paths), bridge);
+}
+
+pub(crate) fn compute_max_scroll(
+    hits: &[CenterHitEntry],
+    scroll_y: f32,
+    h_px: u32,
+    dpi: u32,
+) -> f32 {
+    let h_dip = h_px.max(1) as f32 * (96.0 / dpi.max(96) as f32);
+    let max_bottom = hits
+        .iter()
+        .filter(|h| !matches!(h.action, CenterAction::SelectNav(_)))
+        .map(|h| h.rect.bottom() + scroll_y)
+        .fold(0.0_f32, f32::max);
+    (max_bottom - (h_dip - 24.0)).max(0.0)
 }
 
 fn render_center_frame(

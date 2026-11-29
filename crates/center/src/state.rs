@@ -1,7 +1,10 @@
 //! State model and `--host` IPC synchronization for `--center`.
 
+use std::path::PathBuf;
+
 use deskr_core::{
-    BoxId, Config, SnapshotId, TabId, TaskbarAlignment, ThemeMode, WallpaperMode, WallpaperPosition,
+    BoxId, Config, CursorRole, SnapshotId, TabId, TaskbarAlignment, ThemeMode, WallpaperMode,
+    WallpaperPosition,
 };
 use deskr_features::i18n::LocaleCatalog;
 use deskr_ipc::{
@@ -137,6 +140,10 @@ pub enum CenterAction {
     NextWallpaperSlide,
     /// Import the user's Pictures folder into local slideshow sources.
     ImportPicturesFolder,
+    /// Open native file picker to import local wallpaper images (`M2.2`).
+    PickWallpaperPaths,
+    /// Import dropped wallpaper image files/folders (`WM_DROPFILES`, `M2.2`).
+    DropWallpaperFiles(Vec<PathBuf>),
     /// Toggle auto-pause on fullscreen apps and games.
     TogglePauseFullscreen,
     /// Toggle auto-pause when desktop is covered.
@@ -159,14 +166,24 @@ pub enum CenterAction {
     ToggleCursorRipple,
     /// Toggle opt-in cursor spotlight halo.
     ToggleCursorSpotlight,
+    /// Open native folder picker to import a custom cursor pack (`M2.3`).
+    ImportCursorPack,
     /// Export active cursor pack to disk.
     ExportCursorPack,
+    /// Cycle selected cursor role for per-role override (`M2.3`).
+    CycleCursorRole,
+    /// Pick a `.cur`/`.ani`/`.svg` override file for `selected_cursor_role` (`M2.3`).
+    PickCursorRoleOverride,
+    /// Clear override on `selected_cursor_role` (`M2.3`).
+    ClearCursorRoleOverride,
     /// Restore Windows default cursors immediately.
     RestoreDefaultCursors,
     /// One-click apply theme `theme_id` (`M2.4`).
     ApplyTheme(String),
     /// One-click revert last applied theme (`M2.4`).
     RevertTheme,
+    /// Open native file picker to import a `.deskrtheme` bundle (`M2.4`).
+    ImportThemeBundle,
     /// Export active setup as `.deskrtheme` bundle (`M2.4`).
     ExportThemeBundle,
     /// Toggle user-mode taskbar & desktop icon personalization (`M2.4`).
@@ -179,6 +196,8 @@ pub enum CenterAction {
     ToggleTaskbarTransparency,
     /// Cycle desktop icon logical pixel size (`32`, `48`, `96`).
     CycleDesktopIconSize,
+    /// Cycle desktop icon grid spacing (`None`, `75`, `96`, `120` px).
+    CycleDesktopIconSpacing,
 }
 
 /// Complete Control Center UI state projected from `--host` over IPC.
@@ -216,6 +235,8 @@ pub struct CenterState {
     pub os_build: String,
     /// Index of currently hovered interactive control.
     pub hovered_idx: Option<usize>,
+    /// Currently selected cursor role for per-role override controls (`M2.3`).
+    pub selected_cursor_role: CursorRole,
 }
 
 impl CenterState {
@@ -239,6 +260,7 @@ impl CenterState {
             os_prefs,
             os_build,
             hovered_idx: None,
+            selected_cursor_role: CursorRole::Arrow,
         }
     }
 

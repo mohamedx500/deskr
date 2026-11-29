@@ -38,11 +38,15 @@ pub fn sync_host_cursors(
     let Some(mgr) = ctx.cursors.manager.as_deref_mut() else {
         return;
     };
-    if let Err(err) = ctx.cursors.engine.sync_and_apply(
+    let fg_exe = (!ctx.config.cursors.per_app_profiles.is_empty())
+        .then(|| mgr.foreground_process_name())
+        .flatten();
+    if let Err(err) = ctx.cursors.engine.sync_and_apply_for_app(
         &ctx.config.cursors,
         ctx.safe_mode,
         accent_rgb,
         &ctx.paths.cursors_dir,
+        fg_exe.as_deref(),
         mgr,
         journal_store,
         journal,

@@ -10,7 +10,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
 
-use crate::demo_ipc::{DemoPipeClient, current_user_sid, pipe_exists, run_subsystem_demos};
+use crate::demo_ipc::{
+    DemoPipeClient, current_user_sid, exercise_phase2_look_and_feel, expect_ack, pipe_exists,
+    run_subsystem_demos,
+};
 
 struct DemoOptions {
     interactive: bool,
@@ -118,7 +121,9 @@ pub fn execute(args: &[String]) -> anyhow::Result<()> {
     );
     drop(sandbox);
 
-    println!("[demo 5/5] Phase 1 demo PASSED with zero leftover processes or temp artifacts.");
+    println!(
+        "[demo 5/5] Phase 1 + Phase 2 demo PASSED with zero leftover processes or temp artifacts."
+    );
     Ok(())
 }
 
@@ -267,7 +272,8 @@ fn exercise_tabs_portals_sorts_and_rtl(
     sandbox: &DemoSandbox,
 ) -> anyhow::Result<()> {
     let (portal_tab, portal_src) = exercise_tabs_and_portals(client, media_id, sandbox)?;
-    exercise_sorts_snapshot_and_rtl(client, portal_tab, &portal_src)
+    exercise_sorts_snapshot_and_rtl(client, portal_tab, &portal_src)?;
+    exercise_phase2_look_and_feel(client, media_id, &sandbox.pictures_dir)
 }
 
 fn exercise_tabs_and_portals(
@@ -383,10 +389,4 @@ fn wait_portal_items(
         anyhow::ensure!(Instant::now() < deadline, "portal tab item count timeout");
         std::thread::sleep(Duration::from_millis(40));
     }
-}
-
-fn expect_ack(client: &mut DemoPipeClient, req: Value) -> anyhow::Result<()> {
-    let resp = client.request(req)?;
-    anyhow::ensure!(resp == json!("Ack"), "expected Ack, got {resp}");
-    Ok(())
 }
