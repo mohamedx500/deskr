@@ -73,6 +73,7 @@ pub struct CenterStrings {
     pub window_title: String,
     pub nav_boxes: String,
     pub nav_wallpapers: String,
+    pub nav_themes: String,
     pub nav_cursors: String,
     pub nav_settings: String,
     pub safe_mode_banner: String,
@@ -162,6 +163,16 @@ pub struct CenterStrings {
     pub cur_spotlight: String,
     pub cur_export_pack: String,
     pub cur_restore_defaults: String,
+    pub themes_heading: String,
+    pub th_revert: String,
+    pub th_export: String,
+    pub th_pers_heading: String,
+    pub th_pers_enable: String,
+    pub th_taskbar_left: String,
+    pub th_taskbar_center: String,
+    pub th_taskbar_autohide: String,
+    pub th_taskbar_transparency: String,
+    pub th_icon_size: String,
 }
 
 /// First-run wizard strings (`[wizard]`).

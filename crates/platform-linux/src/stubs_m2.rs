@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use deskr_core::{
-    CursorRasterJobSpec, CursorRole, CursorSnapshot, LocalWallTime, WallpaperPosition,
-    WallpaperSnapshot,
+    CursorRasterJobSpec, CursorRole, CursorSnapshot, LocalWallTime, PersonalizationConfig,
+    PersonalizationSnapshot, WallpaperPosition, WallpaperSnapshot,
 };
-use deskr_platform::{CursorManager, PlatformError, WallpaperManager};
+use deskr_platform::{CursorManager, PersonalizationManager, PlatformError, WallpaperManager};
 
 use crate::LinuxPlatformStub;
 
@@ -83,5 +83,28 @@ impl WallpaperManager for LinuxPlatformStub {
             minute: 0,
             second: 0,
         }
+    }
+}
+
+impl PersonalizationManager for LinuxPlatformStub {
+    fn capture_snapshot(&self) -> Result<PersonalizationSnapshot, PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux personalization snapshot is post-v1.0",
+        ))
+    }
+
+    fn apply_personalization(&mut self, _cfg: &PersonalizationConfig) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux personalization apply is post-v1.0",
+        ))
+    }
+
+    fn restore_snapshot(
+        &mut self,
+        _snapshot: &PersonalizationSnapshot,
+    ) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported(
+            "Linux personalization restore is post-v1.0",
+        ))
     }
 }

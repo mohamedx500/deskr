@@ -214,6 +214,25 @@ pub enum IpcRequest {
     },
     /// Restore Windows default per-user cursors immediately (`M2.3`).
     RestoreDefaultCursors,
+    /// Query installed `.deskrtheme` bundles and revert availability (`M2.4`).
+    GetThemeStatus,
+    /// One-click apply a built-in or installed theme (`M2.4`).
+    ApplyTheme {
+        /// Target theme identifier.
+        theme_id: String,
+    },
+    /// One-click revert to the snapshot captured before `ApplyTheme` (`M2.4`).
+    RevertTheme,
+    /// Import a `.deskrtheme` ZIP bundle file (`M2.4`).
+    ImportThemeBundle {
+        /// Source `.deskrtheme` file path.
+        path: String,
+    },
+    /// Export current setup as a `.deskrtheme` ZIP bundle (`M2.4`).
+    ExportThemeBundle {
+        /// Optional output file path (`empty` writes to `<data_dir>/themes/exports/`).
+        out_path: String,
+    },
     /// Request graceful `--host` shutdown.
     Shutdown,
 }
@@ -280,6 +299,13 @@ pub enum IpcResponse {
     /// Confirmation of an exported cursor pack folder (`M2.3`).
     CursorPackExported {
         /// Exported directory path on disk.
+        path: String,
+    },
+    /// Live theme status (`M2.4`).
+    ThemeStatus(crate::messages_summary::ThemeStatusInfo),
+    /// Confirmation of an exported `.deskrtheme` bundle (`M2.4`).
+    ThemeExported {
+        /// Exported `.deskrtheme` path on disk.
         path: String,
     },
     /// Generic success acknowledgement.

@@ -15,6 +15,7 @@ use crate::ipc_dispatch::{HostRuntimeContext, dispatch_pending_ipc};
 use crate::lifecycle_handlers::{
     HostLifecycleState, LifecycleSurfaceAdapter, handle_lifecycle_event, poll_taskbar_settle,
 };
+use crate::theme_sync::sync_host_personalization;
 use crate::wallpaper_sync::sync_host_wallpaper;
 
 /// Frame-pacing hint returned by [`LifecycleSurfaceAdapter::step_frame_and_render`].
@@ -117,6 +118,7 @@ fn sync_host_features(
         journal_store,
         journal,
     );
+    sync_host_personalization(ctx, journal_store, journal);
 }
 
 #[allow(clippy::too_many_arguments)]

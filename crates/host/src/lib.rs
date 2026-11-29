@@ -11,6 +11,7 @@ pub mod ipc_dispatch;
 mod ipc_doc_handlers;
 pub mod lifecycle_handlers;
 pub mod session;
+pub mod theme_sync;
 pub mod wallpaper_sync;
 
 #[cfg(test)]
@@ -38,6 +39,7 @@ pub use lifecycle_handlers::{HostLifecycleState, LifecycleSurfaceAdapter, handle
 pub use session::{
     SelfHealReport, begin_session, end_session, startup_self_heal, startup_self_heal_with_crashes,
 };
+pub use theme_sync::HostThemeRuntime;
 pub use wallpaper_sync::HostWallpaperRuntime;
 
 /// Errors returned by the `--host` mode lifecycle.

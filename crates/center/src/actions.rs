@@ -282,7 +282,10 @@ fn apply_settings_action(
             if crate::actions_wallpaper::apply_wallpaper_action(state, other.clone(), bridge)? {
                 return Ok(());
             }
-            if crate::actions_cursors::apply_cursor_action(state, other, bridge)? {
+            if crate::actions_cursors::apply_cursor_action(state, other.clone(), bridge)? {
+                return Ok(());
+            }
+            if crate::actions_themes::apply_theme_action(state, other, bridge)? {
                 return Ok(());
             }
         }

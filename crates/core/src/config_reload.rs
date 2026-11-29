@@ -30,6 +30,8 @@ pub struct ConfigChangeMask {
     pub wallpaper: bool,
     /// Custom cursor pack, size, overrides, or overlays changed.
     pub cursors: bool,
+    /// Active theme or user-mode personalization changed.
+    pub themes: bool,
 }
 
 impl ConfigChangeMask {
@@ -51,6 +53,7 @@ impl ConfigChangeMask {
             logging: old.logging != new.logging,
             wallpaper: old.wallpaper != new.wallpaper,
             cursors: old.cursors != new.cursors,
+            themes: old.themes != new.themes,
         }
     }
 }

@@ -7,6 +7,7 @@ pub mod drag_drop;
 pub mod filesystem;
 pub mod icons;
 pub mod input;
+pub mod personalization;
 pub mod reliability;
 pub mod shell_ops;
 pub mod tray_hotkeys;
@@ -30,6 +31,7 @@ pub use filesystem::{
 };
 pub use icons::{DecodedBitmap, IconProvider, IconRequest, IconRequestKind, IconSourceKey};
 pub use input::{HostInputEvent, KeyModifiers, MouseButton, VirtualKey};
+pub use personalization::PersonalizationManager;
 pub use reliability::{
     Clipboard, CrashHistoryStore, IpcClient, IpcServer, JsonCrashHistoryStore, PendingIpcFrame,
     SingleInstanceGuard, SingleInstanceLock, SingleInstanceOutcome, SystemMetadata,

@@ -15,7 +15,7 @@ pub use messages::{
     IpcEvent, IpcPayload, IpcRequest, IpcResponse, SnapshotSummary, TabDetailsInfo,
     WallpaperStatusInfo,
 };
-pub use messages_summary::CursorStatusInfo;
+pub use messages_summary::{CursorStatusInfo, ThemeStatusInfo};
 
 /// Current IPC wire protocol version.
 pub const PROTOCOL_VERSION: u32 = 1;

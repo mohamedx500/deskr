@@ -107,9 +107,33 @@ impl PreblurJobSpec {
 
     /// Parses a JSON manifest string into a [`PreblurJobSpec`], stripping optional UTF-8 BOM.
     pub fn from_json_str(raw: &str) -> Result<Self, CoreError> {
+        if raw.len() > 256 * 1024 {
+            return Err(CoreError::Validation {
+                field: "preblur_job",
+                reason: "manifest exceeds 256 KiB".into(),
+            });
+        }
         let cleaned = raw.strip_prefix('\u{FEFF}').unwrap_or(raw);
         serde_json::from_str(cleaned)
             .map_err(|err| CoreError::Serialization(format!("preblur job decode: {err}")))
+    }
+}
+
+/// Panic-free fuzz entrypoint for `PreblurJobSpec` JSON and crop/blur math (`M2.4`).
+pub fn fuzz_parse_preblur_job(raw: &[u8]) {
+    if raw.len() <= 256 * 1024
+        && let Ok(text) = std::str::from_utf8(raw)
+        && let Ok(spec) = PreblurJobSpec::from_json_str(text)
+    {
+        let _ = map_box_to_wallpaper_crop(
+            1920,
+            1080,
+            spec.monitor_bounds_px,
+            spec.target_rect_px,
+            spec.position,
+            spec.blur_radius_px,
+            spec.max_edge_px,
+        );
     }
 }
 

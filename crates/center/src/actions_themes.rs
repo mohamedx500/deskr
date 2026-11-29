@@ -1,0 +1,80 @@
+//! Control Center `.deskrtheme` and user-mode personalization action handlers (`M2.4`).
+
+use deskr_ipc::{IpcRequest, IpcResponse};
+
+use crate::CenterError;
+use crate::actions::send_checked;
+use crate::bridge::CenterPlatformBridge;
+use crate::state::{CenterAction, CenterState};
+
+pub(crate) fn apply_theme_action(
+    state: &mut CenterState,
+    action: CenterAction,
+    bridge: &mut dyn CenterPlatformBridge,
+) -> Result<bool, CenterError> {
+    match action {
+        CenterAction::ApplyTheme(theme_id) => {
+            let _ = send_checked(bridge, IpcRequest::ApplyTheme { theme_id })?;
+            state.refresh_from_host(bridge)?;
+            Ok(true)
+        }
+        CenterAction::RevertTheme => {
+            let _ = send_checked(bridge, IpcRequest::RevertTheme)?;
+            state.refresh_from_host(bridge)?;
+            Ok(true)
+        }
+        CenterAction::ExportThemeBundle => {
+            let resp = send_checked(
+                bridge,
+                IpcRequest::ExportThemeBundle {
+                    out_path: String::new(),
+                },
+            )?;
+            if let IpcResponse::ThemeExported { path } = resp {
+                state.status_banner = Some(path);
+            }
+            state.refresh_from_host(bridge)?;
+            Ok(true)
+        }
+        other => apply_personalization_toggle(state, other, bridge),
+    }
+}
+
+fn apply_personalization_toggle(
+    state: &mut CenterState,
+    action: CenterAction,
+    bridge: &mut dyn CenterPlatformBridge,
+) -> Result<bool, CenterError> {
+    let p = &mut state.config.themes.personalization;
+    match action {
+        CenterAction::TogglePersonalizationEnabled => p.enabled = !p.enabled,
+        CenterAction::SetTaskbarAlignment(align) => {
+            p.taskbar_alignment = Some(align);
+            p.enabled = true;
+        }
+        CenterAction::ToggleTaskbarAutoHide => {
+            p.taskbar_auto_hide = Some(!p.taskbar_auto_hide.unwrap_or(false));
+            p.enabled = true;
+        }
+        CenterAction::ToggleTaskbarTransparency => {
+            p.taskbar_transparency = Some(!p.taskbar_transparency.unwrap_or(true));
+            p.enabled = true;
+        }
+        CenterAction::CycleDesktopIconSize => {
+            let next = match p.desktop_icon_size_px {
+                Some(32) => 48,
+                Some(48) => 96,
+                _ => 32,
+            };
+            p.desktop_icon_size_px = Some(next);
+            p.enabled = true;
+        }
+        _ => return Ok(false),
+    }
+    let _ = send_checked(
+        bridge,
+        IpcRequest::UpdateConfig(Box::new(state.config.clone())),
+    )?;
+    state.refresh_from_host(bridge)?;
+    Ok(true)
+}

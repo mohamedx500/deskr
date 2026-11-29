@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::CoreError;
 use crate::cursors::CursorSnapshot;
 use crate::preblur::WallpaperPosition;
+use crate::themes::PersonalizationSnapshot;
 
 static TEMP_WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -125,6 +126,9 @@ pub struct StateJournal {
     /// System cursor scheme baseline captured before mutating `HKCU\Control Panel\Cursors`.
     #[serde(default)]
     pub cursors: Option<CursorSnapshot>,
+    /// User-mode taskbar and desktop icon personalization baseline (`M2.4`).
+    #[serde(default)]
+    pub personalization: Option<PersonalizationSnapshot>,
 }
 
 impl StateJournal {
@@ -145,6 +149,7 @@ impl StateJournal {
             autostart: None,
             wallpaper: None,
             cursors: None,
+            personalization: None,
         }
     }
 
@@ -163,7 +168,11 @@ impl StateJournal {
             .cursors
             .as_ref()
             .is_some_and(|snapshot| snapshot.modified_by_deskr);
-        !self.clean_exit && (icons_dirty || wallpaper_dirty || cursors_dirty)
+        let pers_dirty = self
+            .personalization
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.modified_by_deskr);
+        !self.clean_exit && (icons_dirty || wallpaper_dirty || cursors_dirty || pers_dirty)
     }
 
     /// Returns the last-known-good `.bak` sibling path for `path`.

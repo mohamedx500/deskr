@@ -10,6 +10,7 @@ use crate::state::{CenterAction, CenterNavTab, CenterState};
 use crate::views_boxes::build_boxes_view;
 use crate::views_cursors::build_cursors_view;
 use crate::views_settings::build_settings_view;
+use crate::views_themes::build_themes_view;
 use crate::views_wallpapers::build_wallpapers_view;
 use crate::views_wizard::build_wizard_scene;
 
@@ -241,6 +242,7 @@ pub fn build_center_scene(
     match state.nav {
         CenterNavTab::Boxes => build_boxes_view(state, &cat, body, &mut ctx),
         CenterNavTab::Wallpapers => build_wallpapers_view(state, &cat, body, &mut ctx),
+        CenterNavTab::Themes => build_themes_view(state, &cat, body, &mut ctx),
         CenterNavTab::Cursors => build_cursors_view(state, &cat, body, &mut ctx),
         CenterNavTab::Settings => build_settings_view(state, &cat, body, &mut ctx),
     }
@@ -264,6 +266,7 @@ fn draw_left_rail(state: &CenterState, cat: &LocaleCatalog, h: f32, ctx: &mut Ui
     let tabs = [
         (CenterNavTab::Boxes, &cat.center.nav_boxes),
         (CenterNavTab::Wallpapers, &cat.center.nav_wallpapers),
+        (CenterNavTab::Themes, &cat.center.nav_themes),
         (CenterNavTab::Cursors, &cat.center.nav_cursors),
         (CenterNavTab::Settings, &cat.center.nav_settings),
     ];

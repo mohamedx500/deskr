@@ -103,6 +103,13 @@ impl WindowsJournalStore {
             deskr_platform::CursorManager::restore_snapshot(&mut cmgr, cur)?;
             cur.modified_by_deskr = false;
         }
+        if let Some(ref mut pers) = journal.personalization
+            && pers.modified_by_deskr
+        {
+            let mut pmgr = crate::personalization_manager::WindowsPersonalizationManager::new();
+            deskr_platform::PersonalizationManager::restore_snapshot(&mut pmgr, pers)?;
+            pers.modified_by_deskr = false;
+        }
         if !journal.clean_exit {
             journal.recovered_by_guard = true;
         }

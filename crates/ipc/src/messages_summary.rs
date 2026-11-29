@@ -165,3 +165,14 @@ pub struct CursorStatusInfo {
     /// Whether opt-in cursor spotlight is enabled.
     pub spotlight_enabled: bool,
 }
+
+/// Live theme and personalization status returned by `GetThemeStatus` (`M2.4`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThemeStatusInfo {
+    /// Currently active theme identifier, if any.
+    pub active_theme_id: Option<String>,
+    /// Whether one-click pre-theme revert is available.
+    pub can_revert: bool,
+    /// Available `(theme_id, display_name)` pairs.
+    pub available_themes: Vec<(String, String)>,
+}

@@ -9,7 +9,8 @@ use deskr_features::logging::LogLevelHandle;
 use deskr_features::persistence::DebouncedPersistence;
 use deskr_features::store::RedbStore;
 use deskr_host::{
-    FrameWaitHint, HostCursorRuntime, HostRuntimeContext, HostWallpaperRuntime, SelfHealReport,
+    FrameWaitHint, HostCursorRuntime, HostRuntimeContext, HostThemeRuntime, HostWallpaperRuntime,
+    SelfHealReport,
 };
 use deskr_ipc::IpcEvent;
 use deskr_platform::{DirectoryScanner, KnownFolder};
@@ -17,6 +18,7 @@ use deskr_platform_windows::autostart::WindowsAutostartManager;
 use deskr_platform_windows::crash_dump::count_local_dump_files;
 use deskr_platform_windows::cursor_manager::WindowsCursorManager;
 use deskr_platform_windows::filesystem::WindowsFilesystem;
+use deskr_platform_windows::personalization_manager::WindowsPersonalizationManager;
 use deskr_platform_windows::wallpaper_manager::WindowsWallpaperManager;
 
 pub(crate) struct LoadedHostState {
@@ -86,6 +88,7 @@ pub(crate) fn build_host_context(
         .unwrap_or_default();
     let wallpaper = build_wallpaper_runtime(&loaded.config);
     let cursors = build_cursor_runtime(&loaded.config);
+    let themes = build_theme_runtime(&loaded.config);
     HostRuntimeContext {
         host_pid: pid,
         safe_mode: heal.safe_mode_active,
@@ -117,6 +120,7 @@ pub(crate) fn build_host_context(
         frame_wait_hint: FrameWaitHint::default(),
         wallpaper,
         cursors,
+        themes,
     }
 }
 
@@ -148,5 +152,24 @@ fn build_cursor_runtime(config: &Config) -> HostCursorRuntime {
         engine: Default::default(),
         manager: Some(Box::new(active_windows_cursor_manager())),
         dirty: config.cursors.enabled,
+    }
+}
+
+pub(crate) fn active_windows_personalization_manager() -> WindowsPersonalizationManager {
+    if crate::host_adapter::is_headless_test_desktop() {
+        WindowsPersonalizationManager::with_test_subkey(format!(
+            r"Software\deskr_test_pers_{}",
+            std::process::id()
+        ))
+    } else {
+        WindowsPersonalizationManager::new()
+    }
+}
+
+fn build_theme_runtime(config: &Config) -> HostThemeRuntime {
+    HostThemeRuntime {
+        engine: Default::default(),
+        manager: Some(Box::new(active_windows_personalization_manager())),
+        dirty: config.themes.personalization.enabled,
     }
 }

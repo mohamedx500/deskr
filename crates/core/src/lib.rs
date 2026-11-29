@@ -35,7 +35,9 @@ pub mod rules;
 pub mod snapshot;
 pub mod sort;
 pub mod tabs;
+pub mod themes;
 pub mod wallpaper;
+pub mod zip_store;
 
 pub use appearance::{
     BoxAppearance, MAX_BOX_OPACITY, MAX_RGB_U32, MAX_TITLE_FONT_SIZE_DIP, MIN_BOX_OPACITY,
@@ -90,7 +92,8 @@ pub use motion_reload::MotionHotReload;
 pub use paths::{PORTABLE_FLAG_FILE, StoragePaths};
 pub use preblur::{
     MAX_PREBLUR_EDGE_PX, PreblurCacheKeyInput, PreblurCropPlan, PreblurJobSpec, WallpaperPosition,
-    blur_premul_bgra8, compute_preblur_cache_key, map_box_to_wallpaper_crop,
+    blur_premul_bgra8, compute_preblur_cache_key, fuzz_parse_preblur_job,
+    map_box_to_wallpaper_crop,
 };
 pub use rules::{
     MAX_RULE_DEPTH, RuleEvalContext, evaluate_rule, evaluate_tab_rules, glob_match_ci,
@@ -107,6 +110,11 @@ pub use sort::{
 pub use tabs::{
     BoxViewKind, DateField, DatePredicate, DesktopTab, IconSize, ItemCategory, RuleExpr, TabSource,
     ViewMode,
+};
+pub use themes::{
+    DESKRTHEME_EXTENSION, DeskrThemeBundle, PersonalizationConfig, PersonalizationSnapshot,
+    THEME_MANIFEST_SCHEMA_VERSION, TaskbarAlignment, ThemeConfig, ThemeManifest,
+    builtin_theme_manifests, fuzz_parse_deskrtheme, generate_theme_preview_svg,
 };
 pub use wallpaper::{
     LocalWallTime, SlideshowSchedule, WallpaperAutoPausePolicy, WallpaperConfig, WallpaperMode,

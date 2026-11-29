@@ -8,6 +8,7 @@ use crate::cursors::CursorConfig;
 use crate::error::CoreError;
 use crate::snapshot::TitleVisibility;
 use crate::tabs::BoxViewKind;
+use crate::themes::ThemeConfig;
 use crate::wallpaper::WallpaperConfig;
 
 /// Current `config.toml` schema version.
@@ -315,6 +316,8 @@ pub struct Config {
     pub wallpaper: WallpaperConfig,
     /// Custom cursor pack, size, and opt-in overlay settings (`M2.3`).
     pub cursors: CursorConfig,
+    /// Active `.deskrtheme` selection and user-mode personalization (`M2.4`).
+    pub themes: ThemeConfig,
 }
 
 impl Default for Config {
@@ -330,6 +333,7 @@ impl Default for Config {
             logging: LoggingConfig::default(),
             wallpaper: WallpaperConfig::default(),
             cursors: CursorConfig::default(),
+            themes: ThemeConfig::default(),
         }
     }
 }
@@ -367,7 +371,8 @@ impl Config {
         crate::config_reload::validate_layout_and_boxes(&self.layout, &self.boxes, &self.hotkeys)?;
         crate::config_reload::validate_perf_and_logging(&self.performance, &self.logging)?;
         self.wallpaper.validate()?;
-        self.cursors.validate()
+        self.cursors.validate()?;
+        self.themes.validate()
     }
 }
 

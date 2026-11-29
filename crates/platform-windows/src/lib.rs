@@ -72,6 +72,8 @@ pub mod ole_drag_drop;
 #[cfg(windows)]
 mod ole_drop_target;
 #[cfg(windows)]
+pub mod personalization_manager;
+#[cfg(windows)]
 pub mod process_io;
 #[cfg(windows)]
 pub mod process_metrics;

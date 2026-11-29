@@ -94,6 +94,7 @@ fn host_ctx_for_test(root: PathBuf, subkey: &str) -> HostRuntimeContext {
         frame_wait_hint: FrameWaitHint::default(),
         wallpaper: deskr_host::HostWallpaperRuntime::default(),
         cursors: deskr_host::HostCursorRuntime::default(),
+        themes: deskr_host::HostThemeRuntime::default(),
     }
 }
 

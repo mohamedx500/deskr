@@ -114,5 +114,6 @@ pub fn ctx_with_autostart(map: Arc<Mutex<BTreeMap<String, String>>>) -> HostRunt
         frame_wait_hint: FrameWaitHint::default(),
         wallpaper: crate::wallpaper_sync::HostWallpaperRuntime::default(),
         cursors: crate::cursor_sync::HostCursorRuntime::default(),
+        themes: crate::theme_sync::HostThemeRuntime::default(),
     }
 }

@@ -109,10 +109,10 @@ where
                 };
                 if !matches!(
                     val.as_str(),
-                    "boxes" | "wallpapers" | "cursors" | "settings"
+                    "boxes" | "wallpapers" | "themes" | "cursors" | "settings"
                 ) {
                     bail!(
-                        "invalid --center --tab '{val}'; expected 'boxes', 'wallpapers', 'cursors', or 'settings'"
+                        "invalid --center --tab '{val}'; expected 'boxes', 'wallpapers', 'themes', 'cursors', or 'settings'"
                     );
                 }
                 tab = Some(val);

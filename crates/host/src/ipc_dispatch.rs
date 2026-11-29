@@ -31,6 +31,7 @@ use crate::ipc_doc_handlers::{
     handle_set_icons_visible, handle_update_box_layout, list_boxes_response,
     list_snapshots_response,
 };
+use crate::theme_sync::{HostThemeRuntime, try_handle_theme_ipc};
 use crate::wallpaper_sync::{
     HostWallpaperRuntime, handle_import_wallpaper_paths, handle_next_wallpaper_slide,
     wallpaper_status_response,
@@ -94,6 +95,8 @@ pub struct HostRuntimeContext {
     pub wallpaper: HostWallpaperRuntime,
     /// Resident custom cursor engine runtime state (`M2.3`).
     pub cursors: HostCursorRuntime,
+    /// Resident `.deskrtheme` and personalization runtime state (`M2.4`).
+    pub themes: HostThemeRuntime,
 }
 
 /// Drains and executes all pending IPC frames from `server`, broadcasting queued events.
@@ -214,6 +217,9 @@ fn handle_center_and_settings_ipc(
     now_mono: Duration,
     now_epoch_secs: u64,
 ) -> IpcResponse {
+    if let Some(resp) = try_handle_theme_ipc(ctx, &req, now_mono) {
+        return resp;
+    }
     match req {
         IpcRequest::SetAutostart { enabled } => {
             handle_set_autostart(ctx, enabled, journal_store, journal)

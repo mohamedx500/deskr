@@ -1,10 +1,12 @@
 //! State model and `--host` IPC synchronization for `--center`.
 
-use deskr_core::{BoxId, Config, SnapshotId, TabId, ThemeMode, WallpaperMode, WallpaperPosition};
+use deskr_core::{
+    BoxId, Config, SnapshotId, TabId, TaskbarAlignment, ThemeMode, WallpaperMode, WallpaperPosition,
+};
 use deskr_features::i18n::LocaleCatalog;
 use deskr_ipc::{
     BoxDetailsInfo, BoxSummary, CursorStatusInfo, DiagnosticsInfo, HostStatusInfo, IpcRequest,
-    IpcResponse, SnapshotSummary, WallpaperStatusInfo,
+    IpcResponse, SnapshotSummary, ThemeStatusInfo, WallpaperStatusInfo,
 };
 use deskr_platform::OsVisualPreferences;
 use deskr_ui_kit::{LayoutDirection, OsVisualSnapshot};
@@ -20,6 +22,8 @@ pub enum CenterNavTab {
     Boxes,
     /// Local `IDesktopWallpaper` modes, fit, schedules, and auto-pause controls (`M2.2`).
     Wallpapers,
+    /// `.deskrtheme` bundles, one-click apply/revert, and user-mode personalization (`M2.4`).
+    Themes,
     /// Custom cursor packs, DPI size scaling, live preview, overlays, and default restore (`M2.3`).
     Cursors,
     /// Language, theme, autostart, desktop icons, hotkeys, and diagnostics.
@@ -159,6 +163,22 @@ pub enum CenterAction {
     ExportCursorPack,
     /// Restore Windows default cursors immediately.
     RestoreDefaultCursors,
+    /// One-click apply theme `theme_id` (`M2.4`).
+    ApplyTheme(String),
+    /// One-click revert last applied theme (`M2.4`).
+    RevertTheme,
+    /// Export active setup as `.deskrtheme` bundle (`M2.4`).
+    ExportThemeBundle,
+    /// Toggle user-mode taskbar & desktop icon personalization (`M2.4`).
+    TogglePersonalizationEnabled,
+    /// Set Windows 11 taskbar alignment (`Left` / `Center`).
+    SetTaskbarAlignment(TaskbarAlignment),
+    /// Toggle taskbar auto-hide (`ABM_SETSTATE`).
+    ToggleTaskbarAutoHide,
+    /// Toggle shell transparency (`EnableTransparency`).
+    ToggleTaskbarTransparency,
+    /// Cycle desktop icon logical pixel size (`32`, `48`, `96`).
+    CycleDesktopIconSize,
 }
 
 /// Complete Control Center UI state projected from `--host` over IPC.
@@ -180,6 +200,8 @@ pub struct CenterState {
     pub wallpaper_status: Option<WallpaperStatusInfo>,
     /// Live custom cursor engine status (`M2.3`).
     pub cursor_status: Option<CursorStatusInfo>,
+    /// Live theme and personalization status (`M2.4`).
+    pub theme_status: Option<ThemeStatusInfo>,
     /// Current left-rail section.
     pub nav: CenterNavTab,
     /// First-run wizard state.
@@ -209,6 +231,7 @@ impl CenterState {
             diagnostics: None,
             wallpaper_status: None,
             cursor_status: None,
+            theme_status: None,
             nav: CenterNavTab::Boxes,
             wizard: WizardState::default(),
             scroll_y: 0.0,
@@ -297,6 +320,9 @@ impl CenterState {
         }
         if let Ok(IpcResponse::CursorStatus(cs)) = bridge.send_ipc(IpcRequest::GetCursorStatus) {
             self.cursor_status = Some(cs);
+        }
+        if let Ok(IpcResponse::ThemeStatus(ts)) = bridge.send_ipc(IpcRequest::GetThemeStatus) {
+            self.theme_status = Some(ts);
         }
         Ok(())
     }
