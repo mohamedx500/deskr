@@ -13,10 +13,10 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
     GetWindowLongPtrW, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, SW_SHOW,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SIZE,
-    WS_OVERLAPPEDWINDOW,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
+    WM_DROPFILES, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCDESTROY, WM_PAINT, WM_SIZE, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -155,6 +155,10 @@ impl CenterWindow {
         let show_cmd = if headless { SW_SHOWNOACTIVATE } else { SW_SHOW };
         // SAFETY: Displays standard `--center` window (or non-activating offscreen in headless tests).
         let _ = unsafe { ShowWindow(handle.hwnd(), show_cmd) };
+        if !headless {
+            // SAFETY: Brings newly opened Control Center window to foreground on interactive launch.
+            let _ = unsafe { SetForegroundWindow(handle.hwnd()) };
+        }
         Ok(Self { handle, rx, state })
     }
 

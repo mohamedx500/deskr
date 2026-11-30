@@ -16,6 +16,8 @@ mod center_window_drop;
 #[cfg(windows)]
 pub mod clipboard;
 #[cfg(windows)]
+pub mod console;
+#[cfg(windows)]
 pub mod context_menu;
 #[cfg(windows)]
 pub mod crash_dump;

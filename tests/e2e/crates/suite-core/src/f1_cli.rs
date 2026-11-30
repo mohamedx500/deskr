@@ -23,7 +23,7 @@ pub fn register(registry: &mut SuiteRegistry) {
 const T1_CASES: &[TestCase] = &[
     TestCase {
         id: "F1-T1-01",
-        title: "Help banner matches across no-args, --help, and -h",
+        title: "Help banner matches across --help and -h flags",
         feature: FeatureId::F1,
         tier: Tier::Tier1Feature,
         min_phase: PhaseTarget::Phase0,
@@ -98,17 +98,16 @@ pub(crate) fn run_isolated(
 }
 
 fn f1_t1_01_help_banner(ctx: &TestContext<'_>) -> Result<TestOutcome, HarnessError> {
-    let none = run_isolated(ctx, &[])?;
     let long = run_isolated(ctx, &["--help"])?;
     let short = run_isolated(ctx, &["-h"])?;
-    if !none.is_success() || !long.is_success() || !short.is_success() {
+    if !long.is_success() || !short.is_success() {
         return Ok(TestOutcome::Failed {
             reason: "help invocation exited non-zero".to_owned(),
         });
     }
-    if none.stdout != long.stdout || long.stdout != short.stdout {
+    if long.stdout != short.stdout {
         return Ok(TestOutcome::Failed {
-            reason: "help output differed across no-args/--help/-h".to_owned(),
+            reason: "help output differed across --help and -h".to_owned(),
         });
     }
     for token in [
@@ -128,7 +127,7 @@ fn f1_t1_01_help_banner(ctx: &TestContext<'_>) -> Result<TestOutcome, HarnessErr
         }
     }
     Ok(TestOutcome::Passed {
-        detail: "no-args, --help, and -h produced identical v1.0 4-mode banner".to_owned(),
+        detail: "--help and -h produced identical v1.0 4-mode banner".to_owned(),
     })
 }
 

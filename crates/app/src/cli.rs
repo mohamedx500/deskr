@@ -54,7 +54,10 @@ where
 {
     let mut iter = args.into_iter();
     let Some(first) = iter.next() else {
-        return Ok(Command::Help);
+        return Ok(Command::Center {
+            tab: None,
+            box_id: None,
+        });
     };
 
     match first.as_str() {
@@ -275,6 +278,13 @@ mod tests {
 
     #[test]
     fn center_accepts_optional_tab_and_box_flags() {
+        assert_eq!(
+            parse(&[]).ok(),
+            Some(Command::Center {
+                tab: None,
+                box_id: None,
+            })
+        );
         assert_eq!(
             parse(&["--center", "--tab", "boxes", "--box", "7"]).ok(),
             Some(Command::Center {

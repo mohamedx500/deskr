@@ -131,7 +131,7 @@ fn build_iexpress_exe(stage_dir: &Path, out_exe: &Path) -> anyhow::Result<()> {
 }
 
 fn write_installer_scripts(payload_dir: &Path) -> anyhow::Result<()> {
-    let install_cmd = "@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File \"%~dp0install.ps1\"\r\nexit /b %ERRORLEVEL%\r\n";
+    let install_cmd = "@echo off\r\npowershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File \"%~dp0install.ps1\" %*\r\nexit /b %ERRORLEVEL%\r\n";
     fs::write(payload_dir.join("install.cmd"), install_cmd)?;
     fs::write(payload_dir.join("install.ps1"), INSTALL_PS1)?;
     Ok(())
@@ -145,7 +145,7 @@ fn render_iexpress_sed(payload_dir: &Path, target_exe: &Path) -> String {
          SEDVersion=3\r\n\
          [Options]\r\n\
          PackagePurpose=InstallApp\r\n\
-         ShowInstallProgramWindow=0\r\n\
+         ShowInstallProgramWindow=1\r\n\
          HideExtractAnimation=1\r\n\
          UseLongFileName=1\r\n\
          InsideCompressed=0\r\n\
@@ -168,10 +168,10 @@ fn render_iexpress_sed(payload_dir: &Path, target_exe: &Path) -> String {
          FinishMessage=\r\n\
          TargetName={target}\r\n\
          FriendlyName=deskr Per-User Setup\r\n\
-         AppLaunched=cmd.exe /c install.cmd\r\n\
+         AppLaunched=cmd.exe /c install.cmd --interactive\r\n\
          PostInstallCmd=<None>\r\n\
-         AdminQuietInstCmd=cmd.exe /c install.cmd\r\n\
-         UserQuietInstCmd=cmd.exe /c install.cmd\r\n\
+         AdminQuietInstCmd=cmd.exe /c install.cmd --quiet\r\n\
+         UserQuietInstCmd=cmd.exe /c install.cmd --quiet\r\n\
          FILE0=\"deskr.exe\"\r\n\
          FILE1=\"LICENSE-MIT\"\r\n\
          FILE2=\"LICENSE-APACHE\"\r\n\
@@ -238,6 +238,8 @@ if (Test-Path $exe) {
 if (-not $skipShortcuts) {
     $sm = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\deskr"
     if (Test-Path $sm) { Remove-Item -Recurse -Force $sm -ErrorAction SilentlyContinue }
+    $deskLnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "deskr.lnk"
+    if (Test-Path $deskLnk) { Remove-Item -Force $deskLnk -ErrorAction SilentlyContinue }
 }
 Remove-Item -Path ("HKCU:\" + $regSubkey) -Recurse -Force -ErrorAction SilentlyContinue
 $parentDir = Split-Path -Parent $installDir
@@ -264,7 +266,7 @@ if (-not $skipShortcuts) {
     New-Item -ItemType Directory -Force -Path $sm | Out-Null
     $ws = New-Object -ComObject WScript.Shell
     foreach ($entry in @(
-        @("deskr.lnk", "--host", "Start deskr desktop boxes"),
+        @("deskr.lnk", "--center", "Open deskr Control Center and Desktop Host"),
         @("deskr Control Center.lnk", "--center", "Open deskr Control Center"),
         @("deskr Restore Windows Defaults.lnk", "--restore-defaults", "Restore Windows defaults"),
         @("Uninstall deskr.lnk", "", "Uninstall deskr")
@@ -280,5 +282,14 @@ if (-not $skipShortcuts) {
         $lnk.Description = $entry[2]
         $lnk.Save()
     }
+    $deskLnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "deskr.lnk"))
+    $deskLnk.TargetPath = Join-Path $installDir "deskr.exe"
+    $deskLnk.Arguments = "--center"
+    $deskLnk.WorkingDirectory = $installDir
+    $deskLnk.Description = "Open deskr"
+    $deskLnk.Save()
+}
+if (($args -contains "--interactive") -and (-not $skipShortcuts)) {
+    Start-Process -FilePath (Join-Path $installDir "deskr.exe") -ArgumentList "--center" -WorkingDirectory $installDir
 }
 "#;

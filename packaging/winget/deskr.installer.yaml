@@ -16,7 +16,7 @@ Installers:
   - Architecture: x64
     InstallerType: exe
     InstallerUrl: https://github.com/mohamedx500/deskr/releases/download/v1.0.0/deskr-1.0.0-windows-x64-setup.exe
-    InstallerSha256: 4a647352f51be7a6a8cf44eacd4af6029e698f7c8e926a581019531b5e1453de
+    InstallerSha256: 188ebd0d4b5c1405ad6f155ca74f1b28ed776d8ba72dd904ae31267cfd37d6bc
     InstallerSwitches:
       Silent: /Q
       SilentWithProgress: /Q

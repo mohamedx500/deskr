@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), windows_subsystem = "windows")]
 //! Single-binary CLI dispatcher for `deskr`.
 
 #[cfg(windows)]
@@ -53,7 +54,23 @@ use deskr_platform::JournalStore;
 use deskr_platform::{DesktopHost, JsonCrashHistoryStore};
 
 fn main() -> anyhow::Result<()> {
-    let command = parse_args(std::env::args().skip(1))?;
+    let command = match parse_args(std::env::args().skip(1)) {
+        Ok(cmd) => cmd,
+        Err(err) => {
+            attach_cli_console();
+            return Err(err);
+        }
+    };
+    if matches!(
+        command,
+        Command::Help
+            | Command::Version
+            | Command::RestoreDefaults { .. }
+            | Command::Worker { .. }
+            | Command::Host { dry_run: true }
+    ) {
+        attach_cli_console();
+    }
     if !matches!(
         command,
         Command::Help | Command::Version | Command::Host { dry_run: true }
@@ -65,6 +82,13 @@ fn main() -> anyhow::Result<()> {
         }
     }
     dispatch(command)
+}
+
+fn attach_cli_console() {
+    #[cfg(target_os = "windows")]
+    {
+        deskr_platform_windows::console::attach_parent_console_if_unredirected();
+    }
 }
 
 fn resolve_command_storage_paths(command: &Command) -> deskr_core::StoragePaths {

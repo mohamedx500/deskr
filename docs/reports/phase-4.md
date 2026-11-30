@@ -54,9 +54,9 @@ Phase 4 (`M4` / `v1.0.0`) is complete with **zero new third-party Rust dependenc
 
 | Artifact | Size | SHA-256 | Smoke Verification |
 |---|---|---|---|
-| `deskr-1.0.0-windows-x64-portable.zip` | `10,332,206 B` (`10.332 MB`) | `d11ecc7f80859f8b7d4a602ea0fc935a525838dabae510b722d293c6d44b1273` | Unpacked in temp scratch; `portable.flag` isolated `./data/`, `assets/THIRD_PARTY_ASSETS.md` & `assets/cursors/` verified |
-| `deskr-1.0.0-windows-x64-setup.exe` | `9,887,744 B` (`9.888 MB`) | `4a647352f51be7a6a8cf44eacd4af6029e698f7c8e926a581019531b5e1453de` | Non-admin `/Q` install -> verified `deskr.exe`, `locales/ar.toml`, `assets/` -> `uninstall.cmd` (`--restore-defaults`) removed `100%` of files & `HKCU` keys |
-| `deskr-1.0.0-sbom.cdx.json` | `60,128 B` (`60.1 KB`) | `b5056288441935bf6b8a6f36290c113558adc346197a61ab7eb59da49107d5f7` | CycloneDX `1.5` JSON SBOM |
+| `deskr-1.0.0-windows-x64-portable.zip` | `10,332,908 B` (`10.333 MB`) | `e9dc0d2b1b0b28277f2ef6375d7ad536eec875594a68a0c72fc387fd0fd480a0` | Unpacked in temp scratch; `portable.flag` isolated `./data/`, `assets/THIRD_PARTY_ASSETS.md` & `assets/cursors/` verified |
+| `deskr-1.0.0-windows-x64-setup.exe` | `9,887,744 B` (`9.888 MB`) | `188ebd0d4b5c1405ad6f155ca74f1b28ed776d8ba72dd904ae31267cfd37d6bc` | Non-admin `/Q` install -> verified `deskr.exe`, `locales/ar.toml`, `assets/` -> `uninstall.cmd` (`--restore-defaults`) removed `100%` of files & `HKCU` keys |
+| `deskr-1.0.0-sbom.cdx.json` | `60,128 B` (`60.1 KB`) | `80a8f2133dfc47f25d8b4bba8015e41c5c8e7410b4a99a1a6191eecab82b5b93` | CycloneDX `1.5` JSON SBOM |
 
 ---
 
