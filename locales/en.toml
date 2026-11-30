@@ -178,6 +178,11 @@ wp_apply_day_night = "Apply Day and Night pair"
 th_gallery_heading = "Complete Theme Gallery"
 th_apply_selected = "Apply selected theme"
 box_empty_note = "New boxes start empty. Drag files, folders, or shortcuts into any box."
+opt_in_updates = "Allow opt-in GitHub update checks"
+check_updates_btn = "Check signed releases"
+updates_opt_in_disabled = "Update checks are disabled. Enable opt-in GitHub update checks first."
+updates_up_to_date = "deskr is up to date"
+updates_available_prefix = "Verified release available on GitHub:"
 
 [wizard]
 title = "Welcome to deskr"

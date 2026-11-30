@@ -6,16 +6,17 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 
-use deskr_platform::PlatformError;
+use deskr_platform::{AccessibleSurfaceRole, PlatformError};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::Graphics::Gdi::ValidateRect;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
     GetWindowLongPtrW, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CHAR,
-    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SIZE, WS_OVERLAPPEDWINDOW,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SIZE,
+    WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -77,6 +78,7 @@ pub enum CenterWindowEvent {
 struct CenterState {
     tx: mpsc::Sender<CenterWindowEvent>,
     last_dpi: Cell<u32>,
+    a11y: crate::uia_provider::AccessibleWindowState,
 }
 
 /// Focusable, resizable Win32 window hosting the `--center` Control Center UI.
@@ -89,6 +91,25 @@ pub struct CenterWindow {
 impl CenterWindow {
     /// Creates and displays a standard `WS_OVERLAPPEDWINDOW` Control Center window scaled to initial DPI.
     pub fn create(title: &str, width_dip: i32, height_dip: i32) -> Result<Self, PlatformError> {
+        let headless = std::env::var("DESKR_TEST_HEADLESS_DESKTOP").as_deref() == Ok("1");
+        Self::create_internal(title, width_dip, height_dip, headless)
+    }
+
+    /// Creates a non-activating offscreen `CenterWindow` (`(-32000, -32000)`) for headless UIA/DPI tests.
+    pub fn create_offscreen_for_test(
+        title: &str,
+        width_dip: i32,
+        height_dip: i32,
+    ) -> Result<Self, PlatformError> {
+        Self::create_internal(title, width_dip, height_dip, true)
+    }
+
+    fn create_internal(
+        title: &str,
+        width_dip: i32,
+        height_dip: i32,
+        headless: bool,
+    ) -> Result<Self, PlatformError> {
         enable_per_monitor_dpi_v2();
         let class_name = format!(
             "DeskrCenter_{}_{}",
@@ -102,6 +123,7 @@ impl CenterWindow {
             title,
             width_dip.max(640),
             height_dip.max(480),
+            headless,
         )?;
         let (tx, rx) = mpsc::channel();
         // SAFETY: `GetDpiForWindow` queries initial DPI for valid `hwnd`.
@@ -122,12 +144,28 @@ impl CenterWindow {
         let state = Rc::new(CenterState {
             tx,
             last_dpi: Cell::new(dpi),
+            a11y: crate::uia_provider::AccessibleWindowState::new(
+                AccessibleSurfaceRole::ControlCenter,
+                title,
+                "deskr.center",
+            ),
         });
         let handle = OwnedHwnd::attach_state(hwnd, class, &state);
         crate::center_window_drop::enable_file_drop(handle.hwnd());
-        // SAFETY: Displays standard `--center` window activated for user interaction.
-        let _ = unsafe { ShowWindow(handle.hwnd(), SW_SHOW) };
+        let show_cmd = if headless { SW_SHOWNOACTIVATE } else { SW_SHOW };
+        // SAFETY: Displays standard `--center` window (or non-activating offscreen in headless tests).
+        let _ = unsafe { ShowWindow(handle.hwnd(), show_cmd) };
         Ok(Self { handle, rx, state })
+    }
+
+    /// Updates UI Automation (`IRawElementProviderSimple`) name and localized role on `CenterWindow`.
+    pub fn set_accessible_metadata(&self, name: &str, localized_role: &str) {
+        self.state.a11y.update(
+            AccessibleSurfaceRole::ControlCenter,
+            name,
+            localized_role,
+            "deskr.center",
+        );
     }
 
     /// Returns the raw `HWND` as `isize`.
@@ -171,8 +209,10 @@ fn create_center_hwnd(
     title: &str,
     width: i32,
     height: i32,
+    headless: bool,
 ) -> Result<HWND, PlatformError> {
     let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let pos = if headless { -32_000 } else { CW_USEDEFAULT };
     // SAFETY: Standard focusable `WS_OVERLAPPEDWINDOW` created on UI thread.
     let hwnd = unsafe {
         CreateWindowExW(
@@ -180,8 +220,8 @@ fn create_center_hwnd(
             cls,
             PCWSTR(title_w.as_ptr()),
             WS_OVERLAPPEDWINDOW,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
+            pos,
+            pos,
             width,
             height,
             None,
@@ -219,6 +259,11 @@ unsafe extern "system" fn center_wndproc(
     let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const CenterState;
     // SAFETY: Shared `&CenterState` on UI thread.
     if let Some(state) = unsafe { ptr.as_ref() } {
+        if let Some(res) =
+            crate::uia_provider::try_handle_wm_getobject(hwnd, msg, wparam, lparam, &state.a11y)
+        {
+            return res;
+        }
         return handle_center_msg(hwnd, msg, wparam, lparam, state);
     }
     // SAFETY: Default message processing.

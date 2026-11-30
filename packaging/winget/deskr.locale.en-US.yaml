@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: deskr.deskr
+PackageVersion: 1.0.0
+PackageLocale: en-US
+Publisher: deskr Contributors
+PublisherUrl: https://github.com/mohamedx500/deskr
+PackageName: deskr
+PackageUrl: https://github.com/mohamedx500/deskr
+License: MIT OR Apache-2.0
+LicenseUrl: https://github.com/mohamedx500/deskr/blob/main/LICENSE-MIT
+ShortDescription: Lightweight native Windows desktop boxes, wallpapers, cursors, themes, and widgets suite.
+Description: >-
+  deskr is a free, open-source, standard-user Windows 10/11 desktop customization suite written in Rust
+  using Direct2D, DirectWrite, and DirectComposition. It provides animated tabbed Desktop Boxes, local
+  IDesktopWallpaper management with mandatory auto-pause, 17-role custom cursors with live previews,
+  one-click .deskrtheme bundles, and 4 single-process Core Widgets (Clock, Calendar, Notes, Pomodoro)
+  with zero telemetry and 0.0% idle CPU/GPU.
+Moniker: deskr
+Tags:
+  - desktop
+  - customization
+  - boxes
+  - cursors
+  - wallpapers
+  - themes
+  - widgets
+  - rust
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

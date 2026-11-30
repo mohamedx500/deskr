@@ -11,12 +11,16 @@ use deskr_center::{
 };
 use deskr_core::{BoxId, Config, CursorRole};
 use deskr_ipc::{ClientMode, IpcError, IpcRequest, IpcResponse};
-use deskr_platform::{Clipboard, OsVisualPreferences, SystemMetadata, VisualPreferencesProvider};
+use deskr_platform::{
+    Clipboard, OsVisualPreferences, SystemMetadata, VerifiedUpdateOutcome,
+    VisualPreferencesProvider, check_signed_release,
+};
 use deskr_platform_windows::center_window::{CenterWindow, CenterWindowEvent};
 use deskr_platform_windows::clipboard::WindowsClipboard;
 use deskr_platform_windows::desktop_attach::spawn_on_default_desktop;
 use deskr_platform_windows::ipc_client::WindowsIpcClient;
 use deskr_platform_windows::security::WindowsSystemMetadata;
+use deskr_platform_windows::update_winhttp::WindowsUpdateClient;
 use deskr_platform_windows::visual_prefs::WindowsVisualPreferencesProvider;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::{BitmapId, NativeSurfaceHandle, RendererBackend};
@@ -232,6 +236,15 @@ impl CenterPlatformBridge for WindowsCenterBridge {
             role,
             size_px,
         )
+    }
+
+    fn check_for_updates(
+        &mut self,
+        opt_in: bool,
+        current_version: &str,
+    ) -> Result<VerifiedUpdateOutcome, CenterError> {
+        check_signed_release(&WindowsUpdateClient, opt_in, current_version, None, None)
+            .map_err(CenterError::Platform)
     }
 }
 

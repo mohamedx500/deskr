@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use deskr_core::CursorRole;
 use deskr_ipc::{IpcRequest, IpcResponse};
-use deskr_platform::OsVisualPreferences;
+use deskr_platform::{OsVisualPreferences, VerifiedUpdateOutcome};
 use deskr_ui_kit::{BitmapId, NativeSurfaceHandle, RendererBackend};
 
 use crate::CenterError;
@@ -129,5 +129,19 @@ pub trait CenterPlatformBridge {
         _size_px: u32,
     ) -> Option<BitmapId> {
         None
+    }
+
+    /// Runs an explicit opt-in signed GitHub Releases check (zero network when `opt_in == false`).
+    fn check_for_updates(
+        &mut self,
+        opt_in: bool,
+        current_version: &str,
+    ) -> Result<VerifiedUpdateOutcome, CenterError> {
+        if !opt_in {
+            return Ok(VerifiedUpdateOutcome::OptInDisabled);
+        }
+        Ok(VerifiedUpdateOutcome::UpToDate {
+            current_version: current_version.to_owned(),
+        })
     }
 }

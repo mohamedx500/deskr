@@ -98,6 +98,15 @@ fn build_iexpress_exe(stage_dir: &Path, out_exe: &Path) -> anyhow::Result<()> {
         stage_dir.join("locales").join("ar.toml"),
         payload_dir.join("ar.toml"),
     )?;
+    let assets_zip = payload_dir.join("assets.zip");
+    let zip_status = Command::new("tar.exe")
+        .args(["-a", "-cf"])
+        .arg(&assets_zip)
+        .arg("assets")
+        .current_dir(stage_dir)
+        .status()
+        .context("pack assets.zip for IExpress payload")?;
+    anyhow::ensure!(zip_status.success(), "tar.exe assets.zip failed");
     write_installer_scripts(&payload_dir)?;
 
     let built_exe = scratch.join("deskr-setup.exe");
@@ -171,6 +180,7 @@ fn render_iexpress_sed(payload_dir: &Path, target_exe: &Path) -> String {
          FILE5=\"ar.toml\"\r\n\
          FILE6=\"install.cmd\"\r\n\
          FILE7=\"install.ps1\"\r\n\
+         FILE8=\"assets.zip\"\r\n\
          [SourceFiles]\r\n\
          SourceFiles0={src_dir}\r\n\
          [SourceFiles0]\r\n\
@@ -181,7 +191,8 @@ fn render_iexpress_sed(payload_dir: &Path, target_exe: &Path) -> String {
          %FILE4%=\r\n\
          %FILE5%=\r\n\
          %FILE6%=\r\n\
-         %FILE7%=\r\n",
+         %FILE7%=\r\n\
+         %FILE8%=\r\n",
         target = target_exe.display(),
         src_dir = src_dir
     )
@@ -201,6 +212,10 @@ foreach ($f in @("deskr.exe", "LICENSE-MIT", "LICENSE-APACHE", "README.md")) {
 }
 Copy-Item -Force (Join-Path $src "en.toml") (Join-Path $installDir "locales\en.toml")
 Copy-Item -Force (Join-Path $src "ar.toml") (Join-Path $installDir "locales\ar.toml")
+$assetsZip = Join-Path $src "assets.zip"
+if (Test-Path $assetsZip) {
+    & tar.exe -xf $assetsZip -C $installDir
+}
 
 $uninstallPs1 = @'
 $ErrorActionPreference = "Stop"
@@ -237,7 +252,7 @@ Set-Content -Path (Join-Path $installDir "uninstall.cmd") -Value $uninstallCmd -
 $regFull = "HKCU:\" + $regSubkey
 New-Item -Path $regFull -Force | Out-Null
 Set-ItemProperty -Path $regFull -Name "DisplayName" -Value "deskr"
-Set-ItemProperty -Path $regFull -Name "DisplayVersion" -Value "0.1.0"
+Set-ItemProperty -Path $regFull -Name "DisplayVersion" -Value "1.0.0"
 Set-ItemProperty -Path $regFull -Name "Publisher" -Value "deskr Contributors"
 Set-ItemProperty -Path $regFull -Name "InstallLocation" -Value $installDir
 Set-ItemProperty -Path $regFull -Name "UninstallString" -Value ('"' + (Join-Path $installDir "uninstall.cmd") + '"')

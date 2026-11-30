@@ -7,6 +7,7 @@ mod actions_themes;
 mod actions_wallpaper;
 mod actions_widgets;
 pub mod bridge;
+mod keyboard;
 pub mod scene;
 pub mod state;
 mod state_actions;
@@ -217,79 +218,16 @@ fn apply_non_resize_event(
             handle_files_dropped(state, paths.clone(), bridge);
             (true, false)
         }
-        CenterEvent::CharInput(ch) => (handle_center_char(state, *ch), false),
-        CenterEvent::KeyDown { vk, shift } => handle_center_key(state, hits, *vk, *shift, bridge),
+        CenterEvent::CharInput(ch) => (keyboard::handle_center_char(state, *ch), false),
+        CenterEvent::KeyDown { vk, shift } => {
+            keyboard::handle_center_key(state, hits, *vk, *shift, h_px, dpi, bridge)
+        }
         CenterEvent::Closed => (false, true),
         CenterEvent::Resized { .. } => (false, false),
     }
 }
 
-fn handle_center_char(state: &mut CenterState, ch: char) -> bool {
-    if !state.config.general.first_run_completed || ch.is_control() {
-        return false;
-    }
-    if !state.search_focused && ch == '/' {
-        state.search_focused = true;
-        return true;
-    }
-    if state.search_focused && state.search_query.len() + ch.len_utf8() <= 96 {
-        state.search_query.push(ch);
-        state.scroll_y = 0.0;
-        return true;
-    }
-    false
-}
-
-fn handle_center_key(
-    state: &mut CenterState,
-    hits: &[CenterHitEntry],
-    vk: u16,
-    shift: bool,
-    bridge: &mut dyn CenterPlatformBridge,
-) -> (bool, bool) {
-    match vk {
-        0x08 if state.search_focused => {
-            let _ = state.search_query.pop();
-            (true, false)
-        }
-        0x1B => {
-            if !state.search_query.is_empty() || state.search_focused {
-                state.search_query.clear();
-                state.search_focused = false;
-                (true, false)
-            } else if state.focused_idx.take().is_some() {
-                (true, false)
-            } else {
-                (false, false)
-            }
-        }
-        0x09 | 0x28 | 0x26 if !hits.is_empty() => {
-            let len = hits.len();
-            let backwards = (vk == 0x09 && shift) || vk == 0x26;
-            let next = match state.focused_idx {
-                Some(cur) if backwards => (cur + len - 1) % len,
-                Some(cur) => (cur + 1) % len,
-                None if backwards => len - 1,
-                None => 0,
-            };
-            state.focused_idx = Some(next);
-            state.search_focused = matches!(hits[next].action, CenterAction::FocusSearch);
-            (true, false)
-        }
-        0x0D | 0x20 if !(vk == 0x20 && state.search_focused) => {
-            if let Some(idx) = state.focused_idx
-                && let Some(entry) = hits.get(idx)
-            {
-                run_center_action_safe(state, entry.action.clone(), bridge);
-                return (true, false);
-            }
-            (false, false)
-        }
-        _ => (false, false),
-    }
-}
-
-fn run_center_action_safe(
+pub(crate) fn run_center_action_safe(
     state: &mut CenterState,
     action: CenterAction,
     bridge: &mut dyn CenterPlatformBridge,

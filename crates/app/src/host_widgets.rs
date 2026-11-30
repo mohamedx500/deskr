@@ -204,6 +204,12 @@ impl HostWidgetSurfaces {
             return;
         };
         let hwnd = win.raw_hwnd();
+        win.set_accessible_metadata(
+            deskr_platform::AccessibleSurfaceRole::DesktopWidget,
+            &cfg.title,
+            "",
+            &format!("deskr.widget.{}", wid.0),
+        );
         self.hwnd_to_widget.insert(hwnd, wid);
         let sc = SurfaceConfig {
             width: cfg.width.max(1) as u32,

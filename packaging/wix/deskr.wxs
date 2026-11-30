@@ -3,11 +3,11 @@
   <Package
       Name="deskr"
       Language="1033"
-      Version="0.1.0.0"
+      Version="1.0.0.0"
       Manufacturer="deskr Contributors"
       UpgradeCode="8D96B8C6-04E3-4E2A-9D1C-5E489D16B701"
       Scope="perUser">
-    <SummaryInformation Description="deskr Desktop Boxes Suite (Per-User Installer)" />
+    <SummaryInformation Description="deskr Desktop Customization Suite (Per-User Installer)" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of deskr is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
@@ -15,6 +15,7 @@
       <Directory Id="ProgramsFolderLocal" Name="Programs">
         <Directory Id="INSTALLFOLDER" Name="deskr">
           <Directory Id="LocalesFolder" Name="locales" />
+          <Directory Id="AssetsFolder" Name="assets" />
         </Directory>
       </Directory>
     </StandardDirectory>
@@ -39,6 +40,10 @@
         <File Id="LocaleEn" Source="$(var.StageDir)\locales\en.toml" KeyPath="yes" />
         <File Id="LocaleAr" Source="$(var.StageDir)\locales\ar.toml" />
       </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="AssetLibraryFiles" Directory="AssetsFolder">
+      <Files Include="$(var.StageDir)\assets\**" />
     </ComponentGroup>
 
     <ComponentGroup Id="StartMenuShortcuts" Directory="ApplicationProgramsFolder">
@@ -93,6 +98,7 @@
     <Feature Id="MainFeature" Title="deskr" Level="1">
       <ComponentGroupRef Id="ProductFiles" />
       <ComponentGroupRef Id="LocaleFiles" />
+      <ComponentGroupRef Id="AssetLibraryFiles" />
       <ComponentGroupRef Id="StartMenuShortcuts" />
     </Feature>
   </Package>

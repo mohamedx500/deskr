@@ -23,6 +23,10 @@ Section "deskr (Per-User)"
   File "${STAGE_DIR}\locales\en.toml"
   File "${STAGE_DIR}\locales\ar.toml"
 
+  SetOutPath "$INSTDIR\assets"
+  File /r "${STAGE_DIR}\assets\*.*"
+  SetOutPath "$INSTDIR"
+
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\deskr"
@@ -33,7 +37,7 @@ Section "deskr (Per-User)"
 
   WriteRegStr HKCU "Software\deskr" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "DisplayName" "deskr"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "DisplayVersion" "0.1.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "DisplayVersion" "1.0.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "Publisher" "deskr Contributors"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "UninstallString" '"$INSTDIR\uninstall.exe"'
@@ -54,6 +58,7 @@ Section "Uninstall"
   Delete "$INSTDIR\locales\en.toml"
   Delete "$INSTDIR\locales\ar.toml"
   RMDir "$INSTDIR\locales"
+  RMDir /r "$INSTDIR\assets"
   Delete "$INSTDIR\deskr.exe"
   Delete "$INSTDIR\LICENSE-MIT"
   Delete "$INSTDIR\LICENSE-APACHE"

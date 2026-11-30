@@ -138,7 +138,23 @@ fn stage_portable_tree(repo_root: &Path, release_exe: &Path) -> anyhow::Result<P
     for lang in ["en.toml", "ar.toml"] {
         fs::copy(repo_root.join("locales").join(lang), locales_dir.join(lang))?;
     }
+    copy_dir_recursive(&repo_root.join("assets"), &inner.join("assets"))?;
     Ok(stage_root)
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> anyhow::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &to)?;
+        } else if ty.is_file() {
+            fs::copy(entry.path(), to)?;
+        }
+    }
+    Ok(())
 }
 
 fn create_portable_zip(stage_root: &Path, zip_path: &Path) -> anyhow::Result<()> {
@@ -249,6 +265,22 @@ fn smoke_test_portable_zip(zip_path: &Path) -> anyhow::Result<()> {
         unpacked.join("data").is_dir(),
         "portable.flag did not create data/ beside unpacked deskr.exe"
     );
+    anyhow::ensure!(
+        unpacked
+            .join("assets")
+            .join("THIRD_PARTY_ASSETS.md")
+            .is_file(),
+        "portable.zip missing bundled assets/THIRD_PARTY_ASSETS.md"
+    );
+    anyhow::ensure!(
+        unpacked
+            .join("assets")
+            .join("cursors")
+            .join("modern_v2_dark")
+            .join("pack.toml")
+            .is_file(),
+        "portable.zip missing bundled cursor pack assets"
+    );
     if !pre_exists && let Some(ref p) = local_app_deskr {
         anyhow::ensure!(
             !p.exists(),
@@ -284,6 +316,13 @@ fn smoke_test_per_user_installer(installer_path: &Path, kind: &str) -> anyhow::R
     anyhow::ensure!(
         prefix.join("locales").join("ar.toml").is_file(),
         "missing ar.toml"
+    );
+    anyhow::ensure!(
+        prefix
+            .join("assets")
+            .join("THIRD_PARTY_ASSETS.md")
+            .is_file(),
+        "per-user installer missing assets/THIRD_PARTY_ASSETS.md"
     );
     anyhow::ensure!(
         prefix.join("uninstall.cmd").is_file(),

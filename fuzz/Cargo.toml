@@ -50,3 +50,8 @@ doc = false
 name = "fuzz_widget_manifest"
 path = "fuzz_targets/fuzz_widget_manifest.rs"
 doc = false
+
+[[bin]]
+name = "fuzz_update_manifest"
+path = "fuzz_targets/fuzz_update_manifest.rs"
+doc = false

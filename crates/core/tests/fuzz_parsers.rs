@@ -6,8 +6,8 @@ use deskr_core::{
     Config, CursorRole, DeskrThemeBundle, MotionConfig, builtin_theme_manifests,
     builtin_vector_svg_for_role, builtin_widget_manifests, fuzz_parse_config, fuzz_parse_cursor,
     fuzz_parse_deskrtheme, fuzz_parse_ics, fuzz_parse_motion, fuzz_parse_preblur_job,
-    fuzz_parse_svg_cursor, fuzz_parse_widget_manifest, generate_theme_preview_svg,
-    parse_svg_cursor, rasterize_svg_to_cur,
+    fuzz_parse_svg_cursor, fuzz_parse_update_manifest, fuzz_parse_widget_manifest,
+    generate_theme_preview_svg, parse_svg_cursor, rasterize_svg_to_cur,
 };
 use proptest::prelude::*;
 
@@ -60,6 +60,7 @@ fn phase1_and_phase2_parser_corpora_never_panic() {
         fuzz_parse_deskrtheme(sample);
         fuzz_parse_ics(sample);
         fuzz_parse_widget_manifest(sample);
+        fuzz_parse_update_manifest(sample);
     }
 }
 
@@ -74,5 +75,6 @@ proptest! {
         fuzz_parse_deskrtheme(&data);
         fuzz_parse_ics(&data);
         fuzz_parse_widget_manifest(&data);
+        fuzz_parse_update_manifest(&data);
     }
 }

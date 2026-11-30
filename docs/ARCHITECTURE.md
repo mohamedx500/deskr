@@ -121,6 +121,8 @@ Enforced automatically on every check by `cargo xtask lint-deps`:
 | `ADR-0008` | Zero-Injection `UnboxedDesktopOverlay` | Active (`Phase 1`) |
 | `ADR-0009` | Spike S4 Wallpaper Host & Depth-Matte Research Findings (Deferred Post-v1.0) | Preserved (`M2-S4-Doc`) |
 | `ADR-0010` | User-Mode System Personalization Boundaries & External Mod Interoperability | Active (`Phase 2`) |
+| `ADR-0011` | Opt-In Per-Application Cursor Profiles via `WINEVENT_OUTOFCONTEXT` | Active (`Phase 2`) |
+| `ADR-0012` | Linux Wayland Desktop-Layer Feasibility (`zwlr_layer_shell_v1` vs GNOME `Mutter`) | Accepted (`Phase 4`) |
 | **Post-v1.0 Backlog** | Island & Live Activity API, Extension System (`S5`, `plugin-api`/`plugin-host`), Video/Shader/Depth Wallpapers, Depth-Effect Clock, Global Search, Private Boxes, Smart Tabs, Deferred Widgets | Deferred Post-v1.0 |
 
 Platform-agnostic crates (`9` crates: `deskr-core`, `deskr-anim`, `deskr-ui-kit`, `deskr-platform`, `deskr-platform-linux`, `deskr-ipc`, `deskr-features`, `deskr-center`, `deskr-worker`) cross-check and test cleanly on `x86_64-unknown-linux-gnu`.

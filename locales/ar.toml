@@ -178,6 +178,11 @@ wp_apply_day_night = "تطبيق زوج النهار والليل"
 th_gallery_heading = "معرض السمات المتكامل"
 th_apply_selected = "تطبيق السمة المحددة"
 box_empty_note = "تبدأ الصناديق الجديدة فارغة. اسحب الملفات أو المجلدات أو الاختصارات إلى أي صندوق."
+opt_in_updates = "السماح بالتحقق الاختياري من تحديثات GitHub"
+check_updates_btn = "التحقق من الإصدارات الموقعة"
+updates_opt_in_disabled = "التحقق من التحديثات معطل. فعّل خيار التحقق الاختياري أولا."
+updates_up_to_date = "إصدار deskr محدّث"
+updates_available_prefix = "يتوفر إصدار موثّق على GitHub:"
 
 [wizard]
 title = "مرحبا بك في deskr"

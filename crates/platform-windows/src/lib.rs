@@ -98,6 +98,12 @@ pub mod single_instance;
 #[cfg(windows)]
 pub mod tray_icon;
 #[cfg(windows)]
+pub mod uia_provider;
+#[cfg(windows)]
+pub mod update_cng;
+#[cfg(windows)]
+pub mod update_winhttp;
+#[cfg(windows)]
 pub mod visual_prefs;
 #[cfg(windows)]
 pub mod wallpaper_manager;

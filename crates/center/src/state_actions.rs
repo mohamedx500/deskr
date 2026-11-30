@@ -75,6 +75,10 @@ pub enum CenterAction {
     ToggleCursorFade,
     /// Toggle empty-desktop double-click show/hide.
     ToggleDoubleClick,
+    /// Toggle opt-in permission for signed GitHub release checks (`false` by default).
+    ToggleCheckUpdatesOptIn,
+    /// Explicitly run a signed GitHub release check (only connects when opt-in is enabled).
+    CheckForUpdates,
     /// Clear Safe Mode on `--host`.
     ClearSafeMode,
     /// Restore journaled Windows defaults.

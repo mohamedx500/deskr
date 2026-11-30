@@ -4,6 +4,17 @@ All notable changes to `deskr` are documented in this file. The format follows K
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-30
+
+Phase 4: Hardening, Win32 UI Automation, Multi-DPI WARP Goldens, Opt-In Signed Updates, Packaging & `v1.0.0` Release (`phase-4` and `v1.0` tags).
+
+### Added
+- **Win32 UI Automation & Keyboard Polish (`M4`)**: Lightweight server-side COM `IRawElementProviderSimple` (`WM_GETOBJECT` / `UiaRootObjectId`) across `DesktopLayerWindow` (`DesktopBox` -> `UIA_GroupControlTypeId`, `DesktopWidget` -> `UIA_PaneControlTypeId`) and `CenterWindow` (`ControlCenter` -> `UIA_WindowControlTypeId`) with live English and Arabic localized names/roles (`m4_a11y_and_golden_windows`), plus Control Center keyboard focus auto-scroll-into-view and `PageUp`/`PageDown`/`Home`/`End` scrolling.
+- **Expanded Multi-DPI WARP Golden Suite & Criterion Benchmarks**: `D2dRenderer::render_scene_offscreen_bgra` and Direct2D WARP golden tests across empty drop-zone Boxes, populated Boxes, all 4 Core Widgets (including analog Clock and `.ics` agenda), and all 6 Control Center tabs + First-Run Wizard in Light, Dark, High Contrast, `en` LTR, `ar` RTL, and `96 / 120 / 144 / 192` DPI (`100% / 125% / 150% / 200%`), exported golden UI screenshots (`docs/screenshots/`), and release Criterion benchmarks (`44.7 ns` snap, `2.09 us` 1,000-slot layout, `6.56 ns` spring step, `4.79 us` 1,000-item RTL scene).
+- **Opt-In Signed GitHub Releases Update Checker**: `general.check_for_updates` (`false` by default; zero network activity when disabled), pure-Rust FIPS 180-4 SHA-256 + `UpdateManifest` validator (`https://github.com/` enforcement, SemVer comparison, `fuzz_update_manifest`), `WinHTTP` TLS 1.2/1.3 HTTPS transport, Windows CNG (`BCryptVerifySignature`) NIST P-256 ECDSA signature verification, and localized `Settings` controls (`en` + `ar` RTL).
+- **Linux Wayland Feasibility ADR, QA Matrix & Open-Source Governance**: `docs/adr/0012-linux-wayland-desktop-layer-feasibility.md` (`zwlr_layer_shell_v1` vs GNOME `Mutter`), `docs/QA.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md` (with SignPath Authenticode release signing guide), `.github/` issue/PR templates, `docs/GOOD_FIRST_ISSUES.md`, and `README.md` with rendered GIF/PNG previews.
+- **`v1.0.0` Release Packaging & `winget` Manifests**: External `assets/` (`8` `MIT` cursor themes + `17` `CC0-1.0` wallpapers + `THIRD_PARTY_ASSETS.md`) bundled alongside `deskr.exe` (`3.936 MB`) in `portable.zip` and per-user installers (`WiX`, `NSIS`, `IExpress`) with clean uninstall `--restore-defaults` smoke tests, CycloneDX SBOM, `SHA256SUMS.txt`, `packaging/winget/` v1.6.0 manifests, 10-minute `cargo xtask perf-gate --soak` verification (`0/600` idle wakeups, `0.0024%` CPU, `0.0000%` GPU, `0` disk writes), and `docs/reports/phase-4.md`.
+
 ## [0.3.0] - 2026-11-30
 
 Phase 3: Core Widgets, Curated Open-Source Asset Library & Modern Control Center UX (`phase-3` tag).

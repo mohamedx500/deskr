@@ -65,6 +65,9 @@ pub struct GeneralConfig {
     pub safe_mode_crash_threshold: u32,
     /// Sliding window in seconds for Safe Mode crash counting.
     pub safe_mode_window_secs: u64,
+    /// Opt-in permission to check signed GitHub Releases (`false` by default; zero network when `false`).
+    #[serde(default)]
+    pub check_for_updates: bool,
 }
 
 impl Default for GeneralConfig {
@@ -77,6 +80,7 @@ impl Default for GeneralConfig {
             unboxed_icons_stay_visible: false,
             safe_mode_crash_threshold: 3,
             safe_mode_window_secs: 300,
+            check_for_updates: false,
         }
     }
 }

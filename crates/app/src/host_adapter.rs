@@ -163,6 +163,12 @@ impl WindowsSurfaceAdapter {
             return;
         };
         let hwnd = win.raw_hwnd();
+        win.set_accessible_metadata(
+            deskr_platform::AccessibleSurfaceRole::DesktopBox,
+            &cfg.title,
+            "",
+            &format!("deskr.box.{}", box_id.0),
+        );
         self.hwnd_to_box.insert(hwnd, box_id);
         let sc = SurfaceConfig {
             width: cfg.width.max(1) as u32,
@@ -378,17 +384,16 @@ pub(crate) fn sync_unboxed_overlay(
 fn scan_desktop_entries(
     desktop_folders: Option<&DesktopFolders>,
 ) -> Vec<deskr_platform::ScannedEntry> {
-    let mut entries = Vec::new();
-    if let Some(folders) = desktop_folders {
-        let scanner = WindowsFilesystem;
-        if let Ok(u) = scanner.scan_directory(&folders.user_desktop, Default::default()) {
-            entries.extend(u);
-        }
-        if let Some(ref pub_dir) = folders.public_desktop
-            && let Ok(p) = scanner.scan_directory(pub_dir, Default::default())
-        {
-            entries.extend(p);
-        }
+    let Some(f) = desktop_folders else {
+        return Vec::new();
+    };
+    let mut out = WindowsFilesystem
+        .scan_directory(&f.user_desktop, Default::default())
+        .unwrap_or_default();
+    if let Some(ref pub_dir) = f.public_desktop
+        && let Ok(p) = WindowsFilesystem.scan_directory(pub_dir, Default::default())
+    {
+        out.extend(p);
     }
-    entries
+    out
 }

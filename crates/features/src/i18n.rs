@@ -198,6 +198,11 @@ pub struct CenterStrings {
     pub th_gallery_heading: String,
     pub th_apply_selected: String,
     pub box_empty_note: String,
+    pub opt_in_updates: String,
+    pub check_updates_btn: String,
+    pub updates_opt_in_disabled: String,
+    pub updates_up_to_date: String,
+    pub updates_available_prefix: String,
 }
 
 /// First-run wizard strings (`[wizard]`).

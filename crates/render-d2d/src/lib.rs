@@ -12,6 +12,8 @@ mod draw;
 #[cfg(windows)]
 mod draw_bitmap;
 #[cfg(windows)]
+mod offscreen;
+#[cfg(windows)]
 mod surface;
 #[cfg(windows)]
 mod surface_retry;
@@ -211,6 +213,8 @@ impl D2dRenderer {
 
 #[cfg(all(windows, test))]
 mod batch_tests;
+#[cfg(all(windows, test))]
+mod golden_m4_tests;
 #[cfg(all(windows, test))]
 mod golden_tests;
 #[cfg(test)]

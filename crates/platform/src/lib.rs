@@ -11,6 +11,7 @@ pub mod personalization;
 pub mod reliability;
 pub mod shell_ops;
 pub mod tray_hotkeys;
+pub mod updater;
 pub mod visual;
 pub mod wallpaper;
 
@@ -38,6 +39,9 @@ pub use reliability::{
 };
 pub use shell_ops::{ShellExecutor, ShellFileOps};
 pub use tray_hotkeys::{AutostartManager, HotkeyHost, TrayCommand, TrayHost, TrayMenuLabels};
+pub use updater::{
+    ReleaseUpdateClient, VerifiedUpdateOutcome, check_signed_release, verify_manifest_text,
+};
 pub use visual::{OsVisualPreferences, VisualPreferencesProvider};
 pub use wallpaper::{
     MonitorWallpaperInfo, PreblurCodec, PreblurJobSpec, WallpaperManager, WallpaperPauseProbe,
@@ -80,6 +84,18 @@ pub enum WatchdogWaitOutcome {
     CleanExitEventSignaled,
     /// Monitored `--host` process exited without signaling the clean-exit event.
     ProcessExited(ProcessExitStatus),
+}
+
+/// Accessible UI Automation role exposed by a top-level `deskr` surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AccessibleSurfaceRole {
+    /// Desktop Box surface (`UIA_GroupControlTypeId`).
+    #[default]
+    DesktopBox,
+    /// Single-process Core Widget surface (`UIA_PaneControlTypeId`).
+    DesktopWidget,
+    /// On-demand Control Center window (`UIA_WindowControlTypeId`).
+    ControlCenter,
 }
 
 /// Surface composition and alpha presentation strategy for a desktop-layer window.

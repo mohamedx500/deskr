@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use deskr_core::{BoxId, RectI32};
 use deskr_platform::{
-    DesktopLifecycleEvent, HostInputEvent, PlatformError, SurfacePresentationMode,
+    AccessibleSurfaceRole, DesktopLifecycleEvent, HostInputEvent, PlatformError,
+    SurfacePresentationMode,
 };
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::UI::HiDpi::{
@@ -71,6 +72,7 @@ impl DesktopLayerWindow {
             taskbar_created_msg,
             cfg.presentation,
             cfg.corner_radius_px,
+            &cfg.title,
         ));
         let handle = OwnedHwnd::attach_state(hwnd, class, &state);
         let _ = set_excluded_from_peek(handle.hwnd(), true);
@@ -122,6 +124,19 @@ impl DesktopLayerWindow {
     pub fn set_passthrough_hit_rects(&self, enabled: bool, rects: Vec<RectI32>) {
         self.state.passthrough_outside_hit_rects.set(enabled);
         *self.state.hit_rects.borrow_mut() = rects;
+    }
+
+    /// Updates UI Automation (`IRawElementProviderSimple`) role, name, localized role, and ID.
+    pub fn set_accessible_metadata(
+        &self,
+        role: AccessibleSurfaceRole,
+        name: &str,
+        localized_role: &str,
+        automation_id: &str,
+    ) {
+        self.state
+            .a11y
+            .update(role, name, localized_role, automation_id);
     }
 
     /// Returns the raw `HWND` value as `isize`.

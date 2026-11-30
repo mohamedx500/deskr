@@ -35,10 +35,12 @@ pub mod personalization;
 pub mod preblur;
 mod preblur_blur;
 pub mod rules;
+pub mod sha256;
 pub mod snapshot;
 pub mod sort;
 pub mod tabs;
 pub mod themes;
+pub mod update_manifest;
 pub mod wallpaper;
 pub mod widget_manifest;
 pub mod widgets;
@@ -128,6 +130,11 @@ pub use themes::{
     DESKRTHEME_EXTENSION, DeskrThemeBundle, PersonalizationConfig, PersonalizationSnapshot,
     THEME_MANIFEST_SCHEMA_VERSION, TaskbarAlignment, ThemeConfig, ThemeManifest,
     builtin_theme_manifests, fuzz_parse_deskrtheme, generate_theme_preview_svg,
+};
+pub use update_manifest::{
+    DEFAULT_RELEASE_MANIFEST_URL, MAX_UPDATE_MANIFEST_BYTES, OFFICIAL_SIGNING_PUBKEY_P256_HEX,
+    SemVer, UPDATE_MANIFEST_SCHEMA_VERSION, UpdateManifest, fuzz_parse_update_manifest,
+    is_allowed_github_https_url,
 };
 pub use wallpaper::{
     LocalWallTime, SlideshowSchedule, WallpaperAutoPausePolicy, WallpaperConfig, WallpaperMode,

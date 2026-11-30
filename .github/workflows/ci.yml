@@ -61,11 +61,17 @@ jobs:
       - name: Release build and perf-gate
         run: cargo xtask perf-gate --ci
 
-      - name: Package Phase 1 artifacts (portable zip, per-user installer, SBOM, checksums)
+      - name: Package v1.0 release artifacts (portable zip, per-user installer, SBOM, checksums)
         run: |
           winget install --id WiXToolset.WiXCLI --exact --silent --accept-source-agreements --accept-package-agreements
           cargo install cargo-cyclonedx --locked
           cargo xtask package --require-msi --skip-smoke
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: deskr-windows-x64-dist
+          path: dist/*
 
   windows-arm64:
     name: Windows ARM64 cross-check

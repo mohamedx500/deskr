@@ -247,7 +247,15 @@ fn collect_docs_files(dir: &Path, out: &mut Vec<PathBuf>) -> anyhow::Result<()> 
         if path.is_dir() {
             collect_docs_files(&path, out)?;
         } else if path.is_file() {
-            out.push(path);
+            let is_binary_media = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "png" | "gif" | "jpg" | "jpeg" | "webp" | "ico" | "cur" | "ani"
+                )
+            });
+            if !is_binary_media {
+                out.push(path);
+            }
         }
     }
     Ok(())

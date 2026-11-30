@@ -287,6 +287,10 @@ fn apply_settings_action(
             copy_center_diagnostics(state, bridge)?;
             return Ok(());
         }
+        CenterAction::CheckForUpdates => {
+            crate::views_settings::run_opt_in_update_check(state, bridge)?;
+            return Ok(());
+        }
         other => {
             if crate::actions_wallpaper::apply_wallpaper_action(state, other.clone(), bridge)? {
                 return Ok(());
@@ -335,6 +339,9 @@ fn apply_config_toggle_action(
         CenterAction::ToggleDoubleClick => {
             state.config.boxes.double_click_desktop_toggles =
                 !state.config.boxes.double_click_desktop_toggles;
+        }
+        CenterAction::ToggleCheckUpdatesOptIn => {
+            state.config.general.check_for_updates = !state.config.general.check_for_updates;
         }
         _ => return Ok(false),
     }

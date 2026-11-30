@@ -49,6 +49,18 @@ impl Drop for StaComGuard {
     }
 }
 
+/// Saves a premultiplied `BGRA8` buffer (`width * height * 4` bytes) atomically as a PNG file.
+pub fn save_premul_bgra8_png(
+    out_png_path: &Path,
+    width: u32,
+    height: u32,
+    premul_bgra: &[u8],
+) -> Result<(), PlatformError> {
+    let _com = StaComGuard::ensure_sta();
+    let factory = create_wic_factory()?;
+    write_png_atomic(&factory, out_png_path, width, height, premul_bgra)
+}
+
 impl PreblurCodec for WindowsPreblurCodec {
     fn build_blurred_cache_png(&self, spec: &PreblurJobSpec) -> Result<(), PlatformError> {
         let _com = StaComGuard::ensure_sta();

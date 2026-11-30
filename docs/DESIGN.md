@@ -85,6 +85,16 @@ Implemented in `crates/ui-kit/src/box_scene*.rs`, `crates/ui-kit/src/box_hit.rs`
 
 ---
 
-## 7. Visual Verification Coverage
+## 7. Accessibility, UI Automation & Visual Verification Coverage
 
-Phase 1 visual rendering invariants are verified via offscreen Direct2D WARP BGRA readback tests (`crates/render-d2d/src/golden_tests.rs`, `crates/app/tests/icon_viewport_warp_windows.rs`, and `crates/app/tests/render_d2d_single_line.rs`) covering Light, Dark, High Contrast, English LTR, Arabic RTL mirroring, `96`/`144`/`192` DPI scaling, zero text-clipping overflow, and bounded `256`-GPU-bitmap viewport residency.
+- **Win32 UI Automation (`crates/platform-windows/src/uia_provider.rs`)**:
+  - Both `DesktopLayerWindow` (`DesktopBox` -> `UIA_GroupControlTypeId`, `DesktopWidget` -> `UIA_PaneControlTypeId`) and `CenterWindow` (`ControlCenter` -> `UIA_WindowControlTypeId`) implement a lightweight server-side COM `IRawElementProviderSimple` on `WM_GETOBJECT` (`UiaRootObjectId`), exposing live localized `Name`, `ControlType`, `LocalizedControlType`, and stable `AutomationId` properties in English and Arabic.
+  - Full keyboard operation (`Tab`, `Shift+Tab`, `Up`/`Down`, `PageUp`/`PageDown`, `Home`/`End`, `Enter`, `Space`, `F2`, `/`, `Escape`) includes automatic scroll-into-view and visible focus rings across both Boxes and Control Center.
+- **Direct2D WARP Golden Suite (`crates/render-d2d/src/{golden_tests.rs, golden_m4_tests.rs}`, `crates/app/tests/m4_a11y_and_golden_windows.rs`)**:
+  - Verifies offscreen Direct2D WARP BGRA readback across Desktop Boxes (empty drop-zone + populated), all 4 Core Widgets (`Clock` digital & analog, `DateCalendar`, `Notes`, `Pomodoro`), and all 6 Control Center tabs + First-Run Wizard in Light, Dark, High Contrast, English LTR, Arabic RTL, and `96 / 120 / 144 / 192` DPI (`100% / 125% / 150% / 200%`).
+
+### Golden-Rendered UI Previews
+
+- **Cursors Live Multi-Role Preview Stage (`en` Dark)**: `screenshots/center_cursors_preview.png`
+- **Themes Desktop Composition Stage (`ar` RTL Dark)**: `screenshots/center_themes_ar_rtl.png`
+- **Core Widgets Catalog (`en` Light)**: `screenshots/center_widgets_light.png`

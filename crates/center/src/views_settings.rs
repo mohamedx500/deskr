@@ -122,6 +122,11 @@ fn draw_behavior_toggles(
             state.config.boxes.double_click_desktop_toggles,
             CenterAction::ToggleDoubleClick,
         ),
+        (
+            &cat.center.opt_in_updates,
+            state.config.general.check_for_updates,
+            CenterAction::ToggleCheckUpdatesOptIn,
+        ),
     ] {
         ctx.push_button(grid.next_rect(btn_w), label, enabled, action);
     }
@@ -169,10 +174,37 @@ fn draw_diagnostics_footer(
         false,
         CenterAction::CopyDiagnostics,
     );
+    ctx.push_button(
+        row.next_rect(210.0),
+        &cat.center.check_updates_btn,
+        false,
+        CenterAction::CheckForUpdates,
+    );
     let mut end_y = row.finish_y(10.0);
     if let Some(ref banner) = state.status_banner {
         ctx.push_status_banner(Rect::new(inner_x, end_y, inner_w, ctx.line_h(22.0)), banner);
         end_y += ctx.line_h(26.0);
     }
     draw_section_frame(ctx, Rect::new(body.x, y, body.width, end_y - y));
+}
+
+pub(crate) fn run_opt_in_update_check(
+    state: &mut CenterState,
+    bridge: &mut dyn crate::bridge::CenterPlatformBridge,
+) -> Result<(), crate::CenterError> {
+    let cat = state.catalog();
+    let outcome = bridge.check_for_updates(
+        state.config.general.check_for_updates,
+        env!("CARGO_PKG_VERSION"),
+    )?;
+    state.status_banner = Some(match outcome {
+        deskr_platform::VerifiedUpdateOutcome::OptInDisabled => cat.center.updates_opt_in_disabled,
+        deskr_platform::VerifiedUpdateOutcome::UpToDate { current_version } => {
+            format!("{} ({current_version})", cat.center.updates_up_to_date)
+        }
+        deskr_platform::VerifiedUpdateOutcome::UpdateAvailable { version, tag, .. } => {
+            format!("{} {version} ({tag})", cat.center.updates_available_prefix)
+        }
+    });
+    Ok(())
 }

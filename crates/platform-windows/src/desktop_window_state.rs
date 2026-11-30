@@ -6,7 +6,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use deskr_core::RectI32;
-use deskr_platform::{DesktopLifecycleEvent, SurfacePresentationMode};
+use deskr_platform::{AccessibleSurfaceRole, DesktopLifecycleEvent, SurfacePresentationMode};
 use windows::Win32::Foundation::{
     HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
 };
@@ -75,6 +75,7 @@ pub(crate) struct WindowState {
     pub(crate) lifecycle_tx: RefCell<Option<mpsc::Sender<DesktopLifecycleEvent>>>,
     pub(crate) wakeup: RefCell<Option<Arc<dyn Fn() + Send + Sync>>>,
     pub(crate) input: WindowInputState,
+    pub(crate) a11y: crate::uia_provider::AccessibleWindowState,
 }
 
 impl WindowState {
@@ -82,6 +83,7 @@ impl WindowState {
         taskbar_created_msg: u32,
         presentation: SurfacePresentationMode,
         corner_radius_px: i32,
+        title: &str,
     ) -> Self {
         Self {
             taskbar_created_msg,
@@ -99,6 +101,11 @@ impl WindowState {
             lifecycle_tx: RefCell::new(None),
             wakeup: RefCell::new(None),
             input: WindowInputState::new(),
+            a11y: crate::uia_provider::AccessibleWindowState::new(
+                AccessibleSurfaceRole::DesktopBox,
+                title,
+                "deskr.surface",
+            ),
         }
     }
 
@@ -284,6 +291,11 @@ pub(crate) unsafe extern "system" fn layer_wndproc(
     let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WindowState;
     // SAFETY: Shared `&WindowState` permits safe re-entrant `wndproc` dispatch (`SetWindowPos`).
     if let Some(state) = unsafe { ptr.as_ref() } {
+        if let Some(res) =
+            crate::uia_provider::try_handle_wm_getobject(hwnd, msg, wparam, lparam, &state.a11y)
+        {
+            return res;
+        }
         return handle_state_msg(hwnd, msg, wparam, lparam, state);
     }
     // SAFETY: Fallback to default Win32 window handling.
