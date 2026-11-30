@@ -1,0 +1,9 @@
+schema_version = 1
+
+[themes]
+active_theme_id = "../forbidden_shell_hook"
+
+[themes.personalization]
+enabled = true
+desktop_icon_size_px = 999
+desktop_icon_spacing_px = 999

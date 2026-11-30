@@ -1,0 +1,6 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:broken-evt-001
+DTSTART:not-a-date
+SUMMARY:Truncated Event Without End

@@ -1,0 +1,3 @@
+# Deliberately malformed TOML fixture for negative config validation tests
+schema_version = "invalid_string"
+[broken

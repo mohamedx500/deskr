@@ -1,0 +1,17 @@
+schema_version = 1
+
+wallpaper_path = "./missing_bg.png"
+
+[[boxes]]
+id = 1
+name = "FallbackBox"
+color = "#1F2937"
+active_alpha = 0.88
+away_alpha = 0.40
+frosted_glass = true
+title_visibility = "always"
+
+[boxes.title_font]
+family = "NonExistentDeskrFont_XYZ"
+size_pt = 12.5
+weight = 400

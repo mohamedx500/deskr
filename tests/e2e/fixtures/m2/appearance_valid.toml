@@ -1,0 +1,30 @@
+schema_version = 1
+
+[[boxes]]
+id = 1
+name = "StyledDesktop"
+color = "#1E242B"
+active_alpha = 0.90
+away_alpha = 0.35
+frosted_glass = true
+blur_radius = 18
+title_visibility = "mouseover"
+
+[boxes.title_font]
+family = "Segoe UI Variable"
+size_pt = 13.0
+weight = 600
+
+[[boxes]]
+id = 2
+name = "TabbedBox"
+color = "#2D3748"
+active_alpha = 0.85
+away_alpha = 0.50
+frosted_glass = false
+title_visibility = "tab"
+
+[boxes.title_font]
+family = "Segoe UI"
+size_pt = 12.0
+weight = 500

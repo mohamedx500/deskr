@@ -1,0 +1,65 @@
+schema_version = 1
+
+[[boxes]]
+id = 1
+name = "Box1"
+x = 20
+y = 20
+width = 240
+height = 220
+
+[[boxes]]
+id = 2
+name = "Box2"
+x = 280
+y = 20
+width = 240
+height = 220
+
+[[boxes]]
+id = 3
+name = "Box3"
+x = 540
+y = 20
+width = 240
+height = 220
+
+[[boxes]]
+id = 4
+name = "Box4"
+x = 800
+y = 20
+width = 240
+height = 220
+
+[[boxes]]
+id = 5
+name = "Box5"
+x = 20
+y = 260
+width = 240
+height = 220
+
+[[boxes]]
+id = 6
+name = "Box6"
+x = 280
+y = 260
+width = 240
+height = 220
+
+[[boxes]]
+id = 7
+name = "Box7"
+x = 540
+y = 260
+width = 240
+height = 220
+
+[[boxes]]
+id = 8
+name = "Box8"
+x = 800
+y = 260
+width = 240
+height = 220

@@ -1,0 +1,19 @@
+[package]
+name = "deskr-e2e-runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+deskr-e2e-harness.workspace = true
+deskr-e2e-suite-core.workspace = true
+deskr-e2e-suite-boxes.workspace = true
+deskr-e2e-suite-visual-widgets.workspace = true
+deskr-e2e-suite-island-ext-a11y.workspace = true
+deskr-e2e-suite-cross-workloads.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+schema_version = 1
+
+[wallpaper]
+mode = "slideshow"
+day_start_hour = 25
+night_start_hour = 25
+
+[wallpaper.schedule]
+interval_secs = 5

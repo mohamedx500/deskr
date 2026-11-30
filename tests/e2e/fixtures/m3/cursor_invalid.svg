@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg [<!ENTITY ext SYSTEM "file:///C:/Windows/win.ini">]>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="32" height="32">
+  <image xlink:href="file:///C:/Windows/win.ini" width="32" height="32"/>
+  <path d="not-a-shape" />
+</svg>

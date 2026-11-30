@@ -1,0 +1,15 @@
+schema_version = 99
+id = "bad id!"
+name = ""
+author = "deskr-e2e"
+license = "MIT"
+theme_mode = "dark"
+use_system_accent = false
+accent_rgb = 99999999
+frosted_glass_enabled = true
+wallpaper_fit = "fill"
+wallpaper_bg_rgb = 0
+cursor_enabled = false
+cursor_pack_id = "deskr_vector"
+cursor_size_px = 10
+preview_entry = "../escape.png"

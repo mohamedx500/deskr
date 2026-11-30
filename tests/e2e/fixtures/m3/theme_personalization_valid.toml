@@ -1,0 +1,8 @@
+schema_version = 1
+
+[themes.personalization]
+enabled = true
+taskbar_alignment = "center"
+taskbar_transparency = true
+desktop_icon_size_px = 48
+desktop_icon_spacing_px = 75

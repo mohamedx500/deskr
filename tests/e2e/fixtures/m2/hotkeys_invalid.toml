@@ -1,0 +1,6 @@
+schema_version = 1
+
+[hotkeys]
+toggle_boxes = ""
+open_control_center = "Ctrl+Alt+Space"
+quick_filter_focus = "Ctrl+Alt+Shift+Win+Invalid"

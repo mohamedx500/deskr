@@ -1,0 +1,5 @@
+schema_version = 1
+
+[layout]
+default_view_kind = "BogusMode"
+default_icon_size_dip = 999

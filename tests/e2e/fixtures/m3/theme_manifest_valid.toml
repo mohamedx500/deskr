@@ -1,0 +1,22 @@
+schema_version = 1
+id = "deskr_slate_day"
+name = "Slate Day"
+author = "deskr-e2e"
+license = "MIT"
+theme_mode = "dark"
+use_system_accent = false
+accent_rgb = 30932
+frosted_glass_enabled = true
+wallpaper_fit = "fill"
+wallpaper_bg_rgb = 1054752
+wallpaper_entry = "wallpaper/wall.bmp"
+cursor_enabled = false
+cursor_pack_id = "deskr_vector"
+cursor_size_px = 32
+cursor_pack_files = []
+preview_entry = "preview.png"
+
+[box_appearance]
+title_visibility = "Always"
+opacity = 0.85
+away_opacity = 0.45

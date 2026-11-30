@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "session_id": 5001,
+  "host_pid": 44444,
+  "started_at_epoch_secs": 1732400500,
+  "clean_exit": false,
+  "recovered_by_guard": false,
+  "desktop_icons": {
+    "original_registry_hide_icons": 0,
+    "original_f_hide_icons": false,
+    "original_defview_visible": false,
+    "original_listview_visible": false,
+    "mechanism": "None",
+    "modified_by_deskr": true
+  }
+}

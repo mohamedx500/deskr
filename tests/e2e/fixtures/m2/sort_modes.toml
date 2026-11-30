@@ -1,0 +1,16 @@
+schema_version = 1
+modes = [
+  "None",
+  "Name",
+  "Size",
+  "ItemType",
+  "DateCreated",
+  "DateModified",
+  "DateAdded",
+  "UsageFrequency",
+  "ReverseOrder",
+]
+
+[filter]
+case_sensitive = false
+in_memory_only = true

@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "topology_key": "1920x1080@96",
+  "boxes": [
+    { "id": 1, "name": "FarNegative", "x": -5000, "y": -5000, "width": 400, "height": 300 },
+    { "id": 2, "name": "FarPositive", "x": 99999, "y": 99999, "width": 400, "height": 300 }
+  ]
+}

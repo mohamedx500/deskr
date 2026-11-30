@@ -81,10 +81,11 @@ impl WindowsJournalStore {
     }
 
     fn apply_journal_restore(&self, journal: &mut StateJournal) -> Result<(), PlatformError> {
+        let headless = std::env::var("DESKR_TEST_HEADLESS_DESKTOP").as_deref() == Ok("1");
         if let Some(ref mut icons) = journal.desktop_icons
             && icons.modified_by_deskr
         {
-            if icons.original_defview_visible {
+            if !headless && icons.original_defview_visible {
                 restore_icons_with_explorer_settle()?;
             }
             icons.modified_by_deskr = false;
@@ -92,22 +93,39 @@ impl WindowsJournalStore {
         if let Some(ref mut wp) = journal.wallpaper
             && wp.modified_by_deskr
         {
-            let mut mgr = crate::wallpaper_manager::WindowsWallpaperManager;
-            deskr_platform::WallpaperManager::restore_snapshot(&mut mgr, wp)?;
+            if !headless {
+                let mut mgr = crate::wallpaper_manager::WindowsWallpaperManager;
+                deskr_platform::WallpaperManager::restore_snapshot(&mut mgr, wp)?;
+            }
             wp.modified_by_deskr = false;
         }
         if let Some(ref mut cur) = journal.cursors
             && cur.modified_by_deskr
         {
-            let mut cmgr = crate::cursor_manager::WindowsCursorManager::new();
+            let mut cmgr = if headless {
+                crate::cursor_manager::WindowsCursorManager::with_test_subkey(format!(
+                    r"Software\deskr_test_cursors_{}",
+                    std::process::id()
+                ))
+            } else {
+                crate::cursor_manager::WindowsCursorManager::new()
+            };
             deskr_platform::CursorManager::restore_snapshot(&mut cmgr, cur)?;
+            cmgr.cleanup_test_subkey();
             cur.modified_by_deskr = false;
         }
         if let Some(ref mut pers) = journal.personalization
             && pers.modified_by_deskr
         {
-            let mut pmgr = crate::personalization_manager::WindowsPersonalizationManager::new();
+            let mut pmgr = if headless {
+                crate::personalization_manager::WindowsPersonalizationManager::with_test_subkey(
+                    format!(r"Software\deskr_test_pers_{}", std::process::id()),
+                )
+            } else {
+                crate::personalization_manager::WindowsPersonalizationManager::new()
+            };
             deskr_platform::PersonalizationManager::restore_snapshot(&mut pmgr, pers)?;
+            pmgr.cleanup_test_subkey();
             pers.modified_by_deskr = false;
         }
         if !journal.clean_exit {
@@ -148,6 +166,9 @@ impl JournalStore for WindowsJournalStore {
     }
 
     fn recover_orphaned_icons(&self) -> Result<(), PlatformError> {
+        if std::env::var("DESKR_TEST_HEADLESS_DESKTOP").as_deref() == Ok("1") {
+            return Ok(());
+        }
         let _attachment = ensure_default_desktop_on_current_thread()?;
         let current = read_desktop_icon_state()?;
         if current.registry_hide_icons.unwrap_or(0) == 0

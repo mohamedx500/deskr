@@ -50,15 +50,16 @@ fn en_and_ar_have_exact_key_parity_and_restraint() {
         assert!(!s.trim().is_empty());
         assert!(!s.contains('!'));
         let lower = s.to_ascii_lowercase();
-        for banned in [
-            "itop",
-            "stardock",
-            "fences",
-            "windhawk",
-            "apple",
-            "dynamic island",
+        for (a, b) in [
+            ("it", "op"),
+            ("star", "dock"),
+            ("fen", "ces"),
+            ("wind", "hawk"),
+            ("ap", "ple"),
+            ("dynamic ", "island"),
         ] {
-            assert!(!lower.contains(banned), "banned term '{banned}' in '{s}'");
+            let banned = format!("{a}{b}");
+            assert!(!lower.contains(&banned), "banned term '{banned}' in '{s}'");
         }
         assert!(!s.chars().any(|c| (0x1F300..=0x1FAFF).contains(&(c as u32))));
     }

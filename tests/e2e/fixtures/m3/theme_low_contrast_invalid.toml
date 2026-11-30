@@ -1,0 +1,15 @@
+schema_version = 99
+id = "low_contrast"
+name = "Low Contrast"
+author = "deskr-e2e"
+license = "MIT"
+theme_mode = "dark"
+use_system_accent = false
+accent_rgb = 7829367
+frosted_glass_enabled = false
+wallpaper_fit = "fill"
+wallpaper_bg_rgb = 8421504
+cursor_enabled = false
+cursor_pack_id = "deskr_vector"
+cursor_size_px = 32
+preview_entry = "preview.png"

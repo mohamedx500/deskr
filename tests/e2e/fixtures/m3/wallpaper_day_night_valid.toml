@@ -1,0 +1,9 @@
+schema_version = 1
+
+[wallpaper]
+mode = "day_night"
+fit = "fill"
+day_image = "assets/day_01.bmp"
+night_image = "assets/night_01.bmp"
+day_start_hour = 7
+night_start_hour = 19

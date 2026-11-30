@@ -1,0 +1,9 @@
+schema_version = 1
+
+[[boxes]]
+id = 1
+name = "BrokenAppearance"
+color = "#ZZZZZZ"
+active_alpha = 1.8
+away_alpha = -0.5
+title_visibility = "diagonal_blink"

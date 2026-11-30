@@ -1,0 +1,9 @@
+schema_version = 1
+
+[[tabs]]
+name = "PortalSource"
+source = "folder_portal"
+portal_path = "./portal_root"
+recursive = true
+include = ["*.rs", "*.toml"]
+exclude = ["*.tmp"]

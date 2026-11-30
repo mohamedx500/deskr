@@ -115,7 +115,7 @@ pub(crate) fn build_host_context(
             .collect(),
         autostart_entry_name: WindowsAutostartManager::default_entry_name().to_owned(),
         autostart_command: WindowsAutostartManager::current_host_command().ok(),
-        autostart_mgr: Some(Box::new(WindowsAutostartManager::new())),
+        autostart_mgr: Some(Box::new(active_windows_autostart_manager())),
         frame_wait_hint: FrameWaitHint::default(),
         wallpaper,
         cursors,
@@ -143,6 +143,17 @@ fn build_wallpaper_runtime(config: &Config) -> HostWallpaperRuntime {
         default_pictures_dir: WindowsFilesystem.known_folder(KnownFolder::Pictures).ok(),
         dirty: config.wallpaper.mode != deskr_core::WallpaperMode::Disabled,
         next_deadline_ms: None,
+    }
+}
+
+pub(crate) fn active_windows_autostart_manager() -> WindowsAutostartManager {
+    if crate::host_adapter::is_headless_test_desktop() {
+        WindowsAutostartManager::with_subkey(format!(
+            r"Software\deskr_test_autostart_{}",
+            std::process::id()
+        ))
+    } else {
+        WindowsAutostartManager::new()
     }
 }
 

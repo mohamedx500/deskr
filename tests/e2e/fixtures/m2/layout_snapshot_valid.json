@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "snapshot_name": "work",
+  "topology_key": "1920x1080@96",
+  "grid_px": 16,
+  "boxes": [
+    {
+      "id": 1,
+      "name": "Desktop",
+      "x": 32,
+      "y": 32,
+      "width": 360,
+      "height": 420,
+      "frozen": false
+    },
+    {
+      "id": 2,
+      "name": "Work",
+      "x": 416,
+      "y": 32,
+      "width": 360,
+      "height": 420,
+      "frozen": true
+    }
+  ]
+}

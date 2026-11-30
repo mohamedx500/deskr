@@ -124,6 +124,25 @@ impl WindowsFilesystem {
     }
 }
 
+fn headless_known_folder(folder: KnownFolder) -> Option<PathBuf> {
+    match folder {
+        KnownFolder::UserDesktop => {
+            std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Desktop"))
+        }
+        KnownFolder::Pictures => {
+            std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Pictures"))
+        }
+        KnownFolder::Videos => {
+            std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Videos"))
+        }
+        KnownFolder::PublicDesktop => std::env::var_os("PUBLIC")
+            .map(|p| PathBuf::from(p).join("Desktop"))
+            .or_else(|| {
+                std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("PublicDesktop"))
+            }),
+    }
+}
+
 impl DirectoryScanner for WindowsFilesystem {
     fn desktop_folders(&self) -> Result<DesktopFolders, PlatformError> {
         let user_desktop = self.known_folder(KnownFolder::UserDesktop)?;
@@ -138,6 +157,11 @@ impl DirectoryScanner for WindowsFilesystem {
     }
 
     fn known_folder(&self, folder: KnownFolder) -> Result<PathBuf, PlatformError> {
+        if std::env::var("DESKR_TEST_HEADLESS_DESKTOP").as_deref() == Ok("1")
+            && let Some(test_dir) = headless_known_folder(folder)
+        {
+            return Ok(test_dir);
+        }
         let rfid = match folder {
             KnownFolder::UserDesktop => &FOLDERID_Desktop,
             KnownFolder::PublicDesktop => &FOLDERID_PublicDesktop,

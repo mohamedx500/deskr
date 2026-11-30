@@ -1,0 +1,6 @@
+schema_version = 1
+
+[boxes]
+inbox_box_name = "Desktop"
+auto_route_desktop_to_inbox = true
+route_public_desktop = true

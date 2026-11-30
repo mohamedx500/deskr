@@ -1,0 +1,57 @@
+schema_version = 1
+
+[general]
+locale = "en"
+autostart = false
+first_run_completed = true
+hide_desktop_icons = false
+unboxed_icons_stay_visible = false
+safe_mode_crash_threshold = 3
+safe_mode_window_secs = 300
+
+[appearance]
+theme_mode = "dark"
+use_system_accent = true
+custom_accent_rgb = 30932
+respect_transparency_effects = true
+default_box_opacity = 0.82
+default_away_opacity = 0.45
+title_visibility = "Always"
+title_font_family = "Segoe UI Variable"
+title_font_size_dip = 13.0
+
+[layout]
+grid_step_dip = 8.0
+snap_to_grid = true
+snap_to_edges = true
+snap_to_boxes = true
+snap_threshold_dip = 12.0
+box_gap_dip = 8.0
+default_view_kind = "Grid"
+default_icon_size_dip = 48
+show_item_names = true
+
+[boxes]
+double_click_desktop_toggles = true
+cursor_away_fade_enabled = false
+cursor_away_delay_ms = 800
+inbox_box_name = "Inbox"
+route_public_desktop = true
+confirm_destructive_actions = true
+max_auto_snapshots = 20
+
+[hotkeys]
+toggle_boxes = "Ctrl+Alt+D"
+open_control_center = "Ctrl+Alt+Space"
+quick_filter_focus = "Ctrl+F"
+
+[performance]
+persistence_debounce_secs = 10
+icon_cache_max_bytes = 8388608
+icon_cache_max_entries = 512
+gpu_bitmap_budget = 256
+
+[logging]
+level = "warn"
+max_log_files = 5
+max_log_bytes = 2097152

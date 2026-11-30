@@ -222,8 +222,9 @@ fn run_restore_defaults(journal: Option<&str>) -> anyhow::Result<()> {
             deskr_platform_windows::desktop_attach::ensure_default_desktop_on_current_thread()?;
         let store = windows_journal_store(journal);
         store.restore_defaults()?;
-        let autostart = deskr_platform_windows::autostart::WindowsAutostartManager::new();
+        let autostart = host_runtime_init::active_windows_autostart_manager();
         let _ = store.restore_autostart_with(&autostart);
+        autostart.cleanup_test_subkey();
         println!("{PRODUCT_NAME}: restored Windows defaults from journal");
         Ok(())
     }

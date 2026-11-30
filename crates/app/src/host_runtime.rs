@@ -35,8 +35,8 @@ use deskr_platform_windows::wallpaper_manager::WindowsWallpaperManager;
 
 use crate::crash_hook::{init_logging, resolve_storage_paths};
 use crate::host_runtime_init::{
-    LoadedHostState, active_windows_cursor_manager, active_windows_personalization_manager,
-    build_host_context, load_config_and_doc,
+    LoadedHostState, active_windows_autostart_manager, active_windows_cursor_manager,
+    active_windows_personalization_manager, build_host_context, load_config_and_doc,
 };
 
 struct WindowsLoopDriver {
@@ -209,6 +209,7 @@ fn cleanup_host_session(
         journal,
     );
     pers_mgr.cleanup_test_subkey();
+    active_windows_autostart_manager().cleanup_test_subkey();
     let _ = end_session(host_only, journal_store, journal);
     let _ = clean_event.signal();
     ipc_server.stop();

@@ -1,0 +1,19 @@
+schema_version = 1
+
+[general]
+locale = "en"
+hide_desktop_icons = false
+check_for_updates = false
+
+[boxes]
+inbox_box_name = "Inbox"
+route_public_desktop = false
+auto_route_desktop_to_inbox = false
+
+[logging]
+level = "info"
+max_log_files = 5
+max_log_bytes = 1048576
+
+[performance]
+persistence_debounce_secs = 12

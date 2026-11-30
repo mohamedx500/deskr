@@ -1,0 +1,8 @@
+schema_version = 1
+
+[icons]
+target_px = 48
+max_cache_entries = 512
+max_cache_bytes = 8388608
+lazy_visible_only = true
+override_dir = "./icon_pack_demo"

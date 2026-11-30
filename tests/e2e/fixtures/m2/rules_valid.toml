@@ -1,0 +1,21 @@
+schema_version = 1
+
+[[tabs]]
+name = "Pictures"
+source = "rule"
+extensions = ["png", "jpg", "jpeg", "webp"]
+item_types = ["image"]
+
+[[tabs]]
+name = "Videos"
+source = "rule"
+extensions = ["mp4", "mkv", "mov"]
+item_types = ["video"]
+
+[[tabs]]
+name = "LargeReports"
+source = "rule"
+name_pattern = "*report*"
+min_bytes = 1024
+max_bytes = 10485760
+modified_within_days = 365

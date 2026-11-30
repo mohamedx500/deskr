@@ -1,0 +1,8 @@
+schema_version = 1
+id = "bad..pack"
+name = ""
+author = "deskr-e2e"
+license = "MIT"
+
+[roles]
+unknown_role = "../escape.cur"

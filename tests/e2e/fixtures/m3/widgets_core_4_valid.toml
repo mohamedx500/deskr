@@ -1,0 +1,81 @@
+schema_version = 1
+
+[widgets]
+enabled = true
+next_widget_id = 5
+
+[[widgets.instances]]
+id = 1
+kind = "clock"
+enabled = true
+pinned = false
+opacity = 0.86
+[widgets.instances.placement]
+monitor_id = "PRIMARY"
+z_order = 0
+visible = true
+frozen = false
+rolled_up = false
+maximized = false
+[widgets.instances.placement.rect_dip]
+x = 40.0
+y = 40.0
+width = 260.0
+height = 176.0
+
+[[widgets.instances]]
+id = 2
+kind = "date_calendar"
+enabled = true
+pinned = false
+opacity = 0.86
+[widgets.instances.placement]
+monitor_id = "PRIMARY"
+z_order = 1
+visible = true
+frozen = false
+rolled_up = false
+maximized = false
+[widgets.instances.placement.rect_dip]
+x = 320.0
+y = 40.0
+width = 260.0
+height = 196.0
+
+[[widgets.instances]]
+id = 3
+kind = "notes"
+enabled = true
+pinned = false
+opacity = 0.86
+[widgets.instances.placement]
+monitor_id = "PRIMARY"
+z_order = 2
+visible = true
+frozen = false
+rolled_up = false
+maximized = false
+[widgets.instances.placement.rect_dip]
+x = 40.0
+y = 240.0
+width = 260.0
+height = 196.0
+
+[[widgets.instances]]
+id = 4
+kind = "pomodoro"
+enabled = true
+pinned = false
+opacity = 0.86
+[widgets.instances.placement]
+monitor_id = "PRIMARY"
+z_order = 3
+visible = true
+frozen = false
+rolled_up = false
+maximized = false
+[widgets.instances.placement.rect_dip]
+x = 320.0
+y = 260.0
+width = 260.0
+height = 196.0

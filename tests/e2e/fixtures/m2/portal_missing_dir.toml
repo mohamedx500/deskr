@@ -1,0 +1,7 @@
+schema_version = 1
+
+[[tabs]]
+name = "MissingPortal"
+source = "folder_portal"
+portal_path = "./does_not_exist_m2"
+recursive = false

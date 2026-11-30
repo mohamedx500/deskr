@@ -1,0 +1,11 @@
+schema_version = 1
+
+[wallpaper]
+mode = "static_per_monitor"
+fit = "fill"
+background_rgb = 1056816
+default_image = "assets/wall_mon0.bmp"
+
+[wallpaper.per_monitor_images]
+DISPLAY1 = "assets/wall_mon0.bmp"
+DISPLAY2 = "assets/wall_mon1.bmp"

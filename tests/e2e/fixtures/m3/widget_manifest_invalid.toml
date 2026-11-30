@@ -1,0 +1,27 @@
+schema_version = 1
+
+[widgets]
+enabled = true
+next_widget_id = 2
+
+[[widgets.instances]]
+id = 1
+kind = "pomodoro"
+enabled = true
+pinned = false
+opacity = 2.5
+[widgets.instances.placement]
+monitor_id = "PRIMARY"
+z_order = 0
+visible = true
+frozen = false
+rolled_up = false
+maximized = false
+[widgets.instances.placement.rect_dip]
+x = 40.0
+y = 40.0
+width = 260.0
+height = 196.0
+[widgets.instances.pomodoro]
+focus_mins = 0
+break_mins = 999

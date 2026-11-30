@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "session_id": 2042,
+  "host_pid": 88888,
+  "started_at_epoch_secs": 1732400500,
+  "clean_exit": false,
+  "desktop_icons": null,
+  "cursors": {
+    "scheme_name": "CustomUserScheme",
+    "scheme_source": 1,
+    "cursor_base_size": 32,
+    "role_paths": {
+      "Arrow": "C:\\Users\\demo\\Cursors\\custom_arrow.cur",
+      "IBeam": "C:\\Users\\demo\\Cursors\\custom_ibeam.cur"
+    },
+    "modified_by_deskr": true
+  }
+}

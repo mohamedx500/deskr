@@ -1,0 +1,5 @@
+schema_version = 1
+
+[boxes]
+inbox_box_name = "   "
+max_auto_snapshots = 0

@@ -90,9 +90,10 @@ Authoritative Specification: `prompt.md` (§0–§15), Owner Requirements (`R1�
   - Packaging & release: `portable.zip` (`portable.flag` + external `assets/`), non-admin per-user installer (`packaging/wix/deskr.wxs`, `packaging/nsis/deskr.nsi`, IExpress setup EXE bundling `assets/`), `packaging/winget/` manifests, SHA256 checksums, CycloneDX SBOM, opt-in `WinHTTP` + Windows CNG ECDSA P-256 signed GitHub Releases update check (`0` network by default), clean uninstall OS restoration.
 - **Acceptance Gate**: All §2/§9/§10 gates green including 10-minute `--soak` `perf-gate`; `docs/reports/phase-4.md`; tagged `phase-4` / `v1.0`.
 
-### `M-Final`: Reconciled v1.0 E2E Suite & Adversarial Hardening
-- Reconcile the backed-up `260`-test `e2e_worktree_backup\` opaque-box E2E suite to the approved v1.0 scope (`#1`–`#20`), dropping or gating deferred features (`F15` Depth Clock, `F16` Island, `F17` Extensions, `F18` Global Search, Private Boxes, Smart Tabs, video wallpapers, deferred widgets).
-- Pass 100% of reconciled Tiers 1–4 (`--phase all --strict`) plus Tier 5 adversarial hardening and final audit.
+### `M-Final`: Reconciled v1.0 E2E Suite & Adversarial Hardening (**DONE**, tag `v1.0`)
+- Reconciled the standalone opaque-box E2E workspace (`tests/e2e/`, `7` crates, `#![forbid(unsafe_code)]`, `MIT OR Apache-2.0`, excluded from root workspace via `[workspace].exclude = ["fuzz", "tests/e2e"]`) to the approved 15-feature v1.0 scope (`F1`–`F14` + `F19`), removing deferred post-v1.0 suites and fixtures (`F15` Depth Clock, `F16` Island, `F17` Extensions, `F18` Global Search, Private Boxes, Smart Tabs, video wallpapers, deferred widgets).
+- Added opt-in headless test-isolation hooks (`DESKR_TEST_HEADLESS_DESKTOP=1`, `DESKR_PUBLIC_DESKTOP_DIR`) so live `--host`, `--guard`, and `--restore-defaults` E2E runs never mutate user wallpapers, cursors, taskbar settings, or `%LOCALAPPDATA%\deskr`.
+- Passed `100%` of the reconciled 5-tier suite (`213/213` passed, `0` skipped, `0` failed under `deskr-e2e-runner --phase all --strict`: `90` Tier 1 + `90` Tier 2 + `15` Tier 3 pairwise + `8` Tier 4 real-world workloads + `10` Tier 5 adversarial IPC/parser/crash/safety tests), regenerated `v1.0.0` `dist/` release artifacts, and tagged `v1.0`.
 
 ## 5. Risk Register
 

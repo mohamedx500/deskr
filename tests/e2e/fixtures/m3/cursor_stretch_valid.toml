@@ -1,0 +1,11 @@
+schema_version = 1
+
+[cursors]
+enabled = false
+active_pack = "deskr_vector"
+size_px = 32
+click_ripple_enabled = false
+spotlight_enabled = false
+
+[cursors.per_app_profiles]
+"code.exe" = "deskr_vector"

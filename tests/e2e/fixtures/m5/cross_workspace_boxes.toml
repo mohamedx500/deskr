@@ -1,0 +1,39 @@
+schema_version = 1
+
+[[boxes]]
+name = "Code"
+x = 32.0
+y = 32.0
+width = 360.0
+height = 420.0
+frozen = false
+sort_mode = "DateModified"
+
+[[boxes.tabs]]
+name = "Sources"
+kind = "FolderPortal"
+include_extensions = ["rs", "toml"]
+recursive = false
+
+[[boxes.tabs]]
+name = "Manual"
+kind = "Manual"
+
+[[boxes]]
+name = "Media"
+x = 416.0
+y = 32.0
+width = 360.0
+height = 420.0
+frozen = false
+sort_mode = "Name"
+
+[[boxes.tabs]]
+name = "Pictures"
+kind = "RuleBased"
+categories = ["Pictures", "Videos"]
+
+[arabic_sort_sample]
+files = ["تقرير_2.txt", "تقرير_10.txt", "alpha.txt"]
+expected_natural_order = ["alpha.txt", "تقرير_2.txt", "تقرير_10.txt"]
+filter_query = "تقرير"

@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "session_id": 1001,
+  "host_pid": 4242,
+  "started_at_epoch_secs": 1732400000,
+  "clean_exit": true,
+  "desktop_icons": null
+}

@@ -1,0 +1,6 @@
+schema_version = 1
+
+[icons]
+target_px = -12
+override_dir = "./missing_or_corrupt_icon_pack"
+override_file = "./missing_or_corrupt_icon_pack/bad.ico"

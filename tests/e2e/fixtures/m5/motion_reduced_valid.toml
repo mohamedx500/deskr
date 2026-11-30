@@ -1,0 +1,30 @@
+schema_version = 1
+respect_reduce_motion = true
+reduce_motion_mode = "cross_fade"
+transition_ms = 180
+
+[transitions]
+hover_ms = 140
+tab_switch_ms = 180
+fade_ms = 200
+cross_fade_ms = 150
+
+[springs.box_open_close]
+stiffness = 340.0
+damping = 30.0
+
+[springs.box_rollup]
+stiffness = 420.0
+damping = 34.0
+
+[springs.box_resize_reflow]
+stiffness = 380.0
+damping = 32.0
+
+[springs.hover_peek]
+stiffness = 460.0
+damping = 36.0
+
+[springs.drag_reorder]
+stiffness = 500.0
+damping = 38.0

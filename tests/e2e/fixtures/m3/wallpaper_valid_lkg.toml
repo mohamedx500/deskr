@@ -1,0 +1,6 @@
+schema_version = 1
+
+[wallpaper]
+mode = "static_per_monitor"
+fit = "fit"
+default_image = "assets/lkg_wall.bmp"

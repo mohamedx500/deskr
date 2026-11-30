@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "contrast_pairs": [
+    {
+      "theme": "dark",
+      "pair": "text_primary_on_surface_bg",
+      "fg": [246, 248, 252],
+      "bg": [24, 26, 32],
+      "min_ratio": 4.5
+    },
+    {
+      "theme": "dark",
+      "pair": "text_secondary_on_card_bg",
+      "fg": [190, 198, 212],
+      "bg": [38, 42, 52],
+      "min_ratio": 4.5
+    },
+    {
+      "theme": "light",
+      "pair": "text_primary_on_surface_bg",
+      "fg": [22, 24, 29],
+      "bg": [248, 249, 252],
+      "min_ratio": 4.5
+    },
+    {
+      "theme": "light",
+      "pair": "text_secondary_on_surface_bg",
+      "fg": [76, 82, 94],
+      "bg": [248, 249, 252],
+      "min_ratio": 4.5
+    },
+    {
+      "theme": "high_contrast",
+      "pair": "text_primary_on_surface_bg",
+      "fg": [255, 255, 255],
+      "bg": [0, 0, 0],
+      "min_ratio": 4.5
+    },
+    {
+      "theme": "high_contrast",
+      "pair": "text_secondary_on_card_bg",
+      "fg": [255, 255, 0],
+      "bg": [16, 16, 16],
+      "min_ratio": 4.5
+    }
+  ],
+  "rtl_mirror_cases": [
+    {
+      "container_width": 420.0,
+      "x": 16.0,
+      "y": 8.0,
+      "width": 100.0,
+      "height": 32.0,
+      "expected_rtl_x": 304.0
+    },
+    {
+      "container_width": 200.0,
+      "x": 150.0,
+      "y": 0.0,
+      "width": 100.0,
+      "height": 20.0,
+      "expected_rtl_x": 0.0
+    }
+  ],
+  "bidi_samples": [
+    "deskr 2026 - Smart Boxes",
+    "مرحبا deskr 2026 - الصناديق الذكية",
+    "١٢:٣٠"
+  ],
+  "locale_fallback_cases": [
+    {
+      "requested": "zz-INVALID",
+      "expected_fallback": "en"
+    }
+  ]
+}

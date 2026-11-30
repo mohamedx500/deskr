@@ -1,0 +1,10 @@
+schema_version = 1
+
+[wallpaper]
+mode = "slideshow"
+fit = "fill"
+slideshow_folders = ["assets"]
+shuffle = false
+
+[wallpaper.schedule]
+interval_secs = 120

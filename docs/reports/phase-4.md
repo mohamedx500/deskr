@@ -54,9 +54,9 @@ Phase 4 (`M4` / `v1.0.0`) is complete with **zero new third-party Rust dependenc
 
 | Artifact | Size | SHA-256 | Smoke Verification |
 |---|---|---|---|
-| `deskr-1.0.0-windows-x64-portable.zip` | `10,331,419 B` (`10.331 MB`) | `93548e77e58e38257a76070cd508391255cef7b37de327c585735d0e5e72cec7` | Unpacked in temp scratch; `portable.flag` isolated `./data/`, `assets/THIRD_PARTY_ASSETS.md` & `assets/cursors/` verified |
-| `deskr-1.0.0-windows-x64-setup.exe` | `9,887,744 B` (`9.888 MB`) | `6a602279629847f3032a791804f5fda26e91c4a0093947980a821c64d2ea5d15` | Non-admin `/Q` install -> verified `deskr.exe`, `locales/ar.toml`, `assets/` -> `uninstall.cmd` (`--restore-defaults`) removed `100%` of files & `HKCU` keys |
-| `deskr-1.0.0-sbom.cdx.json` | `60,128 B` (`60.1 KB`) | `ebdfebb43a11b05515092e31752d14738c76bbb5abb6332e6629ecddaca8fa05` | CycloneDX `1.5` JSON SBOM |
+| `deskr-1.0.0-windows-x64-portable.zip` | `10,332,206 B` (`10.332 MB`) | `d11ecc7f80859f8b7d4a602ea0fc935a525838dabae510b722d293c6d44b1273` | Unpacked in temp scratch; `portable.flag` isolated `./data/`, `assets/THIRD_PARTY_ASSETS.md` & `assets/cursors/` verified |
+| `deskr-1.0.0-windows-x64-setup.exe` | `9,887,744 B` (`9.888 MB`) | `4a647352f51be7a6a8cf44eacd4af6029e698f7c8e926a581019531b5e1453de` | Non-admin `/Q` install -> verified `deskr.exe`, `locales/ar.toml`, `assets/` -> `uninstall.cmd` (`--restore-defaults`) removed `100%` of files & `HKCU` keys |
+| `deskr-1.0.0-sbom.cdx.json` | `60,128 B` (`60.1 KB`) | `b5056288441935bf6b8a6f36290c113558adc346197a61ab7eb59da49107d5f7` | CycloneDX `1.5` JSON SBOM |
 
 ---
 
@@ -66,7 +66,7 @@ All measurements below were collected from `cargo xtask perf-gate --soak` (`600s
 
 | §2 / §7 Budget Criterion | Target | Measured (`perf-gate --soak`, `600s`) | Measured (`perf-gate --ci`) | Status |
 |---|---|---|---|---|
-| Core executable size (stripped, external `assets/`) | `<= 12.000 MB` (`<= 11.444 MiB`) | `3,935,744 B` (`3.936 MB` / `3.753 MiB`) | `3,935,744 B` (`3.936 MB` / `3.753 MiB`) | PASS |
+| Core executable size (stripped, external `assets/`) | `<= 12.000 MB` (`<= 11.444 MiB`) | `3,935,744 B` (`3.936 MB` / `3.753 MiB`) | `3,936,768 B` (`3.937 MB` / `3.754 MiB`) | PASS |
 | Cold / Warm launch (`deskr --host` stub) | `<= 1000.0 ms` / `<= 500.0 ms` | `15.76 ms` cold / `12.76 ms` warm med | `14.13 ms` cold / `12.71 ms` warm med | PASS |
 | First box visible (`launch_probe`, 3 DComp boxes) | `<= 1000.0 ms` / `<= 500.0 ms` | `227.98 ms` cold / `191.41 ms` warm med (`197.37 ms` max) | `SKIPPED (--ci)` | PASS |
 | **10-Minute Idle CPU (`GetProcessTimes`, `600 s`)** | **`0.0%` (`<= 0.05%`)** | **`0.0024%`** | `SKIPPED (--ci)` | **PASS** |
@@ -79,3 +79,20 @@ All measurements below were collected from `cargo xtask perf-gate --soak` (`600s
 | 1,000-item box + `IconCache` (`512` CPU / `256` GPU) | `p95 <= 2.0 ms`, `PWS <= 30.0 MB`, `20/20` tiles | `0.519 ms` mean / `0.771 ms` p95 (`8.479 ms` max), `512` entries (`4,145,152 B`), `143` evictions, `20/20` tiles (`0` blank), `PWS 28,528,640 B` (`28.529 MB` / `27.207 MiB`) | `ci_micro`: `0.019 ms` mean / `0.026 ms` p95, `warp_smoke_ok=true`, `PWS 9,646,080 B` (`9.646 MB`) | PASS |
 | 3 Boxes + 4 Core Widgets (`widgets_4core`) | `p95 <= 2.0 ms`, `PWS <= 50.0 MB`, `idle_cpu <= 0.05%`, `0` disk ops | `0.443 ms` mean / `0.803 ms` p95 (`3.105 ms` max), `PWS 15,556,608 B` (`15.557 MB` / `14.836 MiB`), `idle_cpu 0.0000%`, `0` disk ops, `draw_ok=true` | `SKIPPED (--ci)` | PASS |
 | Cleanup (`leftover_deskr_windows` / `leftover_temp_dirs`) | `0` / `0` | `0` / `0` | `0` / `0` | PASS |
+
+---
+
+## 6. `M-Final`: Reconciled v1.0 Opaque-Box E2E & Adversarial Verification
+
+`tests/e2e/` (`7` standalone Cargo crates, `#![forbid(unsafe_code)]`, `MIT OR Apache-2.0` enforced via `tests/e2e/deny.toml`, `<= 400` lines per `.rs` file, zero product-crate imports) was reconciled to the approved 15-feature v1.0 scope (`F1`–`F14` + `F19`) and executed live against `deskr.exe` (`--phase all --strict`):
+
+| Tier | Scope | Registered | Passed | Skipped | Failed | Status |
+|---|---|---|---|---|---|---|
+| **Tier 1 (`Tier1Feature`)** | Happy-path opaque-box tests (`6` per active feature) | `90` | `90` | `0` | `0` | **PASS** |
+| **Tier 2 (`Tier2Boundary`)** | Boundary, invalid input, error & recovery tests (`6` per active feature) | `90` | `90` | `0` | `0` | **PASS** |
+| **Tier 3 (`Tier3Pairwise`)** | Cross-feature pairwise integration (`T3-01`..`T3-15`) | `15` | `15` | `0` | `0` | **PASS** |
+| **Tier 4 (`Tier4Workload`)** | End-to-end real-world user journeys (`T4-01`..`T4-08`) | `8` | `8` | `0` | `0` | **PASS** |
+| **Tier 5 (`Tier5Adversarial`)** | Oversized/truncated/unauthenticated IPC, zip-slip/bomb, `.ani`/SVG/`.ics` fuzzing, double-corrupt `redb`+journal, 3-in-5m Safe Mode, surface-verified icon safety, and repo compliance (`T5-01`..`T5-10`) | `10` | `10` | `0` | `0` | **PASS** |
+| **Total (`--phase all --strict`)** | **All 15 v1.0 Features (`F1`–`F14`, `F19`)** | **`213`** | **`213`** | **`0`** | **`0`** | **PASS** |
+
+Host hygiene post-run: `0` residual `deskr.exe` processes, `0` leaked `%TEMP%` sandboxes, and `%LOCALAPPDATA%\deskr\logs\deskr.log` untouched (`59` lines).

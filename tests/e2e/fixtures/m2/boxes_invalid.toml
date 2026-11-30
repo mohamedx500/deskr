@@ -1,0 +1,11 @@
+schema_version = 1
+
+[[boxes]]
+id = 0
+name = "   "
+width = -100
+height = 0
+
+[[boxes.tabs]]
+name = ""
+source = "manual"

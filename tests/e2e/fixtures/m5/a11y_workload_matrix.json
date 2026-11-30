@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "default_locale": "en",
+  "first_translation": "ar",
+  "wcag_min_ratio": 4.5,
+  "max_transition_ms": 400,
+  "scales": [1.0, 1.5, 2.0],
+  "themes": ["dark", "light", "high_contrast"],
+  "contrast_pairs": [
+    {
+      "theme": "dark",
+      "pair": "text_primary_on_surface_bg",
+      "fg": [246, 248, 252],
+      "bg": [24, 26, 32],
+      "min_ratio": 4.5
+    },
+    {
+      "theme": "light",
+      "pair": "text_primary_on_surface_bg",
+      "fg": [22, 24, 29],
+      "bg": [248, 249, 252],
+      "min_ratio": 4.5
+    },
+    {
+      "theme": "high_contrast",
+      "pair": "text_primary_on_surface_bg",
+      "fg": [255, 255, 255],
+      "bg": [0, 0, 0],
+      "min_ratio": 4.5
+    }
+  ],
+  "bidi_samples": [
+    "deskr 2026 - Smart Boxes",
+    "مرحبا deskr 2026 - الصناديق الذكية",
+    "١٢:٣٠"
+  ]
+}

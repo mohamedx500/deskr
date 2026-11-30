@@ -1,0 +1,14 @@
+schema_version = 1
+
+[[tabs]]
+name = "PriorityHigh"
+source = "rule"
+priority = 10
+extensions = ["png"]
+name_pattern = "*vacation*"
+
+[[tabs]]
+name = "AllImages"
+source = "rule"
+priority = 1
+extensions = ["png", "jpg"]
