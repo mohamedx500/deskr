@@ -2,16 +2,19 @@
 
 use deskr_features::i18n::LocaleCatalog;
 use deskr_ui_kit::{
-    Color, DesignTokens, DrawOp, FontWeight, FrameScene, LayoutDirection, Rect, TextAlign,
+    Color, DesignTokens, DrawOp, FontWeight, FrameScene, LayoutDirection, Point, Rect, TextAlign,
     TextDirection, TextRequest, TextStyle, mirror_rect, rendered_contrast,
 };
 
 use crate::state::{CenterAction, CenterNavTab, CenterState};
+use crate::ui_cards::{draw_center_scrollbar, draw_nav_affordance};
 use crate::views_boxes::build_boxes_view;
 use crate::views_cursors::build_cursors_view;
+use crate::views_search::{build_search_results_view, draw_search_bar};
 use crate::views_settings::build_settings_view;
 use crate::views_themes::build_themes_view;
 use crate::views_wallpapers::build_wallpapers_view;
+use crate::views_widgets::build_widgets_view;
 use crate::views_wizard::build_wizard_scene;
 
 /// Clickable region inside the Control Center scene.
@@ -30,6 +33,7 @@ pub(crate) struct UiCtx<'a> {
     pub(crate) locale: &'a str,
     pub(crate) tokens: &'a DesignTokens,
     pub(crate) hovered_idx: Option<usize>,
+    pub(crate) focused_idx: Option<usize>,
     pub(crate) scene: &'a mut FrameScene,
     pub(crate) hits: &'a mut Vec<CenterHitEntry>,
 }
@@ -144,8 +148,13 @@ impl UiCtx<'_> {
             logical.height.max(min_h),
         );
         let rect = mirror_rect(self.container_w, sized, self.dir);
-        let hovered = self.hovered_idx == Some(self.hits.len());
-        let (bg, border) = button_colors(selected, hovered, self.tokens);
+        let idx = self.hits.len();
+        let hovered = self.hovered_idx == Some(idx);
+        let focused = self.focused_idx == Some(idx);
+        let (bg, mut border) = button_colors(selected, hovered, self.tokens);
+        if focused {
+            border = self.tokens.accent;
+        }
         self.scene.push(DrawOp::FillRoundedRect {
             rect,
             radius: self.tokens.radii.md,
@@ -154,7 +163,13 @@ impl UiCtx<'_> {
         self.scene.push(DrawOp::StrokeRoundedRect {
             rect,
             radius: self.tokens.radii.md,
-            stroke_width: if selected { 1.5 } else { 1.0 },
+            stroke_width: if focused {
+                2.0
+            } else if selected {
+                1.5
+            } else {
+                1.0
+            },
             color: border,
         });
         self.scene.push(DrawOp::DrawText {
@@ -258,6 +273,7 @@ pub fn build_center_scene(
         locale: &cat.locale,
         tokens: &tokens,
         hovered_idx: state.hovered_idx,
+        focused_idx: state.focused_idx,
         scene,
         hits: &mut hits,
     };
@@ -273,15 +289,31 @@ pub fn build_center_scene(
     if state.status.as_ref().is_some_and(|s| s.safe_mode) {
         body_y = draw_safe_mode_banner(&cat, w, body_y, &mut ctx);
     }
+    body_y = draw_search_bar(state, &cat, w, body_y, &mut ctx);
     let body = Rect::new(212.0, body_y, (w - 232.0).max(320.0), h - top_y - 20.0);
-    match state.nav {
-        CenterNavTab::Boxes => build_boxes_view(state, &cat, body, &mut ctx),
-        CenterNavTab::Wallpapers => build_wallpapers_view(state, &cat, body, &mut ctx),
-        CenterNavTab::Themes => build_themes_view(state, &cat, body, &mut ctx),
-        CenterNavTab::Cursors => build_cursors_view(state, &cat, body, &mut ctx),
-        CenterNavTab::Settings => build_settings_view(state, &cat, body, &mut ctx),
-    }
+    draw_active_center_body(state, &cat, body, &mut ctx);
+    draw_center_scrollbar(&mut ctx, state.scroll_y, h);
     hits
+}
+
+fn draw_active_center_body(
+    state: &CenterState,
+    cat: &LocaleCatalog,
+    body: Rect,
+    ctx: &mut UiCtx<'_>,
+) {
+    if !state.search_query.trim().is_empty() {
+        build_search_results_view(state, cat, body, ctx);
+        return;
+    }
+    match state.nav {
+        CenterNavTab::Boxes => build_boxes_view(state, cat, body, ctx),
+        CenterNavTab::Wallpapers => build_wallpapers_view(state, cat, body, ctx),
+        CenterNavTab::Themes => build_themes_view(state, cat, body, ctx),
+        CenterNavTab::Widgets => build_widgets_view(state, cat, body, ctx),
+        CenterNavTab::Cursors => build_cursors_view(state, cat, body, ctx),
+        CenterNavTab::Settings => build_settings_view(state, cat, body, ctx),
+    }
 }
 
 fn draw_left_rail(state: &CenterState, cat: &LocaleCatalog, h: f32, ctx: &mut UiCtx<'_>) {
@@ -291,8 +323,19 @@ fn draw_left_rail(state: &CenterState, cat: &LocaleCatalog, h: f32, ctx: &mut Ui
         radius: 0.0,
         color: ctx.tokens.card_bg,
     });
+    let div_x = if ctx.dir == LayoutDirection::Rtl {
+        rail.x
+    } else {
+        rail.right()
+    };
+    ctx.scene.push(DrawOp::DrawLine {
+        p0: Point::new(div_x, 0.0),
+        p1: Point::new(div_x, h),
+        stroke_width: 1.0,
+        color: ctx.tokens.border_subtle,
+    });
     ctx.push_text(
-        Rect::new(16.0, 20.0, 160.0, 28.0),
+        Rect::new(16.0, 16.0, 160.0, 26.0),
         &cat.center.window_title,
         15.0,
         true,
@@ -302,19 +345,18 @@ fn draw_left_rail(state: &CenterState, cat: &LocaleCatalog, h: f32, ctx: &mut Ui
         (CenterNavTab::Boxes, &cat.center.nav_boxes),
         (CenterNavTab::Wallpapers, &cat.center.nav_wallpapers),
         (CenterNavTab::Themes, &cat.center.nav_themes),
+        (CenterNavTab::Widgets, &cat.center.nav_widgets),
         (CenterNavTab::Cursors, &cat.center.nav_cursors),
         (CenterNavTab::Settings, &cat.center.nav_settings),
     ];
     let btn_h = ctx.row_h(36.0);
-    let step_y = btn_h + 8.0;
-    let start_y = ctx.line_h(28.0) + 36.0;
+    let step_y = btn_h + 6.0;
+    let start_y = ctx.line_h(26.0) + 28.0;
     for (idx, (tab, lbl)) in tabs.into_iter().enumerate() {
-        ctx.push_button(
-            Rect::new(12.0, start_y + (idx as f32) * step_y, 168.0, btn_h),
-            lbl,
-            state.nav == tab,
-            CenterAction::SelectNav(tab),
-        );
+        let btn_rect = Rect::new(12.0, start_y + (idx as f32) * step_y, 168.0, btn_h);
+        let selected = state.nav == tab;
+        ctx.push_button(btn_rect, lbl, selected, CenterAction::SelectNav(tab));
+        draw_nav_affordance(ctx, tab, btn_rect, selected);
     }
 }
 

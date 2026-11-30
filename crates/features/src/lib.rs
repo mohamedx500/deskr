@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Unified `Feature` lifecycle contract and registry for `deskr`.
 
+pub mod asset_library;
 pub mod box_anim;
 mod box_anim_state;
 pub mod box_interaction;
@@ -8,7 +9,7 @@ mod box_interaction_drag;
 mod box_interaction_keys;
 pub mod crash_store;
 pub mod cursor_engine;
-mod cursor_packs;
+pub mod cursor_packs;
 pub mod i18n;
 pub mod icon_cache;
 pub mod icon_cache_gpu;
@@ -34,6 +35,7 @@ mod wallpaper_engine_sources;
 pub mod watcher_coalescer;
 mod watcher_coalescer_merge;
 mod watcher_coalescer_ops;
+pub mod widget_host;
 
 #[cfg(test)]
 mod store_tests;

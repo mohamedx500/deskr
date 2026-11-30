@@ -31,6 +31,7 @@ use crate::host_adapter::{build_window_specs, sync_unboxed_overlay};
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_input::{HostInputContext, drain_host_inputs};
 use crate::host_render::HostRenderState;
+use crate::host_widgets::HostWidgetSurfaces;
 
 pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) host: WindowsDesktopHost,
@@ -56,6 +57,7 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) last_perf_cfg: PerformanceConfig,
     pub(crate) cached_monitors: Vec<MonitorDescriptor>,
     pub(crate) cached_placements: BTreeMap<BoxId, BoxPlacement>,
+    pub(crate) widgets: HostWidgetSurfaces,
 }
 
 impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
@@ -154,6 +156,12 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         dpi: u32,
         rect_px: RectI32,
     ) -> Result<(), PlatformError> {
+        if self
+            .widgets
+            .resize_dpi(hwnd, dpi, rect_px, &mut self.renderer)
+        {
+            return Ok(());
+        }
         if let Some(&box_id) = self.hwnd_to_box.get(&hwnd)
             && let Some(&sid) = self.surface_ids.get(&box_id)
         {
@@ -171,6 +179,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
 
     fn verify_z_order(&mut self, progman_hwnd: isize) -> Result<(), PlatformError> {
         self.manager.verify_z_order_all(progman_hwnd)?;
+        self.widgets.verify_z_order(progman_hwnd);
         if let Some(ref bd) = self.backdrop {
             bd.pin_bottom();
         }
@@ -228,6 +237,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
 
     fn on_visual_preferences_changed(&mut self) {
         self.render.refresh_visual_prefs(&self.last_locale);
+        self.widgets.mark_dirty();
     }
 
     fn on_wallpaper_changed(&mut self) {
@@ -235,6 +245,45 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
             .preblur_cache
             .invalidate_wallpapers(&mut self.renderer);
         self.render.mark_all_dirty();
+        self.widgets.mark_dirty();
+    }
+
+    fn on_widgets_changed(&mut self) {
+        self.widgets.mark_dirty();
+    }
+
+    fn process_widget_inputs(
+        &mut self,
+        config: &mut Config,
+        widget_host: &mut deskr_features::widget_host::WidgetHost,
+        monitors: &[MonitorDescriptor],
+        now_mono: Duration,
+    ) -> bool {
+        self.widgets
+            .drain_inputs(config, widget_host, monitors, now_mono)
+    }
+
+    fn step_and_render_widgets(
+        &mut self,
+        config: &Config,
+        widget_host: &deskr_features::widget_host::WidgetHost,
+        desktop_root_hwnd: Option<isize>,
+        monitors: &[MonitorDescriptor],
+        boxes_visible: bool,
+        now_epoch_secs: u64,
+    ) {
+        self.widgets.step_and_render(
+            config,
+            widget_host,
+            desktop_root_hwnd,
+            monitors,
+            boxes_visible,
+            &self.render.catalog,
+            &self.render.visual_prefs,
+            &self.render.os_build,
+            &mut self.renderer,
+            now_epoch_secs,
+        );
     }
 
     fn on_taskbar_created_tray(&mut self) {
@@ -318,25 +367,28 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
     }
 
     fn sync_icon_index(&self, store: &RedbStore, now_epoch_secs: u64) {
-        self.render.sync_icon_index(
-            store,
-            now_epoch_secs,
-            self.last_perf_cfg.icon_cache_max_entries,
-        );
+        let cap = self.last_perf_cfg.icon_cache_max_entries;
+        self.render.sync_icon_index(store, now_epoch_secs, cap);
     }
 
     fn invalidate_icons(&mut self, report: &deskr_features::portal_inbox::ReconcileReport) {
-        if self
-            .render
-            .icons
-            .invalidate_stale(report, &mut self.renderer)
-            > 0
-        {
+        let icons = &mut self.render.icons;
+        if icons.invalidate_stale(report, &mut self.renderer) > 0 {
             self.render.mark_all_dirty();
         }
     }
 
     fn set_safe_mode(&mut self, safe_mode: bool) {
         self.safe_mode = safe_mode;
+    }
+
+    fn has_displayed_box_surfaces(&self) -> bool {
+        self.render.last_render_ok
+            && !self.surface_ids.is_empty()
+            && self.surface_ids.keys().all(|&id| {
+                self.manager
+                    .get(id)
+                    .is_some_and(|w| w.is_valid_and_visible())
+            })
     }
 }

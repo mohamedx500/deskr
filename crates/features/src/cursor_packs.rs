@@ -52,25 +52,13 @@ pub fn ensure_builtin_vector_pack(
     Ok(pack_dir)
 }
 
-/// Lists valid installed cursor pack IDs (always starting with `deskr_vector`).
+/// Lists valid installed and bundled cursor pack IDs (always starting with `deskr_vector`).
 #[must_use]
 pub fn list_installed_pack_ids(cursors_dir: &Path) -> Vec<String> {
-    let mut ids = vec![BUILTIN_VECTOR_PACK_ID.to_owned()];
-    if let Ok(entries) = fs::read_dir(cursors_dir) {
-        let mut extras: Vec<String> = entries
-            .filter_map(Result::ok)
-            .filter(|e| e.path().is_dir())
-            .filter_map(|e| {
-                let raw = fs::read_to_string(e.path().join("pack.toml")).ok()?;
-                let m = CursorPackManifest::parse_and_validate(&raw).ok()?;
-                (m.id != BUILTIN_VECTOR_PACK_ID).then_some(m.id)
-            })
-            .collect();
-        extras.sort();
-        extras.dedup();
-        ids.extend(extras);
-    }
-    ids
+    crate::asset_library::discover_cursor_pack_manifests(cursors_dir)
+        .into_iter()
+        .map(|m| m.id)
+        .collect()
 }
 
 /// Validates and imports a cursor pack folder containing `pack.toml` into `cursors_dir`.
@@ -109,7 +97,8 @@ pub fn export_cursor_pack_dir(
     dest_dir: &Path,
 ) -> Result<PathBuf, FeatureError> {
     let _ = ensure_builtin_vector_pack(cursors_dir, accent_rgb)?;
-    let src_pack_dir = cursors_dir.join(&cfg.active_pack);
+    let src_pack_dir = crate::asset_library::resolve_cursor_pack_dir(&cfg.active_pack, cursors_dir)
+        .unwrap_or_else(|| cursors_dir.join(&cfg.active_pack));
     let raw = fs::read_to_string(src_pack_dir.join("pack.toml"))
         .map_err(|e| PlatformError::OperationFailed(format!("read active pack.toml: {e}")))?;
     let mut manifest = CursorPackManifest::parse_and_validate(&raw)?;
@@ -164,7 +153,8 @@ pub fn prepare_role_files_for_pack(
     if pack_id == BUILTIN_VECTOR_PACK_ID {
         let _ = ensure_builtin_vector_pack(cursors_dir, accent_rgb)?;
     }
-    let pack_dir = cursors_dir.join(pack_id);
+    let pack_dir = crate::asset_library::resolve_cursor_pack_dir(pack_id, cursors_dir)
+        .unwrap_or_else(|| cursors_dir.join(pack_id));
     let raw = fs::read_to_string(pack_dir.join("pack.toml"))
         .map_err(|e| PlatformError::OperationFailed(format!("missing pack '{pack_id}': {e}")))?;
     let manifest = CursorPackManifest::parse_and_validate(&raw)?;

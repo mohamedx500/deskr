@@ -310,6 +310,21 @@ fn print_live_summary(s6: &S6Report) {
             b.pws_mib
         );
     }
+    if let Some(w) = s6.widgets_4core.as_ref() {
+        println!(
+            "widgets_4core: count={} mean={:.3} ms p95={:.3} ms (<= 2.0) max={:.3} ms pws={} B ({:.3} MB / {:.3} MiB <= 50.0 MB) idle_cpu={:.4}% disk_write_ops={} draw_ok={}",
+            w.widget_count,
+            w.frame_mean_ms,
+            w.frame_p95_ms,
+            w.frame_max_ms,
+            w.pws_bytes,
+            w.pws_mb,
+            w.pws_mib,
+            w.idle_cpu_pct,
+            w.idle_disk_write_ops,
+            w.draw_ok
+        );
+    }
 }
 
 fn print_idle_summary(idle: &crate::perf_report::Idle3BoxReport) {

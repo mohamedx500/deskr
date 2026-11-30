@@ -76,19 +76,14 @@ pub(crate) fn build_host_context(
     os_build: String,
     log_level_handle: Option<LogLevelHandle>,
 ) -> HostRuntimeContext {
-    let mut pending_events = Vec::new();
-    if heal.safe_mode_active {
-        pending_events.push(IpcEvent::SafeModeEntered {
-            crash_count: heal.recent_crash_count,
-        });
-    }
-    let motion = fs::read_to_string(&paths.motion_toml)
-        .ok()
-        .and_then(|raw| MotionConfig::parse_and_validate(&raw).ok())
-        .unwrap_or_default();
+    let motion = read_motion_or_default(&paths.motion_toml);
+    let widgets_enabled = loaded.config.widgets.enabled;
     let wallpaper = build_wallpaper_runtime(&loaded.config);
     let cursors = build_cursor_runtime(&loaded.config);
     let themes = build_theme_runtime(&loaded.config);
+    let persistence = DebouncedPersistence::new(Duration::from_secs(
+        loaded.config.performance.persistence_debounce_secs,
+    ));
     HostRuntimeContext {
         host_pid: pid,
         safe_mode: heal.safe_mode_active,
@@ -96,9 +91,7 @@ pub(crate) fn build_host_context(
         recent_crash_count: heal.recent_crash_count,
         dump_file_count: count_local_dump_files(&paths.logs_dir),
         paths: paths.clone(),
-        persistence: DebouncedPersistence::new(Duration::from_secs(
-            loaded.config.performance.persistence_debounce_secs,
-        )),
+        persistence,
         config: loaded.config,
         motion,
         doc: loaded.doc,
@@ -113,7 +106,13 @@ pub(crate) fn build_host_context(
         log_level_handle,
         layout_dirty: false,
         rescan_requested: false,
-        pending_events,
+        pending_events: heal
+            .safe_mode_active
+            .then_some(IpcEvent::SafeModeEntered {
+                crash_count: heal.recent_crash_count,
+            })
+            .into_iter()
+            .collect(),
         autostart_entry_name: WindowsAutostartManager::default_entry_name().to_owned(),
         autostart_command: WindowsAutostartManager::current_host_command().ok(),
         autostart_mgr: Some(Box::new(WindowsAutostartManager::new())),
@@ -121,7 +120,18 @@ pub(crate) fn build_host_context(
         wallpaper,
         cursors,
         themes,
+        widgets: deskr_host::HostWidgetRuntime {
+            dirty: widgets_enabled,
+            ..Default::default()
+        },
     }
+}
+
+fn read_motion_or_default(path: &std::path::Path) -> MotionConfig {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| MotionConfig::parse_and_validate(&raw).ok())
+        .unwrap_or_default()
 }
 
 fn build_wallpaper_runtime(config: &Config) -> HostWallpaperRuntime {

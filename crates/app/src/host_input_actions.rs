@@ -212,6 +212,56 @@ fn toggle_rollup(id: BoxId, hctx: &mut HostInputContext<'_>) {
     }
 }
 
+pub(crate) fn handle_wheel_box(box_id: BoxId, delta_y: f32, hctx: &mut HostInputContext<'_>) {
+    let max_scroll = hctx
+        .render
+        .hit_maps
+        .get(&box_id)
+        .map_or(0.0, deskr_ui_kit::BoxHitMap::max_scroll_dip);
+    let act = hctx
+        .render
+        .interactions
+        .entry(box_id)
+        .or_default()
+        .on_wheel(delta_y, max_scroll);
+    apply_box_action(box_id, act, hctx);
+}
+
+pub(crate) fn reveal_focused_item_in_scroll(
+    box_id: BoxId,
+    ordered: &[ItemId],
+    hctx: &mut HostInputContext<'_>,
+) {
+    let Some(hm) = hctx.render.hit_maps.get(&box_id) else {
+        return;
+    };
+    let c = hm.content_rect();
+    let content_dip = RectDip::new(c.x, c.y, c.width, c.height);
+    let Some(view) = hctx
+        .doc
+        .state()
+        .boxes
+        .iter()
+        .find(|b| b.id == box_id)
+        .and_then(|b| b.tabs.iter().find(|t| t.id == b.active_tab))
+        .map(|t| t.view)
+    else {
+        return;
+    };
+    let inter = hctx.render.interactions.entry(box_id).or_default();
+    if let Some(foc) = inter.focused
+        && let Some(idx) = ordered.iter().position(|&id| id == foc)
+    {
+        inter.scroll_offset_dip = deskr_core::scroll_offset_to_reveal_index(
+            content_dip,
+            idx,
+            ordered.len(),
+            &view,
+            inter.scroll_offset_dip,
+        );
+    }
+}
+
 fn switch_tab(id: BoxId, tab_id: deskr_core::TabId, hctx: &mut HostInputContext<'_>) {
     if hctx.doc.set_active_tab(id, tab_id).is_ok() {
         hctx.render.anim.on_tab_switched(

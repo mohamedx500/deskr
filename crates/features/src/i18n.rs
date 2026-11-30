@@ -3,7 +3,7 @@
 #![allow(missing_docs)]
 
 use deskr_platform::TrayMenuLabels;
-use deskr_ui_kit::LayoutDirection;
+use deskr_ui_kit::{LayoutDirection, WidgetLabels};
 use serde::Deserialize;
 
 const EN_TOML: &str = include_str!("../../../locales/en.toml");
@@ -74,8 +74,12 @@ pub struct CenterStrings {
     pub nav_boxes: String,
     pub nav_wallpapers: String,
     pub nav_themes: String,
+    pub nav_widgets: String,
     pub nav_cursors: String,
     pub nav_settings: String,
+    pub search_placeholder: String,
+    pub search_clear: String,
+    pub search_no_matches: String,
     pub safe_mode_banner: String,
     pub clear_safe_mode: String,
     pub restore_defaults: String,
@@ -184,6 +188,16 @@ pub struct CenterStrings {
     pub th_icon_size: String,
     pub th_icon_spacing: String,
     pub th_default_label: String,
+    pub active_badge: String,
+    pub previewing_badge: String,
+    pub cur_gallery_heading: String,
+    pub cur_apply_theme: String,
+    pub wp_gallery_heading: String,
+    pub wp_apply_static: String,
+    pub wp_apply_day_night: String,
+    pub th_gallery_heading: String,
+    pub th_apply_selected: String,
+    pub box_empty_note: String,
 }
 
 /// First-run wizard strings (`[wizard]`).
@@ -209,6 +223,49 @@ pub struct WizardStrings {
     pub finish: String,
 }
 
+/// Core desktop widget strings (`[widgets]`, `M3`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct WidgetStrings {
+    pub heading: String,
+    pub enable_host: String,
+    pub seed_four: String,
+    pub add_clock: String,
+    pub add_calendar: String,
+    pub add_notes: String,
+    pub add_pomodoro: String,
+    pub preview_label: String,
+    pub clock_title: String,
+    pub calendar_title: String,
+    pub notes_title: String,
+    pub pomodoro_title: String,
+    pub pinned_label: String,
+    pub unpinned_label: String,
+    pub remove_widget: String,
+    pub skin_digital: String,
+    pub skin_analog_min: String,
+    pub skin_analog_classic: String,
+    pub clock_24h: String,
+    pub clock_seconds: String,
+    pub clock_arabic_digits: String,
+    pub import_ics: String,
+    pub empty_agenda: String,
+    pub notes_preset_cycle: String,
+    pub notes_clear: String,
+    pub pomo_focus: String,
+    pub pomo_break: String,
+    pub pomo_start: String,
+    pub pomo_pause: String,
+    pub pomo_reset: String,
+    pub pomo_skip: String,
+    pub pomo_duration_cycle: String,
+    pub catalog_heading: String,
+    pub active_heading: String,
+    pub clock_desc: String,
+    pub calendar_desc: String,
+    pub notes_desc: String,
+    pub pomodoro_desc: String,
+}
+
 /// Complete localized string table loaded from `locales/{en,ar}.toml`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct LocaleCatalog {
@@ -225,6 +282,8 @@ pub struct LocaleCatalog {
     pub center: CenterStrings,
     /// First-run wizard strings.
     pub wizard: WizardStrings,
+    /// Core desktop widget strings (`M3`).
+    pub widgets: WidgetStrings,
 }
 
 impl LocaleCatalog {
@@ -265,76 +324,28 @@ impl LocaleCatalog {
             exit_cleanly: self.tray.exit_cleanly.clone(),
         }
     }
+    /// Builds borrowed [`WidgetLabels`] for `deskr-ui-kit` widget rendering.
+    #[must_use]
+    pub fn widget_labels(&self) -> WidgetLabels<'_> {
+        WidgetLabels {
+            clock_title: &self.widgets.clock_title,
+            calendar_title: &self.widgets.calendar_title,
+            notes_title: &self.widgets.notes_title,
+            pomodoro_title: &self.widgets.pomodoro_title,
+            pinned_label: &self.widgets.pinned_label,
+            unpinned_label: &self.widgets.unpinned_label,
+            import_ics: &self.widgets.import_ics,
+            empty_agenda: &self.widgets.empty_agenda,
+            pomo_focus: &self.widgets.pomo_focus,
+            pomo_break: &self.widgets.pomo_break,
+            pomo_start: &self.widgets.pomo_start,
+            pomo_pause: &self.widgets.pomo_pause,
+            pomo_reset: &self.widgets.pomo_reset,
+            pomo_skip: &self.widgets.pomo_skip,
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    use super::*;
-
-    fn collect_keys(prefix: &str, val: &toml::Value, out: &mut BTreeSet<String>) {
-        if let Some(tbl) = val.as_table() {
-            for (k, v) in tbl {
-                let path = if prefix.is_empty() {
-                    k.clone()
-                } else {
-                    format!("{prefix}.{k}")
-                };
-                if v.is_table() {
-                    collect_keys(&path, v, out);
-                } else {
-                    out.insert(path);
-                }
-            }
-        }
-    }
-
-    fn collect_values(val: &toml::Value, out: &mut Vec<String>) {
-        match val {
-            toml::Value::String(s) => out.push(s.clone()),
-            toml::Value::Table(tbl) => {
-                for v in tbl.values() {
-                    collect_values(v, out);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    #[test]
-    fn en_and_ar_have_exact_key_parity_and_restraint() {
-        let en_val: toml::Value = toml::from_str(EN_TOML).expect("en.toml");
-        let ar_val: toml::Value = toml::from_str(AR_TOML).expect("ar.toml");
-        let mut en_keys = BTreeSet::new();
-        let mut ar_keys = BTreeSet::new();
-        collect_keys("", &en_val, &mut en_keys);
-        collect_keys("", &ar_val, &mut ar_keys);
-        assert_eq!(en_keys, ar_keys);
-
-        let mut strings = Vec::new();
-        collect_values(&en_val, &mut strings);
-        collect_values(&ar_val, &mut strings);
-        for s in &strings {
-            assert!(!s.trim().is_empty());
-            assert!(!s.contains('!'));
-            let lower = s.to_ascii_lowercase();
-            for banned in [
-                "itop",
-                "stardock",
-                "fences",
-                "windhawk",
-                "apple",
-                "dynamic island",
-            ] {
-                assert!(!lower.contains(banned), "banned term '{banned}' in '{s}'");
-            }
-            assert!(!s.chars().any(|c| (0x1F300..=0x1FAFF).contains(&(c as u32))));
-        }
-
-        let en = LocaleCatalog::for_locale("en");
-        let ar = LocaleCatalog::for_locale("ar");
-        assert_eq!(en.direction(), LayoutDirection::Ltr);
-        assert_eq!(ar.direction(), LayoutDirection::Rtl);
-    }
-}
+#[path = "i18n_tests.rs"]
+mod tests;

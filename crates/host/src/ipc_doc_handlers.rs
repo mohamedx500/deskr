@@ -250,6 +250,9 @@ pub(crate) fn handle_set_icons_visible(
             "cannot hide desktop icons while Safe Mode is active",
         );
     }
+    if !visible && (ctx.doc.state().boxes.is_empty() || !ctx.boxes_visible) {
+        return IpcResponse::Ack;
+    }
     if let Err(e) = host.set_desktop_icons_visible(visible) {
         return err_resp(IpcErrorCode::Internal, &e.to_string());
     }

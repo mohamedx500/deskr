@@ -21,6 +21,7 @@ pub mod document_sync;
 pub mod error;
 pub mod filter;
 pub mod hotkeys;
+pub mod ics_parser;
 pub mod items;
 pub mod journal;
 pub mod layout;
@@ -39,6 +40,8 @@ pub mod sort;
 pub mod tabs;
 pub mod themes;
 pub mod wallpaper;
+pub mod widget_manifest;
+pub mod widgets;
 pub mod zip_store;
 
 pub use appearance::{
@@ -73,6 +76,9 @@ pub use document_sync::SyncReport;
 pub use error::CoreError;
 pub use filter::InstantFilter;
 pub use hotkeys::{HotkeyAction, HotkeyChord, HotkeyModifiers, validate_hotkey_chord};
+pub use ics_parser::{
+    CalendarEvent, MAX_ICS_BYTES, MAX_ICS_EVENTS, fuzz_parse_ics, parse_ics_events,
+};
 pub use items::{
     ItemAvailability, ItemKind, ItemMetadata, ItemObservation, ItemRef, mark_missing,
     normalize_path_key, reconcile_observed_item,
@@ -83,8 +89,9 @@ pub use journal::{
 };
 pub use layout::{
     BoxPlacement, ItemSlot, MonitorDescriptor, MonitorTopologyKey, RectDip, RectI32, SnapConfig,
-    compute_item_slots, dip_to_px, move_box, placement_to_screen_px, px_to_dip, resize_box,
-    resolve_topology_placements, snap_box_rect, visible_item_range,
+    compute_item_slots, compute_max_scroll_dip, dip_to_px, move_box, placement_to_screen_px,
+    px_to_dip, resize_box, resolve_topology_placements, scroll_offset_to_reveal_index,
+    snap_box_rect, visible_item_range,
 };
 pub use model::{
     BoxId, IconSourceKey, ItemId, SnapshotId, SortMode, TabId, TabSort, ThemeTokens,
@@ -95,7 +102,7 @@ pub use motion::{
     TransitionDurations, fuzz_parse_motion,
 };
 pub use motion_reload::MotionHotReload;
-pub use paths::{PORTABLE_FLAG_FILE, StoragePaths};
+pub use paths::{PORTABLE_FLAG_FILE, StoragePaths, resolve_bundled_assets_dir};
 pub use preblur::{
     MAX_PREBLUR_EDGE_PX, PreblurCacheKeyInput, PreblurCropPlan, PreblurJobSpec, WallpaperPosition,
     blur_premul_bgra8, compute_preblur_cache_key, fuzz_parse_preblur_job,
@@ -125,4 +132,14 @@ pub use themes::{
 pub use wallpaper::{
     LocalWallTime, SlideshowSchedule, WallpaperAutoPausePolicy, WallpaperConfig, WallpaperMode,
     is_supported_wallpaper_extension,
+};
+pub use widget_manifest::{
+    MAX_WIDGET_MANIFEST_BYTES, WIDGET_MANIFEST_SCHEMA_VERSION, WidgetBindingSource,
+    WidgetLayoutNode, WidgetManifest, builtin_widget_manifests, fuzz_parse_widget_manifest,
+};
+pub use widgets::{
+    CalendarWidgetSettings, CivilDate, ClockSkin, ClockWidgetSettings, MAX_NOTE_BODY_BYTES,
+    MAX_WIDGET_INSTANCES, MAX_WORLD_CLOCKS, NotesWidgetSettings, PomodoroPhase,
+    PomodoroWidgetSettings, WidgetId, WidgetInstance, WidgetKind, WidgetsConfig, WorldClockEntry,
+    format_digits, world_clock_hm_from_unix,
 };

@@ -2,7 +2,7 @@
 
 use deskr_features::i18n::LocaleCatalog;
 use deskr_ipc::BoxDetailsInfo;
-use deskr_ui_kit::Rect;
+use deskr_ui_kit::{Color, DrawOp, Point, Rect, mirror_rect};
 
 use crate::scene::{FlowRow, UiCtx};
 use crate::state::{CenterAction, CenterState};
@@ -112,12 +112,29 @@ fn draw_color_swatch_row(
         CenterAction::SetBoxColor(None),
     );
     for (rgb, name) in BOX_COLOR_SWATCHES {
+        let btn_logical = row.next_rect(84.0);
         ctx.push_button(
-            row.next_rect(76.0),
+            btn_logical,
             name,
             details.color_rgb == Some(rgb),
             CenterAction::SetBoxColor(Some(rgb)),
         );
+        let dot = mirror_rect(
+            ctx.container_w,
+            Rect::new(
+                btn_logical.x + 8.0,
+                btn_logical.y + btn_logical.height * 0.5 - 4.0,
+                8.0,
+                8.0,
+            ),
+            ctx.dir,
+        );
+        ctx.scene.push(DrawOp::StrokeCircle {
+            center: Point::new(dot.x + 4.0, dot.y + 4.0),
+            radius: 3.5,
+            stroke_width: 2.2,
+            color: Color::from_rgb_u32(rgb, 255),
+        });
     }
     row.finish_y(10.0)
 }

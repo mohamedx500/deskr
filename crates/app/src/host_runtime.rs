@@ -123,7 +123,6 @@ fn run_resident_host_with_lock(
 
     let pid = std::process::id();
     let session_id = derive_session_id(now_dur, pid);
-    let hide_icons = loaded.config.general.hide_desktop_icons && !heal.safe_mode_active;
     let mut host_only = WindowsDesktopHost;
     let mut journal = begin_session(
         &mut host_only,
@@ -131,18 +130,10 @@ fn run_resident_host_with_lock(
         session_id,
         pid,
         now_secs,
-        hide_icons,
+        false,
     )?;
     let (clean_event, guard_child) = spawn_guard_companion(sid, pid, &journal_store, &crash_store)?;
-    let mut ctx = build_host_context(
-        pid,
-        &heal,
-        paths,
-        loaded,
-        hide_icons,
-        os_build,
-        log_level_handle,
-    );
+    let mut ctx = build_host_context(pid, &heal, paths, loaded, false, os_build, log_level_handle);
     start_host_runtime_loop(
         sid,
         &mut ctx,

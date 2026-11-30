@@ -190,10 +190,18 @@ fn check_state_across_views(tag: &str, st: &mut CenterState, w: f32, h: f32) {
         assert_scene_invariants(&format!("{tag}/{loc}/wallpapers"), st, w, h);
         st.nav = CenterNavTab::Themes;
         assert_scene_invariants(&format!("{tag}/{loc}/themes"), st, w, h);
+        st.config.widgets.ensure_default_four("PRIMARY");
+        st.nav = CenterNavTab::Widgets;
+        assert_scene_invariants(&format!("{tag}/{loc}/widgets"), st, w, h);
         st.nav = CenterNavTab::Cursors;
         assert_scene_invariants(&format!("{tag}/{loc}/cursors"), st, w, h);
         st.nav = CenterNavTab::Settings;
         assert_scene_invariants(&format!("{tag}/{loc}/settings"), st, w, h);
+        st.search_query = "pomodoro".into();
+        assert_scene_invariants(&format!("{tag}/{loc}/search_hit"), st, w, h);
+        st.search_query = "zzz_no_match".into();
+        assert_scene_invariants(&format!("{tag}/{loc}/search_empty"), st, w, h);
+        st.search_query.clear();
     }
 }
 
@@ -363,6 +371,7 @@ fn text_scale_2x_does_not_clip_buttons_or_overlap_and_scrolls_to_bottom() {
             CenterNavTab::Boxes,
             CenterNavTab::Wallpapers,
             CenterNavTab::Themes,
+            CenterNavTab::Widgets,
             CenterNavTab::Cursors,
             CenterNavTab::Settings,
         ] {

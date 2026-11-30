@@ -95,6 +95,7 @@ fn host_ctx_for_test(root: PathBuf, subkey: &str) -> HostRuntimeContext {
         wallpaper: deskr_host::HostWallpaperRuntime::default(),
         cursors: deskr_host::HostCursorRuntime::default(),
         themes: deskr_host::HostThemeRuntime::default(),
+        widgets: deskr_host::HostWidgetRuntime::default(),
     }
 }
 

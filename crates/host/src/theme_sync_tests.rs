@@ -99,6 +99,7 @@ fn make_ctx(dir: &Path, log: PersLog) -> HostRuntimeContext {
             manager: Some(Box::new(FakePersMgr(log))),
             dirty: false,
         },
+        widgets: crate::widget_sync::HostWidgetRuntime::default(),
     }
 }
 

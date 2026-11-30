@@ -25,7 +25,10 @@ pub(crate) fn collect_custom_cursor_pack_entries(
     let Some(data_dir) = themes_dir.parent() else {
         return Vec::new();
     };
-    let pack_dir = data_dir.join("cursors").join(&cfg.cursors.active_pack);
+    let cursors_root = data_dir.join("cursors");
+    let pack_dir =
+        crate::asset_library::resolve_cursor_pack_dir(&cfg.cursors.active_pack, &cursors_root)
+            .unwrap_or_else(|| cursors_root.join(&cfg.cursors.active_pack));
     let Ok(toml_raw) = fs::read_to_string(pack_dir.join("pack.toml")) else {
         return Vec::new();
     };
@@ -139,10 +142,14 @@ pub(crate) fn should_clear_unpacked_theme_wallpaper(
     cfg: &Config,
     themes_dir: &Path,
 ) -> bool {
-    m.wallpaper_entry.is_none()
-        && cfg
-            .wallpaper
-            .default_image
-            .as_deref()
-            .is_some_and(|p| Path::new(p).starts_with(themes_dir.join("unpacked")))
+    if m.wallpaper_entry.is_some() {
+        return false;
+    }
+    let Some(cur) = cfg.wallpaper.default_image.as_deref() else {
+        return false;
+    };
+    let p = Path::new(cur);
+    p.starts_with(themes_dir.join("unpacked"))
+        || deskr_core::resolve_bundled_assets_dir()
+            .is_some_and(|a| p.starts_with(a.join("wallpapers")))
 }

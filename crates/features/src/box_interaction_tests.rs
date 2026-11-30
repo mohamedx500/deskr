@@ -215,3 +215,91 @@ fn menu_button_defers_open_box_menu_until_mouse_up() {
         }
     );
 }
+
+fn build_500_item_hitmap() -> deskr_ui_kit::BoxHitMap {
+    let items: Vec<_> = (0..500u64)
+        .map(|i| deskr_ui_kit::BoxItemView {
+            id: ItemId(i + 1),
+            label: "item.txt",
+            icon: None,
+            is_missing: false,
+            is_selected: false,
+            is_focused: false,
+            hover_alpha: 0.0,
+            is_renaming: false,
+            is_executable: false,
+            is_drop_target: false,
+        })
+        .collect();
+    let tabs = [deskr_ui_kit::BoxTabPillView {
+        id: deskr_core::TabId(1),
+        label: "Main",
+    }];
+    let view = deskr_core::ViewMode::default();
+    let input = deskr_ui_kit::BoxSceneInput {
+        box_id: BoxId(1),
+        title: "Long List",
+        width: 320.0,
+        height: 240.0,
+        animated_height: 240.0,
+        surface_opacity: 0.9,
+        rolled_up: false,
+        frozen: false,
+        title_visibility: deskr_core::TitleVisibility::Always,
+        pointer_inside: true,
+        box_color_rgb: None,
+        title_font_family: None,
+        title_font_size_dip: None,
+        backdrop: None,
+        tabs: &tabs,
+        active_tab: deskr_core::TabId(1),
+        tab_switch_progress: 1.0,
+        items: &items,
+        view: &view,
+        scroll_offset_dip: 0.0,
+        filter_text: "",
+        filter_focused: false,
+        filter_placeholder: "Filter",
+        empty_hint: "Empty",
+        rubber_band: None,
+        drag_over_box: false,
+    };
+    let tokens =
+        deskr_ui_kit::DesignTokens::dark(deskr_ui_kit::Color::rgb(0x00, 0x78, 0xD4), false);
+    let mut scene = deskr_ui_kit::FrameScene::default();
+    deskr_ui_kit::build_box_scene(
+        &input,
+        &tokens,
+        deskr_ui_kit::LayoutDirection::Ltr,
+        "en",
+        &mut scene,
+    )
+}
+
+#[test]
+fn long_icon_list_scrolls_past_2000_dips_via_wheel_and_scrollbar_drag() {
+    let hm = build_500_item_hitmap();
+    assert!(hm.max_scroll_dip() > 8_000.0);
+
+    let mut st = BoxInteractionState::default();
+    for _ in 0..400 {
+        let _ = st.on_wheel(-120.0, hm.max_scroll_dip());
+    }
+    assert!((st.scroll_offset_dip - hm.max_scroll_dip()).abs() < 0.5);
+
+    let track = hm.scrollbar_track().expect("scrollbar track");
+    let _ = st.on_mouse_down(
+        BoxId(1),
+        MouseButton::Left,
+        track.x + 2.0,
+        track.y + 2.0,
+        KeyModifiers::default(),
+        &hm,
+        &[],
+        None,
+    );
+    assert!(st.scroll_offset_dip < 50.0);
+    let _ = st.on_pointer_move(BoxId(1), track.x + 2.0, track.bottom() - 2.0, None, &hm);
+    assert!((st.scroll_offset_dip - hm.max_scroll_dip()).abs() < 1.0);
+    let _ = st.on_mouse_up(MouseButton::Left);
+}

@@ -6,6 +6,7 @@ pub use crate::perf_report::{
     Box1000Report, CiMicroReport, Cycles100Report, FullPerfGateReport, Idle3BoxReport,
     LaunchReport, S6Report,
 };
+use crate::perf_report::{check_bytes_mb_consistency, check_non_neg, validate_widgets_4core};
 
 pub const MAX_BINARY_BYTES: u64 = 12_000_000;
 pub const MAX_COLD_LAUNCH_MS: f64 = 1000.0;
@@ -159,7 +160,13 @@ fn validate_live_report(s6: &S6Report, budgets: &PerfBudgets) -> anyhow::Result<
     validate_launch(launch, budgets)?;
     validate_idle_3box(idle, budgets)?;
     validate_cycles_100(cycles, budgets)?;
-    validate_box_1000(box1k, budgets)
+    validate_box_1000(box1k, budgets)?;
+    validate_widgets_4core(
+        s6.widgets_4core.as_ref(),
+        budgets.max_frame_p95_ms,
+        budgets.max_idle_cpu_pct,
+        budgets.max_idle_disk_write_ops,
+    )
 }
 
 fn validate_launch(launch: &LaunchReport, budgets: &PerfBudgets) -> anyhow::Result<()> {
@@ -375,24 +382,6 @@ fn validate_box_1000(box1k: &Box1000Report, budgets: &PerfBudgets) -> anyhow::Re
         );
     }
     check_bytes_mb_consistency("box1k.pws", box1k.pws_bytes, box1k.pws_mb, box1k.pws_mib)
-}
-
-fn check_bytes_mb_consistency(name: &str, bytes: u64, mb: f64, mib: f64) -> anyhow::Result<()> {
-    let expected_mb = bytes as f64 / 1_000_000.0;
-    let expected_mib = bytes as f64 / (1024.0 * 1024.0);
-    if (mb - expected_mb).abs() > 0.05 || (mib - expected_mib).abs() > 0.05 {
-        bail!(
-            "{name} unit mismatch: bytes={bytes} vs mb={mb:.3} (expected {expected_mb:.3}), mib={mib:.3} (expected {expected_mib:.3})"
-        );
-    }
-    Ok(())
-}
-
-fn check_non_neg(name: &str, value: f64) -> anyhow::Result<()> {
-    if !value.is_finite() || value < 0.0 {
-        bail!("invalid metric '{name}': {value}");
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -2,7 +2,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use deskr_core::config::BoxesConfig;
 use deskr_core::{DesktopDocument, ItemAvailability};
 use deskr_features::watcher_coalescer::{BurstCoalescer, CoalescedWatchBatch, WatchId};
 use deskr_platform::WatchEvent;
@@ -121,7 +120,7 @@ pub fn run_mock_vacated_slot_refill_then_case_rename() -> Result<(), Box<dyn std
     fs.put_file(r"D:\Pics\c.png", 903, 100, 10);
     let mut doc = DesktopDocument::new(8);
     let _ = doc.build_canonical_media_portal_demo(r"D:\Pics", r"D:\Vids", placement())?;
-    let cfg = BoxesConfig::default();
+    let cfg = mock_flow::opt_in_inbox_cfg();
     let mut coord = mock_flow::spawn_pics_portal_coord(&fs, &doc)?;
     coord.reconcile_initial(&mut doc, &cfg, None, Duration::from_secs(1), 600)?;
     let (pa, pc) = (
@@ -156,7 +155,7 @@ pub fn run_mock_swap_plus_case_rename() -> Result<(), Box<dyn std::error::Error>
     fs.put_file(r"C:\Users\Demo\Desktop\y.txt", 912, 20, 20);
     let mut doc = DesktopDocument::new(8);
     let _ = doc.build_canonical_media_portal_demo(r"D:\Pics", r"D:\Vids", placement())?;
-    let cfg = BoxesConfig::default();
+    let cfg = mock_flow::opt_in_inbox_cfg();
     let mut coord = mock_flow::spawn_pics_portal_coord(&fs, &doc)?;
     coord.reconcile_initial(&mut doc, &cfg, None, Duration::from_secs(1), 700)?;
     let dx = doc.state().boxes[1].tabs[0].item_ids[0];
@@ -211,7 +210,7 @@ pub fn run_direct_uncoalesced_reverse_swap_delete() -> Result<(), Box<dyn std::e
     fs.put_file(r"D:\Pics\b.png", 922, 200, 20);
     let mut doc = DesktopDocument::new(8);
     let _ = doc.build_canonical_media_portal_demo(r"D:\Pics", r"D:\Vids", placement())?;
-    let cfg = BoxesConfig::default();
+    let cfg = mock_flow::opt_in_inbox_cfg();
     let mut coord = mock_flow::spawn_pics_portal_coord(&fs, &doc)?;
     coord.reconcile_initial(&mut doc, &cfg, None, Duration::from_secs(1), 800)?;
     let (pa, pb) = (

@@ -131,6 +131,14 @@ pub fn wait_apply_count(
     Ok(applied)
 }
 
+pub fn opt_in_inbox_cfg() -> BoxesConfig {
+    BoxesConfig {
+        auto_route_desktop_to_inbox: true,
+        route_public_desktop: true,
+        ..BoxesConfig::default()
+    }
+}
+
 pub fn setup_live_demo_coord(
     ws: &TempWorkspace,
 ) -> Result<
@@ -148,7 +156,7 @@ pub fn setup_live_demo_coord(
         &ws.videos_dir.to_string_lossy(),
         placement(),
     )?;
-    let cfg = BoxesConfig::default();
+    let cfg = opt_in_inbox_cfg();
     let coord = spawn_live_coord(ws)?;
     Ok((doc, media, cfg, coord))
 }

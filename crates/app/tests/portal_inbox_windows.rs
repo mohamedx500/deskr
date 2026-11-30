@@ -13,17 +13,40 @@ use deskr_core::config::BoxesConfig;
 use deskr_core::{DesktopDocument, ItemAvailability};
 use deskr_features::persistence::DebouncedPersistence;
 use support::{
-    TempWorkspace, placement, seed_windows_observation, setup_live_demo_coord,
+    TempWorkspace, opt_in_inbox_cfg, placement, seed_windows_observation, setup_live_demo_coord,
     setup_live_workspace, spawn_live_coord, swap_and_delete_pair, tab_names,
     verify_live_filesystem_mutations, verify_live_missing_recovery, wait_and_apply,
     wait_apply_count,
 };
 
 #[test]
+fn default_boxes_config_never_populates_inbox_with_desktop_icons() {
+    let ws = TempWorkspace::new().expect("temp ws");
+    fs::write(ws.user_desktop.join("user_shortcut.lnk"), b"u").expect("write user");
+    fs::write(ws.public_desktop.join("pub_shortcut.lnk"), b"p").expect("write pub");
+    let mut doc = DesktopDocument::new(8);
+    let _ = doc
+        .create_box("My Empty Box", "Main", placement())
+        .expect("create empty box");
+    let cfg = BoxesConfig::default();
+    assert!(!cfg.auto_route_desktop_to_inbox);
+    let mut coord = spawn_live_coord(&ws).expect("coord");
+    coord.sync_watches(&doc, &cfg).expect("sync");
+    assert_eq!(coord.active_watch_count(), 0);
+    let init = coord
+        .reconcile_initial(&mut doc, &cfg, None, Duration::from_secs(1), 500)
+        .expect("reconcile");
+    assert!(!init.changed);
+    assert_eq!(doc.state().boxes.len(), 1);
+    assert!(doc.state().boxes[0].tabs[0].item_ids.is_empty());
+    coord.stop();
+}
+
+#[test]
 fn live_windows_watcher_and_portal_inbox_coordinator_end_to_end() {
     let (ws, mut doc, pictures_tab, pics_rule_tab, mut coord) =
         setup_live_workspace().expect("setup live workspace");
-    let cfg = BoxesConfig::default();
+    let cfg = opt_in_inbox_cfg();
     let mut persist = DebouncedPersistence::default();
     coord.sync_watches(&doc, &cfg).expect("sync live watches");
     assert_eq!(coord.active_watch_count(), 4);
@@ -72,7 +95,7 @@ fn live_portal_sorting_rename_id_preservation_and_missing_recovery() {
             placement(),
         )
         .expect("demo");
-    let cfg = BoxesConfig::default();
+    let cfg = opt_in_inbox_cfg();
     let mut coord = spawn_live_coord(&ws).expect("coord");
     coord.sync_watches(&doc, &cfg).expect("sync");
     coord
@@ -158,7 +181,7 @@ fn live_ntfs_two_file_swap_and_replace_existing_rename() {
             placement(),
         )
         .expect("demo");
-    let cfg = BoxesConfig::default();
+    let cfg = opt_in_inbox_cfg();
     let mut coord = spawn_live_coord(&ws).expect("coord");
     coord.sync_watches(&doc, &cfg).expect("sync");
     coord
@@ -315,7 +338,7 @@ fn live_ntfs_created_case_rename_and_distinct_file_id_replacement() {
             placement(),
         )
         .expect("demo");
-    let cfg = BoxesConfig::default();
+    let cfg = opt_in_inbox_cfg();
     let mut coord = spawn_live_coord(&ws).expect("coord");
     coord.sync_watches(&doc, &cfg).expect("sync");
     coord

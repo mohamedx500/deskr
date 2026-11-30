@@ -13,11 +13,15 @@ pub(crate) fn apply_theme_action(
     bridge: &mut dyn CenterPlatformBridge,
 ) -> Result<bool, CenterError> {
     match action {
-        CenterAction::ApplyTheme(theme_id) => {
-            let _ = send_checked(bridge, IpcRequest::ApplyTheme { theme_id })?;
-            state.refresh_from_host(bridge)?;
+        CenterAction::PreviewTheme(theme_id) => {
+            state.preview_theme_id = Some(theme_id);
             Ok(true)
         }
+        CenterAction::ApplyPreviewedTheme => {
+            let id = state.effective_preview_theme_id().to_owned();
+            apply_theme_by_id(state, id, bridge)
+        }
+        CenterAction::ApplyTheme(theme_id) => apply_theme_by_id(state, theme_id, bridge),
         CenterAction::RevertTheme => {
             let _ = send_checked(bridge, IpcRequest::RevertTheme)?;
             state.refresh_from_host(bridge)?;
@@ -50,6 +54,17 @@ pub(crate) fn apply_theme_action(
         }
         other => apply_personalization_toggle(state, other, bridge),
     }
+}
+
+fn apply_theme_by_id(
+    state: &mut CenterState,
+    theme_id: String,
+    bridge: &mut dyn CenterPlatformBridge,
+) -> Result<bool, CenterError> {
+    state.preview_theme_id = Some(theme_id.clone());
+    let _ = send_checked(bridge, IpcRequest::ApplyTheme { theme_id })?;
+    state.refresh_from_host(bridge)?;
+    Ok(true)
 }
 
 fn apply_personalization_toggle(

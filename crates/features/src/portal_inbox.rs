@@ -209,7 +209,7 @@ impl PortalInboxCoordinator {
         self.coalescer.stop();
     }
 
-    /// Performs an initial scan of all active `FolderPortal`s and desktop roots.
+    /// Performs an initial scan of all active `FolderPortal`s and (when opted in) desktop roots.
     pub fn reconcile_initial(
         &self,
         doc: &mut DesktopDocument,
@@ -220,7 +220,9 @@ impl PortalInboxCoordinator {
     ) -> Result<ReconcileReport, FeatureError> {
         let mut report = ReconcileReport::default();
         self.reconcile_all_portals(doc, now_epoch_secs, &mut report)?;
-        self.reconcile_all_desktops(doc, config, now, now_epoch_secs, &mut report)?;
+        if config.auto_route_desktop_to_inbox {
+            self.reconcile_all_desktops(doc, config, now, now_epoch_secs, &mut report)?;
+        }
         if report.changed
             && let Some(p) = persistence
         {
@@ -257,14 +259,16 @@ impl PortalInboxCoordinator {
         config: &BoxesConfig,
     ) -> BTreeMap<WatchTargetKind, (PathBuf, bool)> {
         let mut out = BTreeMap::new();
-        out.insert(
-            WatchTargetKind::UserDesktop,
-            (self.desktop_folders.user_desktop.clone(), false),
-        );
-        if config.route_public_desktop
-            && let Some(pub_dir) = &self.desktop_folders.public_desktop
-        {
-            out.insert(WatchTargetKind::PublicDesktop, (pub_dir.clone(), false));
+        if config.auto_route_desktop_to_inbox {
+            out.insert(
+                WatchTargetKind::UserDesktop,
+                (self.desktop_folders.user_desktop.clone(), false),
+            );
+            if config.route_public_desktop
+                && let Some(pub_dir) = &self.desktop_folders.public_desktop
+            {
+                out.insert(WatchTargetKind::PublicDesktop, (pub_dir.clone(), false));
+            }
         }
         for tab in doc.state().boxes.iter().flat_map(|b| b.tabs.iter()) {
             if let TabSource::FolderPortal {

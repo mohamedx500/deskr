@@ -13,6 +13,7 @@ pub mod lifecycle_handlers;
 pub mod session;
 pub mod theme_sync;
 pub mod wallpaper_sync;
+pub mod widget_sync;
 
 #[cfg(test)]
 mod tests;
@@ -41,6 +42,7 @@ pub use session::{
 };
 pub use theme_sync::HostThemeRuntime;
 pub use wallpaper_sync::HostWallpaperRuntime;
+pub use widget_sync::HostWidgetRuntime;
 
 /// Errors returned by the `--host` mode lifecycle.
 #[derive(Debug, Error)]

@@ -71,12 +71,15 @@ Implemented in `crates/ui-kit/src/box_scene*.rs`, `crates/ui-kit/src/box_hit.rs`
 
 ---
 
-## 6. Control Center (`--center`) & System Tray
+## 6. Control Center (`--center`), Preview Galleries & Core Widgets
 
-- **Control Center (`crates/center/`, `crates/platform-windows/src/center_window.rs`)**:
-  - On-demand `880 x 620` DIP `WS_OVERLAPPEDWINDOW` supporting `WM_DPICHANGED` scaling; exits cleanly on `WM_CLOSE` so zero UI memory remains resident.
-  - `<= 3`-step First-Run Wizard: Step 1 Layout Preset (`Auto-organize` creating `Media` [`Pictures` + `Videos`] + `Inbox` vs `Clean Start`), Step 2 Language (`en` / `ar`) & Theme (`System` / `Light` / `Dark` / `High Contrast`), Step 3 Ready confirmation.
-  - Left/Right Navigation Rail (`Boxes`, `Wallpapers`, `Themes`, `Cursors`, `Settings`), Safe Mode banner + exit action, per-box/tab/sort/view/snapshot/appearance management, local `IDesktopWallpaper` modes & auto-pause toggles, `.deskrtheme` presets + one-click revert/export + user-mode taskbar/icon tweaks, 17-role custom cursors + live vector preview + opt-in ripple/spotlight overlays, autostart toggle, `Restore Windows defaults`, and PII-scrubbed `Copy diagnostic report`.
+- **Control Center (`crates/center/`, `crates/platform-windows/src/{center_window.rs, preview_thumbs.rs}`)**:
+  - On-demand `960 x 660` DIP `WS_OVERLAPPEDWINDOW` supporting `WM_DPICHANGED` scaling, instant cross-section Settings Search (`/`), proportional body scrollbar, structured section frames, and geometric left/right navigation rail (`Boxes`, `Wallpapers`, `Themes`, `Widgets`, `Cursors`, `Settings`); exits cleanly on `WM_CLOSE` so zero UI memory remains resident.
+  - **Preview-Before-Apply Galleries**:
+    - **Cursors**: Live Multi-Role Preview Stage rendering `6` roles (`Arrow`, `Hand`, `IBeam`, `Wait`, `Crosshair`, `SizeNwse`) across split Light and Dark test pads using real Win32 `LoadCursorFromFileW` + dual-pass alpha-reconstructed bitmaps before applying, backed by `9+` cursor themes (`Fluent Vector Adaptive` + `8` `MIT` open-source packs) and one-click Windows default restore.
+    - **Wallpapers**: Hero preview stage + matched Day/Night inset + `17+` `CC0-1.0` wallpaper gallery cards decoded via WIC `IWICBitmapScaler` before applying.
+    - **Themes**: Miniature desktop composition stage (wallpaper bitmap + frosted Box + cursor bitmap + taskbar strip) and `9+` theme gallery cards before applying, plus one-click revert.
+    - **Widgets**: Visual catalog of the `4` Core Widgets (`Clock`, `Date & Calendar`, `Notes`, `Pomodoro`) before adding, plus live active instance customization.
 - **System Tray (`crates/platform-windows/src/tray_icon.rs`)**:
   - `NOTIFYICON_VERSION_4` with programmatic `16x16` DIB icon, automatic `TaskbarCreated` re-registration, and localized popup menu (`Open Control Center`, `Toggle Boxes`, `Restore Windows defaults`, `Exit`).
 

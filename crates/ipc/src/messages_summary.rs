@@ -2,7 +2,7 @@
 
 use deskr_core::{
     BoxId, BoxPlacement, SnapshotId, SnapshotKind, TabId, TabSort, TabSource, TitleVisibility,
-    ViewMode, WallpaperMode,
+    ViewMode, WallpaperMode, WidgetId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -175,4 +175,31 @@ pub struct ThemeStatusInfo {
     pub can_revert: bool,
     /// Available `(theme_id, display_name)` pairs.
     pub available_themes: Vec<(String, String)>,
+}
+
+/// Pomodoro control command sent over IPC (`M3`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PomodoroIpcAction {
+    /// Start or pause countdown.
+    ToggleRun,
+    /// Pause and reset to full phase duration.
+    Reset,
+    /// Advance immediately to next phase (`Focus <-> ShortBreak`).
+    SkipPhase,
+}
+
+/// Live single-process widget host status returned by `GetWidgetStatus` (`M3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WidgetStatusInfo {
+    /// Whether widget host is active (`config.widgets.enabled && !safe_mode`).
+    pub enabled: bool,
+    /// Count of enabled widget instances.
+    pub active_count: usize,
+    /// IDs of Pomodoro widgets currently ticking.
+    pub running_pomodoros: Vec<WidgetId>,
+    /// Ref-count of minute-boundary wall-clock subscribers.
+    pub provider_minute_refs: usize,
+    /// Ref-count of 1 Hz wall-clock subscribers (`show_seconds = true`).
+    pub provider_second_refs: usize,
 }

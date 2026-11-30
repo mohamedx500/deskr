@@ -64,6 +64,8 @@ pub struct BoxHitMap {
     pub(crate) width: f32,
     pub(crate) animated_height: f32,
     pub(crate) content_rect: Rect,
+    pub(crate) max_scroll_dip: f32,
+    pub(crate) scrollbar_track: Option<Rect>,
     pub(crate) entries: Vec<HitRectEntry>,
     pub(crate) item_rects: Vec<(ItemId, Rect)>,
 }
@@ -94,6 +96,18 @@ impl BoxHitMap {
     #[must_use]
     pub const fn content_rect(&self) -> Rect {
         self.content_rect
+    }
+
+    /// Returns the exact maximum vertical scroll offset in DIPs (`0.0` when all items fit).
+    #[must_use]
+    pub const fn max_scroll_dip(&self) -> f32 {
+        self.max_scroll_dip
+    }
+
+    /// Returns the scrollbar track rectangle in box-local DIPs when content overflows.
+    #[must_use]
+    pub const fn scrollbar_track(&self) -> Option<Rect> {
+        self.scrollbar_track
     }
 
     /// Returns local DIP rectangles where clicking should selectively grant keyboard focus.

@@ -74,11 +74,12 @@ Authoritative Specification: `prompt.md` (§0–§15), Owner Requirements (`R1�
   - Themes & personalization: `.deskrtheme` zip bundle + one-click apply/revert, user-mode taskbar & desktop icon tweaks, interoperability ADR (`ADR-0010`) for external tweaking tools.
 - **Acceptance Gate**: Image/cursor/theme parser fuzz targets + unit/proptest/golden tests pass; Phase 2 demo passes; `perf-gate` green (`<= 30 MB` boxes-only, `0.0%` idle CPU/GPU, `<= 1` wakeup/s, `<= 2 ms` frame p95); `CHANGELOG.md` + `docs/reports/phase-2.md` updated; tagged build `phase-2`.
 
-### `M3`: Phase 3 — Core Widgets & Control Center Polish
+### `M3`: Phase 3 — Core Widgets, Open-Source Asset Library & Modern Control Center UX (**DONE**, tag `phase-3`)
 - **Deliverables**:
-  - Single-process widget host (manifest + declarative layout + data bindings, ref-counted demand/event-driven shared providers, zero overhead when disabled).
-  - Strictly 4 core widgets: **Clock** (digital, analog skins, world clocks; minute-boundary redraw unless seconds shown), **Date/Calendar** (`.ics` agenda import), **Notes**, **Pomodoro/Timer**.
-  - Control Center (`--center`) polish: live previews, settings search, refined navigation rail (`Boxes`, `Wallpapers`, `Themes`, `Widgets`, `Cursors`, `Settings`).
+  - **Box Behavior, Scrolling & Desktop Icon Safety**: Newly created Boxes start empty (`auto_route_desktop_to_inbox = false`; never auto-populate `Inbox` with Desktop icons), reliable manual drag-and-drop (including hidden/system `.lnk`/`.url` shortcuts), unbounded dynamic scroll math (`compute_max_scroll_dip`) + interactive scrollbar track/thumb scrubbing + keyboard scroll-into-view, and `reconcile_desktop_icon_safety` ensuring native desktop icons never hide unless replacement Box surfaces are displayed and Direct2D-rendered cleanly.
+  - **Curated Permissive Open-Source Asset Library (`assets/`)**: External `assets/cursors/` (`8` complete `MIT`-licensed 17-role `.cur`/`.ani` packs) and `assets/wallpapers/` (`17` `CC0-1.0` wallpapers with Day/Night pairs) + `6` curated library themes (`assets/THIRD_PARTY_ASSETS.md`), kept separate from `deskr.exe` (`~3.5 MB`).
+  - **Single-Process Core Widget Host**: Manifest + declarative layout + data bindings, ref-counted demand/event-driven shared providers (`0` overhead when disabled), hosting strictly **4 core widgets**: **Clock** (digital, analog skins, world clocks; minute-boundary redraw unless seconds shown), **Date/Calendar** (`.ics` agenda import), **Notes**, **Pomodoro/Timer**.
+  - **Modern Windows 11 Control Center (`--center`) & Preview-Before-Apply Galleries**: Section frames, geometric navigation rail (`Boxes`, `Wallpapers`, `Themes`, `Widgets`, `Cursors`, `Settings`), instant cross-section search (`/`), scrollbar, and live WIC/Win32 thumbnail preview-before-apply stages across Cursors (`6`-role split Light/Dark preview + Windows default restore), Wallpapers, Themes (miniature desktop composition), and Widgets.
 - **Acceptance Gate**: Widget manifest & `.ics` parser fuzz/unit tests pass; Phase 3 demo passes; `perf-gate` green (`<= 50 MB` PWS with core widgets on, `0.0%` idle CPU/GPU, `<= 1` wakeup/s); `CHANGELOG.md` + `docs/reports/phase-3.md` updated; tagged build `phase-3`.
 
 ### `M4`: Phase 4 — Hardening, Accessibility, Arabic RTL, Docs, Packaging & v1.0 RC

@@ -32,6 +32,8 @@ pub struct ConfigChangeMask {
     pub cursors: bool,
     /// Active theme or user-mode personalization changed.
     pub themes: bool,
+    /// Widget host or widget instances changed.
+    pub widgets: bool,
 }
 
 impl ConfigChangeMask {
@@ -54,6 +56,7 @@ impl ConfigChangeMask {
             wallpaper: old.wallpaper != new.wallpaper,
             cursors: old.cursors != new.cursors,
             themes: old.themes != new.themes,
+            widgets: old.widgets != new.widgets,
         }
     }
 }

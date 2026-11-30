@@ -1,6 +1,7 @@
 //! Unit tests for `xtask::perf_budget`.
 
 use super::*;
+use crate::perf_report::{MAX_WIDGETS_PWS_BYTES, Widgets4CoreReport};
 
 fn sample_idle_3box() -> Idle3BoxReport {
     Idle3BoxReport {
@@ -69,6 +70,18 @@ fn sample_live_report() -> FullPerfGateReport {
                 pws_mb: 25.0,
                 pws_mib: 23.84,
             }),
+            widgets_4core: Some(Widgets4CoreReport {
+                widget_count: 4,
+                frame_mean_ms: 0.42,
+                frame_p95_ms: 0.95,
+                frame_max_ms: 1.75,
+                pws_bytes: 34_000_000,
+                pws_mb: 34.0,
+                pws_mib: 32.425,
+                idle_cpu_pct: 0.0,
+                idle_disk_write_ops: 0,
+                draw_ok: true,
+            }),
             ci_micro: None,
             leftover_deskr_windows: 0,
             leftover_temp_dirs: 0,
@@ -88,6 +101,7 @@ fn sample_ci_report() -> FullPerfGateReport {
             idle_3box: None,
             cycles_100: None,
             box_1000: None,
+            widgets_4core: None,
             ci_micro: Some(CiMicroReport {
                 item_count: 1000,
                 frames: 144,
@@ -329,6 +343,12 @@ fn rejects_box1000_blank_tiles_and_zero_evictions() {
     let mut r = sample_live_report();
     if let Some(ref mut b) = r.s6_report.box_1000 {
         b.cache_evictions = 0;
+    }
+    assert!(validate_report(&r, &budgets).is_err());
+
+    let mut r = sample_live_report();
+    if let Some(ref mut w) = r.s6_report.widgets_4core {
+        w.pws_bytes = MAX_WIDGETS_PWS_BYTES + 1;
     }
     assert!(validate_report(&r, &budgets).is_err());
 }

@@ -4,8 +4,7 @@ use crate::LayoutDirection;
 use crate::box_hit::{BoxHitMap, BoxHitTarget, HitRectEntry};
 use crate::box_scene::{BOX_HEADER_HEIGHT_DIP, BoxSceneInput, scale_alpha};
 use crate::box_scene_chrome::build_tab_strip;
-use crate::box_scene_items::push_action_icons;
-use crate::geometry::{Rect, mirror_rect};
+use crate::geometry::{Point, Rect, mirror_rect};
 use crate::scene::{DrawOp, FrameScene};
 use crate::text::{FontWeight, TextAlign, TextDirection, TextRequest, TextStyle};
 use crate::tokens::{Color, DesignTokens};
@@ -179,4 +178,54 @@ fn push_title_text(
             single_line: true,
         },
     });
+}
+
+fn push_action_icons(
+    scene: &mut FrameScene,
+    tokens: &DesignTokens,
+    menu_btn: Rect,
+    rollup_btn: Rect,
+    filter_btn: Rect,
+    rolled_up: bool,
+) {
+    let fg = tokens.text_secondary;
+    let fc = Point::new(filter_btn.x + 10.0, filter_btn.y + 10.0);
+    scene.push(DrawOp::StrokeCircle {
+        center: fc,
+        radius: 4.5,
+        stroke_width: 1.5,
+        color: fg,
+    });
+    scene.push(DrawOp::DrawLine {
+        p0: Point::new(fc.x + 3.2, fc.y + 3.2),
+        p1: Point::new(fc.x + 7.0, fc.y + 7.0),
+        stroke_width: 1.5,
+        color: fg,
+    });
+
+    let rx = rollup_btn.x + 12.0;
+    let ry = rollup_btn.y + 12.0;
+    let dy = if rolled_up { 3.0 } else { -3.0 };
+    scene.push(DrawOp::DrawLine {
+        p0: Point::new(rx - 4.5, ry + dy),
+        p1: Point::new(rx, ry - dy),
+        stroke_width: 1.6,
+        color: fg,
+    });
+    scene.push(DrawOp::DrawLine {
+        p0: Point::new(rx, ry - dy),
+        p1: Point::new(rx + 4.5, ry + dy),
+        stroke_width: 1.6,
+        color: fg,
+    });
+
+    for dx in [-4.5f32, 0.0, 4.5] {
+        let cx = menu_btn.x + 12.0 + dx;
+        let cy = menu_btn.y + 12.0;
+        scene.push(DrawOp::FillRoundedRect {
+            rect: Rect::new(cx - 1.5, cy - 1.5, 3.0, 3.0),
+            radius: 1.5,
+            color: fg,
+        });
+    }
 }

@@ -31,6 +31,7 @@ use crate::host_dnd::{BoxDropSnapshot, HostDndCoordinator};
 use crate::host_hotkeys::register_configured_hotkeys;
 use crate::host_render::HostRenderState;
 use crate::host_surface::WindowsSurfaceAdapter;
+use crate::host_widgets::HostWidgetSurfaces;
 
 pub(crate) fn is_headless_test_desktop() -> bool {
     std::env::var("DESKR_TEST_HEADLESS_DESKTOP").as_deref() == Ok("1")
@@ -50,8 +51,9 @@ pub(crate) fn create_windows_adapter(
         ctx.os_build.clone(),
         wake.clone(),
     );
-    let mut manager = WindowsDesktopManager::new(Some(window_events_tx), wake.clone());
+    let mut manager = WindowsDesktopManager::new(Some(window_events_tx.clone()), wake.clone());
     manager.set_input_sink(input_tx.clone());
+    let widgets = HostWidgetSurfaces::new(Some(window_events_tx), wake.clone());
     let (tray, hotkeys) = create_tray_and_hotkeys(headless, &input_tx, wake, &render, &ctx.config);
     let unboxed_enabled = !headless
         && ctx.config.general.hide_desktop_icons
@@ -83,6 +85,7 @@ pub(crate) fn create_windows_adapter(
         last_perf_cfg: ctx.config.performance.clone(),
         cached_monitors: Vec::new(),
         cached_placements: BTreeMap::new(),
+        widgets,
     }
 }
 

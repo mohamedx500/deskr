@@ -80,6 +80,52 @@ pub fn visible_item_range(
     start..end
 }
 
+/// Computes the exact maximum vertical scroll offset in DIPs for `item_count` items in `content_rect`.
+#[must_use]
+pub fn compute_max_scroll_dip(content_rect: RectDip, item_count: usize, view: &ViewMode) -> f32 {
+    if item_count == 0 || !content_rect.is_finite_non_neg() || content_rect.height <= 0.0 {
+        return 0.0;
+    }
+    let area = sanitize_work_area(content_rect);
+    let metrics = slot_metrics(area, view);
+    let rows = item_count.div_ceil(metrics.cols);
+    let total_h = (rows as f32) * metrics.cell_h;
+    (total_h - area.height + 8.0).max(0.0)
+}
+
+/// Adjusts `current_scroll_dip` minimally so that item `index` is fully visible inside `content_rect`.
+#[must_use]
+pub fn scroll_offset_to_reveal_index(
+    content_rect: RectDip,
+    index: usize,
+    item_count: usize,
+    view: &ViewMode,
+    current_scroll_dip: f32,
+) -> f32 {
+    let max_scroll = compute_max_scroll_dip(content_rect, item_count, view);
+    let cur = if current_scroll_dip.is_finite() {
+        current_scroll_dip.clamp(0.0, max_scroll)
+    } else {
+        0.0
+    };
+    if item_count == 0 || index >= item_count || content_rect.height <= 0.0 {
+        return cur;
+    }
+    let area = sanitize_work_area(content_rect);
+    let metrics = slot_metrics(area, view);
+    let row = index / metrics.cols;
+    let row_top = (row as f32) * metrics.cell_h;
+    let row_bottom = row_top + metrics.item_h + 4.0;
+    let next = if row_top < cur {
+        row_top
+    } else if row_bottom > cur + area.height {
+        row_bottom - area.height
+    } else {
+        cur
+    };
+    next.clamp(0.0, max_scroll)
+}
+
 struct SlotMetrics {
     cols: usize,
     cell_w: f32,

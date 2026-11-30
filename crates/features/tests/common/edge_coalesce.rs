@@ -2,7 +2,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use deskr_core::config::BoxesConfig;
 use deskr_core::{DesktopDocument, ItemAvailability, TabId};
 use deskr_features::watcher_coalescer::{BurstCoalescer, coalesce_single_event};
 use deskr_platform::WatchEvent;
@@ -119,7 +118,7 @@ pub fn run_desktop_path_fallback_rename() -> Result<(), Box<dyn std::error::Erro
     fs.put_path_file(r"C:\Users\Demo\Desktop\old.txt", 40, 10);
     let mut doc = DesktopDocument::new(8);
     let _ = doc.build_canonical_media_portal_demo(r"D:\Pics", r"D:\Vids", placement())?;
-    let cfg = BoxesConfig::default();
+    let cfg = mock_flow::opt_in_inbox_cfg();
     let mut coord = mock_flow::spawn_pics_portal_coord(&fs, &doc)?;
     coord.reconcile_initial(&mut doc, &cfg, None, Duration::from_secs(1), 100)?;
     let old_id = doc.state().boxes[1].tabs[0].item_ids[0];
@@ -162,7 +161,7 @@ pub fn run_removed_then_created_and_transient_create_case_rename()
     fs.put_file(r"C:\Users\Demo\Desktop\dx.txt", 851, 10, 10);
     let mut doc = DesktopDocument::new(8);
     let media = doc.build_canonical_media_portal_demo(r"D:\Pics", r"D:\Vids", placement())?;
-    let cfg = BoxesConfig::default();
+    let cfg = mock_flow::opt_in_inbox_cfg();
     let mut coord = mock_flow::spawn_pics_portal_coord(&fs, &doc)?;
     coord.reconcile_initial(&mut doc, &cfg, None, Duration::from_secs(1), 200)?;
     let (old_p, old_d) = (

@@ -16,7 +16,10 @@ use deskr_ui_kit::{BoxHitTarget, LayoutDirection};
 
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_hotkeys::{estimate_cols, matches_hotkey_chord, spawn_control_center};
-use crate::host_input_actions::{apply_box_action, build_drag_context, cursor_monitor_dip};
+use crate::host_input_actions::{
+    apply_box_action, build_drag_context, cursor_monitor_dip, handle_wheel_box,
+    reveal_focused_item_in_scroll,
+};
 use crate::host_menus::{handle_backdrop_menu, handle_box_context_menu};
 use crate::host_render::HostRenderState;
 
@@ -262,15 +265,7 @@ fn handle_box_key_and_menu_input(ev: HostInputEvent, hctx: &mut HostInputContext
                 .on_double_click(box_id, x_dip, y_dip, hit_map);
             apply_box_action(box_id, act, hctx);
         }
-        HostInputEvent::WheelBox { box_id, delta_y } => {
-            let act = hctx
-                .render
-                .interactions
-                .entry(box_id)
-                .or_default()
-                .on_wheel(delta_y, 2000.0);
-            apply_box_action(box_id, act, hctx);
-        }
+        HostInputEvent::WheelBox { box_id, delta_y } => handle_wheel_box(box_id, delta_y, hctx),
         HostInputEvent::KeyDownBox {
             box_id,
             key,
@@ -335,6 +330,7 @@ pub(crate) fn handle_box_keydown(
             cols,
             rtl,
         );
+    reveal_focused_item_in_scroll(box_id, &ordered, hctx);
     apply_box_action(box_id, act, hctx);
 }
 

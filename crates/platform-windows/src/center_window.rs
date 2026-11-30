@@ -8,18 +8,19 @@ use std::sync::mpsc;
 
 use deskr_platform::PlatformError;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ValidateRect,
-};
+use windows::Win32::Graphics::Gdi::ValidateRect;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
     GetWindowLongPtrW, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, QS_ALLINPUT, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SIZE, WS_OVERLAPPEDWINDOW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CHAR,
+    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_PAINT, WM_SIZE, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
+
+use crate::center_window_drop::initial_center_size_for_hwnd;
+pub use crate::center_window_drop::scale_and_clamp_center_size_px;
 
 use crate::desktop_window::enable_per_monitor_dpi_v2;
 use crate::desktop_window_state::pump_pending_messages;
@@ -60,6 +61,15 @@ pub enum CenterWindowEvent {
     },
     /// Local files or folders dropped onto Control Center (`WM_DROPFILES`).
     FilesDropped(Vec<PathBuf>),
+    /// Character typed in Control Center (`WM_CHAR`).
+    CharInput(char),
+    /// Virtual key pressed in Control Center (`WM_KEYDOWN`).
+    KeyDown {
+        /// Win32 virtual-key code (`VK_*`).
+        vk: u16,
+        /// Whether Shift was held.
+        shift: bool,
+    },
     /// Window close requested (`WM_CLOSE` / `WM_DESTROY`).
     Closed,
 }
@@ -230,13 +240,7 @@ fn handle_center_msg(
             LRESULT(0)
         }
         WM_SIZE => {
-            let w = u32::from((lparam.0 & 0xFFFF) as u16).max(1);
-            let h = u32::from(((lparam.0 >> 16) & 0xFFFF) as u16).max(1);
-            let _ = state.tx.send(CenterWindowEvent::Resized {
-                width_px: w,
-                height_px: h,
-                dpi: state.last_dpi.get().max(96),
-            });
+            crate::center_window_drop::emit_resized_event(lparam, state.last_dpi.get(), &state.tx);
             LRESULT(0)
         }
         WM_DPICHANGED => handle_center_dpi_changed(hwnd, wparam, lparam, state),
@@ -250,10 +254,11 @@ fn handle_center_msg(
             LRESULT(0)
         }
         WM_DROPFILES => {
-            let paths = crate::center_window_drop::extract_dropped_paths(wparam);
-            if !paths.is_empty() {
-                let _ = state.tx.send(CenterWindowEvent::FilesDropped(paths));
-            }
+            crate::center_window_drop::emit_dropped_files(wparam, &state.tx);
+            LRESULT(0)
+        }
+        WM_CHAR | WM_KEYDOWN => {
+            crate::center_window_drop::emit_center_key_event(msg, wparam, &state.tx);
             LRESULT(0)
         }
         WM_CLOSE => {
@@ -313,44 +318,6 @@ fn emit_center_pointer(msg: u32, lparam: LPARAM, state: &CenterState) {
         CenterWindowEvent::PointerMoved { x_dip, y_dip }
     };
     let _ = state.tx.send(ev);
-}
-
-/// Scales logical DIP dimensions for `dpi` and clamps them to the monitor work area.
-#[must_use]
-pub fn scale_and_clamp_center_size_px(
-    width_dip: i32,
-    height_dip: i32,
-    dpi: u32,
-    work_w_px: i32,
-    work_h_px: i32,
-) -> (i32, i32) {
-    let eff_dpi = dpi.max(96);
-    let raw_w = deskr_core::dip_to_px(width_dip.max(640) as f32, eff_dpi).max(640);
-    let raw_h = deskr_core::dip_to_px(height_dip.max(480) as f32, eff_dpi).max(480);
-    let max_w = work_w_px.max(640);
-    let max_h = work_h_px.max(480);
-    (raw_w.min(max_w), raw_h.min(max_h))
-}
-
-fn initial_center_size_for_hwnd(
-    hwnd: HWND,
-    width_dip: i32,
-    height_dip: i32,
-    dpi: u32,
-) -> (i32, i32) {
-    // SAFETY: `MonitorFromWindow` queries nearest monitor for valid `hwnd`.
-    let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
-    let mut mi = MONITORINFO {
-        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: `mi` has `cbSize` set to `size_of::<MONITORINFO>()`.
-    if unsafe { GetMonitorInfoW(hmon, &raw mut mi) }.as_bool() {
-        let work_w = (mi.rcWork.right - mi.rcWork.left).max(640);
-        let work_h = (mi.rcWork.bottom - mi.rcWork.top).max(480);
-        return scale_and_clamp_center_size_px(width_dip, height_dip, dpi, work_w, work_h);
-    }
-    scale_and_clamp_center_size_px(width_dip, height_dip, dpi, i32::MAX, i32::MAX)
 }
 
 #[cfg(test)]

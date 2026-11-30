@@ -158,7 +158,7 @@ impl CenterPlatformBridge for OfflineBridge {
             let mut st = CenterState::new(OsVisualPreferences::default(), "Win11".into());
             st.config.general.first_run_completed = true;
             let mut scene = FrameScene::default();
-            let hits = build_center_scene(&st, 880.0, 620.0, &mut scene);
+            let hits = build_center_scene(&st, 960.0, 660.0, &mut scene);
             let create_btn = hits
                 .iter()
                 .find(|h| h.action == CenterAction::CreateBox)
@@ -259,4 +259,57 @@ fn center_picker_drop_cursor_role_and_theme_actions_dispatch_expected_ipc() {
             .iter()
             .any(|r| matches!(r, IpcRequest::ImportThemeBundle { .. }))
     );
+}
+
+#[test]
+fn preview_before_apply_galleries_stage_without_ipc_until_explicit_apply() {
+    let mut bridge = MockBridge {
+        renderer: NoopRenderer::default(),
+        events: Vec::new(),
+        sent: Vec::new(),
+        clipboard: None,
+        first_run_done: true,
+    };
+    let mut st = CenterState::new(OsVisualPreferences::default(), "Windows 11 26300".into());
+    st.config.general.first_run_completed = true;
+    assert!(st.available_cursor_packs.len() >= 9);
+    assert!(st.available_wallpapers.len() >= 16);
+    assert!(st.available_theme_manifests.len() >= 9);
+
+    actions::apply_center_action(
+        &mut st,
+        CenterAction::PreviewCursorPack("modern_v2_dark".into()),
+        &mut bridge,
+    )
+    .expect("preview cursor");
+    assert_eq!(st.effective_preview_cursor_pack(), "modern_v2_dark");
+    assert_ne!(st.config.cursors.active_pack, "modern_v2_dark");
+    assert!(
+        bridge.sent.is_empty(),
+        "preview must not mutate host before apply"
+    );
+
+    actions::apply_center_action(&mut st, CenterAction::ApplyPreviewedCursorPack, &mut bridge)
+        .expect("apply cursor");
+    assert_eq!(st.config.cursors.active_pack, "modern_v2_dark");
+    assert!(st.config.cursors.enabled);
+
+    bridge.sent.clear();
+    actions::apply_center_action(
+        &mut st,
+        CenterAction::PreviewTheme("rose_pine_moon".into()),
+        &mut bridge,
+    )
+    .expect("preview theme");
+    assert!(
+        bridge.sent.is_empty(),
+        "theme preview must not apply blindly"
+    );
+
+    actions::apply_center_action(&mut st, CenterAction::ApplyPreviewedTheme, &mut bridge)
+        .expect("apply theme");
+    assert!(bridge.sent.iter().any(|r| matches!(
+        r,
+        IpcRequest::ApplyTheme { theme_id } if theme_id == "rose_pine_moon"
+    )));
 }

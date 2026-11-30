@@ -12,6 +12,8 @@ mod scene_helper;
 mod scene_tests;
 #[cfg(windows)]
 mod stress_bench;
+#[cfg(windows)]
+mod widgets_bench;
 
 #[cfg(windows)]
 use std::io::{BufRead, BufReader};
@@ -23,7 +25,10 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
-use report::{Box1000Report, Cycles100Report, Idle3BoxReport, LaunchReport, S6Report, median_ms};
+use report::{
+    Box1000Report, Cycles100Report, Idle3BoxReport, LaunchReport, S6Report, Widgets4CoreReport,
+    median_ms,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum CliAction {
@@ -33,6 +38,7 @@ enum CliAction {
     ChildIdle3Box { idle_secs: u64 },
     ChildCycles100,
     ChildBox1000,
+    ChildWidgets4Core,
 }
 
 fn main() {
@@ -88,6 +94,7 @@ fn resolve_action(ci: bool, idle_secs: u64, mode: Option<&str>) -> Result<CliAct
             "idle-3box" => Ok(CliAction::ChildIdle3Box { idle_secs }),
             "cycles-100" => Ok(CliAction::ChildCycles100),
             "box-1000" => Ok(CliAction::ChildBox1000),
+            "widgets-4core" => Ok(CliAction::ChildWidgets4Core),
             other => Err(format!("unknown mode '{other}'")),
         };
     }
@@ -105,6 +112,7 @@ fn run_windows_main() -> Result<(), String> {
         CliAction::ChildIdle3Box { idle_secs } => idle_bench::run_idle_3box(idle_secs),
         CliAction::ChildCycles100 => stress_bench::run_cycles_100(),
         CliAction::ChildBox1000 => stress_bench::run_box_1000(),
+        CliAction::ChildWidgets4Core => widgets_bench::run_widgets_4core(),
         CliAction::RunCi => run_ci_coordinator(),
         CliAction::RunAll { idle_secs } => run_live_coordinator(idle_secs),
     }
@@ -123,6 +131,7 @@ fn run_ci_coordinator() -> Result<(), String> {
         idle_3box: None,
         cycles_100: None,
         box_1000: None,
+        widgets_4core: None,
         ci_micro: Some(ci_micro),
         leftover_deskr_windows,
         leftover_temp_dirs,
@@ -144,6 +153,8 @@ fn run_live_coordinator(idle_secs: u64) -> Result<(), String> {
         run_child_json(&exe, &["--mode", "cycles-100"], "S6_CYCLES_CHILD=")?;
     let box_1000: Box1000Report =
         run_child_json(&exe, &["--mode", "box-1000"], "S6_BOX1000_CHILD=")?;
+    let widgets_4core: Widgets4CoreReport =
+        run_child_json(&exe, &["--mode", "widgets-4core"], "S6_WIDGETS_CHILD=")?;
 
     let leftover_deskr_windows = count_deskr_windows_on_current_desktop();
     let leftover_temp_dirs = scene_helper::count_leftover_temp_dirs();
@@ -153,6 +164,7 @@ fn run_live_coordinator(idle_secs: u64) -> Result<(), String> {
         idle_3box: Some(idle_3box),
         cycles_100: Some(cycles_100),
         box_1000: Some(box_1000),
+        widgets_4core: Some(widgets_4core),
         ci_micro: None,
         leftover_deskr_windows,
         leftover_temp_dirs,

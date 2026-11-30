@@ -2,7 +2,7 @@
 
 use deskr_core::{
     BoxId, BoxPlacement, CleanupScope, Config, SnapshotId, TabId, TabSort, TabSource, ThemeMode,
-    TitleVisibility, ViewMode,
+    TitleVisibility, ViewMode, WidgetId, WidgetKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -233,6 +233,32 @@ pub enum IpcRequest {
         /// Optional output file path (`empty` writes to `<data_dir>/themes/exports/`).
         out_path: String,
     },
+    /// Query live single-process widget host status (`M3`).
+    GetWidgetStatus,
+    /// Add one of the 4 core widgets (`Clock`, `DateCalendar`, `Notes`, `Pomodoro`) (`M3`).
+    AddWidget {
+        /// Core widget type to instantiate.
+        kind: WidgetKind,
+    },
+    /// Remove a widget instance by `widget_id` (`M3`).
+    RemoveWidget {
+        /// Target widget identifier.
+        widget_id: WidgetId,
+    },
+    /// Start/pause, reset, or skip a Pomodoro widget (`M3`).
+    PomodoroControl {
+        /// Target Pomodoro widget identifier.
+        widget_id: WidgetId,
+        /// Control operation.
+        action: crate::messages_summary::PomodoroIpcAction,
+    },
+    /// Import an RFC 5545 `.ics` file into a `DateCalendar` widget (`M3`).
+    ImportCalendarIcs {
+        /// Target `DateCalendar` widget identifier.
+        widget_id: WidgetId,
+        /// Path to `.ics` file on disk.
+        path: String,
+    },
     /// Request graceful `--host` shutdown.
     Shutdown,
 }
@@ -308,6 +334,8 @@ pub enum IpcResponse {
         /// Exported `.deskrtheme` path on disk.
         path: String,
     },
+    /// Live single-process widget host status (`M3`).
+    WidgetStatus(crate::messages_summary::WidgetStatusInfo),
     /// Generic success acknowledgement.
     Ack,
     /// Structured command error.

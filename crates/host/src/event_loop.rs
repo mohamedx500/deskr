@@ -17,6 +17,7 @@ use crate::lifecycle_handlers::{
 };
 use crate::theme_sync::sync_host_personalization;
 use crate::wallpaper_sync::sync_host_wallpaper;
+use crate::widget_sync::sync_host_widgets;
 
 /// Frame-pacing hint returned by [`LifecycleSurfaceAdapter::step_frame_and_render`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -95,17 +96,12 @@ pub fn step_host_once(
         journal_store,
         journal,
         now_mono,
-    );
-    ctx.frame_wait_hint = adapter.step_frame_and_render(
-        &ctx.doc,
-        &ctx.config,
-        &ctx.motion,
-        ctx.boxes_visible,
-        now_mono,
+        now_epoch_secs,
     );
     Ok(ctx.shutdown_requested)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sync_host_features(
     ctx: &mut HostRuntimeContext,
     lifecycle: &HostLifecycleState,
@@ -114,6 +110,7 @@ fn sync_host_features(
     journal_store: &dyn JournalStore,
     journal: &mut deskr_core::StateJournal,
     now_mono: Duration,
+    now_epoch_secs: u64,
 ) {
     sync_host_wallpaper(
         ctx,
@@ -134,6 +131,24 @@ fn sync_host_features(
         journal,
     );
     sync_host_personalization(ctx, journal_store, journal);
+    sync_host_widgets(ctx, lifecycle, adapter, now_mono, now_epoch_secs);
+    let root = lifecycle.hierarchy.as_ref().map(|h| h.desktop_root_hwnd);
+    adapter.step_and_render_widgets(
+        &ctx.config,
+        &ctx.widgets.engine,
+        root,
+        &lifecycle.monitors,
+        ctx.boxes_visible,
+        now_epoch_secs,
+    );
+    ctx.frame_wait_hint = adapter.step_frame_and_render(
+        &ctx.doc,
+        &ctx.config,
+        &ctx.motion,
+        ctx.boxes_visible,
+        now_mono,
+    );
+    crate::event_loop_sync::reconcile_desktop_icon_safety(ctx, adapter, journal_store, journal);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -212,6 +227,15 @@ fn pump_inputs_and_drops(
             now_epoch_secs,
         );
     }
+    if adapter.process_widget_inputs(
+        &mut ctx.config,
+        &mut ctx.widgets.engine,
+        &lifecycle.monitors,
+        now_mono,
+    ) {
+        let _ = crate::autostart_sync::persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
+        ctx.widgets.dirty = true;
+    }
 }
 
 fn process_lifecycle_batch(
@@ -242,7 +266,7 @@ fn process_lifecycle_batch(
             adapter,
             ctx.doc.state(),
             snap_cfg,
-            ctx.config.general.hide_desktop_icons,
+            ctx.desktop_icons_hidden,
             ctx.safe_mode,
         )?;
     }
@@ -258,7 +282,7 @@ fn process_lifecycle_batch(
         adapter,
         ctx.doc.state(),
         snap_cfg,
-        ctx.config.general.hide_desktop_icons,
+        ctx.desktop_icons_hidden,
         ctx.safe_mode,
         now_mono_ms,
     );
@@ -337,6 +361,7 @@ pub(crate) fn next_wait_timeout_ms(
         ctx.frame_wait_hint.next_deadline_ms.map(|d| d.max(1)),
         dirty_ms,
         ctx.wallpaper.next_deadline_ms.map(|d| d.max(50)),
+        ctx.widgets.next_deadline_ms.map(|d| d.max(50)),
     ]
     .into_iter()
     .flatten()

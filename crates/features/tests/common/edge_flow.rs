@@ -2,7 +2,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use deskr_core::config::BoxesConfig;
 use deskr_core::{DesktopDocument, ItemAvailability, ItemId};
 use deskr_features::portal_inbox::PortalInboxCoordinator;
 use deskr_features::watcher_coalescer::{CoalescedWatchBatch, WatchId};
@@ -31,7 +30,7 @@ fn setup_portal_and_desktop_fs() -> SetupResult {
     fs.put_file(r"C:\Users\Demo\Desktop\d2.txt", 702, 20, 20);
     let mut doc = DesktopDocument::new(8);
     let _ = doc.build_canonical_media_portal_demo(r"D:\Pics", r"D:\Vids", placement())?;
-    let cfg = BoxesConfig::default();
+    let cfg = mock_flow::opt_in_inbox_cfg();
     let coord = mock_flow::spawn_pics_portal_coord(&fs, &doc)?;
     coord.reconcile_initial(&mut doc, &cfg, None, Duration::from_secs(1), 70)?;
     let ids = [
@@ -45,7 +44,7 @@ fn setup_portal_and_desktop_fs() -> SetupResult {
 
 pub fn run_two_file_swap() -> Result<(), Box<dyn std::error::Error>> {
     let (fs, mut doc, mut coord, [a_id, b_id, _, _]) = setup_portal_and_desktop_fs()?;
-    let cfg = BoxesConfig::default();
+    let cfg = mock_flow::opt_in_inbox_cfg();
     fs.put_file(r"D:\Pics\a.png", 602, 200, 20);
     fs.put_file(r"D:\Pics\b.png", 601, 100, 10);
     let (a, b, tmp) = (
@@ -82,7 +81,7 @@ pub fn run_two_file_swap() -> Result<(), Box<dyn std::error::Error>> {
 
 pub fn run_replace_existing_rename() -> Result<(), Box<dyn std::error::Error>> {
     let (fs, mut doc, mut coord, [a_id, b_id, d1_id, d2_id]) = setup_portal_and_desktop_fs()?;
-    let cfg = BoxesConfig::default();
+    let cfg = mock_flow::opt_in_inbox_cfg();
     fs.remove_file(r"D:\Pics\a.png");
     fs.put_file(r"D:\Pics\b.png", 601, 100, 30);
     fs.remove_file(r"C:\Users\Demo\Desktop\d1.txt");
@@ -121,7 +120,7 @@ pub fn run_mock_swap_and_delete(
     direct_uncoalesced: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (fs, mut doc, mut coord, [a_id, b_id, d1_id, d2_id]) = setup_portal_and_desktop_fs()?;
-    let cfg = BoxesConfig::default();
+    let cfg = mock_flow::opt_in_inbox_cfg();
     fs.remove_file(r"D:\Pics\a.png");
     fs.put_file(r"D:\Pics\b.png", 601, 100, 30);
     fs.remove_file(r"C:\Users\Demo\Desktop\d1.txt");
@@ -241,7 +240,7 @@ pub fn run_mock_rename_then_case_rename(
     let mut obs = make_entry(r"D:\Pics\a.png", 901, 100, 10).to_observation();
     obs.metadata.usage_count = 9;
     let a_id = doc.add_item(media.pictures_tab, obs, 500)?;
-    let cfg = BoxesConfig::default();
+    let cfg = mock_flow::opt_in_inbox_cfg();
     coord.reconcile_initial(&mut doc, &cfg, None, Duration::from_secs(1), 500)?;
 
     fs.remove_file(r"D:\Pics\a.png");

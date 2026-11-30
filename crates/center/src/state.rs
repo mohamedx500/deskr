@@ -1,33 +1,40 @@
 //! State model and `--host` IPC synchronization for `--center`.
 
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::Path;
 
 use deskr_core::{
-    BoxId, Config, CursorRole, SnapshotId, TabId, TaskbarAlignment, ThemeMode, WallpaperMode,
-    WallpaperPosition,
+    Config, CursorPackManifest, CursorRole, ThemeManifest, ThemeMode, WidgetId, WidgetKind,
+};
+use deskr_features::asset_library::{
+    WallpaperLibraryItem, discover_cursor_pack_manifests, discover_wallpaper_library,
 };
 use deskr_features::i18n::LocaleCatalog;
+use deskr_features::theme_engine::list_available_themes;
 use deskr_ipc::{
-    BoxDetailsInfo, BoxSummary, CursorStatusInfo, DiagnosticsInfo, HostStatusInfo, IpcRequest,
-    IpcResponse, SnapshotSummary, ThemeStatusInfo, WallpaperStatusInfo,
+    BoxDetailsInfo, BoxSummary, CursorStatusInfo, DiagnosticsInfo, HostStatusInfo, SnapshotSummary,
+    ThemeStatusInfo, WallpaperStatusInfo, WidgetStatusInfo,
 };
 use deskr_platform::OsVisualPreferences;
-use deskr_ui_kit::{LayoutDirection, OsVisualSnapshot};
+use deskr_ui_kit::{BitmapId, LayoutDirection, OsVisualSnapshot};
 
 use crate::CenterError;
 use crate::bridge::CenterPlatformBridge;
+pub use crate::state_actions::CenterAction;
 
-/// Left-rail navigation tabs active in Control Center (`Boxes`, `Wallpapers`, `Settings`).
+/// Left-rail navigation tabs active in Control Center.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CenterNavTab {
     /// Desktop box, tab, view, sort, and snapshot controls.
     #[default]
     Boxes,
-    /// Local `IDesktopWallpaper` modes, fit, schedules, and auto-pause controls (`M2.2`).
+    /// Local `IDesktopWallpaper` gallery, modes, fit, schedules, and auto-pause controls (`M2.2`).
     Wallpapers,
-    /// `.deskrtheme` bundles, one-click apply/revert, and user-mode personalization (`M2.4`).
+    /// `.deskrtheme` gallery, preview-before-apply, apply/revert, and personalization (`M2.4`).
     Themes,
-    /// Custom cursor packs, DPI size scaling, live preview, overlays, and default restore (`M2.3`).
+    /// Single-process widget host and 4 v1.0 core widgets (`M3`).
+    Widgets,
+    /// Custom cursor theme gallery, live multi-role preview, overlays, and default restore (`M2.3`).
     Cursors,
     /// Language, theme, autostart, desktop icons, hotkeys, and diagnostics.
     Settings,
@@ -57,149 +64,6 @@ impl Default for WizardState {
     }
 }
 
-/// Interactive action triggered by clicking a Control Center element.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CenterAction {
-    /// Switch left-rail tab.
-    SelectNav(CenterNavTab),
-    /// Wizard Step 1 preset choice.
-    WizardSelectPreset(bool),
-    /// Wizard Step 2 locale choice.
-    WizardSelectLocale(String),
-    /// Wizard Step 2 theme choice.
-    WizardSelectTheme(ThemeMode),
-    /// Go back one wizard step.
-    WizardBack,
-    /// Advance one wizard step.
-    WizardNext,
-    /// Finish wizard and apply preset on `--host`.
-    WizardFinish,
-    /// Select a box in the Boxes view.
-    SelectBox(BoxId),
-    /// Create a new empty box.
-    CreateBox,
-    /// Toggle frozen state on selected box.
-    ToggleBoxFrozen,
-    /// Cycle title bar visibility on selected box.
-    CycleTitleVisibility,
-    /// Cycle active opacity on selected box.
-    CycleBoxOpacity,
-    /// Cycle cursor-away opacity on selected box.
-    CycleAwayOpacity,
-    /// Set optional per-box surface color (`None` resets to theme default).
-    SetBoxColor(Option<u32>),
-    /// Cycle per-box title font family override.
-    CycleTitleFontFamily,
-    /// Step per-box title font size override (`-2` or `+2` DIPs).
-    StepTitleFontSize(i8),
-    /// Toggle frosted glass backdrop globally.
-    ToggleFrostedGlass,
-    /// Switch active tab on selected box.
-    SelectTab(TabId),
-    /// Add a new manual tab to selected box.
-    AddTab,
-    /// Remove the currently active tab from selected box.
-    RemoveTab,
-    /// Cycle sort mode on active tab.
-    CycleSortMode,
-    /// Cycle view kind/icon size on active tab.
-    CycleViewMode,
-    /// Create a named snapshot.
-    CreateSnapshot,
-    /// Restore snapshot `SnapshotId`.
-    RestoreSnapshot(SnapshotId),
-    /// Switch active language (`"en"` / `"ar"`).
-    SetLocale(String),
-    /// Switch theme mode.
-    SetThemeMode(ThemeMode),
-    /// Toggle per-user autostart.
-    ToggleAutostart,
-    /// Toggle hiding native desktop icons.
-    ToggleHideIcons,
-    /// Toggle keeping unboxed icons visible.
-    ToggleUnboxedIcons,
-    /// Toggle cursor-away box fade.
-    ToggleCursorFade,
-    /// Toggle empty-desktop double-click show/hide.
-    ToggleDoubleClick,
-    /// Clear Safe Mode on `--host`.
-    ClearSafeMode,
-    /// Restore journaled Windows defaults.
-    RestoreDefaults,
-    /// Copy PII-scrubbed diagnostic report to clipboard.
-    CopyDiagnostics,
-    /// Switch local wallpaper mode (`Disabled`, `StaticPerMonitor`, `Slideshow`, `DayNight`).
-    SetWallpaperMode(WallpaperMode),
-    /// Switch OS wallpaper fit mode (`Fill`, `Fit`, `Stretch`, `Tile`, `Center`, `Span`).
-    SetWallpaperFit(WallpaperPosition),
-    /// Cycle slideshow schedule (`IntervalSecs`, `TimeOfDayHours`, `OnLogin`).
-    CycleWallpaperSchedule,
-    /// Toggle slideshow shuffle order.
-    ToggleWallpaperShuffle,
-    /// Manually advance to the next local slideshow image.
-    NextWallpaperSlide,
-    /// Import the user's Pictures folder into local slideshow sources.
-    ImportPicturesFolder,
-    /// Open native file picker to import local wallpaper images (`M2.2`).
-    PickWallpaperPaths,
-    /// Import dropped wallpaper image files/folders (`WM_DROPFILES`, `M2.2`).
-    DropWallpaperFiles(Vec<PathBuf>),
-    /// Toggle auto-pause on fullscreen apps and games.
-    TogglePauseFullscreen,
-    /// Toggle auto-pause when desktop is covered.
-    TogglePauseCovered,
-    /// Toggle auto-pause on Battery Saver.
-    TogglePauseBattery,
-    /// Toggle auto-pause when screen is off or session is locked.
-    TogglePauseLocked,
-    /// Toggle auto-pause in Remote Desktop sessions.
-    TogglePauseRemote,
-    /// Toggle auto-pause on user inactivity.
-    TogglePauseIdle,
-    /// Toggle custom cursors on or off (`M2.3`).
-    ToggleCursorsEnabled,
-    /// Select active cursor pack identifier (`M2.3`).
-    SelectCursorPack(String),
-    /// Set cursor base size in pixels (`32`, `48`, `64`, `96`).
-    SetCursorSize(u16),
-    /// Toggle opt-in click ripple overlay.
-    ToggleCursorRipple,
-    /// Toggle opt-in cursor spotlight halo.
-    ToggleCursorSpotlight,
-    /// Open native folder picker to import a custom cursor pack (`M2.3`).
-    ImportCursorPack,
-    /// Export active cursor pack to disk.
-    ExportCursorPack,
-    /// Cycle selected cursor role for per-role override (`M2.3`).
-    CycleCursorRole,
-    /// Pick a `.cur`/`.ani`/`.svg` override file for `selected_cursor_role` (`M2.3`).
-    PickCursorRoleOverride,
-    /// Clear override on `selected_cursor_role` (`M2.3`).
-    ClearCursorRoleOverride,
-    /// Restore Windows default cursors immediately.
-    RestoreDefaultCursors,
-    /// One-click apply theme `theme_id` (`M2.4`).
-    ApplyTheme(String),
-    /// One-click revert last applied theme (`M2.4`).
-    RevertTheme,
-    /// Open native file picker to import a `.deskrtheme` bundle (`M2.4`).
-    ImportThemeBundle,
-    /// Export active setup as `.deskrtheme` bundle (`M2.4`).
-    ExportThemeBundle,
-    /// Toggle user-mode taskbar & desktop icon personalization (`M2.4`).
-    TogglePersonalizationEnabled,
-    /// Set Windows 11 taskbar alignment (`Left` / `Center`).
-    SetTaskbarAlignment(TaskbarAlignment),
-    /// Toggle taskbar auto-hide (`ABM_SETSTATE`).
-    ToggleTaskbarAutoHide,
-    /// Toggle shell transparency (`EnableTransparency`).
-    ToggleTaskbarTransparency,
-    /// Cycle desktop icon logical pixel size (`32`, `48`, `96`).
-    CycleDesktopIconSize,
-    /// Cycle desktop icon grid spacing (`None`, `75`, `96`, `120` px).
-    CycleDesktopIconSpacing,
-}
-
 /// Complete Control Center UI state projected from `--host` over IPC.
 #[derive(Debug, Clone)]
 pub struct CenterState {
@@ -221,6 +85,30 @@ pub struct CenterState {
     pub cursor_status: Option<CursorStatusInfo>,
     /// Live theme and personalization status (`M2.4`).
     pub theme_status: Option<ThemeStatusInfo>,
+    /// Live single-process widget host status (`M3`).
+    pub widget_status: Option<WidgetStatusInfo>,
+    /// Discovered cursor pack manifests (`deskr_vector` + bundled MIT packs + user imports).
+    pub available_cursor_packs: Vec<CursorPackManifest>,
+    /// Discovered curated `CC0-1.0` and user-imported wallpapers.
+    pub available_wallpapers: Vec<WallpaperLibraryItem>,
+    /// Discovered built-in, curated library, and imported `.deskrtheme` manifests.
+    pub available_theme_manifests: Vec<ThemeManifest>,
+    /// Cursor pack currently staged in the Live Preview Stage before applying.
+    pub preview_cursor_pack: Option<String>,
+    /// Wallpaper path currently staged in the Wallpaper Preview Stage before applying.
+    pub preview_wallpaper_path: Option<String>,
+    /// Theme ID currently staged in the Theme Composition Preview Stage before applying.
+    pub preview_theme_id: Option<String>,
+    /// Core widget kind currently highlighted in the Widget Catalog before adding.
+    pub preview_widget_kind: WidgetKind,
+    /// Decoded preview thumbnail bitmaps registered on the active renderer.
+    pub thumb_bitmaps: BTreeMap<String, BitmapId>,
+    /// Selected widget ID in the `Widgets` tab (`M3`).
+    pub selected_widget_id: Option<WidgetId>,
+    /// Instant cross-section search query (`M3`).
+    pub search_query: String,
+    /// Whether keyboard characters target `search_query` (`M3`).
+    pub search_focused: bool,
     /// Current left-rail section.
     pub nav: CenterNavTab,
     /// First-run wizard state.
@@ -235,14 +123,17 @@ pub struct CenterState {
     pub os_build: String,
     /// Index of currently hovered interactive control.
     pub hovered_idx: Option<usize>,
+    /// Index of keyboard-focused interactive control (`Tab`/`Arrows`).
+    pub focused_idx: Option<usize>,
     /// Currently selected cursor role for per-role override controls (`M2.3`).
     pub selected_cursor_role: CursorRole,
 }
 
 impl CenterState {
-    /// Creates initial state seeded with `os_prefs` and `os_build`.
+    /// Creates initial state seeded with `os_prefs`, `os_build`, and bundled asset catalogs.
     #[must_use]
     pub fn new(os_prefs: OsVisualPreferences, os_build: String) -> Self {
+        let empty = Path::new("");
         Self {
             status: None,
             config: Config::default(),
@@ -253,6 +144,18 @@ impl CenterState {
             wallpaper_status: None,
             cursor_status: None,
             theme_status: None,
+            widget_status: None,
+            available_cursor_packs: discover_cursor_pack_manifests(empty),
+            available_wallpapers: discover_wallpaper_library(),
+            available_theme_manifests: list_available_themes(empty),
+            preview_cursor_pack: None,
+            preview_wallpaper_path: None,
+            preview_theme_id: None,
+            preview_widget_kind: WidgetKind::Clock,
+            thumb_bitmaps: BTreeMap::new(),
+            selected_widget_id: None,
+            search_query: String::new(),
+            search_focused: false,
             nav: CenterNavTab::Boxes,
             wizard: WizardState::default(),
             scroll_y: 0.0,
@@ -260,6 +163,7 @@ impl CenterState {
             os_prefs,
             os_build,
             hovered_idx: None,
+            focused_idx: None,
             selected_cursor_role: CursorRole::Arrow,
         }
     }
@@ -301,51 +205,60 @@ impl CenterState {
         }
     }
 
+    /// Effective cursor pack shown in the Live Multi-Role Preview Stage.
+    #[must_use]
+    pub fn effective_preview_cursor_pack(&self) -> &str {
+        self.preview_cursor_pack
+            .as_deref()
+            .unwrap_or(&self.config.cursors.active_pack)
+    }
+
+    /// Effective wallpaper path shown in the Wallpaper Preview Stage.
+    #[must_use]
+    pub fn effective_preview_wallpaper_path(&self) -> Option<String> {
+        self.preview_wallpaper_path
+            .clone()
+            .or_else(|| self.config.wallpaper.default_image.clone())
+            .or_else(|| {
+                self.available_wallpapers
+                    .first()
+                    .map(|w| w.path.to_string_lossy().into_owned())
+            })
+    }
+
+    /// Effective theme ID shown in the Complete Theme Preview Stage.
+    #[must_use]
+    pub fn effective_preview_theme_id(&self) -> &str {
+        self.preview_theme_id
+            .as_deref()
+            .or(self.config.themes.active_theme_id.as_deref())
+            .or_else(|| {
+                self.available_theme_manifests
+                    .first()
+                    .map(|m| m.id.as_str())
+            })
+            .unwrap_or("fluent_dark")
+    }
+
+    /// Looks up a cached cursor preview bitmap registered by `warm_active_tab_thumbnails`.
+    #[must_use]
+    pub fn cursor_thumb(&self, pack_id: &str, role: CursorRole, size_px: u32) -> Option<BitmapId> {
+        let key = format!("cur:{pack_id}:{}:{size_px}", role.key_name());
+        self.thumb_bitmaps.get(&key).copied()
+    }
+
+    /// Looks up a cached wallpaper/theme image thumbnail registered by `warm_active_tab_thumbnails`.
+    #[must_use]
+    pub fn image_thumb(&self, path: &Path, w: u32, h: u32) -> Option<BitmapId> {
+        let key = format!("img:{w}x{h}:{}", path.to_string_lossy());
+        self.thumb_bitmaps.get(&key).copied()
+    }
+
     /// Fetches status, config, boxes, selected box details, and snapshots from `--host`.
     pub fn refresh_from_host(
         &mut self,
         bridge: &mut dyn CenterPlatformBridge,
     ) -> Result<(), CenterError> {
-        self.os_prefs = bridge.read_visual_prefs();
-        if let Ok(IpcResponse::HostStatus(st)) = bridge.send_ipc(IpcRequest::GetHostStatus) {
-            self.status = Some(st);
-        }
-        if let Ok(IpcResponse::Config(cfg)) = bridge.send_ipc(IpcRequest::GetConfig) {
-            self.wizard.locale = cfg.general.locale.clone();
-            self.wizard.theme_mode = cfg.appearance.theme_mode;
-            self.config = *cfg;
-        }
-        if let Ok(IpcResponse::Boxes(boxes)) = bridge.send_ipc(IpcRequest::ListBoxes) {
-            self.boxes = boxes;
-        }
-        let target_id = self
-            .selected_box
-            .as_ref()
-            .map(|b| b.id)
-            .filter(|id| self.boxes.iter().any(|b| b.id == *id))
-            .or_else(|| self.boxes.first().map(|b| b.id));
-        self.selected_box =
-            target_id.and_then(|id| match bridge.send_ipc(IpcRequest::GetBoxDetails(id)) {
-                Ok(IpcResponse::BoxDetails(d)) => Some(d),
-                _ => None,
-            });
-        if let Ok(IpcResponse::Snapshots(snaps)) = bridge.send_ipc(IpcRequest::ListSnapshots) {
-            self.snapshots = snaps;
-        }
-        if let Ok(IpcResponse::Diagnostics(diag)) = bridge.send_ipc(IpcRequest::GetDiagnostics) {
-            self.diagnostics = Some(diag);
-        }
-        if let Ok(IpcResponse::WallpaperStatus(ws)) =
-            bridge.send_ipc(IpcRequest::GetWallpaperStatus)
-        {
-            self.wallpaper_status = Some(ws);
-        }
-        if let Ok(IpcResponse::CursorStatus(cs)) = bridge.send_ipc(IpcRequest::GetCursorStatus) {
-            self.cursor_status = Some(cs);
-        }
-        if let Ok(IpcResponse::ThemeStatus(ts)) = bridge.send_ipc(IpcRequest::GetThemeStatus) {
-            self.theme_status = Some(ts);
-        }
-        Ok(())
+        crate::state_sync::refresh_center_state(self, bridge)
     }
 }

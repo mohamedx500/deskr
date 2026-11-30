@@ -5,7 +5,10 @@ use serde::{Deserialize, Serialize};
 use crate::error::CoreError;
 use crate::model::BoxId;
 
-pub use crate::layout_slots::{ItemSlot, compute_item_slots, visible_item_range};
+pub use crate::layout_slots::{
+    ItemSlot, compute_item_slots, compute_max_scroll_dip, scroll_offset_to_reveal_index,
+    visible_item_range,
+};
 pub use crate::layout_topology::{
     dip_to_px, placement_to_screen_px, px_to_dip, resolve_topology_placements,
 };

@@ -69,6 +69,7 @@ pub(crate) struct HostRenderState {
     pub(crate) last_px_rects: BTreeMap<BoxId, (i32, i32, i32, i32, u32)>,
     pub(crate) last_focused_box: Option<BoxId>,
     pub(crate) filter_buf: Vec<ItemId>,
+    pub(crate) last_render_ok: bool,
 }
 
 impl HostRenderState {
@@ -112,6 +113,7 @@ impl HostRenderState {
             last_px_rects: BTreeMap::new(),
             last_focused_box: None,
             filter_buf: Vec::new(),
+            last_render_ok: false,
         }
     }
 
@@ -152,11 +154,14 @@ impl HostRenderState {
         let (now, step, dir, tokens) =
             self.prepare_frame_step(renderer, placements, doc, config, motion, boxes_visible);
         let fallback_mon = monitors.iter().find(|m| m.is_primary).or(monitors.first());
+        let had_dirty = self.dirty_all || !self.dirty_boxes.is_empty();
+        let mut all_ok =
+            !doc.state().boxes.is_empty() && boxes_visible && (had_dirty || self.last_render_ok);
         for dbox in &doc.state().boxes {
             if !self.dirty_all && !self.dirty_boxes.contains(&dbox.id) {
                 continue;
             }
-            let _ = render_box_entry(
+            if !render_box_entry(
                 self,
                 manager,
                 renderer,
@@ -171,11 +176,14 @@ impl HostRenderState {
                 boxes_visible,
                 &tokens,
                 dir,
-            );
+            ) {
+                all_ok = false;
+            }
         }
         self.dirty_all = false;
         self.dirty_boxes.clear();
-        let _ = renderer.commit_batch();
+        let batch_ok = renderer.commit_batch().is_ok();
+        self.last_render_ok = all_ok && batch_ok;
         let next_deadline_ms = step.next_deadline.map(|dl| {
             dl.saturating_duration_since(now)
                 .as_millis()

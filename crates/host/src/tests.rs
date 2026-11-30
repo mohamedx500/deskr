@@ -188,6 +188,7 @@ fn sample_host_ctx() -> HostRuntimeContext {
         wallpaper: HostWallpaperRuntime::default(),
         cursors: HostCursorRuntime::default(),
         themes: HostThemeRuntime::default(),
+        widgets: crate::widget_sync::HostWidgetRuntime::default(),
     }
 }
 
@@ -321,7 +322,11 @@ fn arabic_first_run_preset_syncs_inbox_name_and_requests_rescan() {
     );
     assert_eq!(resp, IpcResponse::Ack);
     assert_eq!(ctx.config.boxes.inbox_box_name, "الوارد");
+    assert!(!ctx.config.boxes.auto_route_desktop_to_inbox);
     assert!(ctx.rescan_requested);
     assert!(ctx.doc.state().boxes.iter().any(|b| b.title == "الوارد"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[path = "icon_safety_tests.rs"]
+mod icon_safety_tests;

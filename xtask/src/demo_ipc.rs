@@ -107,7 +107,8 @@ pub fn exercise_phase2_look_and_feel(
     pictures_dir: &std::path::Path,
 ) -> anyhow::Result<()> {
     exercise_phase2_appearance_and_wallpaper(client, media_id, pictures_dir)?;
-    exercise_phase2_themes_and_cursors(client)
+    exercise_phase2_themes_and_cursors(client)?;
+    exercise_phase3_widgets_and_oss_assets(client, pictures_dir)
 }
 
 fn exercise_phase2_appearance_and_wallpaper(
@@ -176,60 +177,132 @@ fn exercise_phase2_themes_and_cursors(client: &mut DemoPipeClient) -> anyhow::Re
     Ok(())
 }
 
+fn exercise_phase3_widgets_and_oss_assets(
+    client: &mut DemoPipeClient,
+    scratch_dir: &std::path::Path,
+) -> anyhow::Result<()> {
+    for kind in ["clock", "date_calendar", "notes", "pomodoro"] {
+        let resp = client.request(json!({ "AddWidget": { "kind": kind } }))?;
+        anyhow::ensure!(
+            resp.get("WidgetStatus").is_some(),
+            "AddWidget {kind} failed: {resp}"
+        );
+    }
+    let wstat = client.request(json!("GetWidgetStatus"))?;
+    anyhow::ensure!(
+        wstat.pointer("/WidgetStatus/active_count") == Some(&json!(4)),
+        "expected 4 active core widgets: {wstat}"
+    );
+
+    let ics = scratch_dir.join("demo_agenda.ics");
+    std::fs::write(
+        &ics,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nDTSTART:20261129T140000Z\r\nSUMMARY:Demo Milestone\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    )?;
+    let cfg = client.request(json!("GetConfig"))?;
+    let cal_id = find_widget_id_by_kind(&cfg, "date_calendar")?;
+    let pomo_id = find_widget_id_by_kind(&cfg, "pomodoro")?;
+
+    let imp = client.request(json!({
+        "ImportCalendarIcs": { "widget_id": cal_id, "path": ics.to_string_lossy() }
+    }))?;
+    anyhow::ensure!(
+        imp.get("WidgetStatus").is_some(),
+        "ImportCalendarIcs failed: {imp}"
+    );
+
+    let run = client.request(json!({
+        "PomodoroControl": { "widget_id": pomo_id, "action": "toggle_run" }
+    }))?;
+    anyhow::ensure!(
+        run.get("WidgetStatus").is_some(),
+        "Pomodoro ToggleRun failed: {run}"
+    );
+    let rst = client.request(json!({
+        "PomodoroControl": { "widget_id": pomo_id, "action": "reset" }
+    }))?;
+    anyhow::ensure!(
+        rst.get("WidgetStatus").is_some(),
+        "Pomodoro Reset failed: {rst}"
+    );
+    Ok(())
+}
+
+fn find_widget_id_by_kind(cfg: &Value, kind: &str) -> anyhow::Result<u64> {
+    cfg.pointer("/Config/widgets/instances")
+        .and_then(Value::as_array)
+        .and_then(|arr| {
+            arr.iter()
+                .find(|w| w.get("kind").and_then(Value::as_str) == Some(kind))
+        })
+        .and_then(|w| w.get("id"))
+        .and_then(Value::as_u64)
+        .with_context(|| format!("missing widget id for {kind}"))
+}
+
+const SUBSYSTEM_CHECKS: &[&[&str]] = &[
+    &["test", "-p", "deskr-core", "instant_filter", "--locked"],
+    &[
+        "test",
+        "-p",
+        "deskr",
+        "--test",
+        "portal_inbox_windows",
+        "live_windows_watcher_and_portal_inbox_coordinator_end_to_end",
+        "--locked",
+    ],
+    &[
+        "test",
+        "-p",
+        "deskr",
+        "--test",
+        "m1_4_integration_windows",
+        "--locked",
+    ],
+    &[
+        "test",
+        "-p",
+        "deskr",
+        "--test",
+        "cursors_windows",
+        "--locked",
+    ],
+    &[
+        "test",
+        "-p",
+        "deskr",
+        "--test",
+        "themes_windows",
+        "--locked",
+    ],
+    &[
+        "test",
+        "-p",
+        "deskr",
+        "--test",
+        "lifecycle_windows",
+        "--locked",
+    ],
+    &[
+        "test",
+        "-p",
+        "deskr-center",
+        "center_run_and_wizard_and_rtl_scenes_work",
+        "--locked",
+    ],
+    &[
+        "test",
+        "-p",
+        "deskr",
+        "--test",
+        "e2e_phase3_windows",
+        "--locked",
+    ],
+];
+
 pub fn run_subsystem_demos() -> anyhow::Result<()> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| std::ffi::OsString::from("cargo"));
-    let checks: &[&[&str]] = &[
-        &["test", "-p", "deskr-core", "instant_filter", "--locked"],
-        &[
-            "test",
-            "-p",
-            "deskr",
-            "--test",
-            "portal_inbox_windows",
-            "live_windows_watcher_and_portal_inbox_coordinator_end_to_end",
-            "--locked",
-        ],
-        &[
-            "test",
-            "-p",
-            "deskr",
-            "--test",
-            "m1_4_integration_windows",
-            "--locked",
-        ],
-        &[
-            "test",
-            "-p",
-            "deskr",
-            "--test",
-            "cursors_windows",
-            "--locked",
-        ],
-        &[
-            "test",
-            "-p",
-            "deskr",
-            "--test",
-            "themes_windows",
-            "--locked",
-        ],
-        &[
-            "test",
-            "-p",
-            "deskr",
-            "--test",
-            "lifecycle_windows",
-            "--locked",
-        ],
-        &[
-            "test",
-            "-p",
-            "deskr-center",
-            "center_run_and_wizard_and_rtl_scenes_work",
-            "--locked",
-        ],
-    ];
-    for args in checks {
+    for args in SUBSYSTEM_CHECKS {
         let status = Command::new(&cargo).args(*args).status()?;
         anyhow::ensure!(status.success(), "demo subsystem check {args:?} failed");
     }

@@ -4,6 +4,24 @@ All notable changes to `deskr` are documented in this file. The format follows K
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
+Phase 3: Core Widgets, Curated Open-Source Asset Library & Modern Control Center UX (`phase-3` tag).
+
+### Added
+- **Single-Process Core Widget Host & 4 Core Widgets (`M3`)**: Demand/event-driven `WidgetHost` (`Feature` lifecycle contract, `0` overhead when disabled, minute-aligned `TimeProvider` wakeups unless seconds are shown) hosting strictly **4 v1.0 Core Widgets**: **Clock** (digital, analog skins, world-clock offset), **Date/Calendar** (memory-safe RFC 5545 `.ics` `VEVENT` parser with folded-line and timezone support), **Notes** (inline focus/edit/save), and **Pomodoro/Timer** (`toggle_run`, `reset`, `skip_phase`), rendered via Direct2D/DirectComposition in both English LTR and Arabic RTL, plus `fuzz_ics` and `fuzz_widget_manifest` parser fuzz targets.
+- **Curated Permissive Open-Source Asset Library (`assets/`)**: External `assets/cursors/` (`8` complete 17-role `MIT`-licensed `.cur`/`.ani` packs = `136` cursor files with per-pack `LICENSE` and `pack.toml`), `assets/wallpapers/` (`17` `CC0-1.0` wallpapers with Day/Night pairs), `6` curated library themes (`fluent_calm`, `slate_dark`, `paper_light`, `nordic_mist`, `desert_dusk`, `emerald_canopy`), full attribution in `assets/THIRD_PARTY_ASSETS.md` and `ASSETS.md`, and `OnceLock`-cached runtime asset discovery keeping `deskr.exe` lightweight (`3.895 MB`).
+- **Modern Windows 11 Control Center (`--center`) & Preview-Before-Apply Galleries**: Section frames, geometric navigation rail (`Boxes`, `Wallpapers`, `Themes`, `Widgets`, `Cursors`, `Settings`), instant cross-tab settings search (`/`), proportional body scrollbar, bounded 160-entry WIC/Win32 `CenterThumbCache` (`decode_wallpaper_thumbnail` and dual-pass alpha `decode_cursor_file_bitmap`), and live preview-before-apply stages across **Cursors** (`6`-role split Light/Dark preview stage, `Active` vs `Previewing` badge, one-click Windows default restore), **Wallpapers** (hero preview + Day/Night inset + gallery cards), **Themes** (miniature desktop composition preview + presets), and **Widgets** (4-widget visual catalog before adding).
+- **Phase 3 E2E, Demo & `widgets_4core` Perf Gate**: Compiled-binary `e2e_phase3_windows` test, `scripts/demo-phase-3.ps1`, `s6_spike --mode widgets-4core` (`15.565 MB` PWS vs `50.0 MB` budget, `0.783 ms` frame p95, `0.0260%` idle CPU, `0` disk write ops), and `docs/reports/phase-3.md`.
+
+### Changed
+- **Empty-by-Default Boxes & Manual Organization**: Set `boxes.auto_route_desktop_to_inbox = false` and `general.hide_desktop_icons = false` by default so newly created Boxes start empty and `Inbox` is never auto-populated with the user's Desktop icons unless explicitly enabled.
+- **Manual Drag-and-Drop Shortcut Support**: Enabled hidden/system `.lnk` and `.url` shortcut ingestion during explicit user OLE drag-and-drop onto Desktop Boxes.
+
+### Fixed
+- **Unbounded Box Scrolling & Interactive Scrollbar**: Replaced the fixed `2000 DIP` scroll ceiling with dynamic content-height scroll clamping (`compute_max_scroll_dip`), added interactive scrollbar track/thumb dragging, and added keyboard focus scroll-into-view.
+- **Desktop Icon Replacement Safety (`reconcile_desktop_icon_safety`)**: Prevented native Windows desktop icons from ever being hidden unless replacement Box surfaces are created, visible, and Direct2D-rendered without error, automatically restoring native desktop icons immediately on surface initialization or render failure.
+
 ## [0.2.0] - 2026-11-29
 
 Phase 2: Look & Feel — Box Appearance, Local Wallpapers, Custom Cursors & `.deskrtheme` Bundles (`phase-2` tag).

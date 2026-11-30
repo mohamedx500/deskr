@@ -111,7 +111,7 @@ pub(crate) fn create_wic_factory() -> Result<IWICImagingFactory, PlatformError> 
         .map_err(|e| PlatformError::OperationFailed(format!("CLSID_WICImagingFactory: {e}")))
 }
 
-fn decode_first_frame(
+pub(crate) fn decode_first_frame(
     factory: &IWICImagingFactory,
     path: &Path,
 ) -> Result<IWICBitmapFrameDecode, PlatformError> {
@@ -209,7 +209,7 @@ fn clip_source(
         .map_err(|e| PlatformError::OperationFailed(format!("WIC clipper cast: {e}")))
 }
 
-fn convert_to_pbgra(
+pub(crate) fn convert_to_pbgra(
     factory: &IWICImagingFactory,
     source: &IWICBitmapSource,
 ) -> Result<IWICBitmapSource, PlatformError> {
@@ -233,7 +233,7 @@ fn convert_to_pbgra(
         .map_err(|e| PlatformError::OperationFailed(format!("WIC converter cast: {e}")))
 }
 
-fn scale_source(
+pub(crate) fn scale_source(
     factory: &IWICImagingFactory,
     source: &IWICBitmapSource,
     dst_w: u32,
@@ -251,7 +251,7 @@ fn scale_source(
         .map_err(|e| PlatformError::OperationFailed(format!("WIC scaler cast: {e}")))
 }
 
-fn copy_source_pixels(
+pub(crate) fn copy_source_pixels(
     source: &IWICBitmapSource,
     width: u32,
     height: u32,

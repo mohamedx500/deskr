@@ -3,6 +3,8 @@
 
 #[cfg(windows)]
 mod center_runtime;
+#[cfg(windows)]
+mod center_thumbs;
 mod cli;
 mod crash_hook;
 #[cfg(windows)]
@@ -33,6 +35,10 @@ mod host_runtime;
 mod host_runtime_init;
 #[cfg(windows)]
 mod host_surface;
+#[cfg(windows)]
+mod host_widgets;
+#[cfg(windows)]
+mod host_widgets_ops;
 
 use cli::{Command, help_text, parse_args};
 use crash_hook::{init_logging, install_panic_hook, resolve_storage_paths};

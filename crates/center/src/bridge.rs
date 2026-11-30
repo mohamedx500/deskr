@@ -1,10 +1,11 @@
 //! Platform-agnostic bridge traits for the `--center` Control Center UI.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use deskr_core::CursorRole;
 use deskr_ipc::{IpcRequest, IpcResponse};
 use deskr_platform::OsVisualPreferences;
-use deskr_ui_kit::{NativeSurfaceHandle, RendererBackend};
+use deskr_ui_kit::{BitmapId, NativeSurfaceHandle, RendererBackend};
 
 use crate::CenterError;
 
@@ -41,6 +42,15 @@ pub enum CenterEvent {
     },
     /// Local files or folders dropped onto Control Center (`WM_DROPFILES`).
     FilesDropped(Vec<PathBuf>),
+    /// Printable character typed in Control Center (`M3` search / keyboard input).
+    CharInput(char),
+    /// Virtual key pressed in Control Center (`Tab`, `Arrows`, `Enter`, `Escape`, `Backspace`).
+    KeyDown {
+        /// Win32 / standard virtual-key code (`0x08` Backspace, `0x09` Tab, `0x0D` Enter, `0x1B` Esc, `0x20` Space, `0x25..=0x28` Arrows).
+        vk: u16,
+        /// Whether Shift was held.
+        shift: bool,
+    },
     /// User closed the Control Center window (exit cleanly to return memory to OS).
     Closed,
 }
@@ -94,5 +104,30 @@ pub trait CenterPlatformBridge {
     /// Opens a native multi-file picker for local wallpaper images.
     fn pick_wallpaper_files(&mut self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// Opens a native file picker for importing an RFC 5545 `.ics` calendar file (`M3`).
+    fn pick_ics_file(&mut self) -> Option<String> {
+        None
+    }
+
+    /// Decodes and registers a local image thumbnail bitmap (`None` on headless test bridges).
+    fn load_image_thumbnail(
+        &mut self,
+        _path: &Path,
+        _width_px: u32,
+        _height_px: u32,
+    ) -> Option<BitmapId> {
+        None
+    }
+
+    /// Decodes and registers a cursor role preview bitmap (`None` on headless test bridges).
+    fn load_cursor_preview(
+        &mut self,
+        _pack_id: &str,
+        _role: CursorRole,
+        _size_px: u32,
+    ) -> Option<BitmapId> {
+        None
     }
 }

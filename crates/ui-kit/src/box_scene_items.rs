@@ -1,6 +1,6 @@
 //! Item grid/list rendering, scrollbar, and resize edge hit areas for [`super::box_scene`].
 
-use deskr_core::{RectDip, ViewMode, compute_item_slots};
+use deskr_core::{RectDip, ViewMode, compute_item_slots, compute_max_scroll_dip};
 
 use crate::LayoutDirection;
 use crate::box_hit::{BoxHitMap, BoxHitTarget, HitRectEntry, ResizeEdgeKind};
@@ -50,16 +50,16 @@ pub(crate) fn build_items_area(
         draw_rubber_band(rb, tokens, scene);
     }
     scene.push(DrawOp::PopClip);
-    let max_bottom = slots.iter().map(|s| s.rect_dip.bottom()).reduce(f32::max);
-    let total_h = max_bottom
-        .map(|b| (b - content.y + input.scroll_offset_dip).max(content.height))
-        .unwrap_or(content.height);
-    if total_h > content.height + 1.0 {
+    let max_scroll = compute_max_scroll_dip(content_dip, input.items.len(), input.view);
+    hit.max_scroll_dip = max_scroll;
+    hit.scrollbar_track = None;
+    if max_scroll > 0.5 {
+        let total_h = content.height + max_scroll;
         draw_scrollbar(
             w,
             content,
             total_h,
-            input.scroll_offset_dip,
+            input.scroll_offset_dip.clamp(0.0, max_scroll),
             tokens,
             dir,
             scene,
@@ -76,13 +76,18 @@ fn draw_empty_hint(
     locale: &str,
     scene: &mut FrameScene,
 ) {
+    let text_y = if content.height >= 92.0 {
+        draw_empty_drop_badge(content, tokens, scene)
+    } else {
+        content.y + 12.0
+    };
     scene.push(DrawOp::DrawText {
         request: TextRequest {
             text: hint.to_owned(),
             bounds: Rect::new(
-                content.x + 8.0,
-                content.y + 16.0,
-                (content.width - 16.0).max(20.0),
+                content.x + 12.0,
+                text_y,
+                (content.width - 24.0).max(20.0),
                 24.0,
             ),
             style: TextStyle {
@@ -97,6 +102,42 @@ fn draw_empty_hint(
             single_line: true,
         },
     });
+}
+
+fn draw_empty_drop_badge(content: Rect, tokens: &DesignTokens, scene: &mut FrameScene) -> f32 {
+    let zone = Rect::new(
+        content.x + 8.0,
+        content.y + 8.0,
+        (content.width - 16.0).max(40.0),
+        (content.height - 16.0).max(60.0),
+    );
+    scene.push(DrawOp::StrokeRoundedRect {
+        rect: zone,
+        radius: tokens.radii.md,
+        stroke_width: 1.0,
+        color: tokens.border_subtle,
+    });
+    let cx = zone.x + zone.width * 0.5;
+    let cy = zone.y + (zone.height * 0.5 - 14.0).max(20.0);
+    scene.push(DrawOp::StrokeCircle {
+        center: Point::new(cx, cy),
+        radius: 12.0,
+        stroke_width: 1.4,
+        color: tokens.accent,
+    });
+    scene.push(DrawOp::DrawLine {
+        p0: Point::new(cx - 5.0, cy),
+        p1: Point::new(cx + 5.0, cy),
+        stroke_width: 1.6,
+        color: tokens.accent,
+    });
+    scene.push(DrawOp::DrawLine {
+        p0: Point::new(cx, cy - 5.0),
+        p1: Point::new(cx, cy + 5.0),
+        stroke_width: 1.6,
+        color: tokens.accent,
+    });
+    cy + 18.0
 }
 
 fn draw_rubber_band(rb: Rect, tokens: &DesignTokens, scene: &mut FrameScene) {
@@ -306,8 +347,10 @@ fn draw_scrollbar(
         radius: 3.0,
         color: tokens.scrollbar_thumb,
     });
+    let hit_track = mirror_rect(w, Rect::new(w - 14.0, content.y, 12.0, content.height), dir);
+    hit.scrollbar_track = Some(track);
     hit.entries.push(HitRectEntry {
-        rect: track,
+        rect: hit_track,
         target: BoxHitTarget::ScrollbarTrack,
         grants_focus: false,
     });
@@ -336,53 +379,4 @@ pub(crate) fn push_resize_hits(w: f32, h: f32, dir: LayoutDirection, hit: &mut B
         target: BoxHitTarget::ResizeEdge(ResizeEdgeKind::BottomCorner),
         grants_focus: false,
     });
-}
-
-pub(crate) fn push_action_icons(
-    scene: &mut FrameScene,
-    tokens: &DesignTokens,
-    menu_btn: Rect,
-    rollup_btn: Rect,
-    filter_btn: Rect,
-    rolled_up: bool,
-) {
-    let fg = tokens.text_secondary;
-    let fc = Point::new(filter_btn.x + 10.0, filter_btn.y + 10.0);
-    scene.push(DrawOp::StrokeCircle {
-        center: fc,
-        radius: 4.5,
-        stroke_width: 1.5,
-        color: fg,
-    });
-    scene.push(DrawOp::DrawLine {
-        p0: Point::new(fc.x + 3.2, fc.y + 3.2),
-        p1: Point::new(fc.x + 7.0, fc.y + 7.0),
-        stroke_width: 1.5,
-        color: fg,
-    });
-
-    let rx = rollup_btn.x + 12.0;
-    let ry = rollup_btn.y + 12.0;
-    let dy = if rolled_up { 3.0 } else { -3.0 };
-    scene.push(DrawOp::DrawLine {
-        p0: Point::new(rx - 4.5, ry + dy),
-        p1: Point::new(rx, ry - dy),
-        stroke_width: 1.6,
-        color: fg,
-    });
-    scene.push(DrawOp::DrawLine {
-        p0: Point::new(rx, ry - dy),
-        p1: Point::new(rx + 4.5, ry + dy),
-        stroke_width: 1.6,
-        color: fg,
-    });
-
-    for i in [-3.5f32, 0.0, 3.5] {
-        scene.push(DrawOp::DrawLine {
-            p0: Point::new(menu_btn.x + 6.0, menu_btn.y + 12.0 + i),
-            p1: Point::new(menu_btn.x + 18.0, menu_btn.y + 12.0 + i),
-            stroke_width: 1.5,
-            color: fg,
-        });
-    }
 }

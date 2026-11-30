@@ -76,6 +76,44 @@ fn resolve_root_dir(exe_dir: Option<&Path>, local_app_data: Option<&Path>) -> (P
     (PathBuf::from("."), false)
 }
 
+/// Locates the shared read-only `assets/` directory (kept separate from `deskr.exe`).
+#[must_use]
+pub fn resolve_bundled_assets_dir() -> Option<PathBuf> {
+    if let Some(override_dir) = std::env::var_os("DESKR_ASSETS_DIR") {
+        let p = PathBuf::from(override_dir);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(exe_dir) = exe.parent()
+    {
+        let beside_exe = exe_dir.join("assets");
+        if beside_exe.is_dir() {
+            return Some(beside_exe);
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        let cwd_assets = cwd.join("assets");
+        if cwd_assets.is_dir() {
+            return Some(cwd_assets);
+        }
+    }
+    #[cfg(debug_assertions)]
+    {
+        let ws_assets = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .map(|r| r.join("assets"));
+        if let Some(p) = ws_assets
+            && p.is_dir()
+        {
+            return Some(p);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 #[path = "paths_tests.rs"]
 mod tests;

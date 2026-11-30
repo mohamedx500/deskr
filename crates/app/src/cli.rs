@@ -106,15 +106,15 @@ where
             "--tab" if tab.is_none() => {
                 let Some(val) = iter.next() else {
                     bail!(
-                        "--center --tab requires 'boxes', 'wallpapers', 'themes', 'cursors', or 'settings'"
+                        "--center --tab requires 'boxes', 'wallpapers', 'themes', 'widgets', 'cursors', or 'settings'"
                     );
                 };
                 if !matches!(
                     val.as_str(),
-                    "boxes" | "wallpapers" | "themes" | "cursors" | "settings"
+                    "boxes" | "wallpapers" | "themes" | "widgets" | "cursors" | "settings"
                 ) {
                     bail!(
-                        "invalid --center --tab '{val}'; expected 'boxes', 'wallpapers', 'themes', 'cursors', or 'settings'"
+                        "invalid --center --tab '{val}'; expected 'boxes', 'wallpapers', 'themes', 'widgets', 'cursors', or 'settings'"
                     );
                 }
                 tab = Some(val);

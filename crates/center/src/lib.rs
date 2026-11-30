@@ -5,15 +5,26 @@ mod actions;
 mod actions_cursors;
 mod actions_themes;
 mod actions_wallpaper;
+mod actions_widgets;
 pub mod bridge;
 pub mod scene;
 pub mod state;
+mod state_actions;
+mod state_sync;
+mod ui_cards;
+mod ui_glyphs;
 mod views_boxes;
 mod views_boxes_appearance;
 mod views_cursors;
+mod views_cursors_opts;
+mod views_search;
 mod views_settings;
 mod views_themes;
+mod views_themes_opts;
 mod views_wallpapers;
+mod views_wallpapers_opts;
+mod views_widgets;
+mod views_widgets_active;
 mod views_wizard;
 
 use deskr_anim::SpringParams;
@@ -84,7 +95,7 @@ pub fn run_with_bridge_target(
     let _ = state.refresh_from_host(bridge);
     apply_launch_target(&mut state, target, bridge);
     let title = state.catalog().center.window_title;
-    let (handle, mut w_px, mut h_px, mut dpi) = bridge.create_window(&title, 880, 620)?;
+    let (handle, mut w_px, mut h_px, mut dpi) = bridge.create_window(&title, 960, 660)?;
     let sid = bridge.renderer_mut().create_surface(
         handle,
         SurfaceConfig {
@@ -96,7 +107,7 @@ pub fn run_with_bridge_target(
     )?;
 
     let mut scene = FrameScene::default();
-    let mut hits = render_center_frame(&state, w_px, h_px, dpi, sid, &mut scene, bridge)?;
+    let mut hits = render_center_frame(&mut state, w_px, h_px, dpi, sid, &mut scene, bridge)?;
     loop {
         bridge.wait_for_messages(u32::MAX);
         let events = bridge.drain_events();
@@ -110,7 +121,7 @@ pub fn run_with_bridge_target(
             break;
         }
         if dirty {
-            hits = render_center_frame(&state, w_px, h_px, dpi, sid, &mut scene, bridge)?;
+            hits = render_center_frame(&mut state, w_px, h_px, dpi, sid, &mut scene, bridge)?;
         }
     }
     let _ = bridge.renderer_mut().destroy_surface(sid);
@@ -148,51 +159,134 @@ fn process_center_events(
     let mut dirty = false;
     let mut closed = false;
     for ev in events {
-        match ev {
-            CenterEvent::Resized {
-                width_px,
-                height_px,
-                dpi: d,
-            } => {
-                *w_px = (*width_px).max(1);
-                *h_px = (*height_px).max(1);
-                *dpi = (*d).max(96);
-                bridge
-                    .renderer_mut()
-                    .resize_surface(sid, *w_px, *h_px, *dpi as f32)?;
-                dirty = true;
-            }
-            CenterEvent::PointerMoved { x_dip, y_dip } => {
-                let next = hits
-                    .iter()
-                    .position(|h| h.rect.contains(Point::new(*x_dip, *y_dip)));
-                if next != state.hovered_idx {
-                    state.hovered_idx = next;
-                    dirty = true;
-                }
-            }
-            CenterEvent::Clicked { x_dip, y_dip } => {
-                if let Some(entry) = hits
-                    .iter()
-                    .find(|h| h.rect.contains(Point::new(*x_dip, *y_dip)))
-                {
-                    run_center_action_safe(state, entry.action.clone(), bridge);
-                    dirty = true;
-                }
-            }
-            CenterEvent::Wheel { delta_y } => {
-                let max_sc = compute_max_scroll(hits, state.scroll_y, *h_px, *dpi);
-                state.scroll_y = (state.scroll_y - *delta_y).clamp(0.0, max_sc);
-                dirty = true;
-            }
-            CenterEvent::FilesDropped(paths) => {
-                handle_files_dropped(state, paths.clone(), bridge);
-                dirty = true;
-            }
-            CenterEvent::Closed => closed = true,
+        if let CenterEvent::Resized {
+            width_px,
+            height_px,
+            dpi: d,
+        } = ev
+        {
+            *w_px = (*width_px).max(1);
+            *h_px = (*height_px).max(1);
+            *dpi = (*d).max(96);
+            bridge
+                .renderer_mut()
+                .resize_surface(sid, *w_px, *h_px, *dpi as f32)?;
+            dirty = true;
+            continue;
         }
+        let (d, c) = apply_non_resize_event(ev, state, hits, *h_px, *dpi, bridge);
+        dirty |= d;
+        closed |= c;
     }
     Ok((dirty, closed))
+}
+
+fn apply_non_resize_event(
+    ev: &CenterEvent,
+    state: &mut CenterState,
+    hits: &[CenterHitEntry],
+    h_px: u32,
+    dpi: u32,
+    bridge: &mut dyn CenterPlatformBridge,
+) -> (bool, bool) {
+    match ev {
+        CenterEvent::PointerMoved { x_dip, y_dip } => {
+            let next = hits
+                .iter()
+                .position(|h| h.rect.contains(Point::new(*x_dip, *y_dip)));
+            let changed = next != state.hovered_idx;
+            state.hovered_idx = next;
+            (changed, false)
+        }
+        CenterEvent::Clicked { x_dip, y_dip } => {
+            if let Some(entry) = hits
+                .iter()
+                .find(|h| h.rect.contains(Point::new(*x_dip, *y_dip)))
+            {
+                run_center_action_safe(state, entry.action.clone(), bridge);
+                return (true, false);
+            }
+            (false, false)
+        }
+        CenterEvent::Wheel { delta_y } => {
+            let max_sc = compute_max_scroll(hits, state.scroll_y, h_px, dpi);
+            state.scroll_y = (state.scroll_y - *delta_y).clamp(0.0, max_sc);
+            (true, false)
+        }
+        CenterEvent::FilesDropped(paths) => {
+            handle_files_dropped(state, paths.clone(), bridge);
+            (true, false)
+        }
+        CenterEvent::CharInput(ch) => (handle_center_char(state, *ch), false),
+        CenterEvent::KeyDown { vk, shift } => handle_center_key(state, hits, *vk, *shift, bridge),
+        CenterEvent::Closed => (false, true),
+        CenterEvent::Resized { .. } => (false, false),
+    }
+}
+
+fn handle_center_char(state: &mut CenterState, ch: char) -> bool {
+    if !state.config.general.first_run_completed || ch.is_control() {
+        return false;
+    }
+    if !state.search_focused && ch == '/' {
+        state.search_focused = true;
+        return true;
+    }
+    if state.search_focused && state.search_query.len() + ch.len_utf8() <= 96 {
+        state.search_query.push(ch);
+        state.scroll_y = 0.0;
+        return true;
+    }
+    false
+}
+
+fn handle_center_key(
+    state: &mut CenterState,
+    hits: &[CenterHitEntry],
+    vk: u16,
+    shift: bool,
+    bridge: &mut dyn CenterPlatformBridge,
+) -> (bool, bool) {
+    match vk {
+        0x08 if state.search_focused => {
+            let _ = state.search_query.pop();
+            (true, false)
+        }
+        0x1B => {
+            if !state.search_query.is_empty() || state.search_focused {
+                state.search_query.clear();
+                state.search_focused = false;
+                (true, false)
+            } else if state.focused_idx.take().is_some() {
+                (true, false)
+            } else {
+                (false, false)
+            }
+        }
+        0x09 | 0x28 | 0x26 if !hits.is_empty() => {
+            let len = hits.len();
+            let backwards = (vk == 0x09 && shift) || vk == 0x26;
+            let next = match state.focused_idx {
+                Some(cur) if backwards => (cur + len - 1) % len,
+                Some(cur) => (cur + 1) % len,
+                None if backwards => len - 1,
+                None => 0,
+            };
+            state.focused_idx = Some(next);
+            state.search_focused = matches!(hits[next].action, CenterAction::FocusSearch);
+            (true, false)
+        }
+        0x0D | 0x20 if !(vk == 0x20 && state.search_focused) => {
+            if let Some(idx) = state.focused_idx
+                && let Some(entry) = hits.get(idx)
+            {
+                run_center_action_safe(state, entry.action.clone(), bridge);
+                return (true, false);
+            }
+            (false, false)
+        }
+        _ => (false, false),
+    }
 }
 
 fn run_center_action_safe(
@@ -244,7 +338,7 @@ pub(crate) fn compute_max_scroll(
 }
 
 fn render_center_frame(
-    state: &CenterState,
+    state: &mut CenterState,
     w_px: u32,
     h_px: u32,
     dpi: u32,
@@ -252,6 +346,7 @@ fn render_center_frame(
     scene: &mut FrameScene,
     bridge: &mut dyn CenterPlatformBridge,
 ) -> Result<Vec<CenterHitEntry>, CenterError> {
+    crate::state_sync::warm_active_tab_thumbnails(state, bridge);
     let scale = 96.0 / dpi.max(96) as f32;
     let hits = build_center_scene(state, w_px as f32 * scale, h_px as f32 * scale, scene);
     bridge.renderer_mut().render_frame(sid, scene)?;

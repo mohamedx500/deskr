@@ -6,6 +6,7 @@ use deskr_ui_kit::Rect;
 
 use crate::scene::{FlowRow, UiCtx};
 use crate::state::{CenterAction, CenterState};
+use crate::ui_cards::draw_section_frame;
 
 pub(crate) fn build_boxes_view(
     state: &CenterState,
@@ -13,6 +14,31 @@ pub(crate) fn build_boxes_view(
     body: Rect,
     ctx: &mut UiCtx<'_>,
 ) {
+    let mut y = draw_boxes_header_and_selector(state, cat, body, ctx);
+    if let Some(ref details) = state.selected_box {
+        let start_y = y;
+        let inner = Rect::new(
+            body.x + 12.0,
+            y + 10.0,
+            (body.width - 24.0).max(160.0),
+            body.height,
+        );
+        y = draw_selected_box_controls(state, details, cat, inner, inner.y, ctx);
+        draw_section_frame(
+            ctx,
+            Rect::new(body.x, start_y, body.width, y - start_y + 4.0),
+        );
+        y += 14.0;
+    }
+    draw_snapshots_section(state, cat, body, y, ctx);
+}
+
+fn draw_boxes_header_and_selector(
+    state: &CenterState,
+    cat: &LocaleCatalog,
+    body: Rect,
+    ctx: &mut UiCtx<'_>,
+) -> f32 {
     let mut y = body.y;
     let hdr_h = ctx.row_h(34.0);
     ctx.push_text(
@@ -28,12 +54,19 @@ pub(crate) fn build_boxes_view(
         false,
         CenterAction::CreateBox,
     );
-    y += hdr_h + 10.0;
+    y += hdr_h + 6.0;
+    ctx.push_text(
+        Rect::new(body.x, y, body.width, ctx.line_h(20.0)),
+        &cat.center.box_empty_note,
+        11.5,
+        false,
+        ctx.tokens.text_secondary,
+    );
+    y += ctx.line_h(24.0);
     if let Some(ref banner) = state.status_banner {
         ctx.push_status_banner(Rect::new(body.x, y, body.width, ctx.line_h(22.0)), banner);
         y += ctx.line_h(26.0);
     }
-
     let selected_id = state.selected_box.as_ref().map(|b| b.id);
     if !state.boxes.is_empty() {
         let mut box_row = FlowRow::new(body.x, y, body.x + body.width, ctx.row_h(32.0), 8.0, 8.0);
@@ -45,15 +78,10 @@ pub(crate) fn build_boxes_view(
                 CenterAction::SelectBox(b.id),
             );
         }
-        y = box_row.finish_y(12.0);
+        box_row.finish_y(12.0)
     } else {
-        y += ctx.row_h(32.0) + 12.0;
+        y + ctx.row_h(32.0) + 12.0
     }
-
-    if let Some(ref details) = state.selected_box {
-        y = draw_selected_box_controls(state, details, cat, body, y, ctx);
-    }
-    draw_snapshots_section(state, cat, body, y, ctx);
 }
 
 fn draw_selected_box_controls(

@@ -22,10 +22,15 @@ use crate::{Feature, FeatureError, FeatureId, FeatureManifest, FeatureState};
 
 const REVERT_SNAPSHOT_FILE: &str = "last_revert_config.toml";
 
-/// Lists built-in and installed `.deskrtheme` manifests under `themes_dir`.
+/// Lists built-in, curated library, and installed `.deskrtheme` manifests under `themes_dir`.
 #[must_use]
 pub fn list_available_themes(themes_dir: &Path) -> Vec<ThemeManifest> {
     let mut out: Vec<ThemeManifest> = builtin_theme_manifests().into_iter().collect();
+    for lib_m in crate::asset_library::curated_library_themes() {
+        if !out.iter().any(|m| m.id == lib_m.id) {
+            out.push(lib_m);
+        }
+    }
     if let Ok(entries) = fs::read_dir(themes_dir) {
         for entry in entries.filter_map(Result::ok) {
             let p = entry.path();
@@ -209,9 +214,16 @@ fn apply_manifest_to_config_and_doc(
     cfg.wallpaper.background_rgb = m.wallpaper_bg_rgb;
     if let Some(ref wp_rel) = m.wallpaper_entry {
         let unpacked = themes_dir.join("unpacked").join(&m.id).join(wp_rel);
-        if unpacked.is_file() {
+        let resolved = if unpacked.is_file() {
+            Some(unpacked)
+        } else {
+            deskr_core::resolve_bundled_assets_dir()
+                .map(|a| a.join(wp_rel))
+                .filter(|p| p.is_file())
+        };
+        if let Some(wp_file) = resolved {
             cfg.wallpaper.mode = WallpaperMode::StaticPerMonitor;
-            cfg.wallpaper.default_image = Some(unpacked.to_string_lossy().into_owned());
+            cfg.wallpaper.default_image = Some(wp_file.to_string_lossy().into_owned());
         }
     } else if should_clear_unpacked_theme_wallpaper(m, cfg, themes_dir) {
         cfg.wallpaper.mode = WallpaperMode::Disabled;

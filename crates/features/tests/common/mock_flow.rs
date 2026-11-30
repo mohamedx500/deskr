@@ -24,6 +24,14 @@ pub type MockSetup = (
     PortalInboxCoordinator,
 );
 
+pub fn opt_in_inbox_cfg() -> BoxesConfig {
+    BoxesConfig {
+        auto_route_desktop_to_inbox: true,
+        route_public_desktop: true,
+        ..BoxesConfig::default()
+    }
+}
+
 pub fn setup_mock_coordinator() -> Result<MockSetup, Box<dyn std::error::Error>> {
     let fs = Arc::new(MockFs::new(
         r"C:\Users\Demo\Desktop",
@@ -64,7 +72,7 @@ pub fn setup_mock_coordinator() -> Result<MockSetup, Box<dyn std::error::Error>>
         doc,
         media.pictures_tab,
         portal_tab,
-        BoxesConfig::default(),
+        opt_in_inbox_cfg(),
         DebouncedPersistence::default(),
         coord,
     ))
@@ -203,6 +211,6 @@ pub fn spawn_pics_portal_coord(
         placement(),
         None,
     )?;
-    coord.sync_watches(doc, &BoxesConfig::default())?;
+    coord.sync_watches(doc, &opt_in_inbox_cfg())?;
     Ok(coord)
 }

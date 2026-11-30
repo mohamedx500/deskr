@@ -83,6 +83,32 @@ pub trait LifecycleSurfaceAdapter {
     /// Invalidates cached wallpaper pre-blur state after `WM_SETTINGCHANGE(Wallpaper)`.
     fn on_wallpaper_changed(&mut self) {}
 
+    /// Marks desktop widget surfaces dirty for immediate redraw (`M3`).
+    fn on_widgets_changed(&mut self) {}
+
+    /// Drains desktop widget pointer/keyboard events (`true` when `config.widgets` mutated).
+    fn process_widget_inputs(
+        &mut self,
+        _config: &mut Config,
+        _widget_host: &mut deskr_features::widget_host::WidgetHost,
+        _monitors: &[MonitorDescriptor],
+        _now_mono: Duration,
+    ) -> bool {
+        false
+    }
+
+    /// Synchronizes and renders dirty single-process desktop widget surfaces (`M3`).
+    fn step_and_render_widgets(
+        &mut self,
+        _config: &Config,
+        _widget_host: &deskr_features::widget_host::WidgetHost,
+        _desktop_root_hwnd: Option<isize>,
+        _monitors: &[MonitorDescriptor],
+        _boxes_visible: bool,
+        _now_epoch_secs: u64,
+    ) {
+    }
+
     /// Re-registers the system tray icon after Explorer restarts (`TaskbarCreated`).
     fn on_taskbar_created_tray(&mut self) {}
 
@@ -124,6 +150,11 @@ pub trait LifecycleSurfaceAdapter {
 
     /// Updates cached Safe Mode state for adapter config side effects.
     fn set_safe_mode(&mut self, _safe_mode: bool) {}
+
+    /// Returns `true` only when replacement Box surfaces have been created, shown, and rendered.
+    fn has_displayed_box_surfaces(&self) -> bool {
+        true
+    }
 }
 
 /// Lifecycle state tracked across Explorer restarts, display changes, sleep/lock, and UAC switches.

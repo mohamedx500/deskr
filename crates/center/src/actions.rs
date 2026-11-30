@@ -30,6 +30,15 @@ pub(crate) fn apply_center_action(
         CenterAction::SelectNav(tab) => {
             state.nav = tab;
             state.scroll_y = 0.0;
+            state.search_query.clear();
+            state.search_focused = false;
+        }
+        CenterAction::FocusSearch => {
+            state.search_focused = true;
+        }
+        CenterAction::ClearSearch => {
+            state.search_query.clear();
+            state.search_focused = false;
         }
         CenterAction::WizardSelectPreset(auto) => state.wizard.auto_organize = auto,
         CenterAction::WizardSelectLocale(loc) => state.wizard.locale = loc,
@@ -285,7 +294,10 @@ fn apply_settings_action(
             if crate::actions_cursors::apply_cursor_action(state, other.clone(), bridge)? {
                 return Ok(());
             }
-            if crate::actions_themes::apply_theme_action(state, other, bridge)? {
+            if crate::actions_themes::apply_theme_action(state, other.clone(), bridge)? {
+                return Ok(());
+            }
+            if crate::actions_widgets::apply_widget_action(state, other, bridge)? {
                 return Ok(());
             }
         }

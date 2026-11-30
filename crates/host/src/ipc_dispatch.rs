@@ -36,6 +36,7 @@ use crate::wallpaper_sync::{
     HostWallpaperRuntime, handle_import_wallpaper_paths, handle_next_wallpaper_slide,
     wallpaper_status_response,
 };
+use crate::widget_sync::{HostWidgetRuntime, try_handle_widget_ipc};
 
 /// Runtime document, configuration, Safe Mode, and IPC state owned on `--host`'s UI thread.
 pub struct HostRuntimeContext {
@@ -97,6 +98,8 @@ pub struct HostRuntimeContext {
     pub cursors: HostCursorRuntime,
     /// Resident `.deskrtheme` and personalization runtime state (`M2.4`).
     pub themes: HostThemeRuntime,
+    /// Resident single-process widget host runtime state (`M3`).
+    pub widgets: HostWidgetRuntime,
 }
 
 /// Drains and executes all pending IPC frames from `server`, broadcasting queued events.
@@ -218,6 +221,9 @@ fn handle_center_and_settings_ipc(
     now_epoch_secs: u64,
 ) -> IpcResponse {
     if let Some(resp) = try_handle_theme_ipc(ctx, &req, now_mono) {
+        return resp;
+    }
+    if let Some(resp) = try_handle_widget_ipc(ctx, &req, now_mono) {
         return resp;
     }
     match req {

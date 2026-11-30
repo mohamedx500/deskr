@@ -9,7 +9,7 @@ use deskr_center::{
     CenterError, CenterEvent, CenterLaunchTarget, CenterNavTab, CenterPlatformBridge,
     run_with_bridge_target,
 };
-use deskr_core::{BoxId, Config};
+use deskr_core::{BoxId, Config, CursorRole};
 use deskr_ipc::{ClientMode, IpcError, IpcRequest, IpcResponse};
 use deskr_platform::{Clipboard, OsVisualPreferences, SystemMetadata, VisualPreferencesProvider};
 use deskr_platform_windows::center_window::{CenterWindow, CenterWindowEvent};
@@ -19,8 +19,9 @@ use deskr_platform_windows::ipc_client::WindowsIpcClient;
 use deskr_platform_windows::security::WindowsSystemMetadata;
 use deskr_platform_windows::visual_prefs::WindowsVisualPreferencesProvider;
 use deskr_render_d2d::D2dRenderer;
-use deskr_ui_kit::{NativeSurfaceHandle, RendererBackend};
+use deskr_ui_kit::{BitmapId, NativeSurfaceHandle, RendererBackend};
 
+use crate::center_thumbs::CenterThumbCache;
 use crate::crash_hook::resolve_storage_paths;
 
 struct WindowsCenterBridge {
@@ -29,6 +30,8 @@ struct WindowsCenterBridge {
     ipc: Option<WindowsIpcClient>,
     host_spawn_attempted: bool,
     os_build: String,
+    cursors_dir: std::path::PathBuf,
+    thumbs: CenterThumbCache,
 }
 
 impl WindowsCenterBridge {
@@ -36,12 +39,15 @@ impl WindowsCenterBridge {
         let mut host_spawn_attempted = false;
         let ipc = connect_or_spawn_host(&mut host_spawn_attempted);
         let os_build = WindowsSystemMetadata.os_build_string();
+        let cursors_dir = resolve_storage_paths().cursors_dir;
         Self {
             window: None,
             renderer: D2dRenderer::default(),
             ipc,
             host_spawn_attempted,
             os_build,
+            cursors_dir,
+            thumbs: CenterThumbCache::default(),
         }
     }
 }
@@ -110,6 +116,8 @@ impl CenterPlatformBridge for WindowsCenterBridge {
                 }
                 CenterWindowEvent::Wheel { delta_y } => CenterEvent::Wheel { delta_y },
                 CenterWindowEvent::FilesDropped(paths) => CenterEvent::FilesDropped(paths),
+                CenterWindowEvent::CharInput(ch) => CenterEvent::CharInput(ch),
+                CenterWindowEvent::KeyDown { vk, shift } => CenterEvent::KeyDown { vk, shift },
                 CenterWindowEvent::Closed => CenterEvent::Closed,
             })
             .collect()
@@ -188,6 +196,43 @@ impl CenterPlatformBridge for WindowsCenterBridge {
             "*.png;*.jpg;*.jpeg;*.bmp;*.webp",
         )
     }
+
+    fn pick_ics_file(&mut self) -> Option<String> {
+        let hwnd = self.window.as_ref().map_or(0, CenterWindow::raw_hwnd);
+        deskr_platform_windows::shell_dialogs::pick_open_file_dialog(
+            hwnd,
+            "Import .ics calendar",
+            "iCalendar (*.ics)",
+            "*.ics",
+        )
+    }
+
+    fn load_image_thumbnail(
+        &mut self,
+        path: &Path,
+        width_px: u32,
+        height_px: u32,
+    ) -> Option<BitmapId> {
+        self.thumbs
+            .load_image_thumbnail(&mut self.renderer, path, width_px, height_px)
+    }
+
+    fn load_cursor_preview(
+        &mut self,
+        pack_id: &str,
+        role: CursorRole,
+        size_px: u32,
+    ) -> Option<BitmapId> {
+        let accent = self.read_visual_prefs().accent_rgb;
+        self.thumbs.load_cursor_preview(
+            &mut self.renderer,
+            &self.cursors_dir,
+            accent,
+            pack_id,
+            role,
+            size_px,
+        )
+    }
 }
 
 fn handle_offline_ipc(req: IpcRequest) -> Result<IpcResponse, CenterError> {
@@ -257,6 +302,7 @@ pub fn run_center_window(tab: Option<&str>, box_id: Option<u64>) -> anyhow::Resu
         Some("boxes") => Some(CenterNavTab::Boxes),
         Some("wallpapers") => Some(CenterNavTab::Wallpapers),
         Some("themes") => Some(CenterNavTab::Themes),
+        Some("widgets") => Some(CenterNavTab::Widgets),
         Some("cursors") => Some(CenterNavTab::Cursors),
         Some("settings") => Some(CenterNavTab::Settings),
         _ => None,

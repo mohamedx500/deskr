@@ -40,3 +40,13 @@ doc = false
 name = "fuzz_theme"
 path = "fuzz_targets/fuzz_theme.rs"
 doc = false
+
+[[bin]]
+name = "fuzz_ics"
+path = "fuzz_targets/fuzz_ics.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_widget_manifest"
+path = "fuzz_targets/fuzz_widget_manifest.rs"
+doc = false

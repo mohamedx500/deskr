@@ -73,6 +73,20 @@ pub(crate) struct Box1000Report {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub(crate) struct Widgets4CoreReport {
+    pub(crate) widget_count: usize,
+    pub(crate) frame_mean_ms: f64,
+    pub(crate) frame_p95_ms: f64,
+    pub(crate) frame_max_ms: f64,
+    pub(crate) pws_bytes: u64,
+    pub(crate) pws_mb: f64,
+    pub(crate) pws_mib: f64,
+    pub(crate) idle_cpu_pct: f64,
+    pub(crate) idle_disk_write_ops: u64,
+    pub(crate) draw_ok: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub(crate) struct CiMicroReport {
     pub(crate) item_count: usize,
     pub(crate) frames: usize,
@@ -95,6 +109,8 @@ pub(crate) struct S6Report {
     pub(crate) idle_3box: Option<Idle3BoxReport>,
     pub(crate) cycles_100: Option<Cycles100Report>,
     pub(crate) box_1000: Option<Box1000Report>,
+    #[serde(default)]
+    pub(crate) widgets_4core: Option<Widgets4CoreReport>,
     pub(crate) ci_micro: Option<CiMicroReport>,
     pub(crate) leftover_deskr_windows: usize,
     pub(crate) leftover_temp_dirs: usize,
@@ -186,6 +202,7 @@ mod tests {
             idle_3box: None,
             cycles_100: None,
             box_1000: None,
+            widgets_4core: None,
             ci_micro: Some(CiMicroReport {
                 item_count: 1000,
                 frames: 144,

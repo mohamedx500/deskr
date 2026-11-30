@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use deskr_core::{
     Config, CursorRole, DeskrThemeBundle, MotionConfig, builtin_theme_manifests,
-    builtin_vector_svg_for_role, fuzz_parse_config, fuzz_parse_cursor, fuzz_parse_deskrtheme,
-    fuzz_parse_motion, fuzz_parse_preblur_job, fuzz_parse_svg_cursor, generate_theme_preview_svg,
+    builtin_vector_svg_for_role, builtin_widget_manifests, fuzz_parse_config, fuzz_parse_cursor,
+    fuzz_parse_deskrtheme, fuzz_parse_ics, fuzz_parse_motion, fuzz_parse_preblur_job,
+    fuzz_parse_svg_cursor, fuzz_parse_widget_manifest, generate_theme_preview_svg,
     parse_svg_cursor, rasterize_svg_to_cur,
 };
 use proptest::prelude::*;
@@ -29,6 +30,8 @@ fn phase1_and_phase2_parser_corpora_never_panic() {
     .to_zip_bytes()
     .expect("theme zip");
 
+    let valid_widget = builtin_widget_manifests()[0].to_toml_string().expect("wm");
+
     let corpus: &[&[u8]] = &[
         b"",
         b"\xEF\xBB\xBF",
@@ -43,6 +46,8 @@ fn phase1_and_phase2_parser_corpora_never_panic() {
         b"<svg viewBox='-1 0 NaN 0'><path d='M 1e39 -1e39 H NaN'/></svg>",
         b"[performance]\npersistence_debounce_secs = 0\n",
         b"[[[[[[[[[[[[[[[[",
+        b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Test\r\nDTSTART:20261129T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        valid_widget.as_bytes(),
         &[b'a'; 300 * 1024],
     ];
 
@@ -53,6 +58,8 @@ fn phase1_and_phase2_parser_corpora_never_panic() {
         fuzz_parse_cursor(sample);
         fuzz_parse_svg_cursor(sample);
         fuzz_parse_deskrtheme(sample);
+        fuzz_parse_ics(sample);
+        fuzz_parse_widget_manifest(sample);
     }
 }
 
@@ -65,5 +72,7 @@ proptest! {
         fuzz_parse_cursor(&data);
         fuzz_parse_svg_cursor(&data);
         fuzz_parse_deskrtheme(&data);
+        fuzz_parse_ics(&data);
+        fuzz_parse_widget_manifest(&data);
     }
 }

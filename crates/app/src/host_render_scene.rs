@@ -200,6 +200,8 @@ fn build_and_submit_box_scene(
         dir,
         !inter.filter.query().is_empty() || inter.filter_focused,
     );
+    let max_scroll = deskr_core::compute_max_scroll_dip(content_rect, item_refs.len(), &tab.view);
+    inter.scroll_offset_dip = inter.scroll_offset_dip.clamp(0.0, max_scroll);
     let bitmaps = st.icons.resolve_visible_icons(
         content_rect,
         &item_refs,

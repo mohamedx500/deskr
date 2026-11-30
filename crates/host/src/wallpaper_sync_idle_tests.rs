@@ -211,6 +211,7 @@ fn idle_test_ctx(
         },
         cursors: HostCursorRuntime::default(),
         themes: HostThemeRuntime::default(),
+        widgets: crate::widget_sync::HostWidgetRuntime::default(),
     }
 }
 

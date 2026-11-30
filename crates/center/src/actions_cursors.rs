@@ -14,10 +14,21 @@ pub(crate) fn apply_cursor_action(
     bridge: &mut dyn CenterPlatformBridge,
 ) -> Result<bool, CenterError> {
     match action {
+        CenterAction::PreviewCursorPack(pack_id) => {
+            state.preview_cursor_pack = Some(pack_id);
+            return Ok(true);
+        }
+        CenterAction::ApplyPreviewedCursorPack => {
+            let chosen = state.effective_preview_cursor_pack().to_owned();
+            state.config.cursors.active_pack = chosen.clone();
+            state.config.cursors.enabled = true;
+            state.preview_cursor_pack = Some(chosen);
+        }
         CenterAction::ToggleCursorsEnabled => {
             state.config.cursors.enabled = !state.config.cursors.enabled;
         }
         CenterAction::SelectCursorPack(pack_id) => {
+            state.preview_cursor_pack = Some(pack_id.clone());
             state.config.cursors.active_pack = pack_id;
             state.config.cursors.enabled = true;
         }

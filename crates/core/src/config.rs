@@ -10,6 +10,7 @@ use crate::snapshot::TitleVisibility;
 use crate::tabs::BoxViewKind;
 use crate::themes::ThemeConfig;
 use crate::wallpaper::WallpaperConfig;
+use crate::widgets::WidgetsConfig;
 
 /// Current `config.toml` schema version.
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
@@ -72,7 +73,7 @@ impl Default for GeneralConfig {
             locale: "en".to_owned(),
             autostart: false,
             first_run_completed: false,
-            hide_desktop_icons: true,
+            hide_desktop_icons: false,
             unboxed_icons_stay_visible: false,
             safe_mode_crash_threshold: 3,
             safe_mode_window_secs: 300,
@@ -191,10 +192,13 @@ pub struct BoxesConfig {
     pub cursor_away_fade_enabled: bool,
     /// Delay before cursor-away fade starts in ms.
     pub cursor_away_delay_ms: u32,
-    /// Target box name for newly routed desktop items.
+    /// Target box name for newly routed desktop items when `auto_route_desktop_to_inbox` is enabled.
     pub inbox_box_name: String,
-    /// Include Public Desktop items in inbox routing.
+    /// Include Public Desktop items when opt-in desktop inbox routing is enabled.
     pub route_public_desktop: bool,
+    /// Opt-in desktop scan into `inbox_box_name` (`false` by default: Boxes start empty).
+    #[serde(default)]
+    pub auto_route_desktop_to_inbox: bool,
     /// Prompt before destructive actions.
     pub confirm_destructive_actions: bool,
     /// Maximum FIFO automatic pre-destructive snapshots retained (`1..=100`).
@@ -208,7 +212,8 @@ impl Default for BoxesConfig {
             cursor_away_fade_enabled: false,
             cursor_away_delay_ms: 800,
             inbox_box_name: "Inbox".to_owned(),
-            route_public_desktop: true,
+            route_public_desktop: false,
+            auto_route_desktop_to_inbox: false,
             confirm_destructive_actions: true,
             max_auto_snapshots: 20,
         }
@@ -318,6 +323,8 @@ pub struct Config {
     pub cursors: CursorConfig,
     /// Active `.deskrtheme` selection and user-mode personalization (`M2.4`).
     pub themes: ThemeConfig,
+    /// Single-process widget host and 4 v1.0 core widgets (`M3`).
+    pub widgets: WidgetsConfig,
 }
 
 impl Default for Config {
@@ -334,6 +341,7 @@ impl Default for Config {
             wallpaper: WallpaperConfig::default(),
             cursors: CursorConfig::default(),
             themes: ThemeConfig::default(),
+            widgets: WidgetsConfig::default(),
         }
     }
 }
@@ -372,7 +380,8 @@ impl Config {
         crate::config_reload::validate_perf_and_logging(&self.performance, &self.logging)?;
         self.wallpaper.validate()?;
         self.cursors.validate()?;
-        self.themes.validate()
+        self.themes.validate()?;
+        self.widgets.validate()
     }
 }
 

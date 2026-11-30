@@ -121,6 +121,8 @@ pub struct BoxInteractionState {
     drag_candidate: Option<(ItemId, Point)>,
     /// Active box move or resize drag state.
     box_drag: Option<BoxDragState>,
+    /// Active scrollbar thumb/track scrub drag.
+    scrollbar_drag: bool,
     /// Armed header `...` menu button press waiting for primary button release.
     pending_menu_press: Option<(BoxId, f32, f32)>,
 }
@@ -157,6 +159,7 @@ impl BoxInteractionState {
     pub fn cancel_active_drag(&mut self) {
         self.drag_candidate = None;
         self.box_drag = None;
+        self.scrollbar_drag = false;
         self.rubber_band = None;
         self.pending_menu_press = None;
     }
@@ -191,6 +194,10 @@ impl BoxInteractionState {
             return BoxInteractionAction::None;
         }
         self.rename = None;
+        if hit == BoxHitTarget::ScrollbarTrack {
+            self.scrollbar_drag = true;
+            return self.scrub_scrollbar(y_dip, hit_map);
+        }
         self.on_left_mouse_down(box_id, hit, x_dip, y_dip, mods, ordered_items, drag_ctx)
     }
 
@@ -280,6 +287,9 @@ impl BoxInteractionState {
         cursor_mon_dip: Option<Point>,
         hit_map: &BoxHitMap,
     ) -> BoxInteractionAction {
+        if self.scrollbar_drag {
+            return self.scrub_scrollbar(y_dip, hit_map);
+        }
         if let Some(ref mut drag) = self.box_drag {
             let cur = cursor_mon_dip.unwrap_or_else(|| Point::new(x_dip, y_dip));
             return step_box_drag(box_id, drag, cur);
@@ -316,6 +326,7 @@ impl BoxInteractionState {
         }
         self.drag_candidate = None;
         self.box_drag = None;
+        self.scrollbar_drag = false;
         if let Some((box_id, ax, ay)) = self.pending_menu_press.take() {
             return BoxInteractionAction::OpenBoxMenu {
                 box_id,
@@ -350,6 +361,27 @@ impl BoxInteractionState {
     /// Adjusts vertical scroll offset cleanly on mouse wheel.
     pub fn on_wheel(&mut self, delta_y: f32, max_scroll_dip: f32) -> BoxInteractionAction {
         let next = (self.scroll_offset_dip - delta_y).clamp(0.0, max_scroll_dip.max(0.0));
+        if (next - self.scroll_offset_dip).abs() > 0.1 {
+            self.scroll_offset_dip = next;
+            BoxInteractionAction::Redraw
+        } else {
+            BoxInteractionAction::None
+        }
+    }
+
+    fn scrub_scrollbar(&mut self, y_dip: f32, hit_map: &BoxHitMap) -> BoxInteractionAction {
+        let Some(track) = hit_map.scrollbar_track() else {
+            return BoxInteractionAction::None;
+        };
+        let max_s = hit_map.max_scroll_dip().max(0.0);
+        if max_s <= 0.0 || track.height <= 1.0 {
+            return BoxInteractionAction::None;
+        }
+        let ratio = (track.height / (track.height + max_s)).clamp(0.1, 1.0);
+        let thumb_h = (track.height * ratio).max(20.0);
+        let travel = (track.height - thumb_h).max(1.0);
+        let t = ((y_dip - track.y - thumb_h * 0.5) / travel).clamp(0.0, 1.0);
+        let next = (t * max_s).clamp(0.0, max_s);
         if (next - self.scroll_offset_dip).abs() > 0.1 {
             self.scroll_offset_dip = next;
             BoxInteractionAction::Redraw

@@ -122,7 +122,7 @@ pub fn execute(args: &[String]) -> anyhow::Result<()> {
     drop(sandbox);
 
     println!(
-        "[demo 5/5] Phase 1 + Phase 2 demo PASSED with zero leftover processes or temp artifacts."
+        "[demo 5/5] Phase 1 + Phase 2 + Phase 3 demo PASSED with zero leftover processes or temp artifacts."
     );
     Ok(())
 }
