@@ -12,6 +12,8 @@ mod draw;
 #[cfg(windows)]
 mod draw_bitmap;
 #[cfg(windows)]
+mod draw_superellipse;
+#[cfg(windows)]
 mod offscreen;
 #[cfg(windows)]
 mod surface;

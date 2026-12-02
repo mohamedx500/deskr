@@ -73,6 +73,7 @@ pub(crate) struct HostRenderState {
     pub(crate) last_px_rects: BTreeMap<BoxId, (i32, i32, i32, i32, u32)>,
     pub(crate) last_focused_box: Option<BoxId>,
     pub(crate) raise_box_request: Option<BoxId>,
+    pub(crate) toggle_start_menu_request: bool,
     pub(crate) active_item_drag: Option<ActiveBoxItemDrag>,
     pub(crate) filter_buf: Vec<ItemId>,
     pub(crate) last_render_ok: bool,
@@ -120,6 +121,7 @@ impl HostRenderState {
             last_px_rects: BTreeMap::new(),
             last_focused_box: None,
             raise_box_request: None,
+            toggle_start_menu_request: false,
             active_item_drag: None,
             filter_buf: Vec::new(),
             last_render_ok: false,
@@ -183,14 +185,8 @@ impl HostRenderState {
         self.dirty_boxes.clear();
         self.move_only_boxes.clear();
         let unboxed_drew = unboxed.render_if_dirty(
-            unboxed_enabled,
-            boxes_visible,
-            manager,
-            renderer,
-            &mut self.icons,
-            &tokens,
-            dir,
-            &self.catalog.locale,
+            unboxed_enabled, boxes_visible, manager, renderer, &mut self.icons,
+            &config.themes.personalization.desktop_icon_style, &tokens, dir, &self.catalog.locale,
         );
         let batch_ok = !(any_dcomp_draw || unboxed_drew) || renderer.commit_batch().is_ok();
         self.last_render_ok = all_ok && batch_ok;
@@ -384,7 +380,7 @@ impl HostRenderState {
     }
 }
 
-fn to_ui_visual(os: &OsVisualPreferences) -> OsVisualSnapshot {
+pub(crate) fn to_ui_visual(os: &OsVisualPreferences) -> OsVisualSnapshot {
     OsVisualSnapshot {
         high_contrast: os.high_contrast,
         dark_mode: os.dark_mode,

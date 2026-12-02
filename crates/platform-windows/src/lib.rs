@@ -16,6 +16,8 @@ pub mod center_window;
 #[cfg(windows)]
 mod center_window_drop;
 #[cfg(windows)]
+pub mod chrome_window;
+#[cfg(windows)]
 pub mod clipboard;
 #[cfg(windows)]
 pub mod console;
@@ -92,6 +94,8 @@ mod ole_drop_target;
 #[cfg(windows)]
 pub mod personalization_manager;
 #[cfg(windows)]
+pub mod personalization_os_theme;
+#[cfg(windows)]
 pub mod preview_thumbs;
 #[cfg(windows)]
 pub mod process_io;
@@ -114,6 +118,10 @@ pub mod shell_watcher;
 #[cfg(windows)]
 pub mod single_instance;
 #[cfg(windows)]
+pub mod start_menu_data;
+#[cfg(windows)]
+pub mod taskbar_shell_data;
+#[cfg(windows)]
 pub mod tray_icon;
 #[cfg(windows)]
 pub mod uia_provider;
@@ -123,6 +131,8 @@ pub mod update_cng;
 pub mod update_winhttp;
 #[cfg(windows)]
 pub mod visual_prefs;
+#[cfg(windows)]
+pub mod wallpaper_accent;
 #[cfg(windows)]
 pub mod wallpaper_manager;
 #[cfg(windows)]

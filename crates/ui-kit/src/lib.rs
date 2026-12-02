@@ -8,7 +8,12 @@ mod box_scene_backdrop;
 mod box_scene_chrome;
 mod box_scene_items;
 pub mod geometry;
+pub mod icon_style;
 pub mod scene;
+mod start_menu_layouts;
+pub mod start_menu_scene;
+pub mod taskbar_scene;
+mod taskbar_scene_styles;
 pub mod text;
 pub mod tokens;
 pub mod tokens_contrast;
@@ -28,12 +33,21 @@ pub use box_hit::{BoxHitMap, BoxHitTarget, ResizeEdgeKind};
 pub use box_scene::{
     BOX_FILTER_HEIGHT_DIP, BOX_HEADER_HEIGHT_DIP, BOX_TAB_STRIP_HEIGHT_DIP, BoxBackdropView,
     BoxItemView, BoxSceneInput, BoxTabPillView, box_chrome_height, box_chrome_height_for_header,
-    box_content_rect, box_content_rect_for_header, build_box_scene,
+    box_content_rect, box_content_rect_for_header, build_box_scene, build_box_scene_styled,
 };
 pub use box_scene_backdrop::effective_header_height;
 pub use deskr_anim as anim;
 pub use geometry::{HorizontalAlign, Insets, Point, Rect, Size, mirror_rect};
+pub use icon_style::draw_styled_icon_frame;
 pub use scene::{BitmapId, DrawOp, FrameScene, SceneNode};
+pub use start_menu_scene::{
+    StartAppView, StartFolderKind, StartMenuHitRegion, StartMenuHitTarget, StartMenuSceneInput,
+    StartPowerKind, build_start_menu_scene, start_menu_dimensions_dip,
+};
+pub use taskbar_scene::{
+    TASKBAR_HEIGHT_DIP, TaskbarAppView, TaskbarHitRegion, TaskbarHitTarget, TaskbarSceneInput,
+    TaskbarStatusView, build_taskbar_scene,
+};
 pub use text::{
     FontWeight, TextAlign, TextDirection, TextMeasurer, TextMetrics, TextRequest, TextStyle,
     contains_rtl_script,
@@ -43,7 +57,7 @@ pub use tokens_contrast::{blend_over, rendered_contrast, resolve_contrast_safe_t
 pub use tokens_resolve::{OsVisualSnapshot, contrast_ratio, select_system_font};
 pub use unboxed_scene::{
     UnboxedDragGhost, UnboxedTileView, build_unboxed_overlay_scene,
-    build_unboxed_overlay_scene_with_drag,
+    build_unboxed_overlay_scene_styled, build_unboxed_overlay_scene_with_drag,
 };
 pub use widget_scene::{
     WidgetHitAction, WidgetHitRegion, WidgetLabels, WidgetSceneInput, build_widget_scene,

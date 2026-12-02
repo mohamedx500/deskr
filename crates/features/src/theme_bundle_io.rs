@@ -205,3 +205,34 @@ pub(crate) fn should_clear_unpacked_theme_wallpaper(
         || deskr_core::resolve_bundled_assets_dir()
             .is_some_and(|a| p.starts_with(a.join("wallpapers")))
 }
+
+/// Extracts perceptual OKLab accent & light/dark mode from the active wallpaper into `cfg`.
+pub fn apply_auto_adaptive_wallpaper_theme(
+    cfg: &mut Config,
+    mgr: &dyn deskr_platform::PersonalizationManager,
+) -> Result<bool, FeatureError> {
+    let Some(ref wp_str) = cfg.wallpaper.default_image else {
+        return Ok(false);
+    };
+    let path = Path::new(wp_str);
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let extracted = mgr.extract_wallpaper_theme(path)?;
+    let target_mode = if extracted.is_dark {
+        deskr_core::ThemeMode::Dark
+    } else {
+        deskr_core::ThemeMode::Light
+    };
+    let changed = cfg.appearance.custom_accent_rgb != extracted.accent_rgb
+        || cfg.appearance.theme_mode != target_mode
+        || cfg.themes.personalization.os_accent_rgb != Some(extracted.accent_rgb)
+        || cfg.themes.personalization.os_theme_mode != Some(target_mode);
+    cfg.appearance.use_system_accent = false;
+    cfg.appearance.custom_accent_rgb = extracted.accent_rgb;
+    cfg.appearance.theme_mode = target_mode;
+    cfg.themes.personalization.enabled = true;
+    cfg.themes.personalization.os_accent_rgb = Some(extracted.accent_rgb);
+    cfg.themes.personalization.os_theme_mode = Some(target_mode);
+    Ok(changed)
+}

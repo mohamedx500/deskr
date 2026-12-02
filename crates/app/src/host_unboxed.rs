@@ -7,7 +7,9 @@ mod input;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use deskr_core::{DesktopDocument, MonitorDescriptor, RectI32, WorkspaceState, px_to_dip};
+use deskr_core::{
+    DesktopDocument, DesktopIconStyleConfig, MonitorDescriptor, RectI32, WorkspaceState, px_to_dip,
+};
 use deskr_features::icon_viewport::{IconViewportCoordinator, UnboxedIconQuery};
 use deskr_features::store::RedbStore;
 use deskr_features::unboxed_grid::{DesktopGridSpec, reconcile_unboxed_layout, stable_identity_key};
@@ -20,7 +22,7 @@ use deskr_platform_windows::shell_desktop_view::read_native_desktop_items;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::{
     DesignTokens, FrameScene, LayoutDirection, NativeSurfaceHandle, Rect, RendererBackend,
-    SurfaceConfig, UnboxedTileView, build_unboxed_overlay_scene_with_drag,
+    SurfaceConfig, UnboxedTileView, build_unboxed_overlay_scene_styled,
 };
 
 use crate::host_unboxed_drag::{
@@ -295,6 +297,7 @@ impl HostUnboxedState {
         manager: &WindowsDesktopManager,
         renderer: &mut D2dRenderer,
         icons: &mut IconViewportCoordinator,
+        icon_style: &DesktopIconStyleConfig,
         tokens: &DesignTokens,
         dir: LayoutDirection,
         locale: &str,
@@ -318,17 +321,19 @@ impl HostUnboxedState {
             self.last_render_ok = false;
             return false;
         };
-        let ok = self.draw_overlay_scene(sid, renderer, icons, tokens, dir, locale);
+        let ok = self.draw_overlay_scene(sid, renderer, icons, icon_style, tokens, dir, locale);
         self.last_render_ok = ok;
         self.dirty = false;
         ok
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_overlay_scene(
         &mut self,
         sid: u64,
         renderer: &mut D2dRenderer,
         icons: &mut IconViewportCoordinator,
+        icon_style: &DesktopIconStyleConfig,
         tokens: &DesignTokens,
         dir: LayoutDirection,
         locale: &str,
@@ -367,8 +372,9 @@ impl HostUnboxedState {
         );
         let w_dip = px_to_dip(self.work_area_px.width.max(1), self.dpi.max(96));
         let h_dip = px_to_dip(self.work_area_px.height.max(1), self.dpi.max(96));
-        build_unboxed_overlay_scene_with_drag(
-            w_dip, h_dip, &tiles, ghost.as_ref(), marquee_rect, tokens, dir, locale, &mut self.scene,
+        build_unboxed_overlay_scene_styled(
+            w_dip, h_dip, &tiles, ghost.as_ref(), marquee_rect, icon_style, tokens, dir, locale,
+            &mut self.scene,
         );
         renderer.render_frame_deferred(sid, &self.scene).is_ok()
     }

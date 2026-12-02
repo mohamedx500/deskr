@@ -56,6 +56,26 @@ pub enum DrawOp {
         /// Stroke color (straight sRGBA).
         color: Color,
     },
+    /// Fills a continuous Lamé super-ellipse (`|x/a|^n + |y/b|^n = 1`, `n=2` circle, `n=4.5` squircle).
+    FillSuperEllipse {
+        /// Target bounds in DIPs.
+        rect: Rect,
+        /// Super-ellipse exponent (`2.0..=8.0`).
+        exponent: f32,
+        /// Fill color (straight sRGBA).
+        color: Color,
+    },
+    /// Strokes a continuous Lamé super-ellipse outline.
+    StrokeSuperEllipse {
+        /// Target bounds in DIPs.
+        rect: Rect,
+        /// Super-ellipse exponent (`2.0..=8.0`).
+        exponent: f32,
+        /// Stroke width in DIPs (`> 0.0`).
+        stroke_width: f32,
+        /// Stroke color (straight sRGBA).
+        color: Color,
+    },
     /// Shapes and renders text using the active backend's BiDi/shaping engine.
     DrawText {
         /// Text payload, bounds, and typography style.
@@ -224,7 +244,29 @@ fn validate_draw_op(op: &DrawOp) -> Result<(), UiError> {
                 "StrokeCircle center, radius, and stroke_width must be valid",
             ));
         }
+        DrawOp::FillSuperEllipse { rect, exponent, .. } => validate_superellipse(*rect, *exponent, None)?,
+        DrawOp::StrokeSuperEllipse { rect, exponent, stroke_width, .. } => {
+            validate_superellipse(*rect, *exponent, Some(*stroke_width))?;
+        }
         _ => {}
+    }
+    Ok(())
+}
+
+fn validate_superellipse(rect: Rect, exponent: f32, stroke: Option<f32>) -> Result<(), UiError> {
+    if !rect.width.is_finite()
+        || !rect.height.is_finite()
+        || rect.width < 0.0
+        || rect.height < 0.0
+        || !exponent.is_finite()
+        || exponent < 1.5
+    {
+        return Err(UiError::InvalidMetric("SuperEllipse rect/exponent invalid"));
+    }
+    if let Some(sw) = stroke
+        && (!sw.is_finite() || sw <= 0.0)
+    {
+        return Err(UiError::InvalidMetric("StrokeSuperEllipse stroke_width invalid"));
     }
     Ok(())
 }

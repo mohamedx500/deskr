@@ -15,6 +15,8 @@ pub enum HotkeyAction {
     QuickFilterFocus,
     /// Create a new box at a default position.
     QuickCreateBox,
+    /// Open or toggle Deskr's pure-Rust Direct2D Start Launcher (zero `WH_KEYBOARD_LL` hook).
+    OpenStartMenu,
 }
 
 /// Modifier key bitflags parsed from a chord string (e.g. `"Ctrl+Alt+D"`).

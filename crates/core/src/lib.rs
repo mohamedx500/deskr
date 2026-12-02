@@ -36,9 +36,11 @@ pub mod live_wallpaper;
 pub mod model;
 pub mod motion;
 pub mod motion_reload;
+pub mod oklab;
 pub mod online_catalog;
 pub mod paths;
 pub mod personalization;
+pub mod personalization_presets;
 pub mod preblur;
 mod preblur_blur;
 pub mod rules;
@@ -128,6 +130,10 @@ pub use live_wallpaper::{
     VideoContainerKind, inspect_video_file_header, inspect_video_header,
     is_supported_live_video_extension, validate_live_wallpaper_entry,
 };
+pub use oklab::{
+    WallpaperThemeExtract, build_win11_accent_palette, encode_accent_palette_bytes,
+    extract_wallpaper_theme_from_rgba, oklab_to_rgb_u32, srgb_to_oklab,
+};
 pub use online_catalog::{
     ALLOWED_CATALOG_HOSTS, CatalogDownloadPhase, CatalogDownloadProgress,
     MAX_ONLINE_CURSOR_ZIP_BYTES, OnlineAssetKind, OnlineCatalogEntry, max_bytes_for_online_kind,
@@ -169,9 +175,10 @@ pub use tabs::{
     ViewMode,
 };
 pub use themes::{
-    DESKRTHEME_EXTENSION, DeskrThemeBundle, PersonalizationConfig, PersonalizationSnapshot,
-    THEME_MANIFEST_SCHEMA_VERSION, TaskbarAlignment, ThemeConfig, ThemeManifest,
-    builtin_theme_manifests, fuzz_parse_deskrtheme, generate_theme_preview_svg,
+    DESKRTHEME_EXTENSION, DeskrThemeBundle, DesktopIconStyleConfig, DesktopIconStylePreset,
+    PersonalizationConfig, PersonalizationSnapshot, StartMenuStylePreset,
+    THEME_MANIFEST_SCHEMA_VERSION, TaskbarAlignment, TaskbarStylePreset, ThemeConfig,
+    ThemeManifest, builtin_theme_manifests, fuzz_parse_deskrtheme, generate_theme_preview_svg,
 };
 pub use update_manifest::{
     DEFAULT_RELEASE_MANIFEST_URL, MAX_UPDATE_MANIFEST_BYTES, OFFICIAL_SIGNING_PUBKEY_P256_HEX,

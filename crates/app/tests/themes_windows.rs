@@ -55,6 +55,7 @@ mod windows_tests {
             taskbar_transparency: Some(false),
             desktop_icon_size_px: Some(32),
             desktop_icon_spacing_px: Some(96),
+            ..PersonalizationConfig::default()
         };
         assert!(eng.sync_personalization(&pcfg, false, &mut mgr, &jstore, &mut journal)?);
         let snap = mgr.capture_snapshot()?;

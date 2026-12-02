@@ -266,6 +266,14 @@ pub enum IpcRequest {
     },
     /// Query progress of active and recent online catalog downloads.
     GetCatalogDownloadStatus,
+    /// Toggle 1-click "Peek Native Tray" revealing Windows' native `Shell_TrayWnd` notification area.
+    TogglePeekNativeTray,
+    /// Open or toggle Deskr's zero-injection Direct2D Start Launcher surface.
+    OpenDeskrStartMenu,
+    /// Extract perceptual OKLab accent & light/dark theme from the active wallpaper and apply it.
+    ExtractWallpaperAccent,
+    /// Reset all OS personalization settings (Theme, Accent, Taskbar, Start Menu, Desktop Icons) to `InitialSetting`.
+    ResetPersonalizationInitial,
     /// Request graceful `--host` shutdown.
     Shutdown,
 }

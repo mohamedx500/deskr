@@ -1,27 +1,33 @@
-//! Documented user-mode Windows taskbar & desktop-icon personalization (`ADR-0010`, `M2.4`).
+//! Documented user-mode Windows OS theme, accent, taskbar & desktop-icon personalization (`ADR-0010`).
 
-use deskr_core::{PersonalizationConfig, PersonalizationSnapshot, TaskbarAlignment};
+use std::path::Path;
+
+use deskr_core::{
+    PersonalizationConfig, PersonalizationSnapshot, TaskbarAlignment, WallpaperThemeExtract,
+};
 use deskr_platform::{PersonalizationManager, PlatformError};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::LPARAM;
 use windows::Win32::UI::Shell::{
     ABM_GETSTATE, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
-};
+use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
 use windows::core::{PCWSTR, w};
 
+use crate::personalization_os_theme::{
+    PERS_SUBKEY, apply_os_accent_rgb, apply_os_theme_mode, broadcast_theme_and_shell_changes,
+    capture_os_theme_snapshot, restore_os_theme_and_accent, set_native_taskbar_visibility,
+};
 use crate::reg_hkcu::{
     create_key_write, delete_test_subkey, open_key_read, read_dword_val, read_string_val,
     write_dword_val, write_or_delete_dword, write_or_delete_str, write_string_val,
 };
+use crate::wallpaper_accent::extract_wallpaper_theme_wic;
 
 const ADV_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
-const PERS_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const DESK_BAG_SUBKEY: &str = r"Software\Microsoft\Windows\Shell\Bags\1\Desktop";
 const METRICS_SUBKEY: &str = r"Control Panel\Desktop\WindowMetrics";
 
-/// Standard-user `HKCU` + `SHAppBarMessage` personalization manager with test subkey isolation.
+/// Standard-user `HKCU`, `SHAppBarMessage`, and `Shell_TrayWnd` personalization manager.
 #[derive(Debug, Clone)]
 pub struct WindowsPersonalizationManager {
     test_subkey: Option<String>,
@@ -34,7 +40,7 @@ impl Default for WindowsPersonalizationManager {
 }
 
 impl WindowsPersonalizationManager {
-    /// Targets live per-user Windows Explorer/Personalize keys and `SHAppBarMessage`.
+    /// Targets live per-user Windows Explorer/Personalize/DWM keys and `SHAppBarMessage`.
     #[must_use]
     pub fn new() -> Self {
         Self { test_subkey: None }
@@ -81,8 +87,7 @@ impl WindowsPersonalizationManager {
             return write_dword_val(k.0, "AutoHide", u32::from(auto_hide));
         }
         // SAFETY: Queries existing `Shell_TrayWnd` handle for `APPBARDATA.hWnd`.
-        let tray_hwnd = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) };
-        let tray_hwnd = tray_hwnd.unwrap_or_default();
+        let tray_hwnd = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.unwrap_or_default();
         let mut abd = APPBARDATA {
             cbSize: std::mem::size_of::<APPBARDATA>() as u32,
             hWnd: tray_hwnd,
@@ -96,27 +101,6 @@ impl WindowsPersonalizationManager {
         // SAFETY: Documented user-mode `SHAppBarMessage(ABM_SETSTATE)` call (`ADR-0010`).
         let _ = unsafe { SHAppBarMessage(ABM_SETSTATE, &raw mut abd) };
         Ok(())
-    }
-
-    fn notify_shell_settings(&self) {
-        if self.test_subkey.is_some() {
-            return;
-        }
-        let tray = w!("TraySettings");
-        let mut res = 0usize;
-        // SAFETY: Non-blocking `SMTO_ABORTIFHUNG` broadcast notifies Explorer of `HKCU` change.
-        let _ = unsafe {
-            SendMessageTimeoutW(
-                HWND_BROADCAST,
-                WM_SETTINGCHANGE,
-                WPARAM(0),
-                LPARAM(tray.as_ptr() as isize),
-                SMTO_ABORTIFHUNG,
-                250,
-                Some(&raw mut res),
-            )
-        };
-        let _ = HWND::default();
     }
 }
 
@@ -142,21 +126,17 @@ impl PersonalizationManager for WindowsPersonalizationManager {
                 ),
                 None => (None, None),
             };
-        Ok(PersonalizationSnapshot {
+        let mut snap = PersonalizationSnapshot {
             original_taskbar_al,
             original_auto_hide: self.read_auto_hide()?,
             original_transparency,
             original_icon_size,
             original_icon_spacing,
             original_icon_v_spacing,
-            modified_fields_tracked: false,
-            modified_taskbar_al: false,
-            modified_auto_hide: false,
-            modified_transparency: false,
-            modified_icon_size: false,
-            modified_icon_spacing: false,
-            modified_by_deskr: false,
-        })
+            ..PersonalizationSnapshot::default()
+        };
+        capture_os_theme_snapshot(self.test_subkey.as_deref(), &mut snap)?;
+        Ok(snap)
     }
 
     fn apply_personalization(&mut self, cfg: &PersonalizationConfig) -> Result<(), PlatformError> {
@@ -185,7 +165,15 @@ impl PersonalizationManager for WindowsPersonalizationManager {
             write_string_val(k.0, "IconSpacing", &twips, false)?;
             write_string_val(k.0, "IconVerticalSpacing", &twips, false)?;
         }
-        self.notify_shell_settings();
+        if let Some(mode) = cfg.os_theme_mode {
+            apply_os_theme_mode(self.test_subkey.as_deref(), mode)?;
+        }
+        if let Some(rgb) = cfg.os_accent_rgb {
+            apply_os_accent_rgb(self.test_subkey.as_deref(), rgb)?;
+        }
+        if self.test_subkey.is_none() {
+            broadcast_theme_and_shell_changes(cfg.os_accent_rgb);
+        }
         Ok(())
     }
 
@@ -208,18 +196,8 @@ impl PersonalizationManager for WindowsPersonalizationManager {
         }
         if !tracked || snapshot.modified_icon_spacing {
             let met = create_key_write(self.key_for(METRICS_SUBKEY))?;
-            write_or_delete_str(
-                met.0,
-                "IconSpacing",
-                snapshot.original_icon_spacing.as_deref(),
-                false,
-            )?;
-            write_or_delete_str(
-                met.0,
-                "IconVerticalSpacing",
-                snapshot.original_icon_v_spacing.as_deref(),
-                false,
-            )?;
+            write_or_delete_str(met.0, "IconSpacing", snapshot.original_icon_spacing.as_deref(), false)?;
+            write_or_delete_str(met.0, "IconVerticalSpacing", snapshot.original_icon_v_spacing.as_deref(), false)?;
         }
         if (!tracked || snapshot.modified_auto_hide)
             && let Some(orig_ah) = snapshot.original_auto_hide
@@ -231,7 +209,24 @@ impl PersonalizationManager for WindowsPersonalizationManager {
             let k = create_key_write(sk)?;
             write_or_delete_dword(k.0, "AutoHide", None)?;
         }
-        self.notify_shell_settings();
+        restore_os_theme_and_accent(self.test_subkey.as_deref(), snapshot)?;
+        if self.test_subkey.is_none() {
+            if !tracked || snapshot.modified_taskbar_hidden {
+                set_native_taskbar_visibility(true);
+            }
+            broadcast_theme_and_shell_changes(None);
+        }
         Ok(())
+    }
+
+    fn set_native_taskbar_hidden(&mut self, hidden: bool) -> Result<(), PlatformError> {
+        if self.test_subkey.is_none() {
+            set_native_taskbar_visibility(!hidden);
+        }
+        Ok(())
+    }
+
+    fn extract_wallpaper_theme(&self, image_path: &Path) -> Result<WallpaperThemeExtract, PlatformError> {
+        extract_wallpaper_theme_wic(image_path)
     }
 }

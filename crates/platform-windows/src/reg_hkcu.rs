@@ -3,7 +3,7 @@
 use deskr_platform::PlatformError;
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, REG_EXPAND_SZ,
+    HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_BINARY, REG_DWORD, REG_EXPAND_SZ,
     REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteKeyW,
     RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
@@ -224,6 +224,66 @@ pub(crate) fn write_or_delete_dword(
 ) -> Result<(), PlatformError> {
     if let Some(v) = val {
         write_dword_val(hkey, name, v)
+    } else {
+        write_or_delete_str(hkey, name, None, false)
+    }
+}
+
+pub(crate) fn read_binary_val(hkey: HKEY, name: &str) -> Result<Option<Vec<u8>>, PlatformError> {
+    let name_w = to_wide(name);
+    let mut ty = REG_VALUE_TYPE::default();
+    let mut len = 0u32;
+    // SAFETY: Queries byte length of `REG_BINARY` value `name_w`.
+    let rc = unsafe {
+        RegQueryValueExW(
+            hkey,
+            PCWSTR(name_w.as_ptr()),
+            None,
+            Some(&raw mut ty),
+            None,
+            Some(&raw mut len),
+        )
+    };
+    if rc == ERROR_FILE_NOT_FOUND || rc.is_err() || ty != REG_BINARY || len == 0 {
+        return Ok(None);
+    }
+    let mut buf = vec![0u8; (len as usize).min(4096)];
+    let mut out_len = buf.len() as u32;
+    // SAFETY: Reads `out_len` binary bytes into `buf`.
+    let rc2 = unsafe {
+        RegQueryValueExW(
+            hkey,
+            PCWSTR(name_w.as_ptr()),
+            None,
+            Some(&raw mut ty),
+            Some(buf.as_mut_ptr()),
+            Some(&raw mut out_len),
+        )
+    };
+    if rc2.is_err() {
+        return Ok(None);
+    }
+    buf.truncate(out_len as usize);
+    Ok(Some(buf))
+}
+
+pub(crate) fn write_or_delete_binary(
+    hkey: HKEY,
+    name: &str,
+    val: Option<&[u8]>,
+) -> Result<(), PlatformError> {
+    if let Some(bytes) = val {
+        let name_w = to_wide(name);
+        // SAFETY: Writes `REG_BINARY` payload under open `hkey`.
+        let rc = unsafe {
+            RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), Some(0), REG_BINARY, Some(bytes))
+        };
+        if rc.is_err() {
+            return Err(PlatformError::OperationFailed(format!(
+                "RegSetValueExW('{name}'): {rc:?}"
+            )));
+        }
+        Ok(())
     } else {
         write_or_delete_str(hkey, name, None, false)
     }

@@ -1,17 +1,20 @@
 //! Item grid/list rendering, scrollbar, and resize edge hit areas for [`super::box_scene`].
 
-use deskr_core::{RectDip, ViewMode, compute_item_slots, compute_max_scroll_dip};
+use deskr_core::{DesktopIconStyleConfig, RectDip, ViewMode, compute_item_slots, compute_max_scroll_dip};
 
 use crate::LayoutDirection;
 use crate::box_hit::{BoxHitMap, BoxHitTarget, HitRectEntry, ResizeEdgeKind};
 use crate::box_scene::{BoxItemView, BoxSceneInput, scale_alpha};
 use crate::geometry::{Point, Rect, mirror_rect};
+use crate::icon_style::draw_styled_icon_frame;
 use crate::scene::{DrawOp, FrameScene};
 use crate::text::{FontWeight, TextAlign, TextDirection, TextRequest, TextStyle};
 use crate::tokens::{Color, DesignTokens};
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_items_area(
     input: &BoxSceneInput<'_>,
+    icon_style: &DesktopIconStyleConfig,
     tokens: &DesignTokens,
     dir: LayoutDirection,
     locale: &str,
@@ -41,7 +44,7 @@ pub(crate) fn build_items_area(
             );
             if r.bottom() >= content.y && r.y <= content.bottom() {
                 draw_single_item(
-                    item, r, slot.index, input.view, tokens, dir, locale, scene, hit,
+                    item, r, slot.index, input.view, icon_style, tokens, dir, locale, scene, hit,
                 );
             }
         }
@@ -160,6 +163,7 @@ fn draw_single_item(
     r: Rect,
     slot_idx: usize,
     view: &ViewMode,
+    icon_style: &DesktopIconStyleConfig,
     tokens: &DesignTokens,
     dir: LayoutDirection,
     locale: &str,
@@ -170,7 +174,7 @@ fn draw_single_item(
     let icon_sz = f32::from(view.icon_size.dip());
     let is_list = view.kind == deskr_core::BoxViewKind::List;
     let icon_rect = compute_icon_rect(r, icon_sz, is_list, dir);
-    draw_item_icon(item, icon_rect, tokens, scene);
+    draw_item_icon(item, icon_rect, icon_style, tokens, scene);
     if view.show_names || is_list {
         draw_item_label(
             item, r, icon_rect, icon_sz, is_list, tokens, dir, locale, scene,
@@ -234,19 +238,21 @@ fn compute_icon_rect(r: Rect, icon_sz: f32, is_list: bool, dir: LayoutDirection)
 fn draw_item_icon(
     item: &BoxItemView<'_>,
     icon_rect: Rect,
+    icon_style: &DesktopIconStyleConfig,
     tokens: &DesignTokens,
     scene: &mut FrameScene,
 ) {
     let item_opacity = if item.is_missing { 0.45 } else { 1.0 };
+    let inner_rect = draw_styled_icon_frame(icon_rect, icon_style, item_opacity, tokens, scene);
     if let Some(bmp) = item.icon {
         scene.push(DrawOp::DrawBitmap {
             bitmap: bmp,
-            dest: icon_rect,
+            dest: inner_rect,
             opacity: item_opacity,
         });
     } else {
         scene.push(DrawOp::FillRoundedRect {
-            rect: icon_rect,
+            rect: inner_rect,
             radius: tokens.radii.sm,
             color: scale_alpha(tokens.card_bg, item_opacity),
         });

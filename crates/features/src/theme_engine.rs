@@ -220,6 +220,9 @@ fn apply_manifest_to_config_and_doc(
         let was_enabled = cfg.themes.personalization.enabled;
         cfg.themes.personalization = pers.clone();
         cfg.themes.personalization.enabled = was_enabled;
+    } else if cfg.themes.personalization.enabled {
+        cfg.themes.personalization.os_theme_mode = Some(m.theme_mode);
+        cfg.themes.personalization.os_accent_rgb = (!m.use_system_accent).then_some(m.accent_rgb);
     }
     cfg.themes.active_theme_id = Some(m.id.clone());
 
@@ -246,6 +249,8 @@ pub fn revert_last_theme(
     let _ = fs::remove_file(&revert_path);
     Ok(true)
 }
+
+pub use crate::theme_bundle_io::apply_auto_adaptive_wallpaper_theme;
 
 /// Restores `journal.personalization` when `modified_by_deskr == true` and persists the journal.
 pub fn restore_journaled_personalization(
@@ -329,9 +334,13 @@ impl ThemeEngine {
             snap.modified_transparency |= cfg.taskbar_transparency.is_some();
             snap.modified_icon_size |= cfg.desktop_icon_size_px.is_some();
             snap.modified_icon_spacing |= cfg.desktop_icon_spacing_px.is_some();
+            snap.modified_os_theme |= cfg.os_theme_mode.is_some();
+            snap.modified_os_accent |= cfg.os_accent_rgb.is_some();
+            snap.modified_taskbar_hidden |= cfg.wants_deskr_taskbar_surface();
             journal_store.save(journal)?;
         }
         mgr.apply_personalization(cfg)?;
+        mgr.set_native_taskbar_hidden(cfg.wants_deskr_taskbar_surface())?;
         self.applied_pers = Some(cfg.clone());
         self.state = FeatureState::Enabled;
         Ok(true)

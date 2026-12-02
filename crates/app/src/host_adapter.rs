@@ -95,6 +95,7 @@ pub(crate) fn create_windows_adapter(
         cached_monitors: Vec::new(),
         cached_placements: BTreeMap::new(),
         widgets,
+        personalization: crate::host_personalization::HostPersonalizationSurfaces::default(),
     }
 }
 
@@ -271,6 +272,9 @@ impl WindowsSurfaceAdapter {
                 &mut self.renderer,
             );
         }
+        let (icon_style_changed, start_hk_changed) = self.personalization.check_config_deltas(config);
+        if icon_style_changed { self.render.mark_all_dirty(); self.unboxed.mark_dirty(); }
+        if start_hk_changed && let Some(ref mut hk) = self.hotkeys { register_configured_hotkeys(hk, config); }
         if config.appearance.frosted_glass_enabled != self.render.last_frosted_glass {
             self.render.last_frosted_glass = config.appearance.frosted_glass_enabled;
             self.render.mark_all_dirty();

@@ -193,5 +193,6 @@ fn build_theme_runtime(config: &Config) -> HostThemeRuntime {
         engine: Default::default(),
         manager: Some(Box::new(active_windows_personalization_manager())),
         dirty: config.themes.personalization.enabled,
+        ..HostThemeRuntime::default()
     }
 }

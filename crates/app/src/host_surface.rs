@@ -31,6 +31,7 @@ use deskr_ui_kit::RendererBackend;
 use crate::host_adapter::build_window_specs;
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_input::{HostInputContext, drain_host_inputs};
+use crate::host_personalization::HostPersonalizationSurfaces;
 use crate::host_render::HostRenderState;
 use crate::host_unboxed::HostUnboxedState;
 use crate::host_widgets::HostWidgetSurfaces;
@@ -62,6 +63,7 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) cached_monitors: Vec<MonitorDescriptor>,
     pub(crate) cached_placements: BTreeMap<BoxId, BoxPlacement>,
     pub(crate) widgets: HostWidgetSurfaces,
+    pub(crate) personalization: HostPersonalizationSurfaces,
 }
 
 impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
@@ -107,25 +109,15 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
     ) -> Result<(), PlatformError> {
         self.cached_monitors = monitors.to_vec();
         self.cached_placements = placements.clone();
-        let Some(fallback) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
-            return Ok(());
-        };
+        let Some(fallback) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else { return Ok(()); };
         let headless = crate::host_adapter::is_headless_test_desktop();
         for (&box_id, pl) in placements {
-            let mon = monitors
-                .iter()
-                .find(|m| m.stable_id == pl.monitor_id)
-                .unwrap_or(fallback);
+            let mon = monitors.iter().find(|m| m.stable_id == pl.monitor_id).unwrap_or(fallback);
             let (mut x, mut y, w, h) = placement_to_screen_px(pl, mon);
-            if headless {
-                x = -32_000;
-                y = -32_000;
-            }
+            if headless { x = -32_000; y = -32_000; }
             self.manager.reposition_px(box_id, x, y, w, h)?;
             if let Some(&sid) = self.surface_ids.get(&box_id) {
-                let _ =
-                    self.renderer
-                        .resize_surface(sid, w as u32, h as u32, mon.dpi.max(96) as f32);
+                let _ = self.renderer.resize_surface(sid, w as u32, h as u32, mon.dpi.max(96) as f32);
             }
         }
         let _ = self.renderer.commit_batch();
@@ -274,6 +266,17 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
             let order: Vec<BoxId> = self.cached_placements.keys().copied().collect();
             self.restack_with_box_order(&order);
         }
+    }
+
+    fn step_and_render_personalization(
+        &mut self, config: &Config, monitors: &[MonitorDescriptor], safe_mode: bool,
+        peek_tray_toggle: bool, start_menu_toggle: bool, now_mono: Duration,
+    ) {
+        let dir = self.render.catalog.direction();
+        let vis = crate::host_render::to_ui_visual(&self.render.visual_prefs);
+        let tokens = deskr_ui_kit::DesignTokens::resolve(&config.appearance, &vis, &self.render.os_build, dir == deskr_ui_kit::LayoutDirection::Rtl);
+        let st_toggle = start_menu_toggle || std::mem::take(&mut self.render.toggle_start_menu_request);
+        self.personalization.step_and_render(config, monitors, safe_mode, peek_tray_toggle, st_toggle, &tokens, dir, &self.render.catalog.locale, &mut self.renderer, &mut self.render.icons, now_mono);
     }
 
     fn on_taskbar_created_tray(&mut self) {

@@ -1,13 +1,13 @@
-//! Resident `--host` `.deskrtheme` bundle IPC and user-mode personalization sync (`M2.4`).
+//! Resident `--host` `.deskrtheme` bundle IPC and user-mode personalization sync (`M2.4` / Phase 3).
 
 use std::path::Path;
 use std::time::Duration;
 
-use deskr_core::StateJournal;
+use deskr_core::{PersonalizationConfig, StateJournal};
 use deskr_features::theme_engine::{
-    ThemeEngine, apply_theme_by_id, can_revert_theme, export_deskrtheme_file,
-    import_deskrtheme_file, list_available_themes, restore_journaled_personalization,
-    revert_last_theme,
+    ThemeEngine, apply_auto_adaptive_wallpaper_theme, apply_theme_by_id, can_revert_theme,
+    export_deskrtheme_file, import_deskrtheme_file, list_available_themes,
+    restore_journaled_personalization, revert_last_theme,
 };
 use deskr_ipc::{IpcErrorCode, IpcEvent, IpcRequest, IpcResponse, ThemeStatusInfo};
 use deskr_platform::{JournalStore, PersonalizationManager};
@@ -15,7 +15,7 @@ use deskr_platform::{JournalStore, PersonalizationManager};
 use crate::autostart_sync::persist_config_atomic;
 use crate::ipc_dispatch::{HostRuntimeContext, err_resp};
 
-/// Resident theme & personalization runtime state owned on `--host`'s UI thread (`M2.4`).
+/// Resident theme & personalization runtime state owned on `--host`'s UI thread.
 #[derive(Default)]
 pub struct HostThemeRuntime {
     /// Pure `Feature` state machine.
@@ -24,14 +24,32 @@ pub struct HostThemeRuntime {
     pub manager: Option<Box<dyn PersonalizationManager>>,
     /// Set when personalization config or Safe Mode changes.
     pub dirty: bool,
+    /// Pending 1-click "Peek Native Tray" toggle request from Control Center IPC.
+    pub peek_native_tray_toggle_requested: bool,
+    /// Pending Start Launcher open/toggle request from Control Center IPC.
+    pub toggle_start_menu_requested: bool,
+    /// Last wallpaper path analyzed for auto-adaptive OKLab theme matching.
+    pub last_auto_accent_wallpaper: Option<String>,
 }
 
-/// Synchronizes `[themes.personalization]` via `ctx.themes.manager`.
+/// Synchronizes `[themes.personalization]` and optional auto-adaptive OKLab wallpaper accent.
 pub fn sync_host_personalization(
     ctx: &mut HostRuntimeContext,
     journal_store: &dyn JournalStore,
     journal: &mut StateJournal,
 ) {
+    if ctx.config.themes.personalization.auto_match_wallpaper_accent
+        && !ctx.safe_mode
+        && ctx.config.wallpaper.default_image != ctx.themes.last_auto_accent_wallpaper
+        && let Some(mgr) = ctx.themes.manager.as_deref()
+    {
+        ctx.themes.last_auto_accent_wallpaper = ctx.config.wallpaper.default_image.clone();
+        if let Ok(true) = apply_auto_adaptive_wallpaper_theme(&mut ctx.config, mgr) {
+            let _ = persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
+            ctx.themes.dirty = true;
+            ctx.layout_dirty = true;
+        }
+    }
     if !ctx.themes.dirty {
         return;
     }
@@ -87,8 +105,44 @@ pub(crate) fn try_handle_theme_ipc(
         IpcRequest::RevertTheme => Some(handle_revert_theme(ctx, now_mono)),
         IpcRequest::ImportThemeBundle { path } => Some(handle_import_theme(ctx, path, now_mono)),
         IpcRequest::ExportThemeBundle { out_path } => Some(handle_export_theme(ctx, out_path)),
+        IpcRequest::TogglePeekNativeTray => {
+            ctx.themes.peek_native_tray_toggle_requested = true;
+            Some(IpcResponse::Ack)
+        }
+        IpcRequest::OpenDeskrStartMenu => {
+            ctx.themes.toggle_start_menu_requested = true;
+            Some(IpcResponse::Ack)
+        }
+        IpcRequest::ExtractWallpaperAccent => Some(handle_extract_wallpaper_accent(ctx, now_mono)),
+        IpcRequest::ResetPersonalizationInitial => {
+            Some(handle_reset_personalization_initial(ctx, now_mono))
+        }
         _ => None,
     }
+}
+
+fn handle_extract_wallpaper_accent(ctx: &mut HostRuntimeContext, now_mono: Duration) -> IpcResponse {
+    let Some(mgr) = ctx.themes.manager.as_deref() else {
+        return err_resp(IpcErrorCode::Internal, "personalization manager unavailable");
+    };
+    match apply_auto_adaptive_wallpaper_theme(&mut ctx.config, mgr) {
+        Ok(_) => {
+            ctx.themes.last_auto_accent_wallpaper = ctx.config.wallpaper.default_image.clone();
+            finalize_theme_mutation(ctx, now_mono)
+        }
+        Err(e) => err_resp(IpcErrorCode::Internal, &e.to_string()),
+    }
+}
+
+fn handle_reset_personalization_initial(
+    ctx: &mut HostRuntimeContext,
+    now_mono: Duration,
+) -> IpcResponse {
+    ctx.config.themes.active_theme_id = None;
+    ctx.config.themes.personalization = PersonalizationConfig::default();
+    ctx.config.appearance.use_system_accent = true;
+    ctx.themes.last_auto_accent_wallpaper = None;
+    finalize_theme_mutation(ctx, now_mono)
 }
 
 fn handle_apply_theme(

@@ -1,6 +1,6 @@
 //! Pure RTL-mirrored [`FrameScene`] and [`BoxHitMap`] builder for desktop boxes.
 
-use deskr_core::{BoxId, ItemId, TabId, TitleVisibility, ViewMode};
+use deskr_core::{BoxId, DesktopIconStyleConfig, ItemId, TabId, TitleVisibility, ViewMode};
 
 use crate::LayoutDirection;
 use crate::box_hit::BoxHitMap;
@@ -237,6 +237,19 @@ pub fn build_box_scene(
     locale: &str,
     scene: &mut FrameScene,
 ) -> BoxHitMap {
+    let default_style = DesktopIconStyleConfig::default();
+    build_box_scene_styled(input, &default_style, tokens, direction, locale, scene)
+}
+
+/// Builds a desktop box [`FrameScene`] applying non-destructive super-ellipse icon styling.
+pub fn build_box_scene_styled(
+    input: &BoxSceneInput<'_>,
+    icon_style: &DesktopIconStyleConfig,
+    tokens: &DesignTokens,
+    direction: LayoutDirection,
+    locale: &str,
+    scene: &mut FrameScene,
+) -> BoxHitMap {
     let box_tokens = resolve_box_tokens(input, tokens);
     let header_h = if input.title_visibility == TitleVisibility::InTabMode {
         BOX_HEADER_HEIGHT_DIP
@@ -270,6 +283,7 @@ pub fn build_box_scene(
     );
     populate_box_content(
         input,
+        icon_style,
         &box_tokens,
         direction,
         locale,
@@ -281,8 +295,10 @@ pub fn build_box_scene(
     hit
 }
 
+#[allow(clippy::too_many_arguments)]
 fn populate_box_content(
     input: &BoxSceneInput<'_>,
+    icon_style: &DesktopIconStyleConfig,
     tokens: &DesignTokens,
     direction: LayoutDirection,
     locale: &str,
@@ -304,7 +320,7 @@ fn populate_box_content(
     );
     hit.content_rect = content_rect;
     if content_rect.height > 4.0 {
-        build_items_area(input, tokens, direction, locale, content_rect, scene, hit);
+        build_items_area(input, icon_style, tokens, direction, locale, content_rect, scene, hit);
     }
     if !input.frozen && !input.rolled_up {
         push_resize_hits(w, anim_h, direction, hit);

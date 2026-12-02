@@ -98,6 +98,7 @@ fn make_ctx(dir: &Path, log: PersLog) -> HostRuntimeContext {
             engine: ThemeEngine::new(),
             manager: Some(Box::new(FakePersMgr(log))),
             dirty: false,
+            ..HostThemeRuntime::default()
         },
         widgets: crate::widget_sync::HostWidgetRuntime::default(),
         catalog: crate::catalog_sync::HostCatalogRuntime::default(),

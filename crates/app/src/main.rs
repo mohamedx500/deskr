@@ -31,6 +31,10 @@ mod host_menus;
 #[cfg(windows)]
 mod host_menus_build;
 #[cfg(windows)]
+mod host_personalization;
+#[cfg(windows)]
+mod host_personalization_start;
+#[cfg(windows)]
 mod host_portal;
 #[cfg(windows)]
 mod host_render;

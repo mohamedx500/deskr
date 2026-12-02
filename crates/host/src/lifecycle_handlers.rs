@@ -116,6 +116,12 @@ pub trait LifecycleSurfaceAdapter {
         _now_epoch_secs: u64,
     ) {}
 
+    /// Synchronizes Deskr's zero-injection Taskbar & Start Menu surfaces and processes their inputs.
+    fn step_and_render_personalization(
+        &mut self, _config: &Config, _monitors: &[MonitorDescriptor],
+        _safe_mode: bool, _peek_tray_toggle: bool, _start_menu_toggle: bool, _now_mono: Duration,
+    ) {}
+
     /// Re-registers the system tray icon after Explorer restarts (`TaskbarCreated`).
     fn on_taskbar_created_tray(&mut self) {}
 

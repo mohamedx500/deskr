@@ -12,6 +12,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use crate::bitmap::BitmapStore;
 use crate::draw_bitmap::{draw_bitmap_op, draw_rounded_bitmap_op};
+use crate::draw_superellipse::draw_superellipse_op;
 use crate::text::{TextFormatCache, build_text_layout};
 
 pub(crate) fn render_ops(
@@ -136,6 +137,21 @@ fn dispatch_shape_op(dc: &ID2D1DeviceContext, brush: &ID2D1SolidColorBrush, op: 
             color,
         } => {
             draw_circle_op(dc, brush, *center, *radius, *stroke_width, *color);
+        }
+        DrawOp::FillSuperEllipse {
+            rect,
+            exponent,
+            color,
+        } => {
+            draw_superellipse_op(dc, brush, *rect, *exponent, None, *color);
+        }
+        DrawOp::StrokeSuperEllipse {
+            rect,
+            exponent,
+            stroke_width,
+            color,
+        } => {
+            draw_superellipse_op(dc, brush, *rect, *exponent, Some(*stroke_width), *color);
         }
         _ => {}
     }

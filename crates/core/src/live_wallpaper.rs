@@ -136,7 +136,7 @@ pub fn inspect_video_header(bytes: &[u8]) -> Result<VideoContainerKind, CoreErro
     }
     if &bytes[4..8] == b"ftyp" {
         let box_size = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-        if box_size < 12 || box_size > 4096 {
+        if !(12..=4096).contains(&box_size) {
             return Err(val_err("video.mp4", "invalid MP4 ftyp box size"));
         }
         return Ok(VideoContainerKind::Mp4);
@@ -159,7 +159,7 @@ pub fn inspect_video_file_header(path: &Path) -> Result<VideoContainerKind, Core
     }
     let file_len = usize::try_from(meta.len())
         .map_err(|_| val_err("video.size", "video file size overflow"))?;
-    if file_len < 12 || file_len > MAX_LIVE_VIDEO_BYTES {
+    if !(12..=MAX_LIVE_VIDEO_BYTES).contains(&file_len) {
         return Err(val_err(
             "video.size",
             "video file empty or exceeds 50 MiB limit",

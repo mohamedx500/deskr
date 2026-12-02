@@ -13,8 +13,8 @@ use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::{
     BOX_HEADER_HEIGHT_DIP, BoxBackdropView, BoxItemView, BoxSceneInput, BoxTabPillView,
-    DesignTokens, LayoutDirection, RendererBackend, box_content_rect_for_header, build_box_scene,
-    effective_header_height,
+    DesignTokens, LayoutDirection, RendererBackend, box_content_rect_for_header,
+    build_box_scene_styled, effective_header_height,
 };
 
 use crate::host_adapter::sync_focus_and_dnd;
@@ -71,7 +71,7 @@ pub(crate) fn render_box_entry(
         tokens,
     );
     build_and_submit_box_scene(
-        st, manager, renderer, dnd, dbox, doc, pl, dpi, sid, snap, tokens, dir, backdrop,
+        st, manager, renderer, dnd, dbox, doc, pl, dpi, sid, snap, config, tokens, dir, backdrop,
     )
 }
 
@@ -175,6 +175,7 @@ fn build_and_submit_box_scene(
     dpi: u32,
     sid: u64,
     snap: BoxAnimSnapshot,
+    config: &Config,
     tokens: &DesignTokens,
     dir: LayoutDirection,
     backdrop: Option<BoxBackdropView>,
@@ -215,8 +216,8 @@ fn build_and_submit_box_scene(
         renderer,
     );
     submit_scene_for_tab(
-        st, manager, renderer, dnd, dbox, tab, &item_refs, &bitmaps, pl, dpi, sid, snap, tokens,
-        dir, backdrop,
+        st, manager, renderer, dnd, dbox, tab, &item_refs, &bitmaps, pl, dpi, sid, snap, config,
+        tokens, dir, backdrop,
     )
 }
 
@@ -265,6 +266,7 @@ fn submit_scene_for_tab(
     dpi: u32,
     sid: u64,
     snap: BoxAnimSnapshot,
+    config: &Config,
     tokens: &DesignTokens,
     dir: LayoutDirection,
     backdrop: Option<BoxBackdropView>,
@@ -303,10 +305,9 @@ fn submit_scene_for_tab(
         rubber_band: inter.rubber_band.map(|rb| rb.rect()),
         drag_over_box,
     };
-    let hit_map = build_box_scene(&input, tokens, dir, &st.catalog.locale, scene);
-    if !is_dragging {
-        sync_focus_and_dnd(manager, dnd, dbox, tab, dpi, item_refs, &hit_map);
-    }
+    let icon_st = &config.themes.personalization.desktop_icon_style;
+    let hit_map = build_box_scene_styled(&input, icon_st, tokens, dir, &st.catalog.locale, scene);
+    if !is_dragging { sync_focus_and_dnd(manager, dnd, dbox, tab, dpi, item_refs, &hit_map); }
     st.hit_maps.insert(dbox.id, hit_map);
     renderer.render_frame_deferred(sid, scene).is_ok()
 }

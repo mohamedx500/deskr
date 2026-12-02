@@ -180,7 +180,7 @@ fn prune_old_staged_pngs(dir: &Path, keep: &Path) {
             (secs, p)
         })
         .collect();
-    entries.sort_by(|a, b| b.0.cmp(&a.0));
+    entries.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (_, stale) in entries.into_iter().skip(MAX_STAGED_PNGS.saturating_sub(1)) {
         let _ = fs::remove_file(stale);
     }

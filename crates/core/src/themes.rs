@@ -12,7 +12,8 @@ use crate::cursor_format::{MAX_CURSOR_FILE_BYTES, validate_cursor_bytes};
 use crate::cursors::BUILTIN_VECTOR_PACK_ID;
 use crate::error::CoreError;
 pub use crate::personalization::{
-    PersonalizationConfig, PersonalizationSnapshot, TaskbarAlignment,
+    DesktopIconStyleConfig, DesktopIconStylePreset, PersonalizationConfig, PersonalizationSnapshot,
+    StartMenuStylePreset, TaskbarAlignment, TaskbarStylePreset,
 };
 use crate::preblur::WallpaperPosition;
 use crate::zip_store::{read_stored_zip, validate_archive_entry_path, write_stored_zip};
