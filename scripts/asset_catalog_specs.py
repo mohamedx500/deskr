@@ -25,8 +25,10 @@ BREEZEX_TAG = "v2.0.1"
 BREEZEX_RELEASE_URL = f"https://github.com/ful1e5/BreezeX_Cursor/releases/tag/{BREEZEX_TAG}"
 GOOGLEDOT_TAG = "v2.0.0"
 GOOGLEDOT_RELEASE_URL = f"https://github.com/ful1e5/Google_Cursor/releases/tag/{GOOGLEDOT_TAG}"
+BIBATA_EXTRA_TAG = "v1.0.1"
+BIBATA_EXTRA_RELEASE_URL = f"https://github.com/ful1e5/Bibata_Extra_Cursor/releases/tag/{BIBATA_EXTRA_TAG}"
 NORDZY_TAG = "v2.4.0"
-NORDZY_RELEASE_URL = f"https://github.com/alvatip/Nordzy-cursors/releases/tag/{NORDZY_TAG}"
+NORDZY_RELEASE_URL = f"https://github.com/guillaumeboehm/Nordzy-cursors/releases/tag/{NORDZY_TAG}"
 
 # Weak/cluttered Phase-0/Gate-3 wallpapers purged in Phase 2
 PURGED_WALLPAPERS = [
@@ -446,6 +448,36 @@ LIVE_WALLPAPER_SPECS: list[LiveWallpaperSpec] = [
         fade_secs=1.2,
         crf=23,
     ),
+    LiveWallpaperSpec(
+        id="joshua_tree_sunset_clouds",
+        title="Joshua Tree Golden Clouds",
+        author="U.S. National Park Service",
+        category="warm_aesthetic",
+        tone="warm",
+        source_url=_commons("File:Timelapse_Joshua_Tree_Clouds_and_Sunset_Near_West_Entrance.webm"),
+        download_url="https://upload.wikimedia.org/wikipedia/commons/c/c7/Timelapse_Joshua_Tree_Clouds_and_Sunset_Near_West_Entrance.webm",
+        license="Public-Domain",
+        license_url=CC0_URL,
+        start_sec=2.0,
+        clip_secs=10.0,
+        fade_secs=1.2,
+        crf=23,
+    ),
+    LiveWallpaperSpec(
+        id="hidden_valley_sunset",
+        title="Hidden Valley Twilight Horizon",
+        author="U.S. National Park Service",
+        category="landscapes",
+        tone="dusk",
+        source_url=_commons("File:Sunset_Near_Hidden_Valley_timelapse_(40734114682).webm"),
+        download_url="https://upload.wikimedia.org/wikipedia/commons/e/e9/Sunset_Near_Hidden_Valley_timelapse_%2840734114682%29.webm",
+        license="Public-Domain",
+        license_url=CC0_URL,
+        start_sec=1.0,
+        clip_secs=9.0,
+        fade_secs=1.2,
+        crf=22,
+    ),
 ]
 
 
@@ -569,25 +601,25 @@ CURSOR_PACK_SPECS: list[dict[str, Any]] = [
     },
 ]
 
-# Flexible role-name candidates supporting Bibata, apple_cursor, BreezeX, and GoogleDot naming
+# Flexible role-name candidates supporting Bibata, apple_cursor, BreezeX, GoogleDot, and Nordzy
 FUL1E5_ROLE_CANDIDATES: dict[str, tuple[list[str], str]] = {
-    "arrow": (["Pointer.cur", "Default.cur"], "arrow.cur"),
-    "help": (["Help.cur"], "help.cur"),
-    "app_starting": (["Work.ani"], "app_starting.ani"),
-    "wait": (["Busy.ani"], "wait.ani"),
-    "crosshair": (["Cross.cur"], "crosshair.cur"),
-    "ibeam": (["Text.cur", "IBeam.cur"], "ibeam.cur"),
-    "nw_pen": (["Handwriting.cur"], "nw_pen.cur"),
-    "no": (["Unavailable.cur", "Unavailiable.cur"], "no.cur"),
-    "size_ns": (["Vert.cur", "Vertical.cur"], "size_ns.cur"),
-    "size_we": (["Horz.cur", "Horizontal.cur"], "size_we.cur"),
-    "size_nwse": (["Dgn1.cur", "Dng1.cur", "Diagonal_1.cur"], "size_nwse.cur"),
-    "size_nesw": (["Dgn2.cur", "Dng2.cur", "Diagonal_2.cur"], "size_nesw.cur"),
-    "size_all": (["Move.cur"], "size_all.cur"),
-    "up_arrow": (["Alternate.cur"], "up_arrow.cur"),
-    "hand": (["Link.cur"], "hand.cur"),
-    "pin": (["Pin.cur", "Link.cur"], "pin.cur"),
-    "person": (["Person.cur", "Link.cur"], "person.cur"),
+    "arrow": (["Pointer.cur", "Default.cur", "normal-select.cur"], "arrow.cur"),
+    "help": (["Help.cur", "help-select.cur"], "help.cur"),
+    "app_starting": (["Work.ani", "working-in-background.ani"], "app_starting.ani"),
+    "wait": (["Busy.ani", "busy.ani"], "wait.ani"),
+    "crosshair": (["Cross.cur", "precision-select.cur"], "crosshair.cur"),
+    "ibeam": (["Text.cur", "IBeam.cur", "text-select.cur"], "ibeam.cur"),
+    "nw_pen": (["Handwriting.cur", "handwriting.cur"], "nw_pen.cur"),
+    "no": (["Unavailable.cur", "Unavailiable.cur", "unavailable.cur"], "no.cur"),
+    "size_ns": (["Vert.cur", "Vertical.cur", "vertical-resize.cur"], "size_ns.cur"),
+    "size_we": (["Horz.cur", "Horizontal.cur", "horizontal-resize.cur"], "size_we.cur"),
+    "size_nwse": (["Dgn1.cur", "Dng1.cur", "Diagonal_1.cur", "diagonal-resize-1.cur"], "size_nwse.cur"),
+    "size_nesw": (["Dgn2.cur", "Dng2.cur", "Diagonal_2.cur", "diagonal-resize-2.cur"], "size_nesw.cur"),
+    "size_all": (["Move.cur", "move.cur"], "size_all.cur"),
+    "up_arrow": (["Alternate.cur", "alt-select.cur"], "up_arrow.cur"),
+    "hand": (["Link.cur", "link-select.cur"], "hand.cur"),
+    "pin": (["Pin.cur", "Link.cur", "link-select.cur"], "pin.cur"),
+    "person": (["Person.cur", "Link.cur", "link-select.cur"], "person.cur"),
 }
 
 THEME_SPECS: list[dict[str, Any]] = [
@@ -666,6 +698,32 @@ THEME_SPECS: list[dict[str, Any]] = [
         "bg_rgb": 0x090A0D,
         "wallpaper_id": "obsidian_ribbon_architecture",
         "cursor_pack_id": "bibata_original_classic",
+        "license": "CC0-1.0 AND MIT",
+        "license_url": MIT_URL,
+    },
+    {
+        "id": "nordic_minimal",
+        "name": "Nordic Minimal",
+        "theme_mode": "light",
+        "accent_rgb": 0x475569,
+        "box_rgb": 0xF8FAFC,
+        "opacity": 0.90,
+        "bg_rgb": 0xE2E8F0,
+        "wallpaper_id": "winter_fog",
+        "cursor_pack_id": "aero_modern_light",
+        "license": "CC0-1.0 AND MIT",
+        "license_url": MIT_URL,
+    },
+    {
+        "id": "desert_amber",
+        "name": "Golden Desert Amber",
+        "theme_mode": "light",
+        "accent_rgb": 0xD97706,
+        "box_rgb": 0xFFFBF5,
+        "opacity": 0.88,
+        "bg_rgb": 0xF5E6D3,
+        "wallpaper_id": "desert_dunes_day",
+        "cursor_pack_id": "bibata_modern_amber",
         "license": "CC0-1.0 AND MIT",
         "license_url": MIT_URL,
     },
@@ -1371,3 +1429,7 @@ ONLINE_CATALOG_SPECS: list[dict[str, Any]] = [
         "cursor_zip_prefix": "GoogleDot-White-Regular-Windows/",
     },
 ]
+
+from asset_catalog_expansion import ONLINE_EXPANSION_SPECS  # noqa: E402
+
+ONLINE_CATALOG_SPECS.extend(ONLINE_EXPANSION_SPECS)

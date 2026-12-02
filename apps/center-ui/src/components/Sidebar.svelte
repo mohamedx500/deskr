@@ -41,7 +41,7 @@
     {
       id: 'themes',
       label: store.t('center', 'nav_themes', store.l('Themes', 'السمات')),
-      count: store.data?.catalogs.themes.length ?? 0,
+      count: (store.data?.catalogs.themes ?? []).filter((t) => !t.is_builtin).length,
     },
     {
       id: 'widgets',

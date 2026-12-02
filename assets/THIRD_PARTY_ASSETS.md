@@ -53,7 +53,7 @@ Full SPDX license texts are preserved in `assets/licenses/` (`CC0-1.0.txt`, `MIT
 | `obsidian_ribbon_architecture` | Obsidian Architectural Ribbon | `dark_oled` | `4K` | `3840x2160` | `CC0-1.0` | https://commons.wikimedia.org/wiki/File:Abstract_spiral_pattern_(Unsplash).jpg |
 | `neon_tunnel_oled` | Cyan Neon Bridge Tunnel | `dark_oled` | `4K` | `3840x2160` | `CC0-1.0` | https://commons.wikimedia.org/wiki/File:High_Trestle_Trail_Bridge,_Madrid,_Iowa,_United_States_(Unsplash_F9o7u-CnDJk).jpg |
 
-## 3. Seamless Live Wallpapers (`assets/live_wallpapers/`, 6 loops)
+## 3. Seamless Live Wallpapers (`assets/live_wallpapers/`, 8 loops)
 
 | ID | Title | Category | Resolution | Duration | License | Source |
 |---|---|---|---|---|---|---|
@@ -63,8 +63,10 @@ Full SPDX license texts are preserved in `assets/licenses/` (`CC0-1.0.txt`, `MIT
 | `solar_corona_oled` | Solar Corona OLED | `dark_oled` | `1920x1080@30fps` | `8.8s` | `Public-Domain` | https://images.nasa.gov/details/GSFC_20160426_SDO_m12224_SolarFlare_4K |
 | `sunset_beach_twilight` | Pastel Twilight Beach | `ocean` | `1920x1080@30fps` | `7.8s` | `CC0-1.0` | https://commons.wikimedia.org/wiki/File:Sunset_timelapse_on_the_beach_in_Libreville,_Gabon.webm |
 | `alpine_clouds_drift` | Bellevue Canyon Cloud Drift | `landscapes` | `1920x1080@30fps` | `8.8s` | `CC0-1.0` | https://commons.wikimedia.org/wiki/File:Timelapse_of_Clouds_over_Bellevue_Canyon.webm |
+| `joshua_tree_sunset_clouds` | Joshua Tree Golden Clouds | `warm_aesthetic` | `1920x1080@30fps` | `8.8s` | `Public-Domain` | https://commons.wikimedia.org/wiki/File:Timelapse_Joshua_Tree_Clouds_and_Sunset_Near_West_Entrance.webm |
+| `hidden_valley_sunset` | Hidden Valley Twilight Horizon | `landscapes` | `1920x1080@30fps` | `7.8s` | `Public-Domain` | https://commons.wikimedia.org/wiki/File:Sunset_Near_Hidden_Valley_timelapse_(40734114682).webm |
 
-## 4. Curated Starter Theme Bundles (`assets/themes/`, 6 themes)
+## 4. Curated Starter Theme Bundles (`assets/themes/`, 8 themes)
 
 | Theme ID | Display Name | Mode | Wallpaper | Cursor Pack | License |
 |---|---|---|---|---|---|
@@ -74,8 +76,10 @@ Full SPDX license texts are preserved in `assets/licenses/` (`CC0-1.0.txt`, `MIT
 | `pastel_horizon` | Soft Pastel Horizon | `light` | `pastel_dusk_horizon` | `macos_light` | `CC0-1.0 AND MIT` |
 | `midnight_drive` | Midnight Drive | `dark` | `midnight_highway_trails` | `macos_dark` | `CC0-1.0 AND MIT` |
 | `obsidian_monolith` | Obsidian Monolith | `dark` | `obsidian_ribbon_architecture` | `bibata_original_classic` | `CC0-1.0 AND MIT` |
+| `nordic_minimal` | Nordic Minimal | `light` | `winter_fog` | `aero_modern_light` | `CC0-1.0 AND MIT` |
+| `desert_amber` | Golden Desert Amber | `light` | `desert_dunes_day` | `bibata_modern_amber` | `CC0-1.0 AND MIT` |
 
-## 5. On-Demand Online Catalog (`assets/catalog/online_catalog.json`, 48 verified items)
+## 5. On-Demand Online Catalog (`assets/catalog/online_catalog.json`, 121 verified items)
 
 Every online catalog entry is pre-verified HTTP-200 with computed SHA-256 and streamed on-demand via WinHTTP TLS 1.2/1.3 into `%LOCALAPPDATA%\deskr\assets\`.
 
@@ -129,3 +133,76 @@ Every online catalog entry is pre-verified HTTP-200 with computed SHA-256 and st
 | `breezex_black` | `cursor_pack` | BreezeX Pitch Black | `cursors` | `HD` | `GPL-3.0` | `6f9428a29ca7` |
 | `googledot_black` | `cursor_pack` | GoogleDot Obsidian Black | `cursors` | `HD` | `GPL-3.0` | `10876e7c232e` |
 | `googledot_white` | `cursor_pack` | GoogleDot Pure White | `cursors` | `HD` | `GPL-3.0` | `e020a52418d0` |
+| `beech_ferns_woodland` | `wallpaper` | Emerald Beech & Ferns | `nature` | `4K` | `CC0-1.0` | `1170cd28db56` |
+| `holma_spruce_grove` | `wallpaper` | Holma Mossy Spruce Grove | `nature` | `4K` | `CC0-1.0` | `378db84c70a3` |
+| `rownica_forest_clearing` | `wallpaper` | Rownica Sunlit Woodland | `nature` | `4K` | `CC0-1.0` | `295e8c64c367` |
+| `rouken_autumn_cascade` | `wallpaper` | Autumn Gorge Waterfall | `nature` | `4K` | `CC0-1.0` | `ef468b40c50a` |
+| `golden_autumn_canopy` | `wallpaper` | Golden Autumn Canopy Lane | `nature` | `4K` | `CC0-1.0` | `27a0d1e605a7` |
+| `shuvolong_emerald_falls` | `wallpaper` | Shuvolong Cliff Waterfall | `nature` | `4K` | `CC0-1.0` | `db5738471d4c` |
+| `alpine_cloud_mirror_lake` | `wallpaper` | Mirrored Alpine Cloud Lake | `landscapes` | `4K` | `CC0-1.0` | `a4bdd8b3154d` |
+| `yosemite_glacier_point_dusk` | `wallpaper` | Yosemite Glacier Point Dusk | `landscapes` | `4K` | `CC0-1.0` | `cbee3c0004ce` |
+| `yosemite_half_dome_alpenglow` | `wallpaper` | Half Dome Alpenglow Vista | `landscapes` | `4K` | `CC0-1.0` | `bcf07859b998` |
+| `yosemite_valley_mist` | `wallpaper` | Yosemite Valley Morning Mist | `landscapes` | `4K` | `CC0-1.0` | `4a93d56c991f` |
+| `yosemite_granite_ridge` | `wallpaper` | Yosemite Granite Ridge | `landscapes` | `4K` | `CC0-1.0` | `560a1656991f` |
+| `mountain_lake_ripples` | `wallpaper` | Alpine Tarn Gentle Ripples | `landscapes` | `4K` | `CC0-1.0` | `21cdeff23b03` |
+| `deep_pacific_swell` | `wallpaper` | Deep Pacific Ocean Swell | `ocean` | `4K` | `CC0-1.0` | `d67cae54ccdb` |
+| `cobalt_wave_crest` | `wallpaper` | Cobalt Wave Crest Spray | `ocean` | `4K` | `CC0-1.0` | `08ecb55c568a` |
+| `minimal_ocean_foam` | `wallpaper` | Minimalist Ocean Seafoam | `ocean` | `4K` | `CC0-1.0` | `a6b146ff4493` |
+| `mahia_turquoise_surf` | `wallpaper` | Mahia Turquoise Coastal Surf | `ocean` | `4K` | `CC0-1.0` | `0eb070ea701e` |
+| `azure_ocean_ripples` | `wallpaper` | Azure Sunlit Ocean Ripples | `ocean` | `4K` | `CC0-1.0` | `5648729889f9` |
+| `atlantic_mist_spray` | `wallpaper` | Atlantic Sea Mist Spray | `ocean` | `4K` | `CC0-1.0` | `8f3e93e06a41` |
+| `metropolis_amber_bokeh` | `wallpaper` | Metropolis Amber Night Grid | `city_night` | `4K` | `CC0-1.0` | `2026033c9347` |
+| `urban_lights_in_motion` | `wallpaper` | Urban Avenue Light Motion | `city_night` | `4K` | `CC0-1.0` | `801cd9a79a17` |
+| `violet_city_dusk_sky` | `wallpaper` | Violet Dusk City Skyline | `city_night` | `4K` | `CC0-1.0` | `203b6a1d65f0` |
+| `pudong_huangpu_panorama` | `wallpaper` | Pudong Huangpu Night Panorama | `city_night` | `4K` | `CC0-1.0` | `8f8e3f708113` |
+| `shanghai_river_reflections` | `wallpaper` | Shanghai Riverfront Neon | `city_night` | `4K` | `CC0-1.0` | `ce60d1559826` |
+| `pudong_cobalt_towers` | `wallpaper` | Pudong Cobalt Towers Night | `city_night` | `4K` | `CC0-1.0` | `e109a321c8c6` |
+| `interchange_night_trails` | `wallpaper` | Nocturnal Highway Interchange | `automotive` | `4K` | `CC0-1.0` | `04b41d12cd6d` |
+| `retromobile_classic_gt` | `wallpaper` | Paris Classic Grand Tourer | `automotive` | `4K` | `CC0-1.0` | `5982fb425fc5` |
+| `retromobile_vintage_coupe` | `wallpaper` | Heritage Sports Coupe | `automotive` | `4K` | `CC0-1.0` | `45d9a35d2262` |
+| `aurora_borealis_pines` | `wallpaper` | Polar Lights Over Pines | `space_aurora` | `4K` | `CC0-1.0` | `ec9b6034eb40` |
+| `silverthorne_milky_way` | `wallpaper` | Silverthorne Milky Way Arch | `space_aurora` | `4K` | `CC0-1.0` | `c5b83369b66b` |
+| `glacier_point_starfield` | `wallpaper` | Glacier Point Starry Night | `space_aurora` | `4K` | `CC0-1.0` | `de87295744aa` |
+| `emerald_crimson_aurora` | `wallpaper` | Emerald & Crimson Aurora | `space_aurora` | `4K` | `CC0-1.0` | `7836ee99ce07` |
+| `lofoten_arctic_twilight` | `wallpaper` | Lofoten Arctic Starlight | `space_aurora` | `4K` | `CC0-1.0` | `3bccf7c95c7e` |
+| `alpine_milky_way_core` | `wallpaper` | Alpine Milky Way Core | `space_aurora` | `4K` | `CC0-1.0` | `ed1fb77f3853` |
+| `golden_horizon_galaxy` | `wallpaper` | Golden Horizon Milky Way | `space_aurora` | `4K` | `CC0-1.0` | `79698451b686` |
+| `streaky_bay_cosmos` | `wallpaper` | Streaky Bay Coastal Cosmos | `space_aurora` | `4K` | `CC0-1.0` | `2c85637ed61e` |
+| `minimal_urban_geometry` | `wallpaper` | Nordic Architectural Geometry | `architecture` | `4K` | `CC0-1.0` | `bc82f7808828` |
+| `sunlit_curved_tower` | `wallpaper` | Sunlit Curved Glass Tower | `architecture` | `4K` | `CC0-1.0` | `3ea5ca23714c` |
+| `jagged_facade_monochrome` | `wallpaper` | Angular Monochrome Facade | `architecture` | `4K` | `CC0-1.0` | `2e40c06609b2` |
+| `twin_glass_monoliths` | `wallpaper` | Twin Glass Monoliths | `architecture` | `4K` | `CC0-1.0` | `ce8f82ffb63d` |
+| `slate_skyscraper_grid` | `wallpaper` | Slate Skyscraper Facade Grid | `architecture` | `4K` | `CC0-1.0` | `66458d8134c1` |
+| `chicago_willis_silhouette` | `wallpaper` | Obsidian Tower Silhouette | `architecture` | `4K` | `CC0-1.0` | `2083bfe865e9` |
+| `tiled_mirror_highrise` | `wallpaper` | Geometric Mirror Highrise | `architecture` | `4K` | `CC0-1.0` | `3060dcbda5c6` |
+| `cloud_mirror_facade` | `wallpaper` | Clouds in Glass Facade | `architecture` | `4K` | `CC0-1.0` | `9d7ec3c68955` |
+| `clear_desert_starlight` | `wallpaper` | Clear Desert Night Horizon | `minimal` | `4K` | `CC0-1.0` | `5e5efebf464f` |
+| `desert_pastel_skies` | `wallpaper` | Minimalist Desert Pastel Sky | `minimal` | `4K` | `CC0-1.0` | `6103758365ad` |
+| `sculpted_sand_ripples` | `wallpaper` | Sculpted Desert Sand Ripples | `minimal` | `4K` | `CC0-1.0` | `79f441cb9b1f` |
+| `saharan_ridge_shadow` | `wallpaper` | Saharan Dune Ridge Shadow | `minimal` | `4K` | `CC0-1.0` | `b6db75e833da` |
+| `minimal_dune_crest` | `wallpaper` | Minimalist Golden Dune Crest | `minimal` | `4K` | `CC0-1.0` | `c413d4f5ab60` |
+| `deep_cobalt_starfield` | `wallpaper` | Deep Cobalt OLED Starfield | `dark_oled` | `4K` | `CC0-1.0` | `9bec7792c31e` |
+| `maastricht_crescent_clouds` | `wallpaper` | Crescent Moon Cloud Veil | `dark_oled` | `4K` | `CC0-1.0` | `eba555208345` |
+| `monochrome_lunar_void` | `wallpaper` | Monochrome Lunar OLED Void | `dark_oled` | `4K` | `CC0-1.0` | `7bdf3a1afb7b` |
+| `amethyst_night_sky_oled` | `wallpaper` | Amethyst Deep Night Sky | `dark_oled` | `4K` | `CC0-1.0` | `277ce98ac7b7` |
+| `eagle_omega_nebula_field` | `wallpaper` | Eagle & Omega Nebula Field | `dark_oled` | `4K` | `CC0-1.0` | `47c8c23fd65b` |
+| `grand_canyon_crimson_sunset` | `wallpaper` | Grand Canyon Crimson Sunset | `warm_aesthetic` | `4K` | `CC0-1.0` | `01b8fd7891d3` |
+| `canyon_amber_afterglow` | `wallpaper` | Canyon Amber Afterglow | `warm_aesthetic` | `4K` | `CC0-1.0` | `6113edbd2966` |
+| `mather_point_golden_rim` | `wallpaper` | Mather Point Golden Rim | `warm_aesthetic` | `4K` | `CC0-1.0` | `eb985c0f3f9e` |
+| `mangrove_golden_hour` | `wallpaper` | Mangrove Golden Hour Glow | `warm_aesthetic` | `4K` | `CC0-1.0` | `3051b01d7877` |
+| `glen_canyon_ochre_walls` | `wallpaper` | Glen Canyon Ochre Cliffs | `warm_aesthetic` | `4K` | `CC0-1.0` | `0533f132d432` |
+| `calm_lake_gold_silhouette` | `wallpaper` | Golden Lake Dusk Calm | `warm_aesthetic` | `4K` | `CC0-1.0` | `52b969247679` |
+| `nasa_sdo_year3_corona` | `live_wallpaper` | Solar Eclipse Corona Loop | `live_wallpapers` | `Live` | `Public-Domain` | `7507322c301c` |
+| `nasa_lro_lunar_libration` | `live_wallpaper` | Lunar Libration OLED Orbit | `live_wallpapers` | `Live` | `Public-Domain` | `44faa990b549` |
+| `nasa_lro_earth_corona_eclipse` | `live_wallpaper` | Earth & Solar Corona Eclipse | `live_wallpapers` | `Live` | `Public-Domain` | `9d31c51ea97b` |
+| `nasa_lro_full_moon_oled` | `live_wallpaper` | Full Moon OLED Shadow | `live_wallpapers` | `Live` | `Public-Domain` | `7df4a8ccb2f8` |
+| `nasa_jupiter_milky_way` | `live_wallpaper` | Jupiter & Milky Way Drift | `live_wallpapers` | `Live` | `Public-Domain` | `c988ab828c95` |
+| `nasa_saturn_rings_sunlight` | `live_wallpaper` | Saturn Rings Sunlit Orbit | `live_wallpapers` | `Live` | `Public-Domain` | `6b2a1fd8cc55` |
+| `googledot_red` | `cursor_pack` | GoogleDot Crimson Red | `cursors` | `HD` | `GPL-3.0` | `650736629eec` |
+| `bibata_modern_dodgerblue` | `cursor_pack` | Bibata Modern Dodger Blue | `cursors` | `HD` | `GPL-3.0` | `840aa39672ba` |
+| `bibata_modern_turquoise` | `cursor_pack` | Bibata Modern Turquoise | `cursors` | `HD` | `GPL-3.0` | `8327537896e9` |
+| `bibata_modern_darkred` | `cursor_pack` | Bibata Modern Crimson | `cursors` | `HD` | `GPL-3.0` | `3f9e8ab64b4e` |
+| `bibata_modern_pink` | `cursor_pack` | Bibata Modern Rose Pink | `cursors` | `HD` | `GPL-3.0` | `155670c39fdb` |
+| `bibata_original_dodgerblue` | `cursor_pack` | Bibata Sharp Dodger Blue | `cursors` | `HD` | `GPL-3.0` | `50ecd1733081` |
+| `nordzy_dark` | `cursor_pack` | Nordzy Polar Dark | `cursors` | `HD` | `GPL-3.0` | `1396ed4e6777` |
+| `nordzy_white` | `cursor_pack` | Nordzy Frost White | `cursors` | `HD` | `GPL-3.0` | `83b9f9bb2288` |

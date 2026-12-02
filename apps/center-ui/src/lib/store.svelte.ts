@@ -224,8 +224,24 @@ class CenterStore {
 
   async refresh(): Promise<void> {
     try {
+      const prev = this.data;
       const prevBox = this.activeBoxId;
       const next = await getBootstrapState();
+      if (prev?.catalogs_ready && !next.catalogs_ready) {
+        next.catalogs = prev.catalogs;
+        next.catalogs_ready = true;
+      } else if (
+        prev?.catalogs_ready &&
+        next.catalogs_ready &&
+        prev.catalogs.wallpapers.length === next.catalogs.wallpapers.length &&
+        prev.catalogs.live_wallpapers.length === next.catalogs.live_wallpapers.length &&
+        prev.catalogs.cursor_packs.length === next.catalogs.cursor_packs.length &&
+        prev.catalogs.themes.length === next.catalogs.themes.length &&
+        prev.catalogs.online_catalog.length === next.catalogs.online_catalog.length
+      ) {
+        // Keep stable object identity across status refreshes so MediaImage cards never re-evaluate.
+        next.catalogs = prev.catalogs;
+      }
       this.data = next;
       if (prevBox !== null && next.boxes.some((b) => b.id === prevBox)) {
         this.activeBoxId = prevBox;

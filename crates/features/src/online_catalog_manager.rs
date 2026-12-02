@@ -18,23 +18,31 @@ use deskr_platform::CatalogDownloader;
 use crate::FeatureError;
 
 const FUL1E5_ROLE_MAP: &[(&str, &[&str], &str)] = &[
-    ("arrow", &["Pointer.cur", "Default.cur"], "arrow.cur"),
-    ("help", &["Help.cur"], "help.cur"),
-    ("app_starting", &["Work.ani"], "app_starting.ani"),
-    ("wait", &["Busy.ani"], "wait.ani"),
-    ("crosshair", &["Cross.cur"], "crosshair.cur"),
-    ("ibeam", &["Text.cur", "IBeam.cur"], "ibeam.cur"),
-    ("nw_pen", &["Handwriting.cur"], "nw_pen.cur"),
-    ("no", &["Unavailable.cur", "Unavailiable.cur"], "no.cur"),
-    ("size_ns", &["Vert.cur", "Vertical.cur"], "size_ns.cur"),
-    ("size_we", &["Horz.cur", "Horizontal.cur"], "size_we.cur"),
-    ("size_nwse", &["Dgn1.cur", "Dng1.cur", "Diagonal_1.cur"], "size_nwse.cur"),
-    ("size_nesw", &["Dgn2.cur", "Dng2.cur", "Diagonal_2.cur"], "size_nesw.cur"),
-    ("size_all", &["Move.cur"], "size_all.cur"),
-    ("up_arrow", &["Alternate.cur"], "up_arrow.cur"),
-    ("hand", &["Link.cur"], "hand.cur"),
-    ("pin", &["Pin.cur", "Link.cur"], "pin.cur"),
-    ("person", &["Person.cur", "Link.cur"], "person.cur"),
+    ("arrow", &["Pointer.cur", "Default.cur", "normal-select.cur"], "arrow.cur"),
+    ("help", &["Help.cur", "help-select.cur"], "help.cur"),
+    ("app_starting", &["Work.ani", "working-in-background.ani"], "app_starting.ani"),
+    ("wait", &["Busy.ani", "busy.ani"], "wait.ani"),
+    ("crosshair", &["Cross.cur", "precision-select.cur"], "crosshair.cur"),
+    ("ibeam", &["Text.cur", "IBeam.cur", "text-select.cur"], "ibeam.cur"),
+    ("nw_pen", &["Handwriting.cur", "handwriting.cur"], "nw_pen.cur"),
+    ("no", &["Unavailable.cur", "Unavailiable.cur", "unavailable.cur"], "no.cur"),
+    ("size_ns", &["Vert.cur", "Vertical.cur", "vertical-resize.cur"], "size_ns.cur"),
+    ("size_we", &["Horz.cur", "Horizontal.cur", "horizontal-resize.cur"], "size_we.cur"),
+    (
+        "size_nwse",
+        &["Dgn1.cur", "Dng1.cur", "Diagonal_1.cur", "diagonal-resize-1.cur"],
+        "size_nwse.cur",
+    ),
+    (
+        "size_nesw",
+        &["Dgn2.cur", "Dng2.cur", "Diagonal_2.cur", "diagonal-resize-2.cur"],
+        "size_nesw.cur",
+    ),
+    ("size_all", &["Move.cur", "move.cur"], "size_all.cur"),
+    ("up_arrow", &["Alternate.cur", "alt-select.cur"], "up_arrow.cur"),
+    ("hand", &["Link.cur", "link-select.cur"], "hand.cur"),
+    ("pin", &["Pin.cur", "Link.cur", "link-select.cur"], "pin.cur"),
+    ("person", &["Person.cur", "Link.cur", "link-select.cur"], "person.cur"),
 ];
 
 /// Thread-safe progress tracker shared between background download workers and IPC status queries.

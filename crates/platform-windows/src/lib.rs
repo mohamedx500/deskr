@@ -44,6 +44,8 @@ mod desktop_window_pointer;
 #[cfg(windows)]
 pub mod desktop_window_state;
 #[cfg(windows)]
+pub mod desktop_zorder;
+#[cfg(windows)]
 pub mod file_watcher;
 #[cfg(windows)]
 pub mod filesystem;
@@ -127,6 +129,8 @@ pub mod wallpaper_manager;
 pub mod wallpaper_pause_probe;
 #[cfg(windows)]
 pub mod wallpaper_query;
+#[cfg(windows)]
+mod wallpaper_stage;
 #[cfg(windows)]
 pub mod webview2_probe;
 #[cfg(windows)]

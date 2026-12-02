@@ -17,7 +17,7 @@ pub const OFFICIAL_CATALOG_PUBKEY_P256_HEX: &str =
 
 /// Compiled-in SHA-256 pin of read-only `assets/wallpapers/manifest.json`.
 pub const STARTER_WALLPAPER_MANIFEST_SHA256: &str =
-    "f8d3ed06e54105554361e5fd9e3903cd5a824676bb104facbe8166a2a01e1eba";
+    "14e203348de91b8450335f832d17022e8319756615ec45d001cb66825e160653";
 
 /// Compiled-in SHA-256 pin of read-only `assets/cursors/manifest.json`.
 pub const STARTER_CURSOR_MANIFEST_SHA256: &str =
@@ -25,12 +25,12 @@ pub const STARTER_CURSOR_MANIFEST_SHA256: &str =
 
 /// Compiled-in SHA-256 pin of read-only `assets/themes/manifest.json`.
 pub const STARTER_THEME_MANIFEST_SHA256: &str =
-    "0dffd02f09da0cf9a863e9cd6a9ddb6433e3c3de9c680acf56fbd7815672f904";
+    "089ea6429de220ec9e1c28ef08ce4c74ba5e3af40113410e013bb3894b67a739";
 
 /// Compiled-in SHA-256 pin of read-only `assets/live_wallpapers/manifest.json`.
 pub const STARTER_LIVE_WALLPAPER_MANIFEST_SHA256: &str =
-    "1bd6d4d61a9b79f74dab8afb0836afff3b1179b9b3c44b9157692739fcda0ef5";
+    "4d859b3ddf3eda8f90f31bd61749c873117b6ab83d8b02ebec5cf286dc776323";
 
 /// Compiled-in SHA-256 pin of read-only `assets/catalog/online_catalog.json`.
 pub const STARTER_ONLINE_CATALOG_SHA256: &str =
-    "6a5af25873b72d86d399819ecf8939174cd32529b7e761d2cc226becf0ea4865";
+    "d214ee864c3d7cfe0bd6547ff98e530fdac11ee5e7371cf36d9cfaa6fb9a4ef9";

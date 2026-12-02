@@ -63,18 +63,8 @@ impl HostWidgetSurfaces {
         self.dirty = true;
     }
 
-    pub(crate) fn pin_widgets_bottom(&self) {
-        self.manager.pin_all_windows_bottom();
-    }
-
-    pub(crate) fn verify_z_order(&mut self, progman_hwnd: isize) -> bool {
-        let drifted = self.manager.hwnd_entries().iter().any(|(id, _)| {
-            self.manager
-                .get(*id)
-                .is_some_and(|w| !w.z_order_placement(progman_hwnd).is_desktop_layer_valid())
-        });
-        let _ = self.manager.verify_z_order_all(progman_hwnd);
-        drifted
+    pub(crate) fn desktop_manager(&self) -> &WindowsDesktopManager {
+        &self.manager
     }
 
     pub(crate) fn resize_dpi(

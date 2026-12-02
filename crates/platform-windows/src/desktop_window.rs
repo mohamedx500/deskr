@@ -16,9 +16,9 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, GWLP_HWNDPARENT, HWND_BOTTOM, IsWindow, IsWindowVisible, MA_NOACTIVATE,
-    RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WM_CLOSE, WM_DPICHANGED, WM_MOUSEACTIVATE, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED,
+    RegisterWindowMessageW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CLOSE,
+    WM_DPICHANGED, WM_MOUSEACTIVATE, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
@@ -240,15 +240,27 @@ impl DesktopLayerWindow {
             .map_err(|e| PlatformError::OperationFailed(format!("move_origin_px failed: {e}")))
     }
 
-    /// Shows or hides this desktop-layer window without stealing focus, skipping redundant calls.
+    /// Shows or hides this desktop-layer window strictly at `HWND_BOTTOM`, never above normal apps.
     pub fn set_visible(&self, visible: bool) {
         if self.state.last_visible.get() == Some(visible) {
             return;
         }
         self.state.last_visible.set(Some(visible));
-        let cmd = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
-        // SAFETY: `ShowWindow` on own `HWND` with `SW_SHOWNOACTIVATE`/`SW_HIDE` never activates.
-        let _ = unsafe { ShowWindow(self.handle.hwnd(), cmd) };
+        if visible {
+            let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+            self.state.pinning_bottom.set(true);
+            // SAFETY: Shows owned desktop-layer `HWND` strictly at `HWND_BOTTOM` without activation.
+            let _ = unsafe { SetWindowPos(self.handle.hwnd(), Some(HWND_BOTTOM), 0, 0, 0, 0, flags) };
+            self.state.pinning_bottom.set(false);
+        } else {
+            // SAFETY: Hides owned `HWND` cleanly without activating.
+            let _ = unsafe { ShowWindow(self.handle.hwnd(), SW_HIDE) };
+        }
+    }
+
+    /// Toggles internal `pinning_bottom` bypass flag during atomic `DeferWindowPos` restacking.
+    pub(crate) fn set_pinning_bottom(&self, pinning: bool) {
+        self.state.pinning_bottom.set(pinning);
     }
 
     /// Re-attaches ownership (`GWLP_HWNDPARENT`) and `HWND_BOTTOM` to a new `desktop_root_hwnd`.

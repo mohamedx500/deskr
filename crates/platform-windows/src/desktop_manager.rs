@@ -5,73 +5,14 @@ use std::sync::{Arc, mpsc};
 
 use deskr_core::{BoxId, RectI32};
 use deskr_platform::{DesktopLifecycleEvent, HostInputEvent, PlatformError};
+use windows::Win32::Foundation::HWND;
 
 use crate::desktop_window::{DesktopLayerWindow, DesktopWindowConfig};
-
-/// Ordered desktop-layer Z-order target passed to `SetWindowPos(HWND_BOTTOM)` from top to bottom.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DesktopZLayerEntry {
-    /// Desktop Box surface (highest desktop layer, above Widgets and `UnboxedDesktopOverlay`).
-    Box(BoxId),
-    /// Desktop Widget surface (strictly above `UnboxedDesktopOverlay`, below Boxes).
-    Widget(BoxId),
-    /// Transparent unboxed desktop icon overlay (strictly below all Widgets and Boxes).
-    UnboxedOverlay,
-    /// Invisible empty-desktop backdrop (below `UnboxedOverlay`, above live wallpaper).
-    Backdrop,
-    /// Hardware-accelerated live video wallpaper surface (lowest Deskr surface, directly above native wallpaper).
-    LiveWallpaper,
-}
-
-/// Computes the exact top-to-bottom `HWND_BOTTOM` pin order guaranteeing:
-/// `Wallpaper < LiveWallpaper < Backdrop < UnboxedDesktopOverlay < Widgets < Boxes`.
-///
-/// Calling `SetWindowPos(hwnd, HWND_BOTTOM)` in this sequence leaves earlier entries above later entries.
-#[must_use]
-pub fn compute_desktop_z_order_pin_sequence(
-    boxes_bottom_to_top: &[BoxId],
-    widgets_bottom_to_top: &[BoxId],
-    has_unboxed_overlay: bool,
-    has_backdrop: bool,
-) -> Vec<DesktopZLayerEntry> {
-    compute_desktop_z_order_pin_sequence_full(
-        boxes_bottom_to_top,
-        widgets_bottom_to_top,
-        has_unboxed_overlay,
-        has_backdrop,
-        false,
-    )
-}
-
-/// Computes the full top-to-bottom `HWND_BOTTOM` pin order including an optional live wallpaper surface.
-#[must_use]
-pub fn compute_desktop_z_order_pin_sequence_full(
-    boxes_bottom_to_top: &[BoxId],
-    widgets_bottom_to_top: &[BoxId],
-    has_unboxed_overlay: bool,
-    has_backdrop: bool,
-    has_live_wallpaper: bool,
-) -> Vec<DesktopZLayerEntry> {
-    let mut seq = Vec::with_capacity(
-        boxes_bottom_to_top.len() + widgets_bottom_to_top.len() + 3,
-    );
-    for &id in boxes_bottom_to_top.iter().rev() {
-        seq.push(DesktopZLayerEntry::Box(id));
-    }
-    for &id in widgets_bottom_to_top.iter().rev() {
-        seq.push(DesktopZLayerEntry::Widget(id));
-    }
-    if has_unboxed_overlay {
-        seq.push(DesktopZLayerEntry::UnboxedOverlay);
-    }
-    if has_backdrop {
-        seq.push(DesktopZLayerEntry::Backdrop);
-    }
-    if has_live_wallpaper {
-        seq.push(DesktopZLayerEntry::LiveWallpaper);
-    }
-    seq
-}
+use crate::desktop_zorder::commit_atomic_bottom_chain;
+pub use crate::desktop_zorder::{
+    DesktopZLayerEntry, compute_desktop_z_order_pin_sequence,
+    compute_desktop_z_order_pin_sequence_full,
+};
 
 /// Owns active box surface windows (and optional unboxed overlay) pinned to `desktop_root_hwnd`.
 pub struct WindowsDesktopManager {
@@ -183,11 +124,58 @@ impl WindowsDesktopManager {
         }
     }
 
+    /// Atomically commits a strict top-to-bottom desktop-layer Z-order stack via `DeferWindowPos`:
+    /// `Normal Apps > Boxes > Widgets > UnboxedOverlay > Backdrop` (zero intermediate flashing).
+    pub fn restack_desktop_stack_atomic(
+        &self,
+        box_order_bottom_to_top: &[BoxId],
+        widgets: Option<&WindowsDesktopManager>,
+        backdrop_hwnd: Option<isize>,
+    ) {
+        let mut chain: Vec<HWND> = Vec::with_capacity(self.windows.len() + 8);
+        for id in box_order_bottom_to_top.iter().rev() {
+            if let Some(w) = self.windows.get(id) {
+                chain.push(HWND(w.raw_hwnd() as *mut _));
+            }
+        }
+        if let Some(wm) = widgets {
+            for w in wm.windows.values().rev() {
+                chain.push(HWND(w.raw_hwnd() as *mut _));
+            }
+        }
+        if let Some(ov) = &self.unboxed_overlay {
+            chain.push(HWND(ov.raw_hwnd() as *mut _));
+        }
+        if let Some(bd) = backdrop_hwnd.filter(|&h| h != 0) {
+            chain.push(HWND(bd as *mut _));
+        }
+        if chain.is_empty() {
+            return;
+        }
+        self.set_all_pinning_bottom(true);
+        if let Some(wm) = widgets {
+            wm.set_all_pinning_bottom(true);
+        }
+        commit_atomic_bottom_chain(&chain);
+        if let Some(wm) = widgets {
+            wm.set_all_pinning_bottom(false);
+        }
+        self.set_all_pinning_bottom(false);
+    }
+
+    fn set_all_pinning_bottom(&self, pinning: bool) {
+        for w in self.windows.values() {
+            w.set_pinning_bottom(pinning);
+        }
+        if let Some(ov) = &self.unboxed_overlay {
+            ov.set_pinning_bottom(pinning);
+        }
+    }
+
     /// Restacks managed boxes from bottom to top (`box_order_bottom_to_top.last()` stays topmost),
     /// keeping `unboxed_overlay` below all boxes and all surfaces below normal app windows.
     pub fn restack_boxes(&self, box_order_bottom_to_top: &[BoxId]) {
-        self.pin_boxes_only(box_order_bottom_to_top);
-        self.pin_unboxed_overlay_bottom();
+        self.restack_desktop_stack_atomic(box_order_bottom_to_top, None, None);
     }
 
     /// Re-attaches surviving windows or recreates destroyed ones after `TaskbarCreated`,

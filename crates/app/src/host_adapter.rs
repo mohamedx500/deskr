@@ -168,14 +168,14 @@ impl WindowsSurfaceAdapter {
         self.restack_with_box_order(&order);
     }
 
-    /// Enforces strict desktop Z-order: `Wallpaper < LiveWallpaper < Backdrop < UnboxedOverlay < Widgets < Boxes`.
+    /// Enforces strict atomic desktop Z-order: `Normal Apps > Boxes > Widgets > UnboxedOverlay > Backdrop > LiveWallpaper`.
     pub(crate) fn restack_with_box_order(&self, box_order_bottom_to_top: &[BoxId]) {
-        self.manager.pin_boxes_only(box_order_bottom_to_top);
-        self.widgets.pin_widgets_bottom();
-        self.manager.pin_unboxed_overlay_bottom();
-        if let Some(ref bd) = self.backdrop {
-            bd.pin_bottom();
-        }
+        let bd_hwnd = self.backdrop.as_ref().map(DesktopBackdropWindow::raw_hwnd);
+        self.manager.restack_desktop_stack_atomic(
+            box_order_bottom_to_top,
+            Some(self.widgets.desktop_manager()),
+            bd_hwnd,
+        );
         self.live_wallpaper.pin_bottom();
     }
 

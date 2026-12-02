@@ -14,8 +14,24 @@
   let selectedId = $state<string | null>(null);
   let persOpen = $state(false);
 
-  let themes = $derived(store.data?.catalogs.themes ?? []);
+  let allThemes = $derived(store.data?.catalogs.themes ?? []);
+  let curatedThemes = $derived(allThemes.filter((t) => !t.is_builtin));
+  let themes = $derived(curatedThemes.length > 0 ? curatedThemes : allThemes);
+  let cursorPackNames = $derived(
+    new Map((store.data?.catalogs.cursor_packs ?? []).map((p) => [p.id, p.name])),
+  );
   let themeStatus = $derived(store.data?.theme_status ?? null);
+
+  function formatThemeMode(mode: string): string {
+    if (mode === 'dark') return store.l('Dark', 'داكن');
+    if (mode === 'light') return store.l('Light', 'فاتح');
+    if (mode === 'high_contrast') return store.l('High Contrast', 'تباين عالٍ');
+    return store.l('System', 'النظام');
+  }
+
+  function cursorLabel(id: string): string {
+    return cursorPackNames.get(id) ?? id.replace(/_/g, ' ');
+  }
   let activeThemeId = $derived(
     themeStatus?.active_theme_id ?? store.data?.config.themes.active_theme_id ?? null,
   );
@@ -152,13 +168,13 @@
             <span class="dot" style:background={hex(selected.accent_rgb)}></span>
             <bdi class="mono">{hex(selected.accent_rgb)}</bdi>
           </span>
-          <span class="tag"><bdi>{selected.theme_mode}</bdi></span>
+          <span class="tag"><bdi>{formatThemeMode(selected.theme_mode)}</bdi></span>
         </div>
 
         <h2>{selected.name}</h2>
         <p class="secondary">
           {store.l('Paired cursors:', 'المؤشرات المقترنة:')}
-          <bdi class="mono">{selected.cursor_pack_id}</bdi>
+          <bdi>{cursorLabel(selected.cursor_pack_id)}</bdi>
         </p>
 
         <div class="hero-cta">
@@ -208,7 +224,7 @@
             <span class="theme-name">{th.name}</span>
             <span class="dot" style:background={hex(th.accent_rgb)}></span>
           </div>
-          <span class="theme-sub"><bdi>{th.theme_mode} · {th.cursor_pack_id}</bdi></span>
+          <span class="theme-sub"><bdi>{formatThemeMode(th.theme_mode)} · {cursorLabel(th.cursor_pack_id)}</bdi></span>
         </div>
       </div>
     {/each}

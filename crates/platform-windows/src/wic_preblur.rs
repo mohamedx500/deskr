@@ -146,7 +146,7 @@ pub(crate) fn decode_first_frame(
         .map_err(|e| PlatformError::OperationFailed(format!("WIC GetFrame(0): {e}")))
 }
 
-fn frame_size(frame: &IWICBitmapFrameDecode) -> Result<(u32, u32), PlatformError> {
+pub(crate) fn frame_size(frame: &IWICBitmapFrameDecode) -> Result<(u32, u32), PlatformError> {
     let mut w = 0u32;
     let mut h = 0u32;
     // SAFETY: `w` and `h` are stack `u32` out-params for `GetSize`.

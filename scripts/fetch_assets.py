@@ -89,8 +89,10 @@ def fetch_cached_path(url: str, cache_rel: str) -> Path:
     if cached.is_file() and cached.stat().st_size > 0:
         return cached
     last_err: Exception | None = None
-    for attempt in range(4):
+    for attempt in range(6):
         try:
+            if "wikimedia.org" in url:
+                time.sleep(0.25)
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=90) as resp:
                 status = getattr(resp, "status", 200)
@@ -101,6 +103,17 @@ def fetch_cached_path(url: str, cache_rel: str) -> Path:
                     shutil.copyfileobj(resp, out, length=65536)
                 tmp.replace(cached)
             return cached
+        except urllib.error.HTTPError as exc:
+            last_err = exc
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            if retry_after and retry_after.isdigit():
+                wait = min(60.0, float(int(retry_after)) + 1.0)
+            elif exc.code == 429:
+                wait = min(45.0, 5.0 * (2**attempt))
+            else:
+                wait = 2.0 * (attempt + 1)
+            print(f"  retry {attempt + 1} for {cache_rel} ({exc}); sleeping {wait:.0f}s")
+            time.sleep(wait)
         except (urllib.error.URLError, TimeoutError, RuntimeError) as exc:
             last_err = exc
             wait = 2.0 * (attempt + 1)
@@ -335,10 +348,10 @@ def fetch_wallpapers() -> list[dict[str, Any]]:
                 tw, th = (2560, 1440) if img.width >= 2560 else (1920, 1080)
             fitted = ImageOps.fit(img, (tw, th), method=Image.Resampling.LANCZOS)
             out_file = wp_dir / f"{spec.id}.webp"
-            fitted.save(out_file, format="WEBP", quality=88, method=6)
+            fitted.save(out_file, format="WEBP", quality=92, method=6)
             thumb = ImageOps.fit(fitted, (480, 270), method=Image.Resampling.LANCZOS)
             out_thumb = thumbs_dir / f"{spec.id}.webp"
-            thumb.save(out_thumb, format="WEBP", quality=84, method=6)
+            thumb.save(out_thumb, format="WEBP", quality=86, method=6)
             w, h = fitted.size
 
         entries.append(
@@ -502,9 +515,9 @@ def fetch_live_wallpapers() -> list[dict[str, Any]]:
         thumb_webp = thumbs_dir / f"{spec.id}.webp"
         with Image.open(poster_png) as pim:
             rgb = pim.convert("RGB")
-            rgb.save(poster_webp, format="WEBP", quality=88, method=6)
+            rgb.save(poster_webp, format="WEBP", quality=92, method=6)
             ImageOps.fit(rgb, (480, 270), method=Image.Resampling.LANCZOS).save(
-                thumb_webp, format="WEBP", quality=84, method=6
+                thumb_webp, format="WEBP", quality=86, method=6
             )
 
         entries.append(
@@ -775,12 +788,30 @@ def build_online_catalog() -> list[dict[str, Any]]:
             verify_mp4_header(cached)
             w, h = spec.get("width", 1280), spec.get("height", 720)
             tier = "Live"
-            # Save crisp local preview thumb so catalog loads instantaneously offline too
-            pthumb = fetch_cached_path(spec["preview_url"], f"online/thumb_{cid}.jpg")
-            with Image.open(pthumb) as im:
+            # Extract crisp midpoint frame directly from verified MP4 so preview is never black
+            dur_s = probe_video_duration(cached)
+            frame_png = CACHE_DIR / f"online_live_frame_{cid}.png"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-ss",
+                    f"{dur_s * 0.35:.3f}",
+                    "-i",
+                    str(cached),
+                    "-frames:v",
+                    "1",
+                    str(frame_png),
+                ],
+                check=True,
+            )
+            with Image.open(frame_png) as im:
                 pout = prev_dir / f"{cid}.webp"
                 ImageOps.fit(im.convert("RGB"), (480, 270), method=Image.Resampling.LANCZOS).save(
-                    pout, format="WEBP", quality=82, method=6
+                    pout, format="WEBP", quality=84, method=6
                 )
                 local_preview = f"previews/{cid}.webp"
         elif kind == "cursor_pack":

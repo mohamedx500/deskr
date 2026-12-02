@@ -170,9 +170,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         Ok(())
     }
 
-    fn verify_z_order(&mut self, progman_hwnd: isize) -> Result<(), PlatformError> {
-        let _ = self.manager.verify_z_order_all(progman_hwnd);
-        let _ = self.widgets.verify_z_order(progman_hwnd);
+    fn verify_z_order(&mut self, _progman_hwnd: isize) -> Result<(), PlatformError> {
         let order: Vec<BoxId> = self.cached_placements.keys().copied().collect();
         self.restack_with_box_order(&order);
         Ok(())

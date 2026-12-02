@@ -22,6 +22,9 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 use crate::wallpaper_pause_probe::probe_windows_pause_state;
 use crate::wallpaper_query::{WindowsWallpaperQuery, spi_wallpaper_path};
+use crate::wallpaper_stage::{
+    read_jpeg_import_quality, stage_high_fidelity_wallpaper, write_jpeg_import_quality,
+};
 
 /// Zero-resident-cost Windows wallpaper manager backed by `IDesktopWallpaper` COM.
 #[derive(Debug, Default, Clone, Copy)]
@@ -76,6 +79,7 @@ impl WallpaperManager for WindowsWallpaperManager {
             global_image_path,
             original_position,
             original_bg_rgb,
+            original_jpeg_quality: read_jpeg_import_quality(),
             modified_by_deskr: false,
         })
     }
@@ -92,7 +96,9 @@ impl WallpaperManager for WindowsWallpaperManager {
             )));
         }
         let _com = StaComGuard::ensure_sta();
-        let img_w = HSTRING::from(image_path.as_os_str());
+        write_jpeg_import_quality(Some(100));
+        let staged = stage_high_fidelity_wallpaper(image_path);
+        let img_w = HSTRING::from(staged.as_os_str());
         if let Some(mon) = monitor_id {
             let wp = create_desktop_wallpaper_com()?;
             let dev_path = resolve_device_path_for(&wp, mon).ok_or_else(|| {
@@ -135,6 +141,7 @@ impl WallpaperManager for WindowsWallpaperManager {
         if !snapshot.modified_by_deskr {
             return Ok(());
         }
+        write_jpeg_import_quality(snapshot.original_jpeg_quality);
         self.set_background_color(snapshot.original_bg_rgb)?;
         self.set_position(snapshot.original_position)?;
         for step in plan_snapshot_restore(snapshot) {
@@ -330,6 +337,7 @@ mod tests {
             global_image_path: None,
             original_position: WallpaperPosition::Fill,
             original_bg_rgb: 0x112233,
+            original_jpeg_quality: None,
             modified_by_deskr: true,
         };
         assert_eq!(

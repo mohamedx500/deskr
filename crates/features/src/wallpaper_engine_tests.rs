@@ -55,6 +55,7 @@ impl WallpaperManager for MockWallpaperMgr {
             global_image_path: Some("C:\\orig.jpg".into()),
             original_position: WallpaperPosition::Fill,
             original_bg_rgb: 0x112233,
+            original_jpeg_quality: None,
             modified_by_deskr: false,
         })
     }

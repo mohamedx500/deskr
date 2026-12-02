@@ -9,16 +9,30 @@
 
   let { src, alt, ratio = '16 / 9', fit = 'cover', eager = false }: Props = $props();
   let loaded = $state(false);
+  let imgEl = $state<HTMLImageElement | null>(null);
+  let lastSrc: string | null = null;
 
   $effect(() => {
-    void src;
-    loaded = false;
+    const current = src;
+    const el = imgEl;
+    if (!current) {
+      lastSrc = null;
+      loaded = false;
+      return;
+    }
+    if (current !== lastSrc) {
+      lastSrc = current;
+      loaded = Boolean(el && el.complete && el.naturalWidth > 0);
+    } else if (el && el.complete && el.naturalWidth > 0 && !loaded) {
+      loaded = true;
+    }
   });
 </script>
 
 <div class="media-shell" style:aspect-ratio={ratio} class:loaded>
   {#if src}
     <img
+      bind:this={imgEl}
       {src}
       {alt}
       loading={eager ? 'eager' : 'lazy'}
@@ -65,7 +79,7 @@
     height: 100%;
     display: block;
     opacity: 0;
-    transition: opacity var(--dur-spatial) ease;
+    transition: opacity var(--dur-fast) ease;
   }
 
   img.visible {

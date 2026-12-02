@@ -39,17 +39,17 @@ fn verified_starter_assets_pass_manifest_pins_licenses_and_binary_validation() {
     assert!(walls.iter().all(|w| w.license == "CC0-1.0" && w.thumb_path.as_ref().is_some_and(|t| t.is_file())));
     assert!(walls.iter().any(|w| w.night_pair_path.is_some()));
     let live = discover_live_wallpaper_library();
-    assert_eq!(live.len(), 6, "expected 6 live wallpapers, got {}", live.len());
+    assert_eq!(live.len(), 8, "expected 8 live wallpapers, got {}", live.len());
     assert!(live.iter().all(|l| {
         l.video_path.is_file()
             && l.poster_path.as_ref().is_some_and(|p| p.is_file())
             && l.thumb_path.as_ref().is_some_and(|p| p.is_file())
     }));
     let online = discover_online_catalog();
-    assert_eq!(online.len(), 48, "expected 48 online catalog entries, got {}", online.len());
+    assert_eq!(online.len(), 121, "expected 121 online catalog entries, got {}", online.len());
     assert!(online.iter().all(|o| o.local_preview_path.as_ref().is_some_and(|p| p.is_file())));
     let themes = curated_theme_library();
-    assert_eq!(themes.len(), 6);
+    assert_eq!(themes.len(), 8);
     for t in &themes {
         assert!(t.thumb_path.as_ref().is_some_and(|p| p.is_file()));
         assert!(!t.manifest.preview_entry.ends_with(".svg"));

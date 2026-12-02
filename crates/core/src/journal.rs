@@ -103,6 +103,9 @@ pub struct WallpaperSnapshot {
     pub original_position: WallpaperPosition,
     /// Original solid desktop background color (`0x00RRGGBB`).
     pub original_bg_rgb: u32,
+    /// Original `HKCU\Control Panel\Desktop\JPEGImportQuality` DWORD (`None` if absent).
+    #[serde(default)]
+    pub original_jpeg_quality: Option<u32>,
     /// Whether `deskr` actively mutated the OS wallpaper during this session.
     pub modified_by_deskr: bool,
 }

@@ -37,6 +37,8 @@
     space_aurora: { en: 'Space & Aurora', ar: 'فضاء وشفق' },
     architecture: { en: 'Architecture', ar: 'عمارة' },
     dark_oled: { en: 'Dark / OLED', ar: 'داكن OLED' },
+    warm_aesthetic: { en: 'Warm & Aesthetic', ar: 'دافئ وجمالي' },
+    live_wallpapers: { en: 'Live Wallpapers', ar: 'خلفيات حية' },
     live: { en: 'Live Video', ar: 'فيديو حي' },
   };
 
@@ -107,6 +109,28 @@
       ? Math.max(1, Math.round(cfg.schedule.interval_secs / 60))
       : 30,
   );
+
+  function formatPauseBadge(reason: string | null | undefined): string | null {
+    if (!reason || reason === 'desktop_covered') return null;
+    switch (reason) {
+      case 'fullscreen_app':
+        return store.l('Paused · Fullscreen App', 'متوقف مؤقتاً · تطبيق بملء الشاشة');
+      case 'battery_saver':
+        return store.l('Paused · Battery Saver', 'متوقف مؤقتاً · موفر البطارية');
+      case 'screen_off_or_locked':
+        return store.l('Paused · Screen Locked', 'متوقف مؤقتاً · الشاشة مقفلة');
+      case 'remote_session':
+        return store.l('Paused · Remote Session', 'متوقف مؤقتاً · جلسة عن بُعد');
+      case 'user_idle':
+        return store.l('Paused · Idle', 'متوقف مؤقتاً · وضع الخمول');
+      case 'safe_mode':
+        return store.l('Paused · Safe Mode', 'متوقف مؤقتاً · الوضع الآمن');
+      default:
+        return null;
+    }
+  }
+
+  let pauseBadge = $derived(formatPauseBadge(status?.paused_reason));
 
   function catLabel(cat: string): string {
     const entry = CATEGORY_LABELS[cat];
@@ -315,8 +339,8 @@
               {/if}
               <span class="glass-tag mono"><bdi>{selected.width}×{selected.height}</bdi></span>
               <span class="glass-tag"><bdi>{selected.license}</bdi></span>
-              {#if status?.paused_reason}
-                <span class="glass-tag warn">{status.paused_reason}</span>
+              {#if pauseBadge}
+                <span class="glass-tag warn">{pauseBadge}</span>
               {/if}
             </div>
             <h2>{selected.title}</h2>

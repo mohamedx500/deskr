@@ -16,9 +16,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, GWLP_USERDATA, GetClassNameW,
     GetWindowLongPtrW, GetWindowRect, HTCLIENT, HTTRANSPARENT, HWND_BOTTOM, MSG,
     MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
-    SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WINDOWPOS,
-    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT,
-    WM_SETCURSOR, WM_WINDOWPOSCHANGING,
+    SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos,
+    TranslateMessage, WINDOWPOS, WM_ACTIVATE, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
+    WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_SETCURSOR, WM_WINDOWPOSCHANGING,
 };
 use windows::core::BOOL;
 
@@ -253,21 +253,15 @@ pub fn count_deskr_windows_on_current_desktop() -> usize {
     let _ = unsafe { EnumWindows(Some(enum_deskr_class_proc), LPARAM(ptr)) };
     count
 }
-
 // SAFETY: Called synchronously by `EnumWindows` with `LPARAM` pointing to `usize` counter.
 unsafe extern "system" fn enum_deskr_class_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let mut buf = [0u16; 64];
     // SAFETY: `buf` is a writable stack buffer for the class name.
     let len = unsafe { GetClassNameW(hwnd, &mut buf) };
-    if len > 0 {
-        let cls = String::from_utf16_lossy(&buf[..len as usize]);
-        if cls.starts_with("Deskr") {
-            let count = lparam.0 as *mut usize;
-            // SAFETY: `count` points to caller's stack `usize` during synchronous `EnumWindows`.
-            unsafe {
-                *count += 1;
-            }
-        }
+    if len > 0 && String::from_utf16_lossy(&buf[..len as usize]).starts_with("Deskr") {
+        let count = lparam.0 as *mut usize;
+        // SAFETY: `count` points to caller's stack `usize` during synchronous `EnumWindows`.
+        unsafe { *count += 1; }
     }
     BOOL(1)
 }
@@ -331,18 +325,12 @@ fn handle_state_msg(
             LRESULT(0)
         }
         WM_NCHITTEST => handle_layer_nchittest(hwnd, lparam, state),
-        WM_WINDOWPOSCHANGING => {
-            // SAFETY: `lparam` points to mutable `WINDOWPOS` during `WM_WINDOWPOSCHANGING`.
-            let wp = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
-            if (wp.flags & SWP_NOZORDER).0 == 0 {
-                if state.pinning_bottom.get() {
-                    wp.hwndInsertAfter = HWND_BOTTOM;
-                } else {
-                    wp.flags |= SWP_NOZORDER;
-                }
-            }
-            LRESULT(0)
+        WM_ACTIVATE if (wparam.0 & 0xFFFF) != 0 => {
+            state.emit_lifecycle(DesktopLifecycleEvent::ForegroundOrMinimizeEnded);
+            // SAFETY: Allow focus to settle while scheduling immediate bottom Z-order restack.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
+        WM_WINDOWPOSCHANGING => clamp_windowpos_bottom(lparam, state),
         WM_DPICHANGED => handle_dpi_changed(hwnd, wparam, lparam, state),
         WM_CLOSE => {
             state.close_requested.set(true);
@@ -362,6 +350,19 @@ fn handle_state_msg(
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
     }
+}
+
+fn clamp_windowpos_bottom(lparam: LPARAM, state: &WindowState) -> LRESULT {
+    // SAFETY: `lparam` points to mutable `WINDOWPOS` during `WM_WINDOWPOSCHANGING`.
+    let wp = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+    let z_or_show = (wp.flags & SWP_NOZORDER).0 == 0 || (wp.flags & SWP_SHOWWINDOW).0 != 0;
+    if z_or_show && !state.pinning_bottom.get() {
+        wp.flags &= !SWP_NOZORDER;
+        wp.flags |= SWP_NOACTIVATE;
+        wp.hwndInsertAfter = HWND_BOTTOM;
+        state.emit_lifecycle(DesktopLifecycleEvent::ForegroundOrMinimizeEnded);
+    }
+    LRESULT(0)
 }
 
 fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM, state: &WindowState) -> LRESULT {
