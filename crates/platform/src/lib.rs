@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Platform abstraction traits implemented by OS-specific backends.
 
+pub mod catalog_download;
 pub mod catalog_trust;
 pub mod cursors;
 pub mod desktop;
@@ -16,6 +17,7 @@ pub mod updater;
 pub mod visual;
 pub mod wallpaper;
 
+pub use catalog_download::CatalogDownloader;
 pub use catalog_trust::{
     CatalogSignatureVerifier, PinnedCatalogKey, verify_signed_catalog_manifest,
 };
@@ -48,8 +50,8 @@ pub use updater::{
 };
 pub use visual::{OsVisualPreferences, VisualPreferencesProvider};
 pub use wallpaper::{
-    MonitorWallpaperInfo, PreblurCodec, PreblurJobSpec, WallpaperManager, WallpaperPauseProbe,
-    WallpaperPosition, WallpaperQuery,
+    LivePlaybackState, LiveWallpaperEngine, LiveWallpaperSpec, MonitorWallpaperInfo, PreblurCodec,
+    PreblurJobSpec, WallpaperManager, WallpaperPauseProbe, WallpaperPosition, WallpaperQuery,
 };
 
 use deskr_core::{JournalRecovery, RecoveryActor, StateJournal};

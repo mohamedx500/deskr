@@ -15,6 +15,7 @@ use deskr_ipc::{
 };
 use deskr_platform::{AutostartManager, CrashHistoryStore, DesktopHost, IpcServer, JournalStore};
 
+use crate::catalog_sync::{HostCatalogRuntime, try_handle_catalog_ipc};
 use crate::cursor_sync::{
     HostCursorRuntime, cursor_status_response, handle_export_cursor_pack,
     handle_import_cursor_pack, handle_restore_default_cursors,
@@ -100,6 +101,8 @@ pub struct HostRuntimeContext {
     pub themes: HostThemeRuntime,
     /// Resident single-process widget host runtime state (`M3`).
     pub widgets: HostWidgetRuntime,
+    /// Resident on-demand online catalog download coordinator (`Phase 2`).
+    pub catalog: HostCatalogRuntime,
 }
 
 /// Drains and executes all pending IPC frames from `server`, broadcasting queued events.
@@ -224,6 +227,9 @@ fn handle_center_and_settings_ipc(
         return resp;
     }
     if let Some(resp) = try_handle_widget_ipc(ctx, &req, now_mono) {
+        return resp;
+    }
+    if let Some(resp) = try_handle_catalog_ipc(ctx, &req) {
         return resp;
     }
     match req {

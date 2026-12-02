@@ -13,8 +13,8 @@ pub use crate::wallpaper_engine_sources::{
     evaluate_pause_reason, import_wallpaper_paths, restore_journaled_wallpaper,
 };
 use crate::wallpaper_engine_sources::{
-    apply_day_night_wallpaper, apply_static_wallpapers, ensure_baseline_journaled,
-    has_applicable_static_image, resolve_day_night_path,
+    apply_day_night_wallpaper, apply_live_poster_fallback, apply_static_wallpapers,
+    ensure_baseline_journaled, has_applicable_static_image, resolve_day_night_path,
 };
 use crate::{Feature, FeatureError, FeatureId, FeatureManifest, FeatureState};
 
@@ -175,7 +175,9 @@ impl WallpaperEngine {
             return None;
         }
         let secs = match cfg.mode {
-            WallpaperMode::Disabled | WallpaperMode::StaticPerMonitor => return None,
+            WallpaperMode::Disabled
+            | WallpaperMode::StaticPerMonitor
+            | WallpaperMode::LiveVideo => return None,
             WallpaperMode::DayNight => {
                 if cfg.day_image.is_none() && cfg.night_image.is_none() {
                     return None;
@@ -213,7 +215,9 @@ impl WallpaperEngine {
     ) -> bool {
         match cfg.mode {
             WallpaperMode::Disabled => false,
-            WallpaperMode::StaticPerMonitor => self.last_applied_mono.is_none(),
+            WallpaperMode::StaticPerMonitor | WallpaperMode::LiveVideo => {
+                self.last_applied_mono.is_none()
+            }
             WallpaperMode::DayNight => {
                 self.last_daytime != Some(wt.is_daytime(cfg.day_start_hour, cfg.night_start_hour))
             }
@@ -249,6 +253,10 @@ impl WallpaperEngine {
             WallpaperMode::StaticPerMonitor => has_applicable_static_image(cfg),
             WallpaperMode::Slideshow => !self.candidates.is_empty(),
             WallpaperMode::DayNight => resolve_day_night_path(cfg, wt).is_some(),
+            WallpaperMode::LiveVideo => cfg
+                .live_video_path
+                .as_deref()
+                .is_some_and(|p| PathBuf::from(p).is_file()),
         };
         if !has_image {
             return Ok(false);
@@ -269,6 +277,7 @@ impl WallpaperEngine {
                 &mut self.last_daytime,
                 &mut self.active_monitors,
             )?,
+            WallpaperMode::LiveVideo => apply_live_poster_fallback(cfg, mgr, &mut self.active_monitors)?,
         };
         if applied {
             self.last_applied_mono = Some(now_mono);

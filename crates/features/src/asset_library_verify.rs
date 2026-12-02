@@ -110,6 +110,16 @@ fn verify_wallpaper_entry(
         width: info.width,
         height: info.height,
         tone: entry.tone.clone(),
+        category: if entry.category.is_empty() {
+            "landscapes".to_owned()
+        } else {
+            entry.category.clone()
+        },
+        quality_tier: if entry.quality_tier.is_empty() {
+            tier_for_dims(info.width, info.height).to_owned()
+        } else {
+            entry.quality_tier.clone()
+        },
         night_pair_path: None,
         is_user_asset,
     })
@@ -166,6 +176,8 @@ fn build_unmanifested_wallpaper(
         width: info.width,
         height: info.height,
         tone: "neutral".to_owned(),
+        category: "custom".to_owned(),
+        quality_tier: tier_for_dims(info.width, info.height).to_owned(),
         night_pair_path: None,
         is_user_asset,
     })
@@ -327,6 +339,16 @@ fn verify_theme_entry(
         wallpaper_id: entry.wallpaper_id.clone(),
         is_user_asset,
     })
+}
+
+pub(crate) fn tier_for_dims(width: u32, height: u32) -> &'static str {
+    if width >= 3840 || height >= 2160 {
+        "4K"
+    } else if width >= 2560 || height >= 1440 {
+        "1440p"
+    } else {
+        "1080p"
+    }
 }
 
 pub(crate) fn humanize_slug(slug: &str) -> String {

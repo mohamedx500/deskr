@@ -32,9 +32,11 @@ mod journal_io;
 pub mod layout;
 pub mod layout_slots;
 pub mod layout_topology;
+pub mod live_wallpaper;
 pub mod model;
 pub mod motion;
 pub mod motion_reload;
+pub mod online_catalog;
 pub mod paths;
 pub mod personalization;
 pub mod preblur;
@@ -50,6 +52,8 @@ pub mod update_manifest;
 pub mod wallpaper;
 pub mod widget_manifest;
 pub mod widgets;
+pub mod zip_deflate_read;
+pub mod zip_inflate;
 pub mod zip_store;
 
 pub use appearance::{
@@ -64,7 +68,8 @@ pub use asset_manifest::{
 };
 pub use asset_pins::{
     MIN_CATALOG_VERSION, OFFICIAL_CATALOG_KEY_ID, OFFICIAL_CATALOG_PUBKEY_P256_HEX,
-    STARTER_CURSOR_MANIFEST_SHA256, STARTER_THEME_MANIFEST_SHA256,
+    STARTER_CURSOR_MANIFEST_SHA256, STARTER_LIVE_WALLPAPER_MANIFEST_SHA256,
+    STARTER_ONLINE_CATALOG_SHA256, STARTER_THEME_MANIFEST_SHA256,
     STARTER_WALLPAPER_MANIFEST_SHA256,
 };
 pub use asset_security::{
@@ -117,6 +122,16 @@ pub use layout::{
     compute_item_slots, compute_max_scroll_dip, dip_to_px, move_box, move_box_live,
     placement_to_screen_px, px_to_dip, resize_box, resize_box_live, resolve_topology_placements,
     scroll_offset_to_reveal_index, snap_box_rect, visible_item_range,
+};
+pub use live_wallpaper::{
+    LiveWallpaperManifestEntry, MAX_LIVE_FPS_CAP, MAX_LIVE_VIDEO_BYTES, MIN_LIVE_FPS_CAP,
+    VideoContainerKind, inspect_video_file_header, inspect_video_header,
+    is_supported_live_video_extension, validate_live_wallpaper_entry,
+};
+pub use online_catalog::{
+    ALLOWED_CATALOG_HOSTS, CatalogDownloadPhase, CatalogDownloadProgress,
+    MAX_ONLINE_CURSOR_ZIP_BYTES, OnlineAssetKind, OnlineCatalogEntry, max_bytes_for_online_kind,
+    parse_allowed_catalog_https_url, validate_online_catalog_entry,
 };
 pub use model::{
     BoxId, IconSourceKey, ItemId, SnapshotId, SortMode, TabId, TabSort, ThemeTokens,

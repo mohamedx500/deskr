@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use crate::config_reload::val_err;
 use crate::error::CoreError;
 
-/// Maximum permitted wallpaper/preview raster file size (`12 MiB`).
-pub const MAX_IMAGE_FILE_BYTES: usize = 12 * 1024 * 1024;
+/// Maximum permitted wallpaper/preview raster file size (`24 MiB` for 4K photos).
+pub const MAX_IMAGE_FILE_BYTES: usize = 24 * 1024 * 1024;
 /// Maximum permitted single image edge dimension (`8192` px).
 pub const MAX_IMAGE_DIMENSION_PX: u32 = 8192;
 /// Maximum permitted total image pixel area (`64 MP`).

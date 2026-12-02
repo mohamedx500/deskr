@@ -175,6 +175,8 @@ fn contained_path_and_manifest_pin_and_antidowngrade_work() {
         width: 2560,
         height: 1440,
         tone: "dark".into(),
+        category: "nature".into(),
+        quality_tier: "1440p".into(),
         pair_id: None,
     })
     .is_ok());

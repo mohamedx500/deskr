@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "category": "cursors",
-  "catalog_version": 1,
-  "published_at_epoch": 1764547200,
+  "catalog_version": 2,
+  "published_at_epoch": 1764633600,
   "entries": [
     {
       "id": "bibata_modern_classic",
@@ -13,9 +13,9 @@
       "author": "Abdulkaiz Khatri (ful1e5)",
       "license": "GPL-3.0",
       "license_url": "https://www.gnu.org/licenses/gpl-3.0.en.html",
-      "attribution": "Bibata Cursor v2.0.7 by ful1e5 (GPL-3.0 external data pack, mere aggregation; source: https://github.com/ful1e5/Bibata_Cursor/releases/tag/v2.0.7)",
+      "attribution": "Bibata Cursor v2.0.7 by ful1e5 (GPL-3.0 external data pack; https://github.com/ful1e5/Bibata_Cursor/releases/tag/v2.0.7)",
       "sha256": "2d8822eb1e8378b95fd8c5e1b4a4b023eb68f453ed5f637bfe323c4f539ee468",
-      "preview_sha256": "586a2acfc48f6b92d6aa5fa8622229013a27288a5115264f87119a38a99097c0",
+      "preview_sha256": "f8f90f900b2a3cf37cc8d554a52241d8a00f3d7716a16a266cf458f4f342dbb9",
       "role_count": 17
     },
     {
@@ -27,9 +27,93 @@
       "author": "Abdulkaiz Khatri (ful1e5)",
       "license": "GPL-3.0",
       "license_url": "https://www.gnu.org/licenses/gpl-3.0.en.html",
-      "attribution": "Bibata Cursor v2.0.7 by ful1e5 (GPL-3.0 external data pack, mere aggregation; source: https://github.com/ful1e5/Bibata_Cursor/releases/tag/v2.0.7)",
+      "attribution": "Bibata Cursor v2.0.7 by ful1e5 (GPL-3.0 external data pack; https://github.com/ful1e5/Bibata_Cursor/releases/tag/v2.0.7)",
       "sha256": "689b31f78e39538a40b81a8ce7c2e6f50187ab63e06a5efe788a80b3855ed44e",
-      "preview_sha256": "dae705a2b6839600d908cdc12503dc127b4534837994b0967830b1b9910d58ca",
+      "preview_sha256": "7d62021d808fdcf508e8f7dfc57e5fd5882672b3b090a85b570215137703083c",
+      "role_count": 17
+    },
+    {
+      "id": "bibata_modern_amber",
+      "name": "Bibata Modern Amber",
+      "dir": "bibata_modern_amber",
+      "preview": "bibata_modern_amber/preview.webp",
+      "source_url": "https://github.com/ful1e5/Bibata_Cursor/releases/download/v2.0.7/Bibata-Modern-Amber-Windows.zip",
+      "author": "Abdulkaiz Khatri (ful1e5)",
+      "license": "GPL-3.0",
+      "license_url": "https://www.gnu.org/licenses/gpl-3.0.en.html",
+      "attribution": "Bibata Cursor v2.0.7 by ful1e5 (GPL-3.0 external data pack; https://github.com/ful1e5/Bibata_Cursor/releases/tag/v2.0.7)",
+      "sha256": "ae90538bd1cbd745c7826fc98ada5d34bbd485415e370ac4521212bed131db15",
+      "preview_sha256": "62a76d5b6d7f4b80aeec37ee70e17daf9bc54c7686067772fbaf7381e370105d",
+      "role_count": 17
+    },
+    {
+      "id": "bibata_original_classic",
+      "name": "Bibata Original Sharp",
+      "dir": "bibata_original_classic",
+      "preview": "bibata_original_classic/preview.webp",
+      "source_url": "https://github.com/ful1e5/Bibata_Cursor/releases/download/v2.0.7/Bibata-Original-Classic-Windows.zip",
+      "author": "Abdulkaiz Khatri (ful1e5)",
+      "license": "GPL-3.0",
+      "license_url": "https://www.gnu.org/licenses/gpl-3.0.en.html",
+      "attribution": "Bibata Cursor v2.0.7 by ful1e5 (GPL-3.0 external data pack; https://github.com/ful1e5/Bibata_Cursor/releases/tag/v2.0.7)",
+      "sha256": "cba5eeedacc39f36b08e4bd73f1a16d5bb1140b481cc6aba1f622f65c84af253",
+      "preview_sha256": "62939ca2683229f8fb3ade5a47ced721435b91c63ff7238ccd033d6941103fe8",
+      "role_count": 17
+    },
+    {
+      "id": "macos_dark",
+      "name": "macOS Modern Dark",
+      "dir": "macos_dark",
+      "preview": "macos_dark/preview.webp",
+      "source_url": "https://github.com/ful1e5/apple_cursor/releases/download/v2.0.1/macOS-Windows.zip",
+      "author": "Abdulkaiz Khatri (ful1e5)",
+      "license": "GPL-3.0",
+      "license_url": "https://www.gnu.org/licenses/gpl-3.0.en.html",
+      "attribution": "Apple Cursor v2.0.1 by ful1e5 (GPL-3.0 external data pack; https://github.com/ful1e5/apple_cursor/releases/tag/v2.0.1)",
+      "sha256": "48a01bc67648c6605321cfd5c68a5c36e32f55846f47aa1f5846e8e892557831",
+      "preview_sha256": "31bed9d607c0c1870b26635e984fe4b72dae5888679a333f1160ad318d79ce82",
+      "role_count": 17
+    },
+    {
+      "id": "macos_light",
+      "name": "macOS Modern Light",
+      "dir": "macos_light",
+      "preview": "macos_light/preview.webp",
+      "source_url": "https://github.com/ful1e5/apple_cursor/releases/download/v2.0.1/macOS-White-Windows.zip",
+      "author": "Abdulkaiz Khatri (ful1e5)",
+      "license": "GPL-3.0",
+      "license_url": "https://www.gnu.org/licenses/gpl-3.0.en.html",
+      "attribution": "Apple Cursor v2.0.1 by ful1e5 (GPL-3.0 external data pack; https://github.com/ful1e5/apple_cursor/releases/tag/v2.0.1)",
+      "sha256": "062b62f2aa225d9eb0c77e55c6fb9ae33ee25e4a3a773eb85b8a46a3149e661f",
+      "preview_sha256": "49b8265adcd09cc674c6c7a49442ba32cec02919639b5efac35b8272168fba51",
+      "role_count": 17
+    },
+    {
+      "id": "breezex_dark",
+      "name": "BreezeX Obsidian",
+      "dir": "breezex_dark",
+      "preview": "breezex_dark/preview.webp",
+      "source_url": "https://github.com/ful1e5/BreezeX_Cursor/releases/download/v2.0.1/BreezeX-Dark-Windows.zip",
+      "author": "Abdulkaiz Khatri (ful1e5)",
+      "license": "GPL-3.0",
+      "license_url": "https://www.gnu.org/licenses/gpl-3.0.en.html",
+      "attribution": "BreezeX Cursor v2.0.1 by ful1e5 (GPL-3.0 external data pack; https://github.com/ful1e5/BreezeX_Cursor/releases/tag/v2.0.1)",
+      "sha256": "a2b21eba18dd2369b283bbd3c2c7597c2ef29a9bc57ea3eb200002732d6aac5d",
+      "preview_sha256": "fae582dbc78e6d6452d8202679324dd04710702b07171e8c85832314fcf90894",
+      "role_count": 17
+    },
+    {
+      "id": "googledot_blue",
+      "name": "GoogleDot Accent Blue",
+      "dir": "googledot_blue",
+      "preview": "googledot_blue/preview.webp",
+      "source_url": "https://github.com/ful1e5/Google_Cursor/releases/download/v2.0.0/GoogleDot-Blue-Windows.zip",
+      "author": "Abdulkaiz Khatri (ful1e5)",
+      "license": "GPL-3.0",
+      "license_url": "https://www.gnu.org/licenses/gpl-3.0.en.html",
+      "attribution": "GoogleDot Cursor v2.0.0 by ful1e5 (GPL-3.0 external data pack; https://github.com/ful1e5/Google_Cursor/releases/tag/v2.0.0)",
+      "sha256": "e512bc046dbb528211a77177e608763dfd8b703d91b512f299575b8a8b1611a2",
+      "preview_sha256": "525c90d0cd79fada8c9f85d26af76b2e0dc59e077fe8413d5fdc96e24c54bbe1",
       "role_count": 17
     },
     {
@@ -43,7 +127,7 @@
       "license_url": "https://opensource.org/license/mit",
       "attribution": "Copyright (c) Nurudin Imsirovic (MIT)",
       "sha256": "b746d8f34695e467e5a012e87ca46131c9223ce2f3c2f541e7088b15e70418ef",
-      "preview_sha256": "186f61e60e15a69196b837318569e645c3bf44aa342eb96ddf330c9b11bd5db6",
+      "preview_sha256": "241ecf9df2e7e037cc96394bc7257a29034f054a7a77436532b0634e16347ba9",
       "role_count": 17
     },
     {
@@ -57,7 +141,7 @@
       "license_url": "https://opensource.org/license/mit",
       "attribution": "Copyright (c) Nurudin Imsirovic (MIT)",
       "sha256": "ea5de1d05c81b6fcbed172c9c0ce0e0278048942e3f13ff89346138254e76c2e",
-      "preview_sha256": "b87ed38f4b150630acc7a9018fc52a0be852c4a26bc3014ad67275357ff769db",
+      "preview_sha256": "9a64c6fe6f99a59692b15a75e2cad9d2039493dc2760814cebb7aa9f8a9df58d",
       "role_count": 17
     },
     {
@@ -71,7 +155,7 @@
       "license_url": "https://opensource.org/license/mit",
       "attribution": "Copyright (c) 2024 emvaized / Max Tsyba (MIT)",
       "sha256": "c2beb5b4b36d103c49c64b077c21aafd0c4cfd3b18a73009c70831dc773dad01",
-      "preview_sha256": "7d33d95aa42682d1c0a23e3b7ea3076d0bace8d75f5fafd2aa49d90254cf6c32",
+      "preview_sha256": "716f482d2eeacff9f041ab19817aa61a05a39898885a4d6afd57683267fe4b4d",
       "role_count": 17
     },
     {
@@ -85,7 +169,7 @@
       "license_url": "https://opensource.org/license/mit",
       "attribution": "Copyright (c) 2024 Raghav Govindarajan (MIT)",
       "sha256": "41de1b65704730e6e8b65091beaba555d39888a51890f54692024d755614024c",
-      "preview_sha256": "1bfbbbd2172560a4f1742d8e923323e395b87dc2e44c2044faf0122f4c686a9e",
+      "preview_sha256": "21c7af93b8b09728994ce7aa40de9f4225fae8e5a85c051d91e11f7db4018331",
       "role_count": 17
     }
   ]

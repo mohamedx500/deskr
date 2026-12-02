@@ -46,6 +46,10 @@ pub struct WallpaperLibraryItem {
     pub height: u32,
     /// Tone category (`"dark"`, `"dusk"`, `"light"`, `"neutral"`, `"warm"`).
     pub tone: String,
+    /// Visual category slug (`"nature"`, `"city_night"`, `"space_aurora"`, etc.).
+    pub category: String,
+    /// Resolution tier badge (`"4K"`, `"1440p"`, `"1080p"`).
+    pub quality_tier: String,
     /// Optional matched Day/Night counterpart path for one-click pairing.
     pub night_pair_path: Option<PathBuf>,
     /// `true` if stored under writable `%LOCALAPPDATA%\deskr\assets\wallpapers\`.

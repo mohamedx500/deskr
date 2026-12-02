@@ -25,6 +25,8 @@ mod host_input_actions;
 #[cfg(windows)]
 mod host_item_drag;
 #[cfg(windows)]
+mod host_live_wallpaper;
+#[cfg(windows)]
 mod host_menus;
 #[cfg(windows)]
 mod host_menus_build;

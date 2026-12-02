@@ -272,8 +272,8 @@ fn preview_before_apply_galleries_stage_without_ipc_until_explicit_apply() {
     };
     let mut st = CenterState::new(OsVisualPreferences::default(), "Windows 11 26300".into());
     st.config.general.first_run_completed = true;
-    assert_eq!(st.available_cursor_packs.len(), 6);
-    assert!(st.available_wallpapers.len() >= 15);
+    assert_eq!(st.available_cursor_packs.len(), 12);
+    assert!(st.available_wallpapers.len() >= 24);
     assert!(st.available_theme_manifests.len() >= 9);
 
     actions::apply_center_action(

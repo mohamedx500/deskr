@@ -30,6 +30,22 @@ pub struct HostWallpaperRuntime {
     pub next_deadline_ms: Option<u32>,
 }
 
+fn sync_live_surface(
+    ctx: &HostRuntimeContext,
+    lifecycle: &HostLifecycleState,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    paused: bool,
+) {
+    let root = lifecycle.hierarchy.as_ref().map(|h| h.desktop_root_hwnd);
+    adapter.sync_live_wallpaper(
+        &ctx.config.wallpaper,
+        paused,
+        ctx.safe_mode,
+        root,
+        &lifecycle.monitors,
+    );
+}
+
 pub(crate) fn sync_host_wallpaper(
     ctx: &mut HostRuntimeContext,
     lifecycle: &HostLifecycleState,
@@ -41,11 +57,9 @@ pub(crate) fn sync_host_wallpaper(
 ) {
     if ctx.config.wallpaper.mode == WallpaperMode::Disabled
         && ctx.wallpaper.engine.state() == deskr_features::FeatureState::Disabled
-        && !journal
-            .wallpaper
-            .as_ref()
-            .is_some_and(|w| w.modified_by_deskr)
+        && !journal.wallpaper.as_ref().is_some_and(|w| w.modified_by_deskr)
     {
+        sync_live_surface(ctx, lifecycle, adapter, true);
         ctx.wallpaper.dirty = false;
         ctx.wallpaper.next_deadline_ms = None;
         return;
@@ -89,6 +103,8 @@ pub(crate) fn sync_host_wallpaper(
         ctx.wallpaper
             .engine
             .next_deadline_ms(&ctx.config.wallpaper, now_mono, wt);
+    let paused = ctx.wallpaper.engine.pause_reason().is_some();
+    sync_live_surface(ctx, lifecycle, adapter, paused);
 }
 
 pub(crate) fn wallpaper_status_response(ctx: &HostRuntimeContext) -> IpcResponse {

@@ -100,6 +100,7 @@ fn make_ctx(dir: &Path, log: PersLog) -> HostRuntimeContext {
             dirty: false,
         },
         widgets: crate::widget_sync::HostWidgetRuntime::default(),
+        catalog: crate::catalog_sync::HostCatalogRuntime::default(),
     }
 }
 

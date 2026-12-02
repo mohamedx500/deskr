@@ -198,6 +198,7 @@ fn sample_host_ctx() -> HostRuntimeContext {
         cursors: HostCursorRuntime::default(),
         themes: HostThemeRuntime::default(),
         widgets: crate::widget_sync::HostWidgetRuntime::default(),
+        catalog: crate::catalog_sync::HostCatalogRuntime::default(),
     }
 }
 

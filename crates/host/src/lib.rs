@@ -2,6 +2,7 @@
 //! Resident `--host` mode entrypoint, lifecycle handlers, IPC dispatch, and session self-heal.
 
 mod autostart_sync;
+pub mod catalog_sync;
 pub mod cursor_sync;
 pub mod event_loop;
 mod event_loop_sync;
@@ -32,6 +33,7 @@ use deskr_platform::{DesktopHost, PlatformError};
 use deskr_ui_kit::LayoutDirection;
 use thiserror::Error;
 
+pub use catalog_sync::HostCatalogRuntime;
 pub use cursor_sync::HostCursorRuntime;
 pub use event_loop::{FrameWaitHint, HostLoopDriver, run_host_event_loop, step_host_once};
 pub use guard_process::{GuardSpawnSpec, build_guard_args, spawn_guard_std};

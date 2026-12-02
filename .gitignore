@@ -16,7 +16,9 @@ portable.flag
 *.redb.bak
 *.redb.corrupt.*
 
-# OS / Editor
+# OS / Editor / Scripts
+__pycache__/
+*.pyc
 .DS_Store
 Thumbs.db
 desktop.ini

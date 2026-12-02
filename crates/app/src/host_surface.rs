@@ -8,7 +8,7 @@ use std::time::Duration;
 use deskr_core::config::{HotkeysConfig, PerformanceConfig};
 use deskr_core::{
     BoxId, BoxPlacement, Config, DesktopDocument, MonitorDescriptor, MotionConfig, RectI32,
-    WorkspaceState, placement_to_screen_px,
+    WallpaperConfig, WorkspaceState, placement_to_screen_px,
 };
 use deskr_features::persistence::DebouncedPersistence;
 use deskr_features::store::RedbStore;
@@ -23,6 +23,7 @@ use deskr_platform_windows::cursor_overlay::WindowsCursorOverlay;
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_platform_windows::desktop_session::set_efficiency_mode;
 use deskr_platform_windows::hotkeys::WindowsHotkeyHost;
+use deskr_platform_windows::live_wallpaper_engine::WindowsLiveWallpaperEngine;
 use deskr_platform_windows::tray_icon::WindowsTrayIcon;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::RendererBackend;
@@ -51,6 +52,7 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) input_rx: mpsc::Receiver<HostInputEvent>,
     pub(crate) wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
     pub(crate) backdrop: Option<DesktopBackdropWindow>,
+    pub(crate) live_wallpaper: WindowsLiveWallpaperEngine,
     pub(crate) cursor_overlay: Option<WindowsCursorOverlay>,
     pub(crate) tray: Option<WindowsTrayIcon>,
     pub(crate) hotkeys: Option<WindowsHotkeyHost>,
@@ -66,15 +68,11 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
     fn detect_hierarchy(&self) -> Result<DesktopHierarchyInfo, PlatformError> {
         self.host.detect_desktop_hierarchy()
     }
-
     fn enumerate_monitors(&self) -> Result<Vec<MonitorDescriptor>, PlatformError> {
         self.host.enumerate_monitors()
     }
-
     fn set_desktop_icons_visible(&mut self, visible: bool) -> Result<(), PlatformError> {
-        if crate::host_adapter::is_headless_test_desktop() {
-            return Ok(());
-        }
+        if crate::host_adapter::is_headless_test_desktop() { return Ok(()); }
         self.host.set_desktop_icons_visible(visible)
     }
 
@@ -225,16 +223,31 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
     }
 
     fn on_wallpaper_changed(&mut self) {
-        self.render
-            .preblur_cache
-            .invalidate_wallpapers(&mut self.renderer);
+        self.render.preblur_cache.invalidate_wallpapers(&mut self.renderer);
         self.render.mark_all_dirty();
         self.widgets.mark_dirty();
     }
 
-    fn on_widgets_changed(&mut self) {
-        self.widgets.mark_dirty();
+    fn sync_live_wallpaper(
+        &mut self,
+        cfg: &WallpaperConfig,
+        paused: bool,
+        safe_mode: bool,
+        desktop_root_hwnd: Option<isize>,
+        monitors: &[MonitorDescriptor],
+    ) {
+        let prev = self.live_wallpaper.raw_hwnd();
+        let headless = crate::host_adapter::is_headless_test_desktop();
+        crate::host_live_wallpaper::sync_host_live_wallpaper(
+            &mut self.live_wallpaper, cfg, paused, safe_mode, headless, desktop_root_hwnd, monitors,
+        );
+        if self.live_wallpaper.raw_hwnd() != prev {
+            let order: Vec<BoxId> = self.cached_placements.keys().copied().collect();
+            self.restack_with_box_order(&order);
+        }
     }
+
+    fn on_widgets_changed(&mut self) { self.widgets.mark_dirty(); }
 
     fn process_widget_inputs(
         &mut self,
@@ -243,8 +256,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         monitors: &[MonitorDescriptor],
         now_mono: Duration,
     ) -> bool {
-        self.widgets
-            .drain_inputs(config, widget_host, monitors, now_mono)
+        self.widgets.drain_inputs(config, widget_host, monitors, now_mono)
     }
 
     fn step_and_render_widgets(
@@ -267,9 +279,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
     }
 
     fn on_taskbar_created_tray(&mut self) {
-        if let Some(ref mut tray) = self.tray {
-            let _ = tray.re_register();
-        }
+        if let Some(ref mut tray) = self.tray { let _ = tray.re_register(); }
     }
 
     fn process_inputs_and_drops(
@@ -289,25 +299,13 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         let backdrop_hwnd = self.backdrop.as_ref().map(DesktopBackdropWindow::raw_hwnd);
         {
             let mut hctx = HostInputContext {
-                doc,
-                config,
-                motion,
-                persistence,
-                boxes_visible,
-                layout_dirty,
-                shutdown_requested,
+                doc, config, motion, persistence, boxes_visible, layout_dirty, shutdown_requested,
                 restore_defaults_requested: &mut restore_defaults_requested,
-                monitors,
-                cached_placements: &mut self.cached_placements,
-                manager: &self.manager,
-                backdrop_hwnd,
-                renderer: &mut self.renderer,
-                render: &mut self.render,
-                unboxed: &mut self.unboxed,
-                dnd: &mut self.dnd,
+                monitors, cached_placements: &mut self.cached_placements, manager: &self.manager,
+                backdrop_hwnd, renderer: &mut self.renderer, render: &mut self.render,
+                unboxed: &mut self.unboxed, dnd: &mut self.dnd,
                 tray: self.tray.as_mut().map(|t| t as &mut dyn TrayHost),
-                now_mono,
-                now_epoch_secs,
+                now_mono, now_epoch_secs,
             };
             drain_host_inputs(&self.input_rx, &mut hctx);
         }

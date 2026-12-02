@@ -34,10 +34,14 @@ pub struct StoragePaths {
     pub assets_dir: PathBuf,
     /// Writable user wallpapers directory (`assets/wallpapers`).
     pub user_wallpapers_dir: PathBuf,
+    /// Writable user live wallpapers directory (`assets/live_wallpapers`).
+    pub user_live_wallpapers_dir: PathBuf,
     /// Writable user cursor packs directory (`assets/cursors`).
     pub user_cursors_dir: PathBuf,
     /// Writable user `.deskrtheme` bundles directory (`assets/themes`).
     pub user_themes_dir: PathBuf,
+    /// Staging directory for verified in-flight online catalog downloads (`assets/.staging`).
+    pub user_catalog_staging_dir: PathBuf,
     /// Persisted anti-downgrade catalog trust state (`assets/trust_state.json`).
     pub asset_trust_state_json: PathBuf,
     /// Rotating log and diagnostic dump directory (`logs`).
@@ -69,8 +73,10 @@ impl StoragePaths {
             cursors_dir: root_dir.join("cursors"),
             themes_dir: root_dir.join("themes"),
             user_wallpapers_dir: assets_dir.join("wallpapers"),
+            user_live_wallpapers_dir: assets_dir.join("live_wallpapers"),
             user_cursors_dir: assets_dir.join("cursors"),
             user_themes_dir: assets_dir.join("themes"),
+            user_catalog_staging_dir: assets_dir.join(".staging"),
             asset_trust_state_json: assets_dir.join("trust_state.json"),
             assets_dir,
             logs_dir: root_dir.join("logs"),

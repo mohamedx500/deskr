@@ -92,3 +92,53 @@ pub trait PreblurCodec: Send + Sync {
     /// Decodes a cached pre-blurred PNG into a premultiplied BGRA8 [`DecodedBitmap`].
     fn decode_cached_png_bgra(&self, png_path: &Path) -> Result<DecodedBitmap, PlatformError>;
 }
+
+/// Active playback configuration for a hardware-accelerated live video wallpaper surface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveWallpaperSpec {
+    /// Local validated `.mp4`/`.webm` video path on disk.
+    pub video_path: PathBuf,
+    /// Target desktop bounds in virtual-screen physical pixels.
+    pub bounds_px: RectI32,
+    /// Desktop root owner handle (`Progman` / `WorkerW`).
+    pub desktop_root_hwnd: isize,
+    /// Fit mode (`Fill`, `Fit`, `Stretch`, `Span`, etc.).
+    pub fit: WallpaperPosition,
+    /// Target frame rate cap (`15..=60`).
+    pub fps_cap: u16,
+}
+
+/// Current lifecycle state of a live video wallpaper player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LivePlaybackState {
+    /// Stopped; zero decoder threads, zero GPU surfaces.
+    #[default]
+    Stopped,
+    /// Actively decoding and presenting frames to the desktop layer.
+    Playing,
+    /// Parked at zero CPU/GPU wakeups due to auto-pause (fullscreen/covered/battery/locked/sleep).
+    Paused,
+    /// Hardware decode unavailable; static poster fallback active.
+    FallbackStatic,
+}
+
+/// Hardware-accelerated looping video wallpaper surface pinned below all Deskr desktop layers.
+pub trait LiveWallpaperEngine: Send {
+    /// Starts or updates live playback for `spec`, reusing the surface when possible.
+    fn configure(&mut self, spec: &LiveWallpaperSpec) -> Result<(), PlatformError>;
+
+    /// Immediately pauses (`0%` decode/present wakeups) or resumes playback.
+    fn set_paused(&mut self, paused: bool);
+
+    /// Stops playback and destroys all GPU/decoder/window resources immediately.
+    fn stop(&mut self);
+
+    /// Re-attaches the live wallpaper window to a new desktop root after Explorer restart.
+    fn reattach_desktop_root(&mut self, desktop_root_hwnd: isize);
+
+    /// Pins the live wallpaper surface strictly to the very bottom of Deskr's Z-order stack.
+    fn pin_bottom(&self);
+
+    /// Returns the current [`LivePlaybackState`].
+    fn playback_state(&self) -> LivePlaybackState;
+}

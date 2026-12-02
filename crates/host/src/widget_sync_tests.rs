@@ -44,6 +44,7 @@ fn make_widget_ctx(dir: &Path) -> HostRuntimeContext {
         cursors: HostCursorRuntime::default(),
         themes: HostThemeRuntime::default(),
         widgets: HostWidgetRuntime::default(),
+        catalog: crate::catalog_sync::HostCatalogRuntime::default(),
     }
 }
 

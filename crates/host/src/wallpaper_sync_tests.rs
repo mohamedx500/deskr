@@ -194,6 +194,7 @@ fn make_test_ctx(dir: &Path, pics: PathBuf, log: SharedWpLog) -> HostRuntimeCont
         cursors: crate::cursor_sync::HostCursorRuntime::default(),
         themes: crate::theme_sync::HostThemeRuntime::default(),
         widgets: crate::widget_sync::HostWidgetRuntime::default(),
+        catalog: crate::catalog_sync::HostCatalogRuntime::default(),
     }
 }
 

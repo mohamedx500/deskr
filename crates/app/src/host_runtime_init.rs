@@ -2,6 +2,7 @@
 #![cfg(windows)]
 
 use std::fs;
+use std::sync::Arc;
 use std::time::Duration;
 
 use deskr_core::{Config, DesktopDocument, MotionConfig, StoragePaths};
@@ -9,12 +10,13 @@ use deskr_features::logging::LogLevelHandle;
 use deskr_features::persistence::DebouncedPersistence;
 use deskr_features::store::RedbStore;
 use deskr_host::{
-    FrameWaitHint, HostCursorRuntime, HostRuntimeContext, HostThemeRuntime, HostWallpaperRuntime,
-    SelfHealReport,
+    FrameWaitHint, HostCatalogRuntime, HostCursorRuntime, HostRuntimeContext, HostThemeRuntime,
+    HostWallpaperRuntime, SelfHealReport,
 };
 use deskr_ipc::IpcEvent;
 use deskr_platform::{DirectoryScanner, KnownFolder};
 use deskr_platform_windows::autostart::WindowsAutostartManager;
+use deskr_platform_windows::catalog_winhttp::WindowsCatalogDownloader;
 use deskr_platform_windows::crash_dump::count_local_dump_files;
 use deskr_platform_windows::cursor_manager::WindowsCursorManager;
 use deskr_platform_windows::filesystem::WindowsFilesystem;
@@ -108,9 +110,7 @@ pub(crate) fn build_host_context(
         rescan_requested: false,
         pending_events: heal
             .safe_mode_active
-            .then_some(IpcEvent::SafeModeEntered {
-                crash_count: heal.recent_crash_count,
-            })
+            .then_some(IpcEvent::SafeModeEntered { crash_count: heal.recent_crash_count })
             .into_iter()
             .collect(),
         autostart_entry_name: WindowsAutostartManager::default_entry_name().to_owned(),
@@ -120,9 +120,10 @@ pub(crate) fn build_host_context(
         wallpaper,
         cursors,
         themes,
-        widgets: deskr_host::HostWidgetRuntime {
-            dirty: widgets_enabled,
-            ..Default::default()
+        widgets: deskr_host::HostWidgetRuntime { dirty: widgets_enabled, ..Default::default() },
+        catalog: HostCatalogRuntime {
+            tracker: Default::default(),
+            downloader: Some(Arc::new(WindowsCatalogDownloader)),
         },
     }
 }

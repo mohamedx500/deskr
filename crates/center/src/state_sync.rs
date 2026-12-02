@@ -129,6 +129,8 @@ fn refresh_asset_catalogs(state: &mut CenterState) {
                 width: 0,
                 height: 0,
                 tone: "neutral".to_owned(),
+                category: "nature".to_owned(),
+                quality_tier: "custom".to_owned(),
                 night_pair_path: None,
                 is_user_asset: true,
             });

@@ -10,6 +10,8 @@ pub mod autostart;
 #[cfg(windows)]
 pub mod backdrop_window;
 #[cfg(windows)]
+pub mod catalog_winhttp;
+#[cfg(windows)]
 pub mod center_window;
 #[cfg(windows)]
 mod center_window_drop;
@@ -67,6 +69,14 @@ pub mod layered_dib;
 mod lifecycle_classify;
 #[cfg(windows)]
 pub mod lifecycle_monitor;
+#[cfg(windows)]
+pub mod live_wallpaper_engine;
+#[cfg(windows)]
+mod live_wallpaper_mf;
+#[cfg(windows)]
+mod live_wallpaper_mf_setup;
+#[cfg(windows)]
+mod live_wallpaper_window;
 #[cfg(windows)]
 pub mod monitor_topology;
 #[cfg(windows)]

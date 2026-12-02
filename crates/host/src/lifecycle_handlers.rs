@@ -83,6 +83,16 @@ pub trait LifecycleSurfaceAdapter {
     /// Invalidates cached wallpaper pre-blur state after `WM_SETTINGCHANGE(Wallpaper)`.
     fn on_wallpaper_changed(&mut self) {}
 
+    /// Synchronizes hardware-accelerated live video wallpaper playback, pause state, and Z-order.
+    fn sync_live_wallpaper(
+        &mut self,
+        _config: &deskr_core::WallpaperConfig,
+        _paused: bool,
+        _safe_mode: bool,
+        _desktop_root_hwnd: Option<isize>,
+        _monitors: &[MonitorDescriptor],
+    ) {}
+
     /// Marks desktop widget surfaces dirty for immediate redraw (`M3`).
     fn on_widgets_changed(&mut self) {}
 
@@ -93,9 +103,7 @@ pub trait LifecycleSurfaceAdapter {
         _widget_host: &mut deskr_features::widget_host::WidgetHost,
         _monitors: &[MonitorDescriptor],
         _now_mono: Duration,
-    ) -> bool {
-        false
-    }
+    ) -> bool { false }
 
     /// Synchronizes and renders dirty single-process desktop widget surfaces (`M3`).
     fn step_and_render_widgets(
@@ -106,8 +114,7 @@ pub trait LifecycleSurfaceAdapter {
         _monitors: &[MonitorDescriptor],
         _boxes_visible: bool,
         _now_epoch_secs: u64,
-    ) {
-    }
+    ) {}
 
     /// Re-registers the system tray icon after Explorer restarts (`TaskbarCreated`).
     fn on_taskbar_created_tray(&mut self) {}
@@ -126,9 +133,7 @@ pub trait LifecycleSurfaceAdapter {
         _monitors: &[MonitorDescriptor],
         _now_mono: Duration,
         _now_epoch_secs: u64,
-    ) -> bool {
-        false
-    }
+    ) -> bool { false }
 
     /// Steps animations, drains lazy icons, renders dirty boxes, and returns wait hints.
     fn step_frame_and_render(
@@ -138,9 +143,7 @@ pub trait LifecycleSurfaceAdapter {
         _motion: &MotionConfig,
         _boxes_visible: bool,
         _now_mono: Duration,
-    ) -> FrameWaitHint {
-        FrameWaitHint::default()
-    }
+    ) -> FrameWaitHint { FrameWaitHint::default() }
 
     /// Persists the bounded `icon_cache_index` during debounced `redb` flushes.
     fn sync_icon_index(&self, _store: &RedbStore, _now_epoch_secs: u64) {}
@@ -152,14 +155,10 @@ pub trait LifecycleSurfaceAdapter {
     fn set_safe_mode(&mut self, _safe_mode: bool) {}
 
     /// Returns `true` only when replacement Box surfaces have been created, shown, and rendered.
-    fn has_displayed_box_surfaces(&self) -> bool {
-        true
-    }
+    fn has_displayed_box_surfaces(&self) -> bool { true }
 
     /// Returns `true` when the rendered unboxed desktop overlay is healthy (or has zero unboxed items).
-    fn has_healthy_unboxed_overlay(&self) -> bool {
-        true
-    }
+    fn has_healthy_unboxed_overlay(&self) -> bool { true }
 
     /// Returns `true` while the user is actively dragging/resizing a Box surface (pauses disk flush).
     fn is_box_drag_active(&self) -> bool {

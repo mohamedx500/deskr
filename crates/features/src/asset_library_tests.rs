@@ -11,13 +11,14 @@ use crate::asset_library::{
     discover_wallpaper_library, discover_wallpaper_library_in, resolve_cursor_pack_dir,
     resolve_theme_wallpaper_path,
 };
+use crate::asset_library_live::{discover_live_wallpaper_library, discover_online_catalog};
 use crate::asset_library_verify::{load_manifest_cursor_packs, load_manifest_wallpapers};
 
 #[test]
 fn verified_starter_assets_pass_manifest_pins_licenses_and_binary_validation() {
     let empty = std::env::temp_dir().join("deskr_empty_user_cursors_v2");
     let packs = discover_cursor_pack_library(&empty);
-    assert_eq!(packs.len(), 6, "expected 4 MIT + 2 Bibata packs, got {}", packs.len());
+    assert_eq!(packs.len(), 12, "expected 12 open-source cursor packs, got {}", packs.len());
     assert!(
         packs.iter().all(|p| p.manifest.id != BUILTIN_VECTOR_PACK_ID),
         "procedural deskr_vector must not appear in gallery"
@@ -34,9 +35,19 @@ fn verified_starter_assets_pass_manifest_pins_licenses_and_binary_validation() {
         }
     }
     let walls = discover_wallpaper_library();
-    assert!(walls.len() >= 14, "expected >=14 CC0 WebP wallpapers, got {}", walls.len());
+    assert_eq!(walls.len(), 24, "expected 24 CC0 WebP wallpapers, got {}", walls.len());
     assert!(walls.iter().all(|w| w.license == "CC0-1.0" && w.thumb_path.as_ref().is_some_and(|t| t.is_file())));
     assert!(walls.iter().any(|w| w.night_pair_path.is_some()));
+    let live = discover_live_wallpaper_library();
+    assert_eq!(live.len(), 6, "expected 6 live wallpapers, got {}", live.len());
+    assert!(live.iter().all(|l| {
+        l.video_path.is_file()
+            && l.poster_path.as_ref().is_some_and(|p| p.is_file())
+            && l.thumb_path.as_ref().is_some_and(|p| p.is_file())
+    }));
+    let online = discover_online_catalog();
+    assert_eq!(online.len(), 48, "expected 48 online catalog entries, got {}", online.len());
+    assert!(online.iter().all(|o| o.local_preview_path.as_ref().is_some_and(|p| p.is_file())));
     let themes = curated_theme_library();
     assert_eq!(themes.len(), 6);
     for t in &themes {

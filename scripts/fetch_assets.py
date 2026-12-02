@@ -13,58 +13,44 @@ import ctypes
 import hashlib
 import io
 import json
-import os
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 import zipfile
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageOps
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from asset_catalog_specs import (  # noqa: E402
+    BIBATA_LICENSE_URL,
+    BIBATA_TAG,
+    CURSOR_PACK_SPECS,
+    FUL1E5_ROLE_CANDIDATES,
+    LIVE_WALLPAPER_SPECS,
+    ONLINE_CATALOG_SPECS,
+    PURGED_WALLPAPERS,
+    THEME_SPECS,
+    WALLPAPER_SPECS,
+)
+
+REPO_ROOT = SCRIPT_DIR.parent
 ASSETS_DIR = REPO_ROOT / "assets"
 CACHE_DIR = REPO_ROOT / "target" / "asset_fetch_cache"
 PINS_RS = REPO_ROOT / "crates" / "core" / "src" / "asset_pins.rs"
 
-USER_AGENT = "DeskrAssetFetcher/1.0 (+https://github.com/mohamedx500/deskr)"
-CATALOG_VERSION = 1
-PUBLISHED_AT_EPOCH = 1764547200  # 2025-12-01T00:00:00Z deterministic stamp
-
-CC0_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
-MIT_URL = "https://opensource.org/license/mit"
-GPL3_URL = "https://www.gnu.org/licenses/gpl-3.0.en.html"
-BIBATA_TAG = "v2.0.7"
-BIBATA_RELEASE_URL = f"https://github.com/ful1e5/Bibata_Cursor/releases/tag/{BIBATA_TAG}"
-BIBATA_LICENSE_URL = f"https://raw.githubusercontent.com/ful1e5/Bibata_Cursor/{BIBATA_TAG}/LICENSE"
-
-LEGACY_SLOP_WALLPAPERS = [
-    "alpine_day.jpg",
-    "alpine_night.jpg",
-    "alpine_twilight.jpg",
-    "coastal_shore.jpg",
-    "concrete_architecture.webp",
-    "iceberg_day.png",
-    "iceberg_midnight.png",
-    "iceberg_night.png",
-    "labyrinth_dark.png",
-    "LICENSE-CC0-1.0.txt",
-    "minimal_geometry.png",
-    "nature_valley.jpg",
-    "n_cubed_dawn.png",
-    "n_cubed_moon.png",
-    "rose_wave_dawn.png",
-    "rose_wave_moon.png",
-    "skyline_dusk.jpg",
-    "topo_pine.jpg",
-    "tower_horizon.jpg",
-]
+USER_AGENT = "DeskrAssetFetcher/2.0 (+https://github.com/mohamedx500/deskr)"
+CATALOG_VERSION = 2
+PUBLISHED_AT_EPOCH = 1764633600  # 2025-12-02T00:00:00Z deterministic stamp
 
 DROPPED_CURSOR_PACKS = [
     "modern_v2_dark",
@@ -72,307 +58,9 @@ DROPPED_CURSOR_PACKS = [
     "modern_inverted_notail",
     "modern_inverted_detached",
 ]
-
-
-@dataclass(frozen=True)
-class WallpaperSpec:
-    id: str
-    title: str
-    author: str
-    tone: str
-    commons_file: str
-    upload_url: str
-    pair_id: str | None = None
-    target_size: tuple[int, int] = (2560, 1440)
-
-
-WALLPAPER_SPECS: list[WallpaperSpec] = [
-    WallpaperSpec(
-        id="abyfjorden_milky_way",
-        title="Abyfjorden Milky Way",
-        author="W.carter",
-        tone="dark",
-        commons_file="File:Stars_and_Milky_Way_over_Åbyfjorden_1.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/d/d0/Stars_and_Milky_Way_over_%C3%85byfjorden_1.jpg",
-    ),
-    WallpaperSpec(
-        id="brofjorden_moon",
-        title="Brofjorden Waxing Moon",
-        author="W.carter",
-        tone="dark",
-        commons_file="File:Waxing_half_moon_over_Brofjorden_1.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/d/d9/Waxing_half_moon_over_Brofjorden_1.jpg",
-    ),
-    WallpaperSpec(
-        id="katterjakk_aurora",
-        title="Katterjakk Arctic Aurora",
-        author="Leonhard Lenz",
-        tone="dark",
-        commons_file="File:Aurora_near_E10_at_Katterjåkk_2022-09-03_03.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/5/5b/Aurora_near_E10_at_Katterj%C3%A5kk_2022-09-03_03.jpg",
-    ),
-    WallpaperSpec(
-        id="katterjakk_aurora_river",
-        title="Katterjakk Aurora Reflection",
-        author="Leonhard Lenz",
-        tone="dark",
-        commons_file="File:Katterjåkk_river_with_aurora_2022-09-03_08.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/0/00/Katterj%C3%A5kk_river_with_aurora_2022-09-03_08.jpg",
-    ),
-    WallpaperSpec(
-        id="quebec_dusk",
-        title="Quebec Frontenac Dusk",
-        author="Wilfredor",
-        tone="dusk",
-        commons_file="File:Chateau_Frontenac_at_dusk_in_Quebec_City.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/2/2a/Chateau_Frontenac_at_dusk_in_Quebec_City.jpg",
-        pair_id="quebec_night",
-    ),
-    WallpaperSpec(
-        id="quebec_night",
-        title="Quebec Frontenac Night",
-        author="Wilfredor",
-        tone="dark",
-        commons_file="File:Chateau_Frontenac_illuminated_at_night_in_Quebec_City.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/d/d9/Chateau_Frontenac_illuminated_at_night_in_Quebec_City.jpg",
-        pair_id="quebec_dusk",
-    ),
-    WallpaperSpec(
-        id="jacques_cartier_dusk",
-        title="Jacques-Cartier Valley Dusk",
-        author="Wilfredor",
-        tone="dark",
-        commons_file="File:Jacques-Cartier_River_at_dusk_between_forested_slopes.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/9/9c/Jacques-Cartier_River_at_dusk_between_forested_slopes.jpg",
-    ),
-    WallpaperSpec(
-        id="budapest_bridge_night",
-        title="Budapest Chain Bridge Night",
-        author="Wilfredor",
-        tone="dark",
-        commons_file="File:Széchenyi_Chain_Bridge_in_Budapest_at_night.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/f/fd/Sz%C3%A9chenyi_Chain_Bridge_in_Budapest_at_night.jpg",
-    ),
-    WallpaperSpec(
-        id="winter_fog",
-        title="Deep Winter Fog",
-        author="Ted Moravec",
-        tone="light",
-        commons_file="File:Deep_winter_fog_(51854946690).jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/9/91/Deep_winter_fog_%2851854946690%29.jpg",
-    ),
-    WallpaperSpec(
-        id="forest_mist",
-        title="Misty Pine Forest",
-        author="Jaymantri",
-        tone="neutral",
-        commons_file="File:Nature-forest-trees-fog.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/4/4f/Nature-forest-trees-fog.jpg",
-    ),
-    WallpaperSpec(
-        id="gullmarsskogen_beech",
-        title="Gullmarsskogen Beech Canopy",
-        author="W.carter",
-        tone="light",
-        commons_file="File:Beech_and_ferns_in_Gullmarsskogen.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/b/bb/Beech_and_ferns_in_Gullmarsskogen.jpg",
-    ),
-    WallpaperSpec(
-        id="little_cottonwood",
-        title="Little Cottonwood Canyon",
-        author="Jstuby",
-        tone="light",
-        commons_file="File:Little_Cottonwood_Canyon_from_Grizzly_Gulch.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/8/80/Little_Cottonwood_Canyon_from_Grizzly_Gulch.jpg",
-    ),
-    WallpaperSpec(
-        id="phaistos_mountains",
-        title="Phaistos Mountain Ridge",
-        author="Jebulon",
-        tone="warm",
-        commons_file="File:Landscape_mountains_Phaistos.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/1/15/Landscape_mountains_Phaistos.jpg",
-    ),
-    WallpaperSpec(
-        id="taroko_gorge",
-        title="Taroko Marble Gorge",
-        author="Balon Greyjoy",
-        tone="neutral",
-        commons_file="File:20190417_Taroko_Gorge-25.jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/5/57/20190417_Taroko_Gorge-25.jpg",
-    ),
-    WallpaperSpec(
-        id="house_in_fog",
-        title="Cabin in Winter Fog",
-        author="Ted Moravec",
-        tone="light",
-        commons_file="File:House_in_fog_(51903876743).jpg",
-        upload_url="https://upload.wikimedia.org/wikipedia/commons/a/ac/House_in_fog_%2851903876743%29.jpg",
-    ),
-]
-
-
-CURSOR_PACK_SPECS: list[dict[str, Any]] = [
-    {
-        "id": "bibata_modern_classic",
-        "name": "Bibata Modern Classic",
-        "author": "Abdulkaiz Khatri (ful1e5)",
-        "license": "GPL-3.0",
-        "license_url": GPL3_URL,
-        "source_url": f"https://github.com/ful1e5/Bibata_Cursor/releases/download/{BIBATA_TAG}/Bibata-Modern-Classic-Windows.zip",
-        "attribution": f"Bibata Cursor {BIBATA_TAG} by ful1e5 (GPL-3.0 external data pack, mere aggregation; source: {BIBATA_RELEASE_URL})",
-        "bibata_prefix": "Bibata-Modern-Classic-Regular-Windows/",
-    },
-    {
-        "id": "bibata_modern_ice",
-        "name": "Bibata Modern Ice",
-        "author": "Abdulkaiz Khatri (ful1e5)",
-        "license": "GPL-3.0",
-        "license_url": GPL3_URL,
-        "source_url": f"https://github.com/ful1e5/Bibata_Cursor/releases/download/{BIBATA_TAG}/Bibata-Modern-Ice-Windows.zip",
-        "attribution": f"Bibata Cursor {BIBATA_TAG} by ful1e5 (GPL-3.0 external data pack, mere aggregation; source: {BIBATA_RELEASE_URL})",
-        "bibata_prefix": "Bibata-Modern-Ice-Regular-Windows/",
-    },
-    {
-        "id": "aero_modern_dark",
-        "name": "Aero Modern Dark",
-        "author": "Nurudin Imsirovic",
-        "license": "MIT",
-        "license_url": MIT_URL,
-        "source_url": "https://github.com/NurudinImsirovic/windows-cursors-modern",
-        "attribution": "Copyright (c) Nurudin Imsirovic (MIT)",
-    },
-    {
-        "id": "aero_modern_light",
-        "name": "Aero Modern Light",
-        "author": "Nurudin Imsirovic",
-        "license": "MIT",
-        "license_url": MIT_URL,
-        "source_url": "https://github.com/NurudinImsirovic/windows-cursors-modern",
-        "attribution": "Copyright (c) Nurudin Imsirovic (MIT)",
-    },
-    {
-        "id": "modern_inverted",
-        "name": "Modern Inverted",
-        "author": "Max Tsyba (emvaized)",
-        "license": "MIT",
-        "license_url": MIT_URL,
-        "source_url": "https://github.com/emvaized/modern_inverted_mouse_cursors",
-        "attribution": "Copyright (c) 2024 emvaized / Max Tsyba (MIT)",
-    },
-    {
-        "id": "mini_compact",
-        "name": "Mini Compact",
-        "author": "Raghav Govindarajan",
-        "license": "MIT",
-        "license_url": MIT_URL,
-        "source_url": "https://github.com/rghv234/mini.cur",
-        "attribution": "Copyright (c) 2024 Raghav Govindarajan (MIT)",
-    },
-]
-
-BIBATA_ROLE_MAP: dict[str, tuple[str, str]] = {
-    "arrow": ("Pointer.cur", "arrow.cur"),
-    "help": ("Help.cur", "help.cur"),
-    "app_starting": ("Work.ani", "app_starting.ani"),
-    "wait": ("Busy.ani", "wait.ani"),
-    "crosshair": ("Cross.cur", "crosshair.cur"),
-    "ibeam": ("Text.cur", "ibeam.cur"),
-    "nw_pen": ("Handwriting.cur", "nw_pen.cur"),
-    "no": ("Unavailable.cur", "no.cur"),
-    "size_ns": ("Vert.cur", "size_ns.cur"),
-    "size_we": ("Horz.cur", "size_we.cur"),
-    "size_nwse": ("Dgn1.cur", "size_nwse.cur"),
-    "size_nesw": ("Dgn2.cur", "size_nesw.cur"),
-    "size_all": ("Move.cur", "size_all.cur"),
-    "up_arrow": ("Alternate.cur", "up_arrow.cur"),
-    "hand": ("Link.cur", "hand.cur"),
-    "pin": ("Pin.cur", "pin.cur"),
-    "person": ("Person.cur", "person.cur"),
-}
-
-THEME_SPECS: list[dict[str, Any]] = [
-    {
-        "id": "abyfjorden_night",
-        "name": "Abyfjorden Night",
-        "theme_mode": "dark",
-        "accent_rgb": 0x5B94CE,
-        "box_rgb": 0x151922,
-        "opacity": 0.86,
-        "bg_rgb": 0x0C1018,
-        "wallpaper_id": "abyfjorden_milky_way",
-        "cursor_pack_id": "bibata_modern_classic",
-        "license": "CC0-1.0 AND MIT",
-        "license_url": MIT_URL,
-    },
-    {
-        "id": "katterjakk_aurora",
-        "name": "Katterjakk Aurora",
-        "theme_mode": "dark",
-        "accent_rgb": 0x38BDF8,
-        "box_rgb": 0x111A22,
-        "opacity": 0.85,
-        "bg_rgb": 0x0B1319,
-        "wallpaper_id": "katterjakk_aurora",
-        "cursor_pack_id": "aero_modern_dark",
-        "license": "CC0-1.0 AND MIT",
-        "license_url": MIT_URL,
-    },
-    {
-        "id": "quebec_dusk",
-        "name": "Quebec Dusk",
-        "theme_mode": "dark",
-        "accent_rgb": 0xD99B52,
-        "box_rgb": 0x1C1921,
-        "opacity": 0.86,
-        "bg_rgb": 0x141219,
-        "wallpaper_id": "quebec_dusk",
-        "cursor_pack_id": "bibata_modern_classic",
-        "license": "CC0-1.0 AND MIT",
-        "license_url": MIT_URL,
-    },
-    {
-        "id": "winter_mist",
-        "name": "Winter Mist",
-        "theme_mode": "light",
-        "accent_rgb": 0x2B5E8E,
-        "box_rgb": 0xF4F7FA,
-        "opacity": 0.90,
-        "bg_rgb": 0xE5ECF2,
-        "wallpaper_id": "winter_fog",
-        "cursor_pack_id": "bibata_modern_ice",
-        "license": "CC0-1.0 AND MIT",
-        "license_url": MIT_URL,
-    },
-    {
-        "id": "cottonwood_daylight",
-        "name": "Cottonwood Daylight",
-        "theme_mode": "light",
-        "accent_rgb": 0x2563EB,
-        "box_rgb": 0xF8FAFC,
-        "opacity": 0.88,
-        "bg_rgb": 0xE2E8F0,
-        "wallpaper_id": "little_cottonwood",
-        "cursor_pack_id": "aero_modern_light",
-        "license": "CC0-1.0 AND MIT",
-        "license_url": MIT_URL,
-    },
-    {
-        "id": "monolith_studio",
-        "name": "Monolith Studio",
-        "theme_mode": "dark",
-        "accent_rgb": 0x94A3B8,
-        "box_rgb": 0x18191C,
-        "opacity": 0.88,
-        "bg_rgb": 0x0E0F12,
-        "wallpaper_id": "taroko_gorge",
-        "cursor_pack_id": "modern_inverted",
-        "license": "CC0-1.0 AND MIT",
-        "license_url": MIT_URL,
-    },
-]
-
 PREVIEW_ROLES = ["arrow", "hand", "ibeam", "wait", "crosshair", "size_nwse"]
+MAX_IMAGE_FILE_BYTES = 24 * 1024 * 1024
+MAX_LIVE_VIDEO_BYTES = 50 * 1024 * 1024
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -380,28 +68,49 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def sha256_file(path: Path) -> str:
-    return sha256_bytes(path.read_bytes())
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(65536):
+            h.update(chunk)
+    return h.hexdigest()
 
 
-def fetch_cached(url: str, cache_name: str) -> bytes:
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cached = CACHE_DIR / cache_name
+def quality_tier_for_dims(width: int, height: int) -> str:
+    if width >= 3840 or height >= 2160:
+        return "4K"
+    if width >= 2560 or height >= 1440:
+        return "1440p"
+    return "1080p"
+
+
+def fetch_cached_path(url: str, cache_rel: str) -> Path:
+    cached = CACHE_DIR / cache_rel
+    cached.parent.mkdir(parents=True, exist_ok=True)
     if cached.is_file() and cached.stat().st_size > 0:
-        return cached.read_bytes()
+        return cached
     last_err: Exception | None = None
     for attempt in range(4):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                data = resp.read()
-            cached.write_bytes(data)
-            return data
-        except (urllib.error.URLError, TimeoutError) as exc:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                status = getattr(resp, "status", 200)
+                if status != 200:
+                    raise RuntimeError(f"HTTP {status}")
+                tmp = cached.with_suffix(cached.suffix + ".part")
+                with tmp.open("wb") as out:
+                    shutil.copyfileobj(resp, out, length=65536)
+                tmp.replace(cached)
+            return cached
+        except (urllib.error.URLError, TimeoutError, RuntimeError) as exc:
             last_err = exc
             wait = 2.0 * (attempt + 1)
-            print(f"  retry {attempt + 1} for {cache_name} ({exc}); sleeping {wait:.0f}s")
+            print(f"  retry {attempt + 1} for {cache_rel} ({exc}); sleeping {wait:.0f}s")
             time.sleep(wait)
     raise RuntimeError(f"Failed to fetch {url}: {last_err}")
+
+
+def fetch_cached(url: str, cache_rel: str) -> bytes:
+    return fetch_cached_path(url, cache_rel).read_bytes()
 
 
 def render_win32_cursor_rgba(cur_path: Path, size: int = 48) -> Image.Image:
@@ -477,7 +186,7 @@ def render_win32_cursor_rgba(cur_path: Path, size: int = 48) -> Image.Image:
         buf = (ctypes.c_ubyte * nbytes).from_address(bits.value)
         row = bytes([fill, fill, fill, 255]) * (size * size)
         ctypes.memmove(bits.value, row, nbytes)
-        user32.DrawIconEx(dc, 0, 0, hcur, size, size, 0, None, 0x0003)  # DI_NORMAL
+        user32.DrawIconEx(dc, 0, 0, hcur, size, size, 0, None, 0x0003)
         gdi32.GdiFlush()
         out = bytes(buf)
         gdi32.SelectObject(dc, old)
@@ -519,11 +228,9 @@ def render_win32_cursor_rgba(cur_path: Path, size: int = 48) -> Image.Image:
 def build_cursor_preview_strip(pack_dir: Path, roles: dict[str, str], out_webp: Path) -> None:
     """Composites 6 real rendered cursor roles onto a clean dual-tone preview strip (480x96)."""
     w, h = 480, 96
-    canvas = Image.new("RGBA", (w, h), (25, 28, 34, 255))
-    # Right half light neutral surface so both dark and light cursor packs remain crisp
+    canvas = Image.new("RGBA", (w, h), (19, 22, 28, 255))
     light_half = Image.new("RGBA", (w // 2, h), (236, 240, 245, 255))
     canvas.paste(light_half, (w // 2, 0))
-    # 1px architectural divider between dark and light preview halves
     divider = Image.new("RGBA", (1, h), (120, 130, 145, 110))
     canvas.alpha_composite(divider, (w // 2, 0))
 
@@ -535,6 +242,7 @@ def build_cursor_preview_strip(pack_dir: Path, roles: dict[str, str], out_webp: 
         cy = (h - 48) // 2
         canvas.alpha_composite(sprite, (cx, cy))
 
+    out_webp.parent.mkdir(parents=True, exist_ok=True)
     canvas.convert("RGB").save(out_webp, format="WEBP", quality=90, method=6)
 
 
@@ -578,11 +286,8 @@ def compute_cursor_pack_digest(pack_dir: Path, roles: dict[str, str]) -> str:
 def ensure_licenses() -> bytes:
     lic_dir = ASSETS_DIR / "licenses"
     lic_dir.mkdir(parents=True, exist_ok=True)
-    old_cc0 = ASSETS_DIR / "wallpapers" / "LICENSE-CC0-1.0.txt"
     cc0_dst = lic_dir / "CC0-1.0.txt"
-    if old_cc0.is_file() and not cc0_dst.is_file():
-        shutil.copy2(old_cc0, cc0_dst)
-    elif not cc0_dst.is_file():
+    if not cc0_dst.is_file():
         cc0_text = fetch_cached(
             "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt",
             "CC0-1.0.txt",
@@ -605,43 +310,58 @@ def fetch_wallpapers() -> list[dict[str, Any]]:
     wp_dir.mkdir(parents=True, exist_ok=True)
     thumbs_dir.mkdir(parents=True, exist_ok=True)
 
-    for slop in LEGACY_SLOP_WALLPAPERS:
-        p = wp_dir / slop
-        if p.is_file():
-            p.unlink()
+    keep_files = {f"{s.id}.webp" for s in WALLPAPER_SPECS}
+    for slop in PURGED_WALLPAPERS:
+        for candidate in (wp_dir / slop, thumbs_dir / slop):
+            if candidate.is_file():
+                candidate.unlink()
+    for existing in list(wp_dir.glob("*.webp")):
+        if existing.name not in keep_files:
+            existing.unlink()
+    for existing in list(thumbs_dir.glob("*.webp")):
+        if existing.name not in keep_files:
+            existing.unlink()
 
     entries: list[dict[str, Any]] = []
     for spec in WALLPAPER_SPECS:
-        print(f"[wallpaper] {spec.id} ({spec.author})...")
-        raw = fetch_cached(spec.upload_url, f"wp_{spec.id}.jpg")
-        with Image.open(io.BytesIO(raw)) as img:
+        print(f"[wallpaper] {spec.id} ({spec.target_size[0]}x{spec.target_size[1]}, {spec.category})...")
+        ext = ".png" if spec.upload_url.lower().endswith(".png") else ".jpg"
+        raw_path = fetch_cached_path(spec.upload_url, f"wp_{spec.id}{ext}")
+        with Image.open(raw_path) as img:
             img = ImageOps.exif_transpose(img).convert("RGB")
-            fitted = ImageOps.fit(img, spec.target_size, method=Image.Resampling.LANCZOS)
+            # Never upscale beyond source resolution; clamp to target 16:9 tier
+            tw, th = spec.target_size
+            if img.width < tw:
+                tw, th = (2560, 1440) if img.width >= 2560 else (1920, 1080)
+            fitted = ImageOps.fit(img, (tw, th), method=Image.Resampling.LANCZOS)
             out_file = wp_dir / f"{spec.id}.webp"
-            fitted.save(out_file, format="WEBP", quality=84, method=6)
+            fitted.save(out_file, format="WEBP", quality=88, method=6)
             thumb = ImageOps.fit(fitted, (480, 270), method=Image.Resampling.LANCZOS)
             out_thumb = thumbs_dir / f"{spec.id}.webp"
-            thumb.save(out_thumb, format="WEBP", quality=82, method=6)
+            thumb.save(out_thumb, format="WEBP", quality=84, method=6)
             w, h = fitted.size
 
-        entry: dict[str, Any] = {
-            "id": spec.id,
-            "title": spec.title,
-            "file": f"{spec.id}.webp",
-            "thumb": f"thumbs/{spec.id}.webp",
-            "source_url": f"https://commons.wikimedia.org/wiki/{spec.commons_file}",
-            "author": spec.author,
-            "license": "CC0-1.0",
-            "license_url": CC0_URL,
-            "attribution": f"{spec.title} by {spec.author}, Wikimedia Commons (CC0-1.0)",
-            "sha256": sha256_file(out_file),
-            "thumb_sha256": sha256_file(out_thumb),
-            "width": w,
-            "height": h,
-            "tone": spec.tone,
-            "pair_id": spec.pair_id,
-        }
-        entries.append(entry)
+        entries.append(
+            {
+                "id": spec.id,
+                "title": spec.title,
+                "file": f"{spec.id}.webp",
+                "thumb": f"thumbs/{spec.id}.webp",
+                "source_url": spec.source_url,
+                "author": spec.author,
+                "license": spec.license,
+                "license_url": spec.license_url,
+                "attribution": f"{spec.title} by {spec.author} ({spec.license})",
+                "sha256": sha256_file(out_file),
+                "thumb_sha256": sha256_file(out_thumb),
+                "width": w,
+                "height": h,
+                "tone": spec.tone,
+                "category": spec.category,
+                "quality_tier": quality_tier_for_dims(w, h),
+                "pair_id": spec.pair_id,
+            }
+        )
 
     manifest = {
         "schema_version": 1,
@@ -655,6 +375,189 @@ def fetch_wallpapers() -> list[dict[str, Any]]:
         encoding="utf-8",
     )
     return entries
+
+
+def probe_video_duration(path: Path) -> float:
+    out = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(path),
+        ],
+        text=True,
+    ).strip()
+    return float(out)
+
+
+def transcode_seamless_loop(
+    src: Path, dst_mp4: Path, start_sec: float, clip_secs: float, fade_secs: float, crf: int
+) -> tuple[int, int, int, int]:
+    """Transcodes a hardware-friendly 1920x1080 30fps H.264 seamless crossfaded loop with zero audio."""
+    dur = probe_video_duration(src)
+    safe_start = min(start_sec, max(0.0, dur - 4.0))
+    avail = max(3.5, dur - safe_start)
+    seg = min(clip_secs, avail)
+    fade = min(fade_secs, max(0.5, seg * 0.2))
+    body_dur = max(2.0, seg - fade)
+
+    # Seamless crossfade loop: split [0..seg] into head [0..fade] and main [fade..seg],
+    # then crossfade tail of main into head so frame 0 == frame N seamlessly!
+    scale = (
+        "scale=1920:1080:force_original_aspect_ratio=increase,"
+        "crop=1920:1080,fps=30,format=yuv420p"
+    )
+    filt = (
+        f"[0:v]{scale},split=2[v1][v2];"
+        f"[v1]trim=start=0:duration={fade:.3f},setpts=PTS-STARTPTS[head];"
+        f"[v2]trim=start={fade:.3f}:duration={body_dur:.3f},setpts=PTS-STARTPTS[body];"
+        f"[body][head]xfade=transition=fade:duration={fade:.3f}:offset={body_dur - fade:.3f},format=yuv420p[out]"
+    )
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        f"{safe_start:.3f}",
+        "-t",
+        f"{seg + 0.5:.3f}",
+        "-i",
+        str(src),
+        "-filter_complex",
+        filt,
+        "-map",
+        "[out]",
+        "-an",
+        "-c:v",
+        "libx264",
+        "-profile:v",
+        "high",
+        "-level:v",
+        "4.1",
+        "-pix_fmt",
+        "yuv420p",
+        "-crf",
+        str(crf),
+        "-preset",
+        "slow",
+        "-g",
+        "60",
+        "-movflags",
+        "+faststart",
+        str(dst_mp4),
+    ]
+    subprocess.run(cmd, check=True)
+    final_ms = int(round(probe_video_duration(dst_mp4) * 1000))
+    return 1920, 1080, 30, final_ms
+
+
+def fetch_live_wallpapers() -> list[dict[str, Any]]:
+    live_dir = ASSETS_DIR / "live_wallpapers"
+    posters_dir = live_dir / "posters"
+    thumbs_dir = live_dir / "thumbs"
+    live_dir.mkdir(parents=True, exist_ok=True)
+    posters_dir.mkdir(parents=True, exist_ok=True)
+    thumbs_dir.mkdir(parents=True, exist_ok=True)
+
+    keep_mp4s = {f"{s.id}.mp4" for s in LIVE_WALLPAPER_SPECS}
+    for existing in list(live_dir.glob("*.mp4")):
+        if existing.name not in keep_mp4s:
+            existing.unlink()
+
+    entries: list[dict[str, Any]] = []
+    for spec in LIVE_WALLPAPER_SPECS:
+        print(f"[live] {spec.id} ({spec.title})...")
+        ext = Path(spec.download_url.split("?")[0]).suffix or ".mp4"
+        src_path = fetch_cached_path(spec.download_url, f"live_src_{spec.id}{ext}")
+        dst_mp4 = live_dir / f"{spec.id}.mp4"
+        w, h, fps, dur_ms = transcode_seamless_loop(
+            src_path, dst_mp4, spec.start_sec, spec.clip_secs, spec.fade_secs, spec.crf
+        )
+        # Extract crisp midpoint poster frame from transcoded MP4
+        poster_png = CACHE_DIR / f"live_poster_{spec.id}.png"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-ss",
+                f"{(dur_ms / 1000.0) * 0.35:.3f}",
+                "-i",
+                str(dst_mp4),
+                "-frames:v",
+                "1",
+                str(poster_png),
+            ],
+            check=True,
+        )
+        poster_webp = posters_dir / f"{spec.id}.webp"
+        thumb_webp = thumbs_dir / f"{spec.id}.webp"
+        with Image.open(poster_png) as pim:
+            rgb = pim.convert("RGB")
+            rgb.save(poster_webp, format="WEBP", quality=88, method=6)
+            ImageOps.fit(rgb, (480, 270), method=Image.Resampling.LANCZOS).save(
+                thumb_webp, format="WEBP", quality=84, method=6
+            )
+
+        entries.append(
+            {
+                "id": spec.id,
+                "title": spec.title,
+                "video_file": f"{spec.id}.mp4",
+                "poster": f"posters/{spec.id}.webp",
+                "thumb": f"thumbs/{spec.id}.webp",
+                "source_url": spec.source_url,
+                "author": spec.author,
+                "license": spec.license,
+                "license_url": spec.license_url,
+                "attribution": f"{spec.title} by {spec.author} ({spec.license})",
+                "sha256": sha256_file(dst_mp4),
+                "poster_sha256": sha256_file(poster_webp),
+                "thumb_sha256": sha256_file(thumb_webp),
+                "width": w,
+                "height": h,
+                "fps": fps,
+                "duration_ms": dur_ms,
+                "file_size_bytes": dst_mp4.stat().st_size,
+                "category": spec.category,
+                "tone": spec.tone,
+                "quality_tier": "Live",
+            }
+        )
+
+    manifest = {
+        "schema_version": 1,
+        "category": "live_wallpapers",
+        "catalog_version": CATALOG_VERSION,
+        "published_at_epoch": PUBLISHED_AT_EPOCH,
+        "entries": entries,
+    }
+    (live_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=True) + "\n",
+        encoding="utf-8",
+    )
+    return entries
+
+
+def extract_ful1e5_cursor_zip(zip_bytes: bytes, prefix: str, pack_dir: Path) -> dict[str, str]:
+    roles: dict[str, str] = {}
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        names = set(zf.namelist())
+        for role, (candidates, dst_name) in FUL1E5_ROLE_CANDIDATES.items():
+            matched = next((prefix + c for c in candidates if (prefix + c) in names), None)
+            if matched is None:
+                raise RuntimeError(f"Missing cursor role '{role}' ({candidates}) under '{prefix}'")
+            (pack_dir / dst_name).write_bytes(zf.read(matched))
+            roles[role] = dst_name
+    return roles
 
 
 def write_pack_toml(pack_dir: Path, spec: dict[str, Any], roles: dict[str, str]) -> None:
@@ -683,19 +586,13 @@ def fetch_cursors(gpl_license_bytes: bytes) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for spec in CURSOR_PACK_SPECS:
         pack_dir = cur_root / spec["id"]
-        if "bibata_prefix" in spec:
-            print(f"[cursor] fetching {spec['id']} ({BIBATA_TAG})...")
-            zip_bytes = fetch_cached(spec["source_url"], f"{spec['id']}_{BIBATA_TAG}.zip")
+        if "zip_prefix" in spec:
+            print(f"[cursor] fetching {spec['id']}...")
+            zip_bytes = fetch_cached(spec["source_url"], f"cursor_{spec['id']}.zip")
             if pack_dir.is_dir():
                 shutil.rmtree(pack_dir)
             pack_dir.mkdir(parents=True, exist_ok=True)
-            prefix = spec["bibata_prefix"]
-            roles: dict[str, str] = {}
-            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-                for role, (upstream_name, dst_name) in BIBATA_ROLE_MAP.items():
-                    data = zf.read(prefix + upstream_name)
-                    (pack_dir / dst_name).write_bytes(data)
-                    roles[role] = dst_name
+            roles = extract_ful1e5_cursor_zip(zip_bytes, spec["zip_prefix"], pack_dir)
             (pack_dir / "LICENSE").write_bytes(gpl_license_bytes)
             write_pack_toml(pack_dir, spec, roles)
         else:
@@ -770,7 +667,7 @@ def build_theme_manifest_toml(spec: dict[str, Any], wp_rel: str) -> str:
 def write_deterministic_stored_zip(out_path: Path, files: dict[str, bytes]) -> None:
     with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_STORED) as zf:
         for rel in sorted(files):
-            zi = zipfile.ZipInfo(filename=rel, date_time=(2025, 12, 1, 0, 0, 0))
+            zi = zipfile.ZipInfo(filename=rel, date_time=(2025, 12, 2, 0, 0, 0))
             zi.compress_type = zipfile.ZIP_STORED
             zi.external_attr = 0
             zf.writestr(zi, files[rel])
@@ -781,6 +678,15 @@ def build_themes() -> list[dict[str, Any]]:
     thumbs_dir = themes_dir / "thumbs"
     themes_dir.mkdir(parents=True, exist_ok=True)
     thumbs_dir.mkdir(parents=True, exist_ok=True)
+
+    keep_bundles = {f"{s['id']}.deskrtheme" for s in THEME_SPECS}
+    keep_thumbs = {f"{s['id']}.webp" for s in THEME_SPECS}
+    for old in list(themes_dir.glob("*.deskrtheme")):
+        if old.name not in keep_bundles:
+            old.unlink()
+    for old in list(thumbs_dir.glob("*.webp")):
+        if old.name not in keep_thumbs:
+            old.unlink()
 
     entries: list[dict[str, Any]] = []
     for spec in THEME_SPECS:
@@ -812,7 +718,7 @@ def build_themes() -> list[dict[str, Any]]:
                 "author": "Deskr Curated Starter Pack",
                 "license": spec["license"],
                 "license_url": spec["license_url"],
-                "attribution": f"Pairs CC0-1.0 wallpaper ({wp_id}) with external cursor pack ({spec['cursor_pack_id']})",
+                "attribution": f"Pairs {wp_id} with external cursor pack {spec['cursor_pack_id']}",
                 "sha256": sha256_file(bundle_path),
                 "thumb_sha256": sha256_file(thumb_dst),
                 "wallpaper_id": wp_id,
@@ -835,22 +741,124 @@ def build_themes() -> list[dict[str, Any]]:
     return entries
 
 
+def build_online_catalog() -> list[dict[str, Any]]:
+    cat_dir = ASSETS_DIR / "catalog"
+    prev_dir = cat_dir / "previews"
+    cat_dir.mkdir(parents=True, exist_ok=True)
+    prev_dir.mkdir(parents=True, exist_ok=True)
+
+    entries: list[dict[str, Any]] = []
+    for spec in ONLINE_CATALOG_SPECS:
+        cid = spec["id"]
+        kind = spec["kind"]
+        print(f"[online] verifying HTTP-200 & SHA-256 for {cid} ({kind})...")
+        cached = fetch_cached_path(spec["download_url"], f"online/{spec['file_name']}")
+        fsize = cached.stat().st_size
+        digest = sha256_file(cached)
+        local_preview: str | None = None
+
+        if kind == "wallpaper":
+            if fsize > MAX_IMAGE_FILE_BYTES:
+                raise RuntimeError(f"Online wallpaper {cid} exceeds 24 MiB ({fsize} bytes)")
+            with Image.open(cached) as im:
+                w, h = im.size
+                if w > 8192 or h > 8192 or w * h > 64_000_000:
+                    raise RuntimeError(f"Online wallpaper {cid} exceeds 8192px/64MP cap: {w}x{h}")
+                thumb = ImageOps.fit(ImageOps.exif_transpose(im).convert("RGB"), (480, 270), method=Image.Resampling.LANCZOS)
+                pout = prev_dir / f"{cid}.webp"
+                thumb.save(pout, format="WEBP", quality=80, method=6)
+                local_preview = f"previews/{cid}.webp"
+            tier = quality_tier_for_dims(w, h)
+        elif kind == "live_wallpaper":
+            if fsize > MAX_LIVE_VIDEO_BYTES:
+                raise RuntimeError(f"Online live wallpaper {cid} exceeds 50 MiB ({fsize} bytes)")
+            verify_mp4_header(cached)
+            w, h = spec.get("width", 1280), spec.get("height", 720)
+            tier = "Live"
+            # Save crisp local preview thumb so catalog loads instantaneously offline too
+            pthumb = fetch_cached_path(spec["preview_url"], f"online/thumb_{cid}.jpg")
+            with Image.open(pthumb) as im:
+                pout = prev_dir / f"{cid}.webp"
+                ImageOps.fit(im.convert("RGB"), (480, 270), method=Image.Resampling.LANCZOS).save(
+                    pout, format="WEBP", quality=82, method=6
+                )
+                local_preview = f"previews/{cid}.webp"
+        elif kind == "cursor_pack":
+            if fsize > 16 * 1024 * 1024:
+                raise RuntimeError(f"Online cursor pack {cid} exceeds 16 MiB ({fsize} bytes)")
+            tmp_dir = CACHE_DIR / f"online_cur_tmp_{cid}"
+            if tmp_dir.is_dir():
+                shutil.rmtree(tmp_dir)
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+            roles = extract_ful1e5_cursor_zip(cached.read_bytes(), spec["cursor_zip_prefix"], tmp_dir)
+            for rel in roles.values():
+                verify_cursor_binary(tmp_dir / rel)
+            pout = prev_dir / f"{cid}.webp"
+            build_cursor_preview_strip(tmp_dir, roles, pout)
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            local_preview = f"previews/{cid}.webp"
+            w, h = 480, 96
+            tier = "HD"
+        else:
+            raise ValueError(f"Unknown online catalog kind: {kind}")
+
+        entries.append(
+            {
+                "id": cid,
+                "kind": kind,
+                "title": spec["title"],
+                "category": spec["category"],
+                "quality_tier": tier,
+                "download_url": spec["download_url"],
+                "preview_url": spec["preview_url"],
+                "local_preview": local_preview,
+                "file_name": spec["file_name"],
+                "file_size_bytes": fsize,
+                "sha256": digest,
+                "width": w,
+                "height": h,
+                "tone": spec["tone"],
+                "author": spec["author"],
+                "license": spec["license"],
+                "license_url": spec["license_url"],
+                "source_url": spec["source_url"],
+                "attribution": f"{spec['title']} by {spec['author']} ({spec['license']})",
+                "cursor_zip_prefix": spec.get("cursor_zip_prefix"),
+            }
+        )
+
+    catalog = {
+        "schema_version": 1,
+        "category": "online_catalog",
+        "catalog_version": CATALOG_VERSION,
+        "published_at_epoch": PUBLISHED_AT_EPOCH,
+        "entries": entries,
+    }
+    (cat_dir / "online_catalog.json").write_text(
+        json.dumps(catalog, indent=2, ensure_ascii=True) + "\n",
+        encoding="utf-8",
+    )
+    return entries
+
+
 def write_third_party_md(
     wallpapers: list[dict[str, Any]],
+    live_wallpapers: list[dict[str, Any]],
     cursors: list[dict[str, Any]],
     themes: list[dict[str, Any]],
+    online: list[dict[str, Any]],
 ) -> None:
     lines = [
         "# Third-Party Open-Source Assets Attribution",
         "",
-        "All bundled starter visual assets live in the external read-only `assets/` directory beside `deskr.exe` (never embedded in the binary). Writable user imports and future downloads are stored separately in `%LOCALAPPDATA%\\deskr\\assets\\` (or `<exe_dir>\\data\\assets\\` in portable mode).",
+        "All bundled starter visual assets live in the external read-only `assets/` directory beside `deskr.exe` (never embedded in the binary). Writable user imports and on-demand catalog downloads are stored separately in `%LOCALAPPDATA%\\deskr\\assets\\` (or `<exe_dir>\\data\\assets\\` in portable mode).",
         "",
         "Full SPDX license texts are preserved in `assets/licenses/` (`CC0-1.0.txt`, `MIT.txt`, `GPL-3.0.txt`).",
         "",
-        "## 1. Cursor Packs (`assets/cursors/`)",
+        f"## 1. Cursor Packs (`assets/cursors/`, {len(cursors)} packs)",
         "",
         "- **MIT packs** (`aero_modern_dark`, `aero_modern_light`, `modern_inverted`, `mini_compact`) are permissively licensed.",
-        f"- **Bibata Modern Classic & Ice (`{BIBATA_TAG}`)** are licensed under **`GPL-3.0`** and distributed strictly as standalone external data packs (mere aggregation alongside `deskr.exe`, never linked into or embedded inside `deskr.exe`), preserving the verbatim upstream `LICENSE` and source release attribution ({BIBATA_RELEASE_URL}).",
+        "- **GPL-3.0 packs** (Bibata, Apple Cursor, BreezeX, GoogleDot by `ful1e5`) are distributed strictly as standalone external data packs (mere aggregation alongside `deskr.exe`, never linked into or embedded inside `deskr.exe`), preserving the verbatim upstream `LICENSE`.",
         "",
         "| Pack ID | Display Name | Author | License | Roles | Upstream Source |",
         "|---|---|---|---|---|---|",
@@ -862,22 +870,33 @@ def write_third_party_md(
     lines.extend(
         [
             "",
-            "## 2. Photographic Wallpapers (`assets/wallpapers/`)",
+            f"## 2. High-Resolution Wallpapers (`assets/wallpapers/`, {len(wallpapers)} assets)",
             "",
-            "All starter wallpapers are direct-upload Wikimedia Commons photographs dedicated under **Creative Commons CC0 1.0 Universal (`CC0-1.0`)**, transcoded to 16:9 WebP (`2560x1440`) with pre-generated `480x270` WebP thumbnails.",
-            "",
-            "| ID | Title | Author | License | Resolution | Upstream Source |",
-            "|---|---|---|---|---|---|",
+            "| ID | Title | Category | Tier | Resolution | License | Source |",
+            "|---|---|---|---|---|---|---|",
         ]
     )
     for w in wallpapers:
         lines.append(
-            f"| `{w['id']}` | {w['title']} | {w['author']} | `{w['license']}` | `{w['width']}x{w['height']}` | {w['source_url']} |"
+            f"| `{w['id']}` | {w['title']} | `{w['category']}` | `{w['quality_tier']}` | `{w['width']}x{w['height']}` | `{w['license']}` | {w['source_url']} |"
         )
     lines.extend(
         [
             "",
-            "## 3. Curated Starter Theme Bundles (`assets/themes/`)",
+            f"## 3. Seamless Live Wallpapers (`assets/live_wallpapers/`, {len(live_wallpapers)} loops)",
+            "",
+            "| ID | Title | Category | Resolution | Duration | License | Source |",
+            "|---|---|---|---|---|---|---|",
+        ]
+    )
+    for lv in live_wallpapers:
+        lines.append(
+            f"| `{lv['id']}` | {lv['title']} | `{lv['category']}` | `{lv['width']}x{lv['height']}@{lv['fps']}fps` | `{lv['duration_ms'] / 1000:.1f}s` | `{lv['license']}` | {lv['source_url']} |"
+        )
+    lines.extend(
+        [
+            "",
+            f"## 4. Curated Starter Theme Bundles (`assets/themes/`, {len(themes)} themes)",
             "",
             "| Theme ID | Display Name | Mode | Wallpaper | Cursor Pack | License |",
             "|---|---|---|---|---|---|",
@@ -887,6 +906,21 @@ def write_third_party_md(
         lines.append(
             f"| `{t['id']}` | {t['name']} | `{t['theme_mode']}` | `{t['wallpaper_id']}` | `{t['cursor_pack_id']}` | `{t['license']}` |"
         )
+    lines.extend(
+        [
+            "",
+            f"## 5. On-Demand Online Catalog (`assets/catalog/online_catalog.json`, {len(online)} verified items)",
+            "",
+            "Every online catalog entry is pre-verified HTTP-200 with computed SHA-256 and streamed on-demand via WinHTTP TLS 1.2/1.3 into `%LOCALAPPDATA%\\deskr\\assets\\`.",
+            "",
+            "| ID | Kind | Title | Category | Tier | License | SHA-256 (prefix) |",
+            "|---|---|---|---|---|---|---|",
+        ]
+    )
+    for o in online:
+        lines.append(
+            f"| `{o['id']}` | `{o['kind']}` | {o['title']} | `{o['category']}` | `{o['quality_tier']}` | `{o['license']}` | `{o['sha256'][:12]}` |"
+        )
     (ASSETS_DIR / "THIRD_PARTY_ASSETS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -895,6 +929,8 @@ def write_pins() -> dict[str, str]:
         "STARTER_WALLPAPER_MANIFEST_SHA256": sha256_file(ASSETS_DIR / "wallpapers" / "manifest.json"),
         "STARTER_CURSOR_MANIFEST_SHA256": sha256_file(ASSETS_DIR / "cursors" / "manifest.json"),
         "STARTER_THEME_MANIFEST_SHA256": sha256_file(ASSETS_DIR / "themes" / "manifest.json"),
+        "STARTER_LIVE_WALLPAPER_MANIFEST_SHA256": sha256_file(ASSETS_DIR / "live_wallpapers" / "manifest.json"),
+        "STARTER_ONLINE_CATALOG_SHA256": sha256_file(ASSETS_DIR / "catalog" / "online_catalog.json"),
     }
     text = PINS_RS.read_text(encoding="utf-8")
     for const_name, digest in pins.items():
@@ -923,31 +959,53 @@ def verify_cursor_binary(path: Path) -> None:
             raise ValueError(f"{path}: invalid .cur ICONDIR header")
 
 
+def verify_mp4_header(path: Path) -> None:
+    with path.open("rb") as f:
+        head = f.read(64)
+    if len(head) < 12 or head[4:8] != b"ftyp":
+        raise ValueError(f"{path}: missing ISO-BMFF MP4 ftyp header")
+
+
 def verify_all() -> None:
     pins_text = PINS_RS.read_text(encoding="utf-8")
-    for category, const_name in [
-        ("wallpapers", "STARTER_WALLPAPER_MANIFEST_SHA256"),
-        ("cursors", "STARTER_CURSOR_MANIFEST_SHA256"),
-        ("themes", "STARTER_THEME_MANIFEST_SHA256"),
-    ]:
-        mpath = ASSETS_DIR / category / "manifest.json"
+    pin_targets = [
+        (ASSETS_DIR / "wallpapers" / "manifest.json", "STARTER_WALLPAPER_MANIFEST_SHA256"),
+        (ASSETS_DIR / "cursors" / "manifest.json", "STARTER_CURSOR_MANIFEST_SHA256"),
+        (ASSETS_DIR / "themes" / "manifest.json", "STARTER_THEME_MANIFEST_SHA256"),
+        (ASSETS_DIR / "live_wallpapers" / "manifest.json", "STARTER_LIVE_WALLPAPER_MANIFEST_SHA256"),
+        (ASSETS_DIR / "catalog" / "online_catalog.json", "STARTER_ONLINE_CATALOG_SHA256"),
+    ]
+    for mpath, const_name in pin_targets:
         actual = sha256_file(mpath)
         m = re.search(rf'pub const {const_name}: &str =\s*\n\s*"([0-9a-fA-F]{{64}})";', pins_text)
         if not m or m.group(1).lower() != actual:
-            raise RuntimeError(f"Pin mismatch for {category}: expected {m.group(1) if m else None}, got {actual}")
+            raise RuntimeError(f"Pin mismatch for {mpath.name}: expected {m.group(1) if m else None}, got {actual}")
 
-    # Verify wallpapers
+    # Verify static wallpapers
     wp_manifest = json.loads((ASSETS_DIR / "wallpapers" / "manifest.json").read_text(encoding="utf-8"))
     for e in wp_manifest["entries"]:
         fp = ASSETS_DIR / "wallpapers" / e["file"]
         tp = ASSETS_DIR / "wallpapers" / e["thumb"]
         assert sha256_file(fp) == e["sha256"], f"wallpaper hash mismatch: {e['id']}"
         assert sha256_file(tp) == e["thumb_sha256"], f"thumb hash mismatch: {e['id']}"
-        assert fp.stat().st_size <= 12 * 1024 * 1024
+        assert fp.stat().st_size <= MAX_IMAGE_FILE_BYTES
         with Image.open(fp) as im:
-            assert im.format == "WEBP"
-            assert im.size == (e["width"], e["height"])
+            assert im.format == "WEBP" and im.size == (e["width"], e["height"])
             assert im.width <= 8192 and im.height <= 8192 and im.width * im.height <= 64_000_000
+        with Image.open(tp) as im:
+            assert im.format == "WEBP" and im.size == (480, 270)
+
+    # Verify live wallpapers
+    lv_manifest = json.loads((ASSETS_DIR / "live_wallpapers" / "manifest.json").read_text(encoding="utf-8"))
+    for e in lv_manifest["entries"]:
+        vp = ASSETS_DIR / "live_wallpapers" / e["video_file"]
+        pp = ASSETS_DIR / "live_wallpapers" / e["poster"]
+        tp = ASSETS_DIR / "live_wallpapers" / e["thumb"]
+        verify_mp4_header(vp)
+        assert sha256_file(vp) == e["sha256"], f"live video hash mismatch: {e['id']}"
+        assert sha256_file(pp) == e["poster_sha256"], f"live poster hash mismatch: {e['id']}"
+        assert sha256_file(tp) == e["thumb_sha256"], f"live thumb hash mismatch: {e['id']}"
+        assert vp.stat().st_size == e["file_size_bytes"] <= MAX_LIVE_VIDEO_BYTES
         with Image.open(tp) as im:
             assert im.format == "WEBP" and im.size == (480, 270)
 
@@ -979,14 +1037,36 @@ def verify_all() -> None:
             for info in zf.infolist():
                 assert info.compress_type == zipfile.ZIP_STORED
 
+    # Verify online catalog schema, hashes, previews, and HTTPS allowlist
+    oc_manifest = json.loads((ASSETS_DIR / "catalog" / "online_catalog.json").read_text(encoding="utf-8"))
+    allowed_hosts = (
+        "https://upload.wikimedia.org/",
+        "https://images-assets.nasa.gov/",
+        "https://github.com/",
+        "https://raw.githubusercontent.com/",
+        "https://objects.githubusercontent.com/",
+    )
+    for e in oc_manifest["entries"]:
+        assert re.fullmatch(r"[0-9a-f]{64}", e["sha256"]), f"invalid sha256 for {e['id']}"
+        assert e["sha256"] != "0" * 64, f"placeholder sha256 for {e['id']}"
+        assert e["download_url"].startswith(allowed_hosts), f"untrusted host for {e['id']}"
+        assert e["file_size_bytes"] > 0
+        if e.get("local_preview"):
+            lp = ASSETS_DIR / "catalog" / e["local_preview"]
+            assert lp.is_file(), f"missing online preview {lp}"
+            with Image.open(lp) as im:
+                assert im.format == "WEBP"
+
     for lic in ["CC0-1.0.txt", "MIT.txt", "GPL-3.0.txt"]:
         assert (ASSETS_DIR / "licenses" / lic).is_file(), f"missing license {lic}"
 
     total_bytes = sum(p.stat().st_size for p in ASSETS_DIR.rglob("*") if p.is_file())
     print(
         f"[verify] OK: {len(wp_manifest['entries'])} wallpapers, "
+        f"{len(lv_manifest['entries'])} live wallpapers, "
         f"{len(cur_manifest['entries'])} cursor packs, "
         f"{len(th_manifest['entries'])} themes, "
+        f"{len(oc_manifest['entries'])} online catalog items, "
         f"total assets/ footprint = {total_bytes / (1024 * 1024):.2f} MiB"
     )
 
@@ -1004,9 +1084,11 @@ def main() -> int:
     if args.fetch:
         gpl = ensure_licenses()
         wallpapers = fetch_wallpapers()
+        live_wallpapers = fetch_live_wallpapers()
         cursors = fetch_cursors(gpl)
         themes = build_themes()
-        write_third_party_md(wallpapers, cursors, themes)
+        online = build_online_catalog()
+        write_third_party_md(wallpapers, live_wallpapers, cursors, themes, online)
     if args.write_pins:
         write_pins()
     if args.verify:

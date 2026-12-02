@@ -62,6 +62,12 @@ pub struct WallpaperManifestEntry {
     pub height: u32,
     /// Visual tone tag (`"dark"`, `"dusk"`, `"light"`, `"neutral"`, `"warm"`).
     pub tone: String,
+    /// Optional visual category slug (`"nature"`, `"city_night"`, `"space_aurora"`, etc.).
+    #[serde(default)]
+    pub category: String,
+    /// Optional resolution tier badge (`"4K"`, `"1440p"`, `"1080p"`).
+    #[serde(default)]
+    pub quality_tier: String,
     /// Optional matched Day/Night counterpart wallpaper ID.
     #[serde(default)]
     pub pair_id: Option<String>,

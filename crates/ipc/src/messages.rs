@@ -1,8 +1,8 @@
 //! Phase 1 IPC message payloads, summaries, and handshake contracts.
 
 use deskr_core::{
-    BoxId, BoxPlacement, CleanupScope, Config, SnapshotId, TabId, TabSort, TabSource, ThemeMode,
-    TitleVisibility, ViewMode, WidgetId, WidgetKind,
+    BoxId, BoxPlacement, CatalogDownloadProgress, CleanupScope, Config, SnapshotId, TabId, TabSort,
+    TabSource, ThemeMode, TitleVisibility, ViewMode, WidgetId, WidgetKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -259,6 +259,13 @@ pub enum IpcRequest {
         /// Path to `.ics` file on disk.
         path: String,
     },
+    /// Start verified WinHTTP background download of an online catalog asset into `%LOCALAPPDATA%`.
+    DownloadOnlineCatalogAsset {
+        /// Stable asset ID from `assets/catalog/online_catalog.json`.
+        asset_id: String,
+    },
+    /// Query progress of active and recent online catalog downloads.
+    GetCatalogDownloadStatus,
     /// Request graceful `--host` shutdown.
     Shutdown,
 }
@@ -336,6 +343,8 @@ pub enum IpcResponse {
     },
     /// Live single-process widget host status (`M3`).
     WidgetStatus(crate::messages_summary::WidgetStatusInfo),
+    /// Current online catalog download statuses.
+    CatalogDownloads(Vec<CatalogDownloadProgress>),
     /// Generic success acknowledgement.
     Ack,
     /// Structured command error.
@@ -362,4 +371,6 @@ pub enum IpcEvent {
         /// Observed crash count in the sliding window.
         crash_count: u32,
     },
+    /// On-demand online catalog download progressed, completed, or failed.
+    CatalogDownloadUpdated(CatalogDownloadProgress),
 }

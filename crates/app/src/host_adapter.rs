@@ -12,7 +12,7 @@ use deskr_core::{
 use deskr_features::icon_cache::IconCacheConfig;
 use deskr_host::HostRuntimeContext;
 use deskr_platform::{
-    DesktopLifecycleEvent, DirectoryScanner, SurfacePresentationMode, TrayHost,
+    DesktopLifecycleEvent, DirectoryScanner, LiveWallpaperEngine, SurfacePresentationMode, TrayHost,
 };
 use deskr_platform_windows::WindowsDesktopHost;
 use deskr_platform_windows::backdrop_window::DesktopBackdropWindow;
@@ -22,6 +22,7 @@ use deskr_platform_windows::desktop_session::HostWakeupSignal;
 use deskr_platform_windows::desktop_window::DesktopWindowConfig;
 use deskr_platform_windows::filesystem::WindowsFilesystem;
 use deskr_platform_windows::hotkeys::WindowsHotkeyHost;
+use deskr_platform_windows::live_wallpaper_engine::WindowsLiveWallpaperEngine;
 use deskr_platform_windows::tray_icon::WindowsTrayIcon;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::{BoxHitMap, NativeSurfaceHandle, RendererBackend, SurfaceConfig};
@@ -84,6 +85,7 @@ pub(crate) fn create_windows_adapter(
         input_rx,
         wakeup: Some(wakeup.notifier()),
         backdrop: None,
+        live_wallpaper: WindowsLiveWallpaperEngine::new(),
         cursor_overlay,
         tray,
         hotkeys,
@@ -166,7 +168,7 @@ impl WindowsSurfaceAdapter {
         self.restack_with_box_order(&order);
     }
 
-    /// Enforces strict desktop Z-order: `Wallpaper < Backdrop < UnboxedOverlay < Widgets < Boxes`.
+    /// Enforces strict desktop Z-order: `Wallpaper < LiveWallpaper < Backdrop < UnboxedOverlay < Widgets < Boxes`.
     pub(crate) fn restack_with_box_order(&self, box_order_bottom_to_top: &[BoxId]) {
         self.manager.pin_boxes_only(box_order_bottom_to_top);
         self.widgets.pin_widgets_bottom();
@@ -174,6 +176,7 @@ impl WindowsSurfaceAdapter {
         if let Some(ref bd) = self.backdrop {
             bd.pin_bottom();
         }
+        self.live_wallpaper.pin_bottom();
     }
 
     /// Raises `top_box` cleanly above sibling Boxes while keeping Widgets & `UnboxedOverlay` strictly below.

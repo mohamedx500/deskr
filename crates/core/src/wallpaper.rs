@@ -32,6 +32,8 @@ pub enum WallpaperMode {
     Slideshow,
     /// Automatic day and night wallpaper switching at configured local hours.
     DayNight,
+    /// Hardware-accelerated seamless looping live video wallpaper (`Media Foundation` + DComp).
+    LiveVideo,
 }
 
 /// Schedule policy for `WallpaperMode::Slideshow` (zero polling).
@@ -116,6 +118,12 @@ pub struct WallpaperConfig {
     pub day_start_hour: u8,
     /// Local hour (`0..=23`) when nighttime begins.
     pub night_start_hour: u8,
+    /// Local MP4/WebM video path for `WallpaperMode::LiveVideo`.
+    pub live_video_path: Option<String>,
+    /// Optional static poster image applied underneath `LiveVideo` for DWM/Safe Mode fallback.
+    pub live_poster_path: Option<String>,
+    /// Target frame rate cap for `WallpaperMode::LiveVideo` (`15..=60`, default `30`).
+    pub live_fps_cap: u16,
     /// Auto-pause policy.
     pub auto_pause: WallpaperAutoPausePolicy,
 }
@@ -136,15 +144,26 @@ impl Default for WallpaperConfig {
             night_image: None,
             day_start_hour: 7,
             night_start_hour: 19,
+            live_video_path: None,
+            live_poster_path: None,
+            live_fps_cap: 30,
             auto_pause: WallpaperAutoPausePolicy::default(),
         }
     }
 }
 
 impl WallpaperConfig {
-    /// Validates schedule bounds, local hours, color range, and idle thresholds.
+    /// Validates schedule bounds, local hours, color range, live FPS cap, and idle thresholds.
     pub fn validate(&self) -> Result<(), CoreError> {
         validate_color_rgb("wallpaper.background_rgb", Some(self.background_rgb))?;
+        if !(crate::live_wallpaper::MIN_LIVE_FPS_CAP..=crate::live_wallpaper::MAX_LIVE_FPS_CAP)
+            .contains(&self.live_fps_cap)
+        {
+            return Err(val_err(
+                "wallpaper.live_fps_cap",
+                "live_fps_cap must be within 15..=60",
+            ));
+        }
         if self.day_start_hour > 23 || self.night_start_hour > 23 {
             return Err(val_err("wallpaper.hours", "hours must be within 0..=23"));
         }
@@ -195,6 +214,12 @@ fn validate_wallpaper_paths(cfg: &WallpaperConfig) -> Result<(), CoreError> {
     }
     if let Some(ref p) = cfg.night_image {
         reject_parent_dir("wallpaper.night_image", p)?;
+    }
+    if let Some(ref p) = cfg.live_video_path {
+        reject_parent_dir("wallpaper.live_video_path", p)?;
+    }
+    if let Some(ref p) = cfg.live_poster_path {
+        reject_parent_dir("wallpaper.live_poster_path", p)?;
     }
     for p in &cfg.slideshow_folders {
         reject_parent_dir("wallpaper.slideshow_folders", p)?;

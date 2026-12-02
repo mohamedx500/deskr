@@ -331,3 +331,21 @@ pub(crate) fn apply_day_night_wallpaper(
     *active_monitors = vec![("*".to_owned(), path_str.to_owned())];
     Ok(true)
 }
+
+pub(crate) fn apply_live_poster_fallback(
+    cfg: &WallpaperConfig,
+    mgr: &mut dyn WallpaperManager,
+    active_monitors: &mut Vec<(String, String)>,
+) -> Result<bool, FeatureError> {
+    let Some(ref video) = cfg.live_video_path else {
+        return Ok(false);
+    };
+    if let Some(ref poster) = cfg.live_poster_path {
+        let p = Path::new(poster);
+        if is_safe_wallpaper_file(p) {
+            let _ = mgr.set_wallpaper(None, p);
+        }
+    }
+    *active_monitors = vec![("live".to_owned(), video.clone())];
+    Ok(true)
+}

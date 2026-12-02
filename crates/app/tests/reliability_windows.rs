@@ -118,6 +118,7 @@ fn make_ctx(dir: &TempDirGuard, safe_mode: bool, crashes: u32) -> HostRuntimeCon
         cursors: deskr_host::HostCursorRuntime::default(),
         themes: deskr_host::HostThemeRuntime::default(),
         widgets: deskr_host::HostWidgetRuntime::default(),
+        catalog: deskr_host::HostCatalogRuntime::default(),
     }
 }
 
