@@ -1,153 +1,184 @@
-/* Deskr Control Center — "Quiet Precision" Semantic Design Tokens (Dark / Light / High Contrast + Arabic RTL) */
+/* Deskr Control Center — Obsidian Precision & Tactile Fluidity Design Tokens */
 
 :root,
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  /* 90% Layered Architectural Graphite Surfaces */
-  --bg-canvas: #111317;
-  --surface-1: #15181d;
-  --surface-2: #191c22;
-  --surface-3: #1f232b;
-  --surface-4: #252a33;
+  /* True-Dark Obsidian Tonal Hierarchy (separation by tone, not gray wireframes) */
+  --bg-void: #090a0d;
+  --bg-canvas: #0c0e12;
+  --surface-elevated: #13161c;
+  --surface-interactive: #1a1e26;
+  --surface-hover: #212631;
+  --surface-active: #282e3c;
+  --surface-scrim: rgba(9, 10, 13, 0.76);
 
-  /* Hairline Architectural Borders */
-  --border-hairline: rgba(255, 255, 255, 0.06);
-  --border-strong: rgba(255, 255, 255, 0.11);
-  --border-focus: #5b94ce;
+  /* Near-Invisible Structural Hairlines (inset row dividers only) */
+  --hairline: rgba(255, 255, 255, 0.055);
+  --hairline-subtle: rgba(255, 255, 255, 0.035);
+  --ring-subtle: rgba(255, 255, 255, 0.08);
 
-  /* 8% Crisp Neutral Typography (WCAG AA/AAA verified) */
-  --text-primary: #eef0f4;
-  --text-secondary: #9ca3b2;
-  --text-muted: #7e8696;
-  --text-on-accent: #ffffff;
+  /* Crisp High-Contrast Typography */
+  --text-primary: #f5f7fa;
+  --text-secondary: #8a93a5;
+  --text-muted: #5c6475;
 
-  /* 2% Restrained Steel-Blue Accent */
-  --accent-primary: #31669e;
-  --accent-primary-hover: #3a75b5;
-  --accent-interactive: #5b94ce;
-  --accent-subtle: rgba(49, 102, 158, 0.16);
-  --accent-ring: rgba(91, 148, 206, 0.34);
+  /* Luminous Refined Accent & Monochrome Primary CTA */
+  --accent: #3b82f6;
+  --accent-bright: #60a5fa;
+  --accent-soft: rgba(59, 130, 246, 0.14);
+  --accent-ring: rgba(96, 165, 250, 0.42);
 
-  /* Semantic Status Colors */
-  --status-positive: #4cc38a;
-  --status-positive-bg: rgba(76, 195, 138, 0.12);
-  --status-warning: #e0a64b;
-  --status-warning-bg: rgba(224, 166, 75, 0.12);
-  --status-danger: #e55353;
-  --status-danger-bg: rgba(229, 83, 83, 0.14);
+  --cta-bg: #f5f7fa;
+  --cta-hover: #e3e8f0;
+  --cta-text: #090a0d;
 
-  /* Close Button Hover */
+  /* Semantic Status Dots & Accents */
+  --status-live: #34d399;
+  --status-live-soft: rgba(52, 211, 153, 0.13);
+  --status-warn: #f59e0b;
+  --status-warn-soft: rgba(245, 158, 11, 0.13);
+  --status-danger: #f87171;
+  --status-danger-bg: rgba(248, 113, 113, 0.14);
+  --status-danger-solid: #dc2626;
+
+  /* Windows Caption Close */
   --chrome-close-hover: #c42b1c;
   --chrome-close-text: #ffffff;
 
-  /* Typography */
+  /* Typography Scale */
   --font-sans: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
   --text-xs: 11px;
-  --text-sm: 12px;
-  --text-base: 13px;
-  --text-md: 14px;
-  --text-lg: 17px;
-  --text-xl: 20px;
-  --leading-tight: 1.25;
-  --leading-normal: 1.45;
+  --text-sm: 12.5px;
+  --text-base: 13.5px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --leading-tight: 1.22;
+  --leading-normal: 1.48;
 
-  /* Strict 4px / 8px Spacing Grid */
+  /* Generous Spatial Grid */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
-  --space-8: 32px;
+  --space-7: 32px;
+  --space-8: 40px;
 
-  /* Nested Radii */
-  --radius-keycap: 4px;
-  --radius-control: 6px;
-  --radius-card: 10px;
-  --radius-panel: 12px;
+  /* Smooth Hardware Radii */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --radius-pill: 999px;
 
-  /* Chrome Dimensions */
-  --titlebar-h: 36px;
-  --sidebar-w: 224px;
+  /* Chrome Geometry */
+  --titlebar-h: 38px;
+  --sidebar-w: 212px;
 
-  /* Spring-Aligned Easing Curves (matches crates/anim/src/spring.rs) */
-  --ease-fast: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spatial: cubic-bezier(0.2, 0.88, 0.28, 1);
-  --ease-soft: cubic-bezier(0.25, 0.9, 0.3, 1);
-  --dur-fast: 140ms;
-  --dur-spatial: 220ms;
-  --dur-soft: 260ms;
+  /* Tactile Spring Easing */
+  --ease-press: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.18, 0.9, 0.25, 1.02);
+  --ease-smooth: cubic-bezier(0.2, 0.85, 0.25, 1);
+  --dur-instant: 90ms;
+  --dur-fast: 160ms;
+  --dur-spatial: 240ms;
+  --dur-gentle: 300ms;
+
+  /* Soft Ambient Elevation Shadows */
+  --shadow-popover: 0 20px 56px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-drawer: -18px 0 48px rgba(0, 0, 0, 0.55);
+  --shadow-card-hover: 0 12px 28px rgba(0, 0, 0, 0.42);
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg-canvas: #f5f7fa;
-  --surface-1: #eceff4;
-  --surface-2: #ffffff;
-  --surface-3: #e6eaf0;
-  --surface-4: #dce2eb;
+  --bg-void: #f1f3f7;
+  --bg-canvas: #f8f9fb;
+  --surface-elevated: #ffffff;
+  --surface-interactive: #eef1f6;
+  --surface-hover: #e5e9f0;
+  --surface-active: #dce2ec;
+  --surface-scrim: rgba(15, 23, 42, 0.34);
 
-  --border-hairline: rgba(17, 24, 39, 0.08);
-  --border-strong: rgba(17, 24, 39, 0.14);
-  --border-focus: #235080;
+  --hairline: rgba(15, 23, 42, 0.075);
+  --hairline-subtle: rgba(15, 23, 42, 0.045);
+  --ring-subtle: rgba(15, 23, 42, 0.1);
 
-  --text-primary: #111827;
-  --text-secondary: #4b5565;
-  --text-muted: #5f687a;
-  --text-on-accent: #ffffff;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
 
-  --accent-primary: #27578a;
-  --accent-primary-hover: #214a77;
-  --accent-interactive: #235080;
-  --accent-subtle: rgba(39, 87, 138, 0.11);
-  --accent-ring: rgba(35, 80, 128, 0.28);
+  --accent: #2563eb;
+  --accent-bright: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.11);
+  --accent-ring: rgba(37, 99, 235, 0.32);
 
-  --status-positive: #15803d;
-  --status-positive-bg: rgba(21, 128, 61, 0.1);
-  --status-warning: #a16207;
-  --status-warning-bg: rgba(161, 98, 7, 0.11);
+  --cta-bg: #0f172a;
+  --cta-hover: #1e293b;
+  --cta-text: #ffffff;
+
+  --status-live: #059669;
+  --status-live-soft: rgba(5, 150, 105, 0.11);
+  --status-warn: #d97706;
+  --status-warn-soft: rgba(217, 119, 6, 0.12);
   --status-danger: #dc2626;
-  --status-danger-bg: rgba(220, 38, 38, 0.11);
+  --status-danger-bg: rgba(220, 38, 38, 0.1);
+  --status-danger-solid: #dc2626;
+
+  --shadow-popover: 0 20px 48px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --shadow-drawer: -14px 0 36px rgba(15, 23, 42, 0.12);
+  --shadow-card-hover: 0 10px 24px rgba(15, 23, 42, 0.09);
 }
 
 :root[data-theme='high_contrast'] {
   color-scheme: dark;
+  --bg-void: Canvas;
   --bg-canvas: Canvas;
-  --surface-1: Canvas;
-  --surface-2: Canvas;
-  --surface-3: ButtonFace;
-  --surface-4: Highlight;
+  --surface-elevated: Canvas;
+  --surface-interactive: ButtonFace;
+  --surface-hover: ButtonFace;
+  --surface-active: Highlight;
+  --surface-scrim: rgba(0, 0, 0, 0.8);
 
-  --border-hairline: CanvasText;
-  --border-strong: CanvasText;
-  --border-focus: Highlight;
+  --hairline: CanvasText;
+  --hairline-subtle: CanvasText;
+  --ring-subtle: CanvasText;
 
   --text-primary: CanvasText;
   --text-secondary: CanvasText;
   --text-muted: GrayText;
-  --text-on-accent: HighlightText;
 
-  --accent-primary: Highlight;
-  --accent-primary-hover: Highlight;
-  --accent-interactive: Highlight;
-  --accent-subtle: ButtonFace;
+  --accent: Highlight;
+  --accent-bright: Highlight;
+  --accent-soft: ButtonFace;
   --accent-ring: Highlight;
 
-  --status-positive: Highlight;
-  --status-positive-bg: ButtonFace;
-  --status-warning: Highlight;
-  --status-warning-bg: ButtonFace;
+  --cta-bg: Highlight;
+  --cta-hover: Highlight;
+  --cta-text: HighlightText;
+
+  --status-live: Highlight;
+  --status-live-soft: ButtonFace;
+  --status-warn: Highlight;
+  --status-warn-soft: ButtonFace;
   --status-danger: Highlight;
   --status-danger-bg: ButtonFace;
+  --status-danger-solid: Highlight;
+
+  --shadow-popover: 0 0 0 2px CanvasText;
+  --shadow-drawer: -2px 0 0 CanvasText;
+  --shadow-card-hover: 0 0 0 2px Highlight;
 }
 
-/* Arabic RTL Typography Overrides (unslop/rtl.md) */
+/* Full Arabic RTL Support */
 :root[dir='rtl'] {
   --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'Tahoma', system-ui, sans-serif;
-  --leading-normal: 1.6;
+  --leading-normal: 1.62;
+  --shadow-drawer: 18px 0 48px rgba(0, 0, 0, 0.55);
 }
 
 :root[dir='rtl'] * {
@@ -160,8 +191,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root {
+    --dur-instant: 0ms;
     --dur-fast: 0ms;
     --dur-spatial: 0ms;
-    --dur-soft: 0ms;
+    --dur-gentle: 0ms;
   }
 }

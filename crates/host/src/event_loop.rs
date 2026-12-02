@@ -337,6 +337,10 @@ pub fn run_host_event_loop(
         let _ = ctx
             .persistence
             .flush_now(mono_start.elapsed(), store, &ctx.doc);
+        let now_epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        adapter.sync_icon_index(store, now_epoch);
     }
     Ok(())
 }

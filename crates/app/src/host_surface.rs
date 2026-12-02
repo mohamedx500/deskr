@@ -173,11 +173,10 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
     }
 
     fn verify_z_order(&mut self, progman_hwnd: isize) -> Result<(), PlatformError> {
-        self.manager.verify_z_order_all(progman_hwnd)?;
-        self.widgets.verify_z_order(progman_hwnd);
-        if let Some(ref bd) = self.backdrop {
-            bd.pin_bottom();
-        }
+        let _ = self.manager.verify_z_order_all(progman_hwnd);
+        let _ = self.widgets.verify_z_order(progman_hwnd);
+        let order: Vec<BoxId> = self.cached_placements.keys().copied().collect();
+        self.restack_with_box_order(&order);
         Ok(())
     }
 
@@ -257,11 +256,14 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         boxes_visible: bool,
         now_epoch_secs: u64,
     ) {
-        self.widgets.step_and_render(
+        if self.widgets.step_and_render(
             config, widget_host, desktop_root_hwnd, monitors, boxes_visible,
             &self.render.catalog, &self.render.visual_prefs, &self.render.os_build,
             &mut self.renderer, now_epoch_secs,
-        );
+        ) {
+            let order: Vec<BoxId> = self.cached_placements.keys().copied().collect();
+            self.restack_with_box_order(&order);
+        }
     }
 
     fn on_taskbar_created_tray(&mut self) {
@@ -309,11 +311,17 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
             };
             drain_host_inputs(&self.input_rx, &mut hctx);
         }
+        if let Some(top_box) = self.render.raise_box_request.take() {
+            self.raise_box_within_desktop_layer(doc.state(), top_box);
+        }
         let (doc_changed, _tab_switched) = self.dnd.drain_and_apply(doc, now_epoch_secs);
         if doc_changed {
             persistence.mark_dirty(now_mono);
             *layout_dirty = true;
             self.render.mark_all_dirty();
+            self.unboxed.mark_dirty();
+        } else if self.unboxed.has_dirty_positions() && !persistence.is_dirty() {
+            persistence.mark_dirty(now_mono);
         }
         restore_defaults_requested
     }
@@ -342,6 +350,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
 
     fn sync_icon_index(&self, store: &RedbStore, now_epoch_secs: u64) {
         self.render.sync_icon_index(store, now_epoch_secs, self.last_perf_cfg.icon_cache_max_entries);
+        self.unboxed.save_positions_if_dirty(store);
     }
 
     fn invalidate_icons(&mut self, report: &deskr_features::portal_inbox::ReconcileReport) {

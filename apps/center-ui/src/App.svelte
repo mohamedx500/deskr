@@ -1,12 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import FoundationStage from './components/FoundationStage.svelte';
+  import MainStage from './components/MainStage.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Titlebar from './components/Titlebar.svelte';
+  import CommandPalette from './components/ui/CommandPalette.svelte';
   import { markReadyAndShow } from './lib/ipc';
   import { store } from './lib/store.svelte';
-
-  let searchInputEl = $state<HTMLInputElement | null>(null);
 
   onMount(() => {
     let revealed = false;
@@ -19,11 +18,11 @@
 
     const onError = (ev: ErrorEvent) => {
       store.startupError = ev.message || 'Unexpected runtime error';
-      revealOnce();
+      void revealOnce();
     };
     const onRejection = (ev: PromiseRejectionEvent) => {
       store.startupError = String(ev.reason ?? 'Unhandled async error');
-      revealOnce();
+      void revealOnce();
     };
     const onFocus = () => (store.windowFocused = true);
     const onBlur = () => (store.windowFocused = false);
@@ -33,7 +32,6 @@
       }
     };
     const onKeyDown = (ev: KeyboardEvent) => {
-      // Disable browser DevTools shortcuts in release builds
       if (
         !import.meta.env.DEV &&
         (ev.key === 'F12' || (ev.ctrlKey && ev.shiftKey && ev.key.toLowerCase() === 'i'))
@@ -41,13 +39,21 @@
         ev.preventDefault();
         return;
       }
-      if (ev.key === '/' && document.activeElement?.tagName !== 'INPUT') {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
         ev.preventDefault();
-        searchInputEl?.focus();
-        searchInputEl?.select();
-      } else if (ev.key === 'Escape' && store.searchQuery) {
+        if (store.commandPaletteOpen) {
+          store.closeCommandPalette();
+        } else {
+          store.openCommandPalette();
+        }
+        return;
+      }
+      const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(
+        document.activeElement?.tagName ?? '',
+      );
+      if (ev.key === '/' && !inField && !store.commandPaletteOpen) {
         ev.preventDefault();
-        store.searchQuery = '';
+        store.openCommandPalette();
       }
     };
 
@@ -72,22 +78,22 @@
   });
 </script>
 
-<div class="shell" class:window-unfocused={!store.windowFocused}>
-  <Titlebar bind:searchInputEl />
+<div class="app-frame" class:window-unfocused={!store.windowFocused}>
+  <Titlebar />
   <div class="workspace">
     <Sidebar />
-    <FoundationStage />
+    <MainStage />
   </div>
+  <CommandPalette />
 </div>
 
 <style>
-  .shell {
+  .app-frame {
     width: 100%;
     height: 100%;
     display: flex;
     flex-direction: column;
-    background: var(--bg-canvas);
-    border: 1px solid var(--border-strong);
+    background: var(--bg-void);
   }
 
   .workspace {

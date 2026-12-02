@@ -39,17 +39,9 @@ pub(crate) struct WindowInputState {
 
 impl WindowInputState {
     pub(crate) fn new() -> Self {
-        Self {
-            box_id: Cell::new(None),
-            is_unboxed_overlay: Cell::new(false),
-            input_tx: RefCell::new(None),
-            wakeup: RefCell::new(None),
-            mouse_tracked: Cell::new(false),
-            left_captured: Cell::new(false),
-            animated_hit_height_px: Cell::new(None),
-            interactive_focus_rects_px: RefCell::new(Vec::new()),
-            last_dpi: Cell::new(96),
-        }
+        let st = Self::default();
+        st.last_dpi.set(96);
+        st
     }
 
     pub(crate) fn emit(&self, ev: HostInputEvent) {
@@ -277,17 +269,13 @@ fn handle_mouse_up(hwnd: HWND, msg: u32, lparam: LPARAM, box_id: BoxId, input: &
     });
 }
 
-fn handle_overlay_msg(
-    hwnd: HWND,
-    msg: u32,
-    lparam: LPARAM,
-    input: &WindowInputState,
-) -> Option<LRESULT> {
+fn handle_overlay_msg(hwnd: HWND, msg: u32, lparam: LPARAM, input: &WindowInputState) -> Option<LRESULT> {
     let (x_dip, y_dip) = lparam_to_dip(lparam, input.last_dpi.get());
+    let screen_px = || client_to_screen_px(hwnd, lparam);
     match msg {
         WM_MOUSEMOVE => {
             ensure_track_mouse_leave(hwnd, input);
-            input.emit(HostInputEvent::OverlayPointerMoved { x_dip, y_dip });
+            input.emit(HostInputEvent::OverlayPointerMoved { x_dip, y_dip, screen_px: screen_px() });
             Some(LRESULT(0))
         }
         WM_MOUSELEAVE => {
@@ -295,15 +283,13 @@ fn handle_overlay_msg(
             input.emit(HostInputEvent::OverlayPointerLeft);
             Some(LRESULT(0))
         }
-        WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
-            let button = if msg == WM_LBUTTONDOWN { MouseButton::Left } else { MouseButton::Right };
-            input.emit(HostInputEvent::OverlayMouseDown { button, x_dip, y_dip, modifiers: sample_modifiers() });
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN => handle_overlay_button_down(hwnd, msg, x_dip, y_dip, screen_px(), input),
+        WM_LBUTTONUP | WM_RBUTTONUP => handle_overlay_button_up(msg, x_dip, y_dip, screen_px(), input),
+        WM_CAPTURECHANGED => {
+            if lparam.0 != hwnd.0 as isize && input.left_captured.replace(false) {
+                input.emit(HostInputEvent::OverlayMouseUp { button: MouseButton::Left, x_dip: 0.0, y_dip: 0.0, screen_px: None });
+            }
             Some(LRESULT(0))
-        }
-        WM_LBUTTONUP | WM_RBUTTONUP => {
-            let button = if msg == WM_LBUTTONUP { MouseButton::Left } else { MouseButton::Right };
-            input.emit(HostInputEvent::OverlayMouseUp { button, x_dip, y_dip });
-            (msg == WM_LBUTTONUP).then_some(LRESULT(0))
         }
         WM_LBUTTONDBLCLK => {
             input.emit(HostInputEvent::OverlayDoubleClick { x_dip, y_dip });
@@ -320,6 +306,32 @@ fn handle_overlay_msg(
         }
         _ => None,
     }
+}
+
+fn handle_overlay_button_down(hwnd: HWND, msg: u32, x_dip: f32, y_dip: f32, screen_px: Option<(i32, i32)>, input: &WindowInputState) -> Option<LRESULT> {
+    let button = if msg == WM_LBUTTONDOWN {
+        // SAFETY: Captures pointer drag across empty desktop and Boxes on `hwnd`.
+        unsafe { let _ = SetCapture(hwnd); }
+        input.left_captured.set(true);
+        MouseButton::Left
+    } else {
+        MouseButton::Right
+    };
+    input.emit(HostInputEvent::OverlayMouseDown { button, x_dip, y_dip, screen_px, modifiers: sample_modifiers() });
+    Some(LRESULT(0))
+}
+
+fn handle_overlay_button_up(msg: u32, x_dip: f32, y_dip: f32, screen_px: Option<(i32, i32)>, input: &WindowInputState) -> Option<LRESULT> {
+    let button = if msg == WM_LBUTTONUP {
+        input.left_captured.set(false);
+        // SAFETY: Releases mouse capture paired with `WM_LBUTTONDOWN`.
+        let _ = unsafe { ReleaseCapture() };
+        MouseButton::Left
+    } else {
+        MouseButton::Right
+    };
+    input.emit(HostInputEvent::OverlayMouseUp { button, x_dip, y_dip, screen_px });
+    (msg == WM_LBUTTONUP).then_some(LRESULT(0))
 }
 
 fn client_to_screen_px(hwnd: HWND, lparam: LPARAM) -> Option<(i32, i32)> {

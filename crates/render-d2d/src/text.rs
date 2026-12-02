@@ -8,8 +8,8 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_READING_DIRECTION_LEFT_TO_RIGHT, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT,
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
     DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-    DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory, IDWriteTextFormat,
-    IDWriteTextLayout,
+    DWRITE_WORD_WRAPPING_EMERGENCY_BREAK, DWRITE_WORD_WRAPPING_NO_WRAP, IDWriteFactory,
+    IDWriteTextFormat, IDWriteTextLayout,
 };
 use windows::core::PCWSTR;
 
@@ -154,7 +154,7 @@ fn configure_text_format(
     let wrapping = if req.single_line {
         DWRITE_WORD_WRAPPING_NO_WRAP
     } else {
-        DWRITE_WORD_WRAPPING_WRAP
+        DWRITE_WORD_WRAPPING_EMERGENCY_BREAK
     };
     // SAFETY: `fmt` is a valid `IDWriteTextFormat` constructed above.
     unsafe {
@@ -165,19 +165,17 @@ fn configure_text_format(
         fmt.SetWordWrapping(wrapping)
             .map_err(|e| UiError::Backend(format!("SetWordWrapping: {e}")))?;
     }
-    if req.single_line {
-        let trimming = DWRITE_TRIMMING {
-            granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-            delimiter: 0,
-            delimiterCount: 0,
-        };
-        // SAFETY: `fmt` is a live `IDWriteTextFormat` from `dwrite`.
-        let sign = unsafe { dwrite.CreateEllipsisTrimmingSign(fmt) }
-            .map_err(|e| UiError::Backend(format!("CreateEllipsisTrimmingSign: {e}")))?;
-        // SAFETY: `trimming` and `sign` are valid for `fmt`.
-        unsafe { fmt.SetTrimming(&trimming, &sign) }
-            .map_err(|e| UiError::Backend(format!("SetTrimming: {e}")))?;
-    }
+    let trimming = DWRITE_TRIMMING {
+        granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+        delimiter: 0,
+        delimiterCount: 0,
+    };
+    // SAFETY: `fmt` is a live `IDWriteTextFormat` from `dwrite`.
+    let sign = unsafe { dwrite.CreateEllipsisTrimmingSign(fmt) }
+        .map_err(|e| UiError::Backend(format!("CreateEllipsisTrimmingSign: {e}")))?;
+    // SAFETY: `trimming` and `sign` are valid for `fmt`.
+    unsafe { fmt.SetTrimming(&trimming, &sign) }
+        .map_err(|e| UiError::Backend(format!("SetTrimming: {e}")))?;
     Ok(())
 }
 

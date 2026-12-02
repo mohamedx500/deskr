@@ -23,6 +23,8 @@ mod host_input;
 #[cfg(windows)]
 mod host_input_actions;
 #[cfg(windows)]
+mod host_item_drag;
+#[cfg(windows)]
 mod host_menus;
 #[cfg(windows)]
 mod host_menus_build;
@@ -40,6 +42,8 @@ mod host_runtime_init;
 mod host_surface;
 #[cfg(windows)]
 mod host_unboxed;
+#[cfg(windows)]
+mod host_unboxed_drag;
 #[cfg(windows)]
 mod host_widgets;
 #[cfg(windows)]

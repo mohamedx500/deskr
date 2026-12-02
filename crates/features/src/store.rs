@@ -82,7 +82,7 @@ pub enum StoreOpenOutcome {
 /// Embedded `redb` store owning `schema_meta`, `boxes`, `snapshots`, and `icon_cache_index`.
 pub struct RedbStore {
     path: PathBuf,
-    db: Database,
+    pub(crate) db: Database,
     outcome: StoreOpenOutcome,
 }
 

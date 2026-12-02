@@ -31,18 +31,39 @@ pub(crate) const CMD_SORT_DATE_ADDED: u16 = DESKR_MENU_ID_MIN + 22;
 pub(crate) const CMD_SORT_USAGE: u16 = DESKR_MENU_ID_MIN + 23;
 pub(crate) const CMD_SORT_REVERSE: u16 = DESKR_MENU_ID_MIN + 24;
 pub(crate) const CMD_RULES: u16 = DESKR_MENU_ID_MIN + 25;
+pub(crate) const CMD_RETURN_TO_DESKTOP: u16 = DESKR_MENU_ID_MIN + 26;
 
+#[cfg(test)]
 pub(crate) fn build_box_menu_entries_for(
     m: &BoxMenuStrings,
     pl: Option<&BoxPlacement>,
     tab: Option<&DesktopTab>,
+) -> Vec<DeskrMenuEntry> {
+    build_box_menu_entries_with_item(m, pl, tab, false)
+}
+
+pub(crate) fn build_box_menu_entries_with_item(
+    m: &BoxMenuStrings,
+    pl: Option<&BoxPlacement>,
+    tab: Option<&DesktopTab>,
+    include_return_to_desktop: bool,
 ) -> Vec<DeskrMenuEntry> {
     let frozen = pl.is_some_and(|p| p.frozen);
     let rolled = pl.is_some_and(|p| p.rolled_up);
     let maxed = pl.is_some_and(|p| p.maximized);
     let view = tab.map(|t| t.view).unwrap_or_default();
     let sort_mode = tab.map_or(SortMode::None, |t| t.sort.mode);
-    vec![
+    let mut entries = Vec::with_capacity(14);
+    if include_return_to_desktop {
+        entries.push(DeskrMenuEntry::item(
+            CMD_RETURN_TO_DESKTOP,
+            &m.return_to_desktop,
+            false,
+            true,
+        ));
+        entries.push(DeskrMenuEntry::separator());
+    }
+    entries.extend([
         DeskrMenuEntry::item(CMD_CREATE_BOX, &m.create_box, false, true),
         build_view_submenu(m, view),
         build_sort_submenu(m, sort_mode),
@@ -70,7 +91,8 @@ pub(crate) fn build_box_menu_entries_for(
         DeskrMenuEntry::item(CMD_SETTINGS, &m.settings, false, true),
         DeskrMenuEntry::separator(),
         DeskrMenuEntry::item(CMD_REMOVE, &m.remove, false, true),
-    ]
+    ]);
+    entries
 }
 
 fn build_view_submenu(m: &BoxMenuStrings, view: ViewMode) -> DeskrMenuEntry {
@@ -267,5 +289,21 @@ mod tests {
                 .find(|v| v.id == CMD_SHOW_NAMES)
                 .is_some_and(|v| !v.checked)
         );
+    }
+
+    #[test]
+    fn return_to_desktop_menu_entry_appears_for_manual_item_clicks() {
+        let pl = BoxPlacement::default();
+        let tab = sample_menu_tab();
+        for locale in ["en", "ar"] {
+            let cat = LocaleCatalog::for_locale(locale);
+            let with_item = build_box_menu_entries_with_item(&cat.box_menu, Some(&pl), Some(&tab), true);
+            assert_eq!(with_item[0].id, CMD_RETURN_TO_DESKTOP);
+            assert_eq!(with_item[0].label, cat.box_menu.return_to_desktop);
+            assert!(with_item[1].is_separator);
+
+            let without_item = build_box_menu_entries_for(&cat.box_menu, Some(&pl), Some(&tab));
+            assert!(!without_item.iter().any(|e| e.id == CMD_RETURN_TO_DESKTOP));
+        }
     }
 }

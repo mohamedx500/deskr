@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use deskr_core::brand::PRODUCT_NAME;
-use deskr_core::{BoxId, BoxViewKind, IconSize, RectDip, TabSort, px_to_dip};
+use deskr_core::{BoxId, BoxViewKind, IconSize, ItemId, RectDip, TabSort, TabSource, px_to_dip};
 use deskr_features::box_interaction::BoxInteractionAction;
 use deskr_platform::TrayCommand;
 use deskr_platform_windows::context_menu::{
@@ -19,9 +19,9 @@ use crate::host_input::{
 use crate::host_input_actions::{active_topology_key, apply_box_action, resolved_box_placement};
 use crate::host_menus_build::{
     CMD_CREATE_BOX, CMD_FREEZE, CMD_ICON_LARGE, CMD_ICON_MEDIUM, CMD_ICON_SMALL, CMD_MAXIMIZE,
-    CMD_REFRESH_ICONS, CMD_REMOVE, CMD_RENAME, CMD_RESTORE_DEFAULTS, CMD_ROLLUP, CMD_RULES,
-    CMD_SETTINGS, CMD_SHOW_NAMES, CMD_TOGGLE_ALL, CMD_VIEW_GRID, CMD_VIEW_LIST,
-    build_box_menu_entries_for, sort_mode_for_cmd,
+    CMD_REFRESH_ICONS, CMD_REMOVE, CMD_RENAME, CMD_RESTORE_DEFAULTS, CMD_RETURN_TO_DESKTOP,
+    CMD_ROLLUP, CMD_RULES, CMD_SETTINGS, CMD_SHOW_NAMES, CMD_TOGGLE_ALL, CMD_VIEW_GRID,
+    CMD_VIEW_LIST, build_box_menu_entries_with_item, sort_mode_for_cmd,
 };
 
 pub(crate) fn handle_box_context_menu(
@@ -36,23 +36,47 @@ pub(crate) fn handle_box_context_menu(
         return;
     };
     let hwnd = win.raw_hwnd();
-    let entries = build_box_menu_entries(box_id, hctx);
-    let hit = hctx
-        .render
-        .hit_maps
-        .get(&box_id)
-        .map(|m| m.hit_test(x_dip, y_dip));
-    let cmd = if let Some(BoxHitTarget::ItemTile { item_id, .. }) = hit {
-        let paths = collect_selected_or_clicked_paths(box_id, item_id, hctx);
-        match show_item_context_menu(hwnd, screen_x, screen_y, &paths, &entries, PRODUCT_NAME) {
+    let hit = hctx.render.hit_maps.get(&box_id).map(|m| m.hit_test(x_dip, y_dip));
+    let clicked_items = match hit {
+        Some(BoxHitTarget::ItemTile { item_id, .. }) => {
+            collect_selected_or_clicked_items(box_id, item_id, hctx)
+        }
+        _ => Vec::new(),
+    };
+    let is_manual = active_tab_is_manual(box_id, hctx);
+    let entries = build_box_menu_entries(box_id, is_manual && !clicked_items.is_empty(), hctx);
+    let cmd = show_box_or_item_menu(hwnd, box_id, hit, &clicked_items, &entries, screen_x, screen_y, hctx);
+    let Some(id) = cmd else { return; };
+    if id == CMD_RETURN_TO_DESKTOP
+        && let Some(tab_id) = hctx.doc.state().boxes.iter().find(|b| b.id == box_id).map(|b| b.active_tab)
+    {
+        crate::host_item_drag::return_items_to_desktop(box_id, tab_id, &clicked_items, None, hctx);
+        return;
+    }
+    dispatch_deskr_menu_cmd(box_id, id, hctx);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn show_box_or_item_menu(
+    hwnd: isize,
+    box_id: BoxId,
+    hit: Option<BoxHitTarget>,
+    clicked_items: &[ItemId],
+    entries: &[DeskrMenuEntry],
+    screen_x: i32,
+    screen_y: i32,
+    hctx: &mut HostInputContext<'_>,
+) -> Option<u16> {
+    if let Some(BoxHitTarget::ItemTile { item_id, .. }) = hit {
+        let paths: Vec<PathBuf> = clicked_items
+            .iter()
+            .filter_map(|id| hctx.doc.state().items.get(id).map(|i| PathBuf::from(&i.path)))
+            .collect();
+        match show_item_context_menu(hwnd, screen_x, screen_y, &paths, entries, PRODUCT_NAME) {
             Ok(ContextMenuOutcome::DeskrCommand(id)) => Some(id),
             Ok(ContextMenuOutcome::ShellRenameIntercepted) => {
                 if let Some(it) = hctx.doc.state().items.get(&item_id) {
-                    hctx.render
-                        .interactions
-                        .entry(box_id)
-                        .or_default()
-                        .begin_rename(item_id, &it.display_name);
+                    hctx.render.interactions.entry(box_id).or_default().begin_rename(item_id, &it.display_name);
                     hctx.render.mark_box_dirty(box_id);
                 }
                 None
@@ -60,35 +84,38 @@ pub(crate) fn handle_box_context_menu(
             _ => None,
         }
     } else {
-        show_popup_menu(hwnd, screen_x, screen_y, &entries)
-            .ok()
-            .flatten()
-    };
-    if let Some(id) = cmd {
-        dispatch_deskr_menu_cmd(box_id, id, hctx);
+        show_popup_menu(hwnd, screen_x, screen_y, entries).ok().flatten()
     }
 }
 
-fn collect_selected_or_clicked_paths(
+fn active_tab_is_manual(box_id: BoxId, hctx: &HostInputContext<'_>) -> bool {
+    hctx.doc
+        .state()
+        .boxes
+        .iter()
+        .find(|b| b.id == box_id)
+        .and_then(|b| b.tabs.iter().find(|t| t.id == b.active_tab))
+        .is_some_and(|t| matches!(t.source, TabSource::Manual))
+}
+
+fn collect_selected_or_clicked_items(
     box_id: BoxId,
-    item_id: deskr_core::ItemId,
+    item_id: ItemId,
     hctx: &mut HostInputContext<'_>,
-) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
+) -> Vec<ItemId> {
     let selected = &hctx.render.interactions.entry(box_id).or_default().selected;
     if selected.contains(&item_id) {
-        for id in selected {
-            if let Some(it) = hctx.doc.state().items.get(id) {
-                paths.push(PathBuf::from(&it.path));
-            }
-        }
-    } else if let Some(it) = hctx.doc.state().items.get(&item_id) {
-        paths.push(PathBuf::from(&it.path));
+        selected.iter().copied().collect()
+    } else {
+        vec![item_id]
     }
-    paths
 }
 
-fn build_box_menu_entries(box_id: BoxId, hctx: &HostInputContext<'_>) -> Vec<DeskrMenuEntry> {
+fn build_box_menu_entries(
+    box_id: BoxId,
+    include_return_to_desktop: bool,
+    hctx: &HostInputContext<'_>,
+) -> Vec<DeskrMenuEntry> {
     let pl = resolved_box_placement(hctx.doc, hctx.monitors, box_id);
     let tab = hctx
         .doc
@@ -97,7 +124,12 @@ fn build_box_menu_entries(box_id: BoxId, hctx: &HostInputContext<'_>) -> Vec<Des
         .iter()
         .find(|b| b.id == box_id)
         .and_then(|b| b.tabs.iter().find(|t| t.id == b.active_tab));
-    build_box_menu_entries_for(&hctx.render.catalog.box_menu, pl, tab)
+    build_box_menu_entries_with_item(
+        &hctx.render.catalog.box_menu,
+        pl,
+        tab,
+        include_return_to_desktop,
+    )
 }
 
 pub(crate) fn dispatch_deskr_menu_cmd(box_id: BoxId, cmd: u16, hctx: &mut HostInputContext<'_>) {
@@ -226,7 +258,10 @@ fn start_selected_rename(box_id: BoxId, hctx: &mut HostInputContext<'_>) {
 }
 
 pub(crate) fn handle_backdrop_menu(screen_x: i32, screen_y: i32, hctx: &mut HostInputContext<'_>) {
-    let Some(hwnd) = hctx.backdrop_hwnd else {
+    let Some(hwnd) = hctx
+        .backdrop_hwnd
+        .or_else(|| hctx.manager.unboxed_overlay().map(|w| w.raw_hwnd()))
+    else {
         return;
     };
     let m = &hctx.render.catalog.box_menu;

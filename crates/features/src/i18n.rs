@@ -37,6 +37,7 @@ pub struct BoxMenuStrings {
     pub freeze: String,
     pub unfreeze: String,
     pub remove: String,
+    pub return_to_desktop: String,
     pub roll_up: String,
     pub roll_down: String,
     pub maximize: String,

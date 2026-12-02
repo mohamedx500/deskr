@@ -41,16 +41,16 @@
     oncancel();
   }}
 >
-  <div class="dialog-box">
+  <div class="dialog-sheet">
     <h3>{title}</h3>
     <p>{body}</p>
     <div class="dialog-actions">
-      <button type="button" class="btn" onclick={oncancel}>{cancelLabel}</button>
+      <button type="button" class="btn btn-ghost" onclick={oncancel}>{cancelLabel}</button>
       <button
         type="button"
         class="btn"
-        class:btn-danger={danger}
-        class:btn-primary={!danger}
+        class:btn-danger-solid={danger}
+        class:btn-cta={!danger}
         onclick={onconfirm}
       >
         {confirmLabel}
@@ -60,27 +60,40 @@
 </dialog>
 
 <style>
+  @keyframes modalPop {
+    from {
+      opacity: 0;
+      transform: scale(0.95) translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+
   .confirm-dialog {
     padding: 0;
     border: none;
     background: transparent;
     color: var(--text-primary);
-    max-width: 420px;
+    max-width: 400px;
     width: calc(100% - 32px);
+    overflow: visible;
   }
 
   .confirm-dialog::backdrop {
-    background: rgba(0, 0, 0, 0.56);
+    background: var(--surface-scrim);
   }
 
-  .dialog-box {
-    background: var(--surface-2);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-panel);
-    padding: var(--space-5);
+  .dialog-sheet {
+    background: var(--surface-elevated);
+    border-radius: var(--radius-lg);
+    padding: var(--space-6);
+    box-shadow: var(--shadow-popover);
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+    animation: modalPop var(--dur-fast) var(--ease-spring) both;
   }
 
   h3 {
@@ -100,12 +113,12 @@
     display: flex;
     justify-content: flex-end;
     gap: var(--space-2);
-    margin-top: var(--space-2);
+    margin-top: var(--space-3);
   }
 
-  .btn-danger {
-    background: var(--status-danger);
-    border-color: transparent;
+  .btn-danger-solid {
+    background: var(--status-danger-solid);
     color: #ffffff;
+    font-weight: 600;
   }
 </style>

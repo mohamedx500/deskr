@@ -31,6 +31,7 @@ use deskr_ui_kit::{
 };
 
 use crate::host_dnd::HostDndCoordinator;
+use crate::host_item_drag::ActiveBoxItemDrag;
 use crate::host_render_scene::render_box_entry;
 use crate::host_unboxed::HostUnboxedState;
 
@@ -71,6 +72,8 @@ pub(crate) struct HostRenderState {
     pub(crate) dirty_all: bool,
     pub(crate) last_px_rects: BTreeMap<BoxId, (i32, i32, i32, i32, u32)>,
     pub(crate) last_focused_box: Option<BoxId>,
+    pub(crate) raise_box_request: Option<BoxId>,
+    pub(crate) active_item_drag: Option<ActiveBoxItemDrag>,
     pub(crate) filter_buf: Vec<ItemId>,
     pub(crate) last_render_ok: bool,
 }
@@ -116,6 +119,8 @@ impl HostRenderState {
             dirty_all: true,
             last_px_rects: BTreeMap::new(),
             last_focused_box: None,
+            raise_box_request: None,
+            active_item_drag: None,
             filter_buf: Vec::new(),
             last_render_ok: false,
         }

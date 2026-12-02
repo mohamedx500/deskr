@@ -51,21 +51,15 @@ pub(crate) struct HostInputContext<'a> {
 pub(crate) fn coalesce_host_inputs(raw: Vec<HostInputEvent>) -> Vec<HostInputEvent> {
     let mut out: Vec<HostInputEvent> = Vec::with_capacity(raw.len());
     for ev in raw {
-        let replace_last = match (out.last(), &ev) {
-            (
-                Some(HostInputEvent::PointerMovedBox { box_id: prev, .. }),
-                HostInputEvent::PointerMovedBox { box_id: cur, .. },
-            ) if prev == cur => true,
-            (
-                Some(HostInputEvent::OverlayPointerMoved { .. }),
-                HostInputEvent::OverlayPointerMoved { .. },
-            ) => true,
-            _ => false,
-        };
-        if replace_last {
-            if let Some(last) = out.last_mut() {
-                *last = ev;
-            }
+        let same_move = matches!(
+            (out.last(), &ev),
+            (Some(HostInputEvent::PointerMovedBox { box_id: a, .. }), HostInputEvent::PointerMovedBox { box_id: b, .. }) if a == b
+        ) || matches!(
+            (out.last(), &ev),
+            (Some(HostInputEvent::OverlayPointerMoved { .. }), HostInputEvent::OverlayPointerMoved { .. })
+        );
+        if same_move && let Some(last) = out.last_mut() {
+            *last = ev;
         } else {
             out.push(ev);
         }
@@ -96,7 +90,24 @@ pub(crate) fn drain_host_inputs(
             | HostInputEvent::OverlayMouseUp { .. }
             | HostInputEvent::OverlayDoubleClick { .. }
             | HostInputEvent::OverlayContextMenu { .. }) => {
-                hctx.unboxed.handle_input(&ev, hctx.manager, hctx.dnd);
+                let res = hctx.unboxed.handle_input(
+                    &ev, hctx.doc, hctx.cached_placements, hctx.monitors,
+                    *hctx.boxes_visible, hctx.manager, hctx.now_epoch_secs,
+                );
+                if res.doc_changed {
+                    hctx.persistence.mark_dirty(hctx.now_mono);
+                    *hctx.layout_dirty = true;
+                    hctx.render.mark_all_dirty();
+                    hctx.unboxed.mark_dirty();
+                } else if res.positions_changed {
+                    hctx.persistence.mark_dirty(hctx.now_mono);
+                }
+                if res.empty_double_click && hctx.config.boxes.double_click_desktop_toggles {
+                    toggle_all_boxes_visible(hctx);
+                }
+                if let Some((sx, sy)) = res.empty_context_menu {
+                    handle_backdrop_menu(sx, sy, hctx);
+                }
             }
             other => handle_box_input(other, hctx),
         }
@@ -216,13 +227,13 @@ fn handle_box_input(ev: HostInputEvent, hctx: &mut HostInputContext<'_>) {
             screen_px,
             modifiers,
         } => handle_mouse_down_box(box_id, button, x_dip, y_dip, screen_px, modifiers, hctx),
-        HostInputEvent::MouseUpBox { box_id, button, .. } => {
-            let act = hctx
-                .render
-                .interactions
-                .entry(box_id)
-                .or_default()
-                .on_mouse_up(button);
+        HostInputEvent::MouseUpBox { box_id, button, x_dip, y_dip, screen_px, .. } => {
+            if button == deskr_platform::MouseButton::Left
+                && crate::host_item_drag::finish_box_item_drag(box_id, x_dip, y_dip, screen_px, hctx)
+            {
+                return;
+            }
+            let act = hctx.render.interactions.entry(box_id).or_default().on_mouse_up(button);
             apply_box_action(box_id, act, hctx);
         }
         other => handle_box_key_and_menu_input(other, hctx),
@@ -239,6 +250,9 @@ fn handle_mouse_down_box(
     modifiers: KeyModifiers,
     hctx: &mut HostInputContext<'_>,
 ) {
+    if hctx.render.last_focused_box != Some(box_id) {
+        hctx.render.raise_box_request = Some(box_id);
+    }
     hctx.render.last_focused_box = Some(box_id);
     let ordered = ordered_tab_items(hctx.doc, box_id);
     let drag_ctx = build_drag_context(hctx, box_id, x_dip, y_dip, screen_px);
@@ -264,6 +278,9 @@ fn handle_pointer_moved(
     os_reduce: bool,
     hctx: &mut HostInputContext<'_>,
 ) {
+    if crate::host_item_drag::step_box_item_drag(box_id, x_dip, y_dip, screen_px, hctx) {
+        return;
+    }
     let cursor_mon = cursor_monitor_dip(hctx, box_id, x_dip, y_dip, screen_px);
     let is_dragging = hctx
         .render
@@ -325,19 +342,14 @@ fn handle_box_key_and_menu_input(ev: HostInputEvent, hctx: &mut HostInputContext
             apply_box_action(box_id, act, hctx);
         }
         HostInputEvent::FocusLostBox { box_id } => {
+            crate::host_item_drag::cancel_active_item_drag(hctx);
             let inter = hctx.render.interactions.entry(box_id).or_default();
             inter.rename = None;
             inter.filter_focused = false;
             inter.cancel_active_drag();
             hctx.render.mark_box_dirty(box_id);
         }
-        HostInputEvent::ContextMenuBox {
-            box_id,
-            x_dip,
-            y_dip,
-            screen_x,
-            screen_y,
-        } => {
+        HostInputEvent::ContextMenuBox { box_id, x_dip, y_dip, screen_x, screen_y } => {
             handle_box_context_menu(box_id, x_dip, y_dip, screen_x, screen_y, hctx);
         }
         _ => {}
@@ -360,20 +372,9 @@ pub(crate) fn handle_box_keydown(
     let ordered = ordered_tab_items(hctx.doc, box_id);
     let cols = estimate_cols(hctx, box_id);
     let rtl = hctx.render.catalog.direction() == LayoutDirection::Rtl;
-    let act = hctx
-        .render
-        .interactions
-        .entry(box_id)
-        .or_default()
-        .on_key_down(
-            box_id,
-            effective_key,
-            modifiers,
-            &ordered,
-            &hctx.doc.state().items,
-            cols,
-            rtl,
-        );
+    let act = hctx.render.interactions.entry(box_id).or_default().on_key_down(
+        box_id, effective_key, modifiers, &ordered, &hctx.doc.state().items, cols, rtl,
+    );
     reveal_focused_item_in_scroll(box_id, &ordered, hctx);
     apply_box_action(box_id, act, hctx);
 }

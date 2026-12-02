@@ -8,6 +8,48 @@ use deskr_platform::{DesktopLifecycleEvent, HostInputEvent, PlatformError};
 
 use crate::desktop_window::{DesktopLayerWindow, DesktopWindowConfig};
 
+/// Ordered desktop-layer Z-order target passed to `SetWindowPos(HWND_BOTTOM)` from top to bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopZLayerEntry {
+    /// Desktop Box surface (highest desktop layer, above Widgets and `UnboxedDesktopOverlay`).
+    Box(BoxId),
+    /// Desktop Widget surface (strictly above `UnboxedDesktopOverlay`, below Boxes).
+    Widget(BoxId),
+    /// Transparent unboxed desktop icon overlay (strictly below all Widgets and Boxes).
+    UnboxedOverlay,
+    /// Invisible empty-desktop backdrop (lowest managed surface, directly above wallpaper).
+    Backdrop,
+}
+
+/// Computes the exact top-to-bottom `HWND_BOTTOM` pin order guaranteeing:
+/// `Wallpaper < Backdrop < UnboxedDesktopOverlay < Widgets < Boxes`.
+///
+/// Calling `SetWindowPos(hwnd, HWND_BOTTOM)` in this sequence leaves earlier entries above later entries.
+#[must_use]
+pub fn compute_desktop_z_order_pin_sequence(
+    boxes_bottom_to_top: &[BoxId],
+    widgets_bottom_to_top: &[BoxId],
+    has_unboxed_overlay: bool,
+    has_backdrop: bool,
+) -> Vec<DesktopZLayerEntry> {
+    let mut seq = Vec::with_capacity(
+        boxes_bottom_to_top.len() + widgets_bottom_to_top.len() + 2,
+    );
+    for &id in boxes_bottom_to_top.iter().rev() {
+        seq.push(DesktopZLayerEntry::Box(id));
+    }
+    for &id in widgets_bottom_to_top.iter().rev() {
+        seq.push(DesktopZLayerEntry::Widget(id));
+    }
+    if has_unboxed_overlay {
+        seq.push(DesktopZLayerEntry::UnboxedOverlay);
+    }
+    if has_backdrop {
+        seq.push(DesktopZLayerEntry::Backdrop);
+    }
+    seq
+}
+
 /// Owns active box surface windows (and optional unboxed overlay) pinned to `desktop_root_hwnd`.
 pub struct WindowsDesktopManager {
     windows: BTreeMap<BoxId, DesktopLayerWindow>,
@@ -95,17 +137,34 @@ impl WindowsDesktopManager {
         Ok(created)
     }
 
-    /// Restacks managed boxes from bottom to top (`box_order_bottom_to_top.last()` stays topmost),
-    /// keeping `unboxed_overlay` below all boxes and all surfaces below normal app windows.
-    pub fn restack_boxes(&self, box_order_bottom_to_top: &[BoxId]) {
+    /// Pins ONLY managed box windows from top to bottom without touching `unboxed_overlay`.
+    pub fn pin_boxes_only(&self, box_order_bottom_to_top: &[BoxId]) {
         for id in box_order_bottom_to_top.iter().rev() {
             if let Some(win) = self.windows.get(id) {
                 let _ = win.pin_bottom_preserving_visibility();
             }
         }
+    }
+
+    /// Pins every managed window in this manager to `HWND_BOTTOM` (used for widget layers).
+    pub fn pin_all_windows_bottom(&self) {
+        for win in self.windows.values().rev() {
+            let _ = win.pin_bottom_preserving_visibility();
+        }
+    }
+
+    /// Pins `unboxed_overlay` strictly to `HWND_BOTTOM` (below all boxes and widgets).
+    pub fn pin_unboxed_overlay_bottom(&self) {
         if let Some(overlay) = &self.unboxed_overlay {
             let _ = overlay.pin_bottom_preserving_visibility();
         }
+    }
+
+    /// Restacks managed boxes from bottom to top (`box_order_bottom_to_top.last()` stays topmost),
+    /// keeping `unboxed_overlay` below all boxes and all surfaces below normal app windows.
+    pub fn restack_boxes(&self, box_order_bottom_to_top: &[BoxId]) {
+        self.pin_boxes_only(box_order_bottom_to_top);
+        self.pin_unboxed_overlay_bottom();
     }
 
     /// Re-attaches surviving windows or recreates destroyed ones after `TaskbarCreated`,
@@ -211,12 +270,12 @@ impl WindowsDesktopManager {
         let win = match self.unboxed_overlay.as_ref() {
             Some(existing) if existing.is_valid_and_visible() => {
                 existing.reposition_px(cfg.x, cfg.y, cfg.width, cfg.height)?;
-                existing.set_passthrough_hit_rects(true, hit_rects);
+                existing.set_passthrough_hit_rects(hit_rects.is_empty(), hit_rects);
                 existing
             }
             _ => {
                 let created = self.create_bound_window(None, desktop_root_hwnd, cfg)?;
-                created.set_passthrough_hit_rects(true, hit_rects);
+                created.set_passthrough_hit_rects(hit_rects.is_empty(), hit_rects);
                 if let Some(tx) = &self.input_tx {
                     created.set_overlay_input_sink(tx.clone(), self.wakeup.clone());
                 }
@@ -243,5 +302,87 @@ impl WindowsDesktopManager {
             win.set_input_sink(id, tx.clone(), self.wakeup.clone());
         }
         Ok(win)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_z_order_places_overlay_strictly_below_widgets_and_boxes() {
+        let seq = compute_desktop_z_order_pin_sequence(
+            &[BoxId(1), BoxId(2)],
+            &[BoxId(10), BoxId(11)],
+            true,
+            true,
+        );
+        // Earlier in pin_bottom sequence => higher in Z-order (closer to viewer).
+        assert_eq!(
+            seq,
+            vec![
+                DesktopZLayerEntry::Box(BoxId(2)),
+                DesktopZLayerEntry::Box(BoxId(1)),
+                DesktopZLayerEntry::Widget(BoxId(11)),
+                DesktopZLayerEntry::Widget(BoxId(10)),
+                DesktopZLayerEntry::UnboxedOverlay,
+                DesktopZLayerEntry::Backdrop,
+            ]
+        );
+    }
+
+    fn z_order_positions(targets: &[isize]) -> BTreeMap<isize, usize> {
+        use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GetTopWindow, GetWindow};
+        let mut pos = BTreeMap::new();
+        let mut idx = 0usize;
+        // SAFETY: `GetTopWindow(None)` and `GetWindow(GW_HWNDNEXT)` read desktop Z-order.
+        let mut cur = unsafe { GetTopWindow(None) }.ok();
+        while let Some(h) = cur {
+            let raw = h.0 as isize;
+            if targets.contains(&raw) {
+                pos.insert(raw, idx);
+            }
+            idx += 1;
+            // SAFETY: Walks next sibling top-level window in Z-order.
+            cur = unsafe { GetWindow(h, GW_HWNDNEXT) }.ok().filter(|n| !n.0.is_null());
+        }
+        pos
+    }
+
+    #[test]
+    fn live_win32_z_order_keeps_box_above_widget_above_unboxed_overlay() {
+        use deskr_platform::SurfacePresentationMode;
+
+        let root = crate::desktop_hierarchy::detect_desktop_hierarchy()
+            .map_or(0, |h| h.desktop_root_hwnd);
+        let mk_cfg = |title: &str| DesktopWindowConfig {
+            title: title.to_owned(), x: -32_000, y: -32_000, width: 120, height: 120,
+            presentation: SurfacePresentationMode::LayeredBitmap, corner_radius_px: 0,
+        };
+        let (mut boxes_mgr, mut widgets_mgr) =
+            (WindowsDesktopManager::new(None, None), WindowsDesktopManager::new(None, None));
+        boxes_mgr.sync_boxes(root, &[(BoxId(1), mk_cfg("deskr_ztest_box"))]).expect("box");
+        let ov_hwnd = boxes_mgr
+            .sync_unboxed_overlay(root, Some(&mk_cfg("deskr_ztest_ov")), Vec::new())
+            .expect("ov")
+            .expect("ov hwnd");
+        widgets_mgr.sync_boxes(root, &[(BoxId(2), mk_cfg("deskr_ztest_widget"))]).expect("widget");
+        let box_hwnd = boxes_mgr.get(BoxId(1)).expect("box win").raw_hwnd();
+        let wid_hwnd = widgets_mgr.get(BoxId(2)).expect("wid win").raw_hwnd();
+
+        boxes_mgr.pin_boxes_only(&[BoxId(1)]);
+        widgets_mgr.pin_all_windows_bottom();
+        boxes_mgr.pin_unboxed_overlay_bottom();
+
+        let ov_win = boxes_mgr.unboxed_overlay().expect("ov win");
+        ov_win.set_visible(true);
+        assert!(ov_win.probe_mouse_no_activate());
+        ov_win.set_visible(false);
+        ov_win.set_visible(true);
+
+        let pos = z_order_positions(&[box_hwnd, wid_hwnd, ov_hwnd]);
+        let (z_box, z_wid, z_ov) = (pos[&box_hwnd], pos[&wid_hwnd], pos[&ov_hwnd]);
+        assert!(z_box < z_wid, "expected box ({z_box}) above widget ({z_wid})");
+        assert!(z_wid < z_ov, "expected widget ({z_wid}) above overlay ({z_ov})");
     }
 }

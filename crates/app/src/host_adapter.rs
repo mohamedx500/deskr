@@ -39,6 +39,7 @@ pub(crate) fn is_headless_test_desktop() -> bool {
 
 pub(crate) fn create_windows_adapter(
     ctx: &HostRuntimeContext,
+    initial_shell_items: &[deskr_core::JournaledDesktopItem],
     window_events_tx: mpsc::Sender<DesktopLifecycleEvent>,
     wakeup: &HostWakeupSignal,
 ) -> WindowsSurfaceAdapter {
@@ -61,6 +62,11 @@ pub(crate) fn create_windows_adapter(
         && !ctx.safe_mode;
     let backdrop_enabled = !headless && ctx.config.general.hide_desktop_icons && !ctx.safe_mode;
     let cursor_overlay = sync_cursor_overlay_instance(None, headless, ctx.safe_mode, &ctx.config);
+    let saved_unboxed = ctx
+        .store
+        .as_ref()
+        .and_then(|s| s.load_unboxed_positions().ok())
+        .unwrap_or_default();
     WindowsSurfaceAdapter {
         host: WindowsDesktopHost,
         manager,
@@ -71,7 +77,7 @@ pub(crate) fn create_windows_adapter(
         unboxed_enabled,
         backdrop_enabled,
         desktop_folders: WindowsFilesystem.desktop_folders().ok(),
-        unboxed: HostUnboxedState::default(),
+        unboxed: HostUnboxedState::with_initial_state(saved_unboxed, initial_shell_items.to_vec()),
         render,
         dnd: HostDndCoordinator::default(),
         input_tx,
@@ -157,10 +163,31 @@ impl WindowsSurfaceAdapter {
 
     pub(crate) fn restack_all_surfaces(&self, workspace: &WorkspaceState) {
         let order: Vec<BoxId> = workspace.boxes.iter().map(|b| b.id).collect();
-        self.manager.restack_boxes(&order);
+        self.restack_with_box_order(&order);
+    }
+
+    /// Enforces strict desktop Z-order: `Wallpaper < Backdrop < UnboxedOverlay < Widgets < Boxes`.
+    pub(crate) fn restack_with_box_order(&self, box_order_bottom_to_top: &[BoxId]) {
+        self.manager.pin_boxes_only(box_order_bottom_to_top);
+        self.widgets.pin_widgets_bottom();
+        self.manager.pin_unboxed_overlay_bottom();
         if let Some(ref bd) = self.backdrop {
             bd.pin_bottom();
         }
+    }
+
+    /// Raises `top_box` cleanly above sibling Boxes while keeping Widgets & `UnboxedOverlay` strictly below.
+    pub(crate) fn raise_box_within_desktop_layer(&self, workspace: &WorkspaceState, top_box: BoxId) {
+        let mut order: Vec<BoxId> = workspace
+            .boxes
+            .iter()
+            .map(|b| b.id)
+            .filter(|&id| id != top_box)
+            .collect();
+        if workspace.boxes.iter().any(|b| b.id == top_box) {
+            order.push(top_box);
+        }
+        self.restack_with_box_order(&order);
     }
 
     pub(crate) fn ensure_d2d_surface(

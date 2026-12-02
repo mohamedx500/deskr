@@ -2,16 +2,14 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use deskr_core::{CursorRasterJobSpec, CursorRole, CursorSnapshot, validate_cursor_bytes};
 use deskr_platform::{CursorManager, PlatformError};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{
-    CREATE_NO_WINDOW, OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
     QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -162,20 +160,24 @@ impl CursorManager for WindowsCursorManager {
         fs::write(&manifest_path, payload.as_bytes())
             .map_err(|e| PlatformError::OperationFailed(format!("write cursor job: {e}")))?;
         let job_arg = format!("cursor-svg:{}", manifest_path.display());
-        let status = Command::new(&exe)
-            .args(["--worker", "--job", &job_arg])
-            .creation_flags(CREATE_NO_WINDOW.0)
-            .status();
-        let _ = fs::remove_file(&manifest_path);
-        match status {
-            Ok(s) if s.success() => Ok(()),
-            Ok(s) => Err(PlatformError::OperationFailed(format!(
-                "cursor-svg worker exited with {s}"
-            ))),
+        let child = crate::desktop_attach::spawn_on_default_desktop(
+            &exe,
+            &["--worker", "--job", &job_arg],
+        );
+        let res = match child {
+            Ok(c) => match c.wait() {
+                Ok(0) => Ok(()),
+                Ok(code) => Err(PlatformError::OperationFailed(format!(
+                    "cursor-svg worker exited with status {code}"
+                ))),
+                Err(e) => Err(e),
+            },
             Err(e) => Err(PlatformError::OperationFailed(format!(
                 "spawn cursor-svg worker failed: {e}"
             ))),
-        }
+        };
+        let _ = fs::remove_file(&manifest_path);
+        res
     }
 
     fn foreground_process_name(&self) -> Option<String> {

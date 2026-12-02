@@ -1,14 +1,17 @@
 <script lang="ts">
   import Activity from '@lucide/svelte/icons/activity';
-  import Clock from '@lucide/svelte/icons/clock';
   import History from '@lucide/svelte/icons/history';
   import ImageIcon from '@lucide/svelte/icons/image';
   import Info from '@lucide/svelte/icons/info';
+  import Languages from '@lucide/svelte/icons/languages';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+  import Moon from '@lucide/svelte/icons/moon';
   import MousePointer2 from '@lucide/svelte/icons/mouse-pointer-2';
   import Palette from '@lucide/svelte/icons/palette';
-  import Settings from '@lucide/svelte/icons/settings';
-  import { onMount } from 'svelte';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
+  import Sun from '@lucide/svelte/icons/sun';
+  import { onDestroy, tick } from 'svelte';
   import { createSpring, SPRING_SPATIAL, type SpringController } from '../lib/motion';
   import { store } from '../lib/store.svelte';
   import type { NavTabId } from '../lib/types';
@@ -16,287 +19,348 @@
   interface NavItem {
     id: NavTabId;
     label: string;
-    group: 'workspace' | 'system';
-    count?: number;
+    count: number;
   }
 
-  let navItems = $derived<NavItem[]>([
+  let primaryItems = $derived<NavItem[]>([
     {
       id: 'boxes',
-      label: store.t('center', 'nav_boxes', 'Boxes'),
-      group: 'workspace',
+      label: store.t('center', 'nav_boxes', store.l('Boxes', 'الصناديق')),
       count: store.data?.boxes.length ?? 0,
     },
     {
       id: 'wallpapers',
-      label: store.t('center', 'nav_wallpapers', 'Wallpapers'),
-      group: 'workspace',
+      label: store.t('center', 'nav_wallpapers', store.l('Wallpapers', 'الخلفيات')),
       count: store.data?.catalogs.wallpapers.length ?? 0,
     },
     {
       id: 'cursors',
-      label: store.t('center', 'nav_cursors', 'Cursors'),
-      group: 'workspace',
+      label: store.t('center', 'nav_cursors', store.l('Cursors', 'المؤشرات')),
       count: store.data?.catalogs.cursor_packs.length ?? 0,
     },
     {
       id: 'themes',
-      label: store.t('center', 'nav_themes', 'Themes'),
-      group: 'workspace',
+      label: store.t('center', 'nav_themes', store.l('Themes', 'السمات')),
       count: store.data?.catalogs.themes.length ?? 0,
     },
     {
       id: 'widgets',
-      label: store.t('center', 'nav_widgets', 'Widgets'),
-      group: 'workspace',
-      count: store.data?.widget_status?.active_count ?? 0,
+      label: store.t('center', 'nav_widgets', store.l('Widgets', 'الأدوات')),
+      count: store.data?.config.widgets.instances.length ?? 0,
     },
     {
       id: 'snapshots',
-      label: store.t('center', 'snapshots_heading', 'Snapshots'),
-      group: 'system',
+      label: store.t('center', 'snapshots_heading', store.l('Snapshots', 'اللقطات')),
       count: store.data?.snapshots.length ?? 0,
-    },
-    {
-      id: 'settings',
-      label: store.t('center', 'nav_settings', 'Settings'),
-      group: 'system',
-    },
-    {
-      id: 'diagnostics',
-      label: store.locale === 'ar' ? 'التشخيص' : 'Diagnostics',
-      group: 'system',
-    },
-    {
-      id: 'about',
-      label: store.locale === 'ar' ? 'حول البرنامج' : 'About',
-      group: 'system',
     },
   ]);
 
-  let listEl: HTMLElement | null = $state(null);
-  let itemEls: Partial<Record<NavTabId, HTMLButtonElement>> = {};
-  let indicatorY = $state(0);
-  let indicatorVisible = $state(false);
-  let spring: SpringController | null = null;
+  let utilityItems = $derived<NavItem[]>([
+    {
+      id: 'settings',
+      label: store.t('center', 'nav_settings', store.l('Settings', 'الإعدادات')),
+      count: 0,
+    },
+    {
+      id: 'diagnostics',
+      label: store.l('Diagnostics', 'التشخيص'),
+      count: 0,
+    },
+    {
+      id: 'about',
+      label: store.l('About', 'حول'),
+      count: 0,
+    },
+  ]);
 
-  function measureIndicator(tab: NavTabId, instant = false) {
-    const btn = itemEls[tab];
-    if (!btn || !listEl) return;
-    const listRect = listEl.getBoundingClientRect();
-    const btnRect = btn.getBoundingClientRect();
-    const y = btnRect.top - listRect.top + (btnRect.height - 18) / 2;
-    if (!indicatorVisible) {
-      indicatorVisible = true;
-      spring?.setTarget(y, true);
-    } else {
-      spring?.setTarget(y, instant);
+  let navEl = $state<HTMLElement | null>(null);
+  let itemEls = $state<Record<string, HTMLButtonElement | null>>({});
+  let pillY = $state(0);
+  let pillH = $state(36);
+  let pillReady = $state(false);
+
+  let ySpring: SpringController | null = null;
+
+  function syncIndicator(instant = false) {
+    const activeEl = itemEls[store.activeTab];
+    if (!activeEl || !navEl) return;
+    const navRect = navEl.getBoundingClientRect();
+    const elRect = activeEl.getBoundingClientRect();
+    const y = elRect.top - navRect.top;
+    pillH = elRect.height;
+
+    if (!ySpring) {
+      pillY = y;
+      pillReady = true;
+      ySpring = createSpring(y, SPRING_SPATIAL, (v) => (pillY = v), () => store.reducedMotion);
+      return;
     }
+    ySpring.setTarget(y, instant);
   }
-
-  onMount(() => {
-    spring = createSpring(
-      0,
-      SPRING_SPATIAL,
-      (v) => {
-        indicatorY = v;
-      },
-      () => store.reducedMotion,
-    );
-    requestAnimationFrame(() => measureIndicator(store.activeTab, true));
-    return () => {
-      spring?.destroy();
-    };
-  });
 
   $effect(() => {
-    const tab = store.activeTab;
-    const _dir = store.direction;
-    void _dir;
-    requestAnimationFrame(() => measureIndicator(tab, false));
+    void store.activeTab;
+    void store.locale;
+    void tick().then(() => syncIndicator(false));
   });
 
-  function handleKeydown(ev: KeyboardEvent) {
-    const idx = navItems.findIndex((item) => item.id === store.activeTab);
-    if (ev.key === 'ArrowDown') {
-      ev.preventDefault();
-      const next = navItems[(idx + 1) % navItems.length];
-      store.selectTab(next.id);
-      itemEls[next.id]?.focus();
-    } else if (ev.key === 'ArrowUp') {
-      ev.preventDefault();
-      const prev = navItems[(idx - 1 + navItems.length) % navItems.length];
-      store.selectTab(prev.id);
-      itemEls[prev.id]?.focus();
-    }
-  }
+  onDestroy(() => {
+    ySpring?.destroy();
+  });
 </script>
 
-<aside class="sidebar" aria-label="Primary navigation">
-  <nav class="nav-list scroll-y" bind:this={listEl}>
-    {#if indicatorVisible}
-      <span
-        class="active-rail"
-        style:transform={`translate3d(0, ${indicatorY}px, 0)`}
-        aria-hidden="true"
-      ></span>
+<aside class="sidebar">
+  <nav class="nav-shell" bind:this={navEl} aria-label="Control Center navigation">
+    {#if pillReady}
+      <div
+        class="active-pill"
+        style:transform={`translate3d(0, ${pillY}px, 0)`}
+        style:height={`${pillH}px`}
+      ></div>
     {/if}
 
-    {#each navItems as item, idx (item.id)}
-      {#if idx === 5}
-        <div class="nav-sep" role="separator"></div>
-      {/if}
-      <button
-        type="button"
-        class="nav-item"
-        class:active={store.activeTab === item.id}
-        aria-current={store.activeTab === item.id ? 'page' : undefined}
-        bind:this={itemEls[item.id]}
-        onclick={() => store.selectTab(item.id)}
-        onkeydown={handleKeydown}
-      >
-        <span class="nav-icon" aria-hidden="true">
-          {#if item.id === 'boxes'}
-            <LayoutGrid size={16} strokeWidth={1.5} />
-          {:else if item.id === 'wallpapers'}
-            <ImageIcon size={16} strokeWidth={1.5} />
-          {:else if item.id === 'cursors'}
-            <MousePointer2 size={16} strokeWidth={1.5} />
-          {:else if item.id === 'themes'}
-            <Palette size={16} strokeWidth={1.5} />
-          {:else if item.id === 'widgets'}
-            <Clock size={16} strokeWidth={1.5} />
-          {:else if item.id === 'snapshots'}
-            <History size={16} strokeWidth={1.5} />
-          {:else if item.id === 'settings'}
-            <Settings size={16} strokeWidth={1.5} />
-          {:else if item.id === 'diagnostics'}
-            <Activity size={16} strokeWidth={1.5} />
-          {:else}
-            <Info size={16} strokeWidth={1.5} />
+    <div class="nav-group">
+      {#each primaryItems as item (item.id)}
+        {@const active = store.activeTab === item.id}
+        <button
+          type="button"
+          bind:this={itemEls[item.id]}
+          class="nav-btn"
+          class:active
+          aria-current={active ? 'page' : undefined}
+          onclick={() => store.selectTab(item.id)}
+        >
+          <span class="nav-ico">
+            {#if item.id === 'boxes'}
+              <LayoutGrid size={16} strokeWidth={1.6} />
+            {:else if item.id === 'wallpapers'}
+              <ImageIcon size={16} strokeWidth={1.6} />
+            {:else if item.id === 'cursors'}
+              <MousePointer2 size={16} strokeWidth={1.6} />
+            {:else if item.id === 'themes'}
+              <Palette size={16} strokeWidth={1.6} />
+            {:else if item.id === 'widgets'}
+              <Sparkles size={16} strokeWidth={1.6} />
+            {:else}
+              <History size={16} strokeWidth={1.6} />
+            {/if}
+          </span>
+          <span class="nav-label">{item.label}</span>
+          {#if item.count > 0}
+            <span class="nav-count tabular"><bdi>{item.count}</bdi></span>
           {/if}
-        </span>
-        <span class="nav-label">{item.label}</span>
-        {#if item.count !== undefined}
-          <span class="nav-count tabular"><bdi>{item.count}</bdi></span>
-        {/if}
-      </button>
-    {/each}
+        </button>
+      {/each}
+    </div>
+
+    <div class="nav-spacer"></div>
+
+    <div class="nav-group utility-group">
+      {#each utilityItems as item (item.id)}
+        {@const active = store.activeTab === item.id}
+        <button
+          type="button"
+          bind:this={itemEls[item.id]}
+          class="nav-btn subtle"
+          class:active
+          aria-current={active ? 'page' : undefined}
+          onclick={() => store.selectTab(item.id)}
+        >
+          <span class="nav-ico">
+            {#if item.id === 'settings'}
+              <SlidersHorizontal size={15} strokeWidth={1.55} />
+            {:else if item.id === 'diagnostics'}
+              <Activity size={15} strokeWidth={1.55} />
+            {:else}
+              <Info size={15} strokeWidth={1.55} />
+            {/if}
+          </span>
+          <span class="nav-label">{item.label}</span>
+        </button>
+      {/each}
+    </div>
   </nav>
 
-  <footer class="sidebar-foot">
-    <span class="foot-meta mono">
-      <bdi>v1.0.0</bdi> · <bdi>{store.data?.is_portable ? 'Portable' : 'Installed'}</bdi>
-    </span>
-  </footer>
+  <div class="sidebar-dock">
+    <button
+      type="button"
+      class="dock-btn"
+      title={store.l('Switch language', 'تبديل اللغة')}
+      onclick={() => store.toggleLocale()}
+    >
+      <Languages size={14} strokeWidth={1.55} />
+      <span>{store.locale === 'ar' ? 'EN' : 'عربي'}</span>
+    </button>
+
+    <button
+      type="button"
+      class="dock-btn icon-only"
+      title={store.l('Switch theme', 'تبديل المظهر')}
+      aria-label={store.l('Switch theme', 'تبديل المظهر')}
+      onclick={() => store.cycleThemeMode()}
+    >
+      {#if store.resolvedTheme === 'light'}
+        <Moon size={14} strokeWidth={1.55} />
+      {:else}
+        <Sun size={14} strokeWidth={1.55} />
+      {/if}
+    </button>
+  </div>
 </aside>
 
 <style>
   .sidebar {
     width: var(--sidebar-w);
     flex-shrink: 0;
+    background: var(--bg-void);
     display: flex;
     flex-direction: column;
-    background: var(--surface-1);
-    border-inline-end: 1px solid var(--border-hairline);
+    padding: 12px 10px 12px;
+    gap: 10px;
   }
 
-  .nav-list {
+  .nav-shell {
     position: relative;
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: var(--space-3) var(--space-2);
   }
 
-  .active-rail {
+  .active-pill {
     position: absolute;
-    inset-inline-start: 4px;
     top: 0;
-    width: 3px;
-    height: 18px;
-    border-radius: var(--radius-pill);
-    background: var(--accent-interactive);
+    inset-inline: 0;
+    border-radius: 10px;
+    background: var(--surface-interactive);
     pointer-events: none;
     will-change: transform;
   }
 
-  .nav-sep {
-    height: 1px;
-    background: var(--border-hairline);
-    margin: var(--space-2) var(--space-2);
+  .nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
   }
 
-  .nav-item {
+  .nav-spacer {
+    flex: 1;
+    min-height: 20px;
+  }
+
+  .nav-btn {
     position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 36px;
+    padding-inline: 11px;
+    border-radius: 10px;
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    height: 34px;
-    padding-inline: 10px;
-    border-radius: var(--radius-control);
+    gap: 10px;
     color: var(--text-secondary);
-    font-size: var(--text-base);
-    font-weight: 450;
-    text-align: start;
+    font-size: var(--text-sm);
+    font-weight: 500;
     transition:
-      background var(--dur-fast) var(--ease-fast),
-      color var(--dur-fast) var(--ease-fast);
+      color var(--dur-fast) var(--ease-press),
+      background var(--dur-fast) var(--ease-press),
+      transform var(--dur-instant) var(--ease-press);
   }
 
-  .nav-item:hover {
-    background: var(--surface-3);
+  .nav-btn:hover:not(.active) {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  :root[data-theme='light'] .nav-btn:hover:not(.active) {
+    background: rgba(15, 23, 42, 0.04);
+  }
+
+  .nav-btn:active {
+    transform: scale(0.975);
+  }
+
+  .nav-btn.active {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .nav-btn.subtle {
+    height: 33px;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .nav-btn.subtle.active {
     color: var(--text-primary);
   }
 
-  .nav-item.active {
-    background: var(--surface-3);
-    color: var(--text-primary);
-    font-weight: 550;
-  }
-
-  .nav-item.active .nav-icon {
-    color: var(--accent-interactive);
-  }
-
-  .nav-icon {
+  .nav-ico {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 18px;
     flex-shrink: 0;
-    color: var(--text-muted);
-    transition: color var(--dur-fast) var(--ease-fast);
+    opacity: 0.78;
+  }
+
+  .nav-btn.active .nav-ico {
+    opacity: 1;
+    color: var(--accent-bright);
   }
 
   .nav-label {
     flex: 1;
-    min-width: 0;
+    text-align: start;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .nav-count {
-    font-size: var(--text-xs);
+    font-size: 11px;
+    font-weight: 500;
     color: var(--text-muted);
-    padding-inline: 5px;
-    height: 18px;
+  }
+
+  .nav-btn.active .nav-count {
+    color: var(--text-secondary);
+  }
+
+  .sidebar-dock {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: 4px;
+    padding-top: 6px;
+  }
+
+  .dock-btn {
     display: inline-flex;
     align-items: center;
-    border-radius: var(--radius-keycap);
-    background: var(--surface-2);
-    border: 1px solid var(--border-hairline);
-  }
-
-  .sidebar-foot {
-    padding: var(--space-2) var(--space-3);
-    border-top: 1px solid var(--border-hairline);
-  }
-
-  .foot-meta {
+    justify-content: center;
+    gap: 6px;
+    height: 28px;
+    padding-inline: 9px;
+    border-radius: var(--radius-sm);
     font-size: var(--text-xs);
     color: var(--text-muted);
+    transition:
+      background var(--dur-fast) var(--ease-press),
+      color var(--dur-fast) var(--ease-press),
+      transform var(--dur-instant) var(--ease-press);
+  }
+
+  .dock-btn.icon-only {
+    width: 28px;
+    padding-inline: 0;
+  }
+
+  .dock-btn:hover {
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+  }
+
+  .dock-btn:active {
+    transform: scale(0.95);
   }
 </style>

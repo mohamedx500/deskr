@@ -257,6 +257,11 @@ pub(crate) fn handle_set_icons_visible(
         return err_resp(IpcErrorCode::Internal, &e.to_string());
     }
     ctx.desktop_icons_hidden = !visible;
+    ctx.config.general.hide_desktop_icons = !visible;
+    if !visible {
+        ctx.config.general.unboxed_icons_stay_visible = true;
+    }
+    let _ = persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
     if let Some(ref mut icons) = journal.desktop_icons {
         icons.modified_by_deskr = !visible;
     }

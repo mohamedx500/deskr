@@ -34,6 +34,7 @@ pub(crate) struct HostWidgetSurfaces {
     drag: Option<WidgetDragState>,
     dirty: bool,
     last_visible: bool,
+    last_root: Option<isize>,
 }
 
 impl HostWidgetSurfaces {
@@ -54,6 +55,7 @@ impl HostWidgetSurfaces {
             drag: None,
             dirty: true,
             last_visible: true,
+            last_root: None,
         }
     }
 
@@ -61,8 +63,18 @@ impl HostWidgetSurfaces {
         self.dirty = true;
     }
 
-    pub(crate) fn verify_z_order(&mut self, progman_hwnd: isize) {
+    pub(crate) fn pin_widgets_bottom(&self) {
+        self.manager.pin_all_windows_bottom();
+    }
+
+    pub(crate) fn verify_z_order(&mut self, progman_hwnd: isize) -> bool {
+        let drifted = self.manager.hwnd_entries().iter().any(|(id, _)| {
+            self.manager
+                .get(*id)
+                .is_some_and(|w| !w.z_order_placement(progman_hwnd).is_desktop_layer_valid())
+        });
         let _ = self.manager.verify_z_order_all(progman_hwnd);
+        drifted
     }
 
     pub(crate) fn resize_dpi(
@@ -100,6 +112,7 @@ impl HostWidgetSurfaces {
         self.scenes.clear();
         self.hits.clear();
         self.drag = None;
+        self.last_root = None;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -115,33 +128,33 @@ impl HostWidgetSurfaces {
         os_build: &str,
         renderer: &mut D2dRenderer,
         now_epoch_secs: u64,
-    ) {
+    ) -> bool {
         if !config.widgets.enabled || !config.widgets.instances.iter().any(|w| w.enabled) {
             self.destroy_all(renderer);
-            return;
+            return false;
         }
         let Some(root) = desktop_root else {
-            return;
+            return false;
         };
-        let specs = build_widget_specs(&config.widgets, monitors);
-        self.reconcile_surfaces(root, &specs, monitors, config, renderer);
+        let mut z_changed = false;
         if self.last_visible != boxes_visible {
             self.manager.set_all_visible(boxes_visible);
             self.last_visible = boxes_visible;
+            z_changed = true;
         }
-        if !self.dirty || !boxes_visible {
-            return;
+        if !boxes_visible {
+            return z_changed;
+        }
+        let specs = build_widget_specs(&config.widgets, monitors);
+        z_changed |= self.reconcile_surfaces(root, &specs, monitors, config, renderer);
+        if !self.dirty {
+            return z_changed;
         }
         self.dirty = false;
         self.render_active_widgets(
-            config,
-            widget_host,
-            catalog,
-            visual_prefs,
-            os_build,
-            renderer,
-            now_epoch_secs,
+            config, widget_host, catalog, visual_prefs, os_build, renderer, now_epoch_secs,
         );
+        z_changed
     }
 
     fn reconcile_surfaces(
@@ -151,43 +164,45 @@ impl HostWidgetSurfaces {
         monitors: &[MonitorDescriptor],
         config: &Config,
         renderer: &mut D2dRenderer,
-    ) {
+    ) -> bool {
+        let mut z_changed = false;
         let desired: BTreeSet<WidgetId> = specs.iter().map(|(b, _)| WidgetId(b.0)).collect();
-        let stale: Vec<WidgetId> = self
-            .surface_ids
-            .keys()
-            .copied()
-            .filter(|id| {
-                !desired.contains(id)
-                    || self
-                        .manager
-                        .get(BoxId(id.0))
-                        .is_none_or(|w| !w.is_valid_and_visible())
-            })
+        let stale: Vec<WidgetId> = self.surface_ids.keys().copied()
+            .filter(|id| !desired.contains(id) || self.manager.get(BoxId(id.0)).is_none_or(|w| !w.is_valid_and_visible()))
             .collect();
-        for wid in stale {
-            if let Some(sid) = self.surface_ids.remove(&wid) {
-                let _ = renderer.destroy_surface(sid);
-            }
-            self.hwnd_to_widget.retain(|_, &mut v| v != wid);
-            self.scenes.remove(&wid);
-            self.hits.remove(&wid);
+        for wid in &stale {
+            if let Some(sid) = self.surface_ids.remove(wid) { let _ = renderer.destroy_surface(sid); }
+            self.hwnd_to_widget.retain(|_, &mut v| v != *wid);
+            self.scenes.remove(wid);
+            self.hits.remove(wid);
             self.dirty = true;
+            z_changed = true;
         }
-        if let Ok(recreated) = self.manager.reattach_or_recreate_all(root, specs) {
-            for bid in recreated {
-                self.ensure_surface(WidgetId(bid.0), specs, renderer);
-                self.dirty = true;
+        let root_changed = self.last_root != Some(root);
+        let needs_sync = root_changed
+            || !stale.is_empty()
+            || specs.len() != self.manager.hwnd_entries().len()
+            || specs.iter().any(|(bid, _)| self.manager.get(*bid).is_none_or(|w| !w.is_valid_and_visible()));
+        if needs_sync {
+            let res = if root_changed { self.manager.reattach_or_recreate_all(root, specs) } else { self.manager.sync_boxes(root, specs) };
+            self.last_root = Some(root);
+            z_changed = true;
+            if let Ok(recreated) = res {
+                for bid in recreated {
+                    self.ensure_surface(WidgetId(bid.0), specs, renderer);
+                    self.dirty = true;
+                }
             }
         }
         for (bid, _) in specs {
-            let wid = WidgetId(bid.0);
-            if !self.surface_ids.contains_key(&wid) {
-                self.ensure_surface(wid, specs, renderer);
+            if !self.surface_ids.contains_key(&WidgetId(bid.0)) {
+                self.ensure_surface(WidgetId(bid.0), specs, renderer);
                 self.dirty = true;
+                z_changed = true;
             }
         }
         reposition_existing_widgets(&self.manager, &config.widgets, monitors);
+        z_changed
     }
 
     fn ensure_surface(

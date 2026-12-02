@@ -1,8 +1,5 @@
 <script lang="ts">
-  import Keyboard from '@lucide/svelte/icons/keyboard';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-  import ShieldAlert from '@lucide/svelte/icons/shield-alert';
-  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import ConfirmModal from '../components/ui/ConfirmModal.svelte';
   import SegmentedControl from '../components/ui/SegmentedControl.svelte';
   import Toggle from '../components/ui/Toggle.svelte';
@@ -10,7 +7,6 @@
   import type { ThemeMode } from '../lib/types';
 
   let confirmRestoreOpen = $state(false);
-
   let cfg = $derived(store.data?.config ?? null);
 
   async function toggleAutostart(enabled: boolean) {
@@ -26,6 +22,7 @@
   async function toggleHideDesktopIcons(hidden: boolean) {
     await store.updateConfig((c) => {
       c.general.hide_desktop_icons = hidden;
+      if (hidden) c.general.unboxed_icons_stay_visible = true;
     });
     if (store.connected) {
       await store.runIpc({ SetDesktopIconsVisible: { visible: !hidden } });
@@ -37,30 +34,36 @@
     if (store.connected) {
       await store.runIpc(
         'RestoreDefaults',
-        store.l('Windows defaults restored from OS journal', 'تمت استعادة إعدادات ويندوز الافتراضية'),
+        store.l('Windows defaults restored', 'تمت استعادة إعدادات ويندوز الافتراضية'),
       );
     } else {
-      store.notify(store.l('Start Deskr Engine to replay the OS state journal', 'شغّل المحرك لاستعادة سجل نظام التشغيل'));
+      store.notify(store.l('Start Engine to replay the OS state journal', 'شغّل المحرك لاستعادة سجل النظام'));
     }
   }
 </script>
 
 {#if cfg}
-  <div class="view-stack">
-    <section class="panel">
-      <div class="panel-head">
-        <h2>
-          <SlidersHorizontal size={15} strokeWidth={1.5} />
-          <span>{store.l('Language, Appearance & Startup', 'اللغة والمظهر وبدء التشغيل')}</span>
-        </h2>
+  <div class="page">
+    <div class="page-head">
+      <div>
+        <h1>{store.l('Settings', 'الإعدادات')}</h1>
+        <p class="page-sub">
+          {store.l(
+            'Preferences sync live with the background engine and persist atomically.',
+            'تتزامن التفضيلات فورياً مع محرك الخلفية وتُحفظ بأمان.',
+          )}
+        </p>
       </div>
+    </div>
 
-      <div class="setting-controls">
-        <div class="field-row">
-          <div class="row-copy">
-            <span>{store.l('Interface Language', 'لغة الواجهة')}</span>
-            <span class="muted">
-              {store.l('Live Arabic RTL / English LTR mirroring without restart.', 'تبديل فوري بين العربية RTL والإنجليزية دون إعادة تشغيل.')}
+    <section>
+      <p class="group-label">{store.l('Appearance & Language', 'المظهر واللغة')}</p>
+      <div class="sheet">
+        <div class="setting-row">
+          <div class="setting-copy">
+            <span class="setting-title">{store.l('Language', 'اللغة')}</span>
+            <span class="setting-desc">
+              {store.l('Instant Arabic RTL and English switching.', 'تبديل فوري بين العربية RTL والإنجليزية.')}
             </span>
           </div>
           <SegmentedControl
@@ -77,21 +80,21 @@
           />
         </div>
 
-        <div class="field-row">
-          <div class="row-copy">
-            <span>{store.l('Theme Mode', 'نمط المظهر')}</span>
-            <span class="muted">
+        <div class="setting-row">
+          <div class="setting-copy">
+            <span class="setting-title">{store.l('Color Mode', 'نمط الألوان')}</span>
+            <span class="setting-desc">
               {store.l('Applies to Control Center and Desktop Box surfaces.', 'يُطبق على مركز التحكم وصناديق سطح المكتب.')}
             </span>
           </div>
           <SegmentedControl
-            ariaLabel={store.l('Theme mode', 'نمط المظهر')}
+            ariaLabel={store.l('Color mode', 'نمط الألوان')}
             value={cfg.appearance.theme_mode}
             options={[
               { value: 'system', label: store.l('System', 'النظام') },
               { value: 'dark', label: store.l('Dark', 'داكن') },
               { value: 'light', label: store.l('Light', 'فاتح') },
-              { value: 'high_contrast', label: store.l('High Contrast', 'تباين عالٍ') },
+              { value: 'high_contrast', label: store.l('HC', 'تباين') },
             ]}
             onchange={(v) =>
               store.updateConfig((c) => {
@@ -100,18 +103,6 @@
           />
         </div>
 
-        <div class="divider"></div>
-
-        <Toggle
-          checked={cfg.general.autostart}
-          label={store.l('Launch Deskr Engine on Windows Sign-In', 'تشغيل محرك Deskr عند تسجيل الدخول')}
-          description={store.l(
-            'Runs only the pure-Rust background engine; Control Center remains ephemeral.',
-            'يشغّل محرك Rust الخالص فقط؛ ويبقى مركز التحكم عند الطلب.',
-          )}
-          onchange={toggleAutostart}
-        />
-
         <Toggle
           checked={cfg.appearance.frosted_glass_enabled}
           label={store.l('Frosted Glass Box Surfaces', 'أسطح زجاجية للصناديق')}
@@ -119,6 +110,49 @@
             store.updateConfig((c) => {
               c.appearance.frosted_glass_enabled = v;
             })}
+        />
+      </div>
+    </section>
+
+    <section>
+      <p class="group-label">{store.l('Desktop Icon Deduplication', 'إزالة تكرار أيقونات سطح المكتب')}</p>
+      <div class="sheet">
+        <Toggle
+          checked={cfg.general.hide_desktop_icons}
+          label={store.l('Hide Boxed Icons from Native Desktop', 'إخفاء الأيقونات المصنفة من سطح المكتب الأصلي')}
+          description={store.l(
+            'Items moved into a Box appear only inside that Box. Reversible on exit or crash.',
+            'العناصر المنقولة إلى صندوق تظهر داخله فقط، مع استعادة تلقائية عند الإغلاق أو التعطل.',
+          )}
+          onchange={toggleHideDesktopIcons}
+        />
+
+        <Toggle
+          checked={cfg.general.unboxed_icons_stay_visible}
+          label={store.l('Keep Unboxed Desktop Icons Interactive', 'إبقاء الأيقونات غير المصنفة ظاهرة وتفاعلية')}
+          description={store.l(
+            'Renders remaining unboxed items cleanly on your desktop with click, drag, and context menus.',
+            'يعرض الأيقونات المتبقية خارج الصناديق بشكل تفاعلي كامل.',
+          )}
+          onchange={(v) =>
+            store.updateConfig((c) => {
+              c.general.unboxed_icons_stay_visible = v;
+            })}
+        />
+      </div>
+    </section>
+
+    <section>
+      <p class="group-label">{store.l('Startup & Interaction', 'بدء التشغيل والتفاعل')}</p>
+      <div class="sheet">
+        <Toggle
+          checked={cfg.general.autostart}
+          label={store.l('Start Deskr Engine at Sign-In', 'تشغيل محرك Deskr عند تسجيل الدخول')}
+          description={store.l(
+            'Starts only the lightweight pure-Rust engine; Control Center opens on demand.',
+            'يشغّل محرك Rust الخفيف فقط ويبقى مركز التحكم عند الطلب.',
+          )}
+          onchange={toggleAutostart}
         />
 
         <Toggle
@@ -138,65 +172,29 @@
               c.boxes.cursor_away_fade_enabled = v;
             })}
         />
+
+        <Toggle
+          checked={cfg.general.check_for_updates}
+          label={store.l('Opt-In Signed Update Checks', 'التحقق الاختياري من التحديثات الموقّعة')}
+          description={store.l(
+            'Off by default for strict zero-background-network privacy.',
+            'معطّل افتراضياً لضمان عدم وجود أي اتصال شبكي بالخلفية.',
+          )}
+          onchange={(v) =>
+            store.updateConfig((c) => {
+              c.general.check_for_updates = v;
+            })}
+        />
       </div>
     </section>
 
-    <section class="panel">
-      <div class="panel-head">
-        <h2>{store.l('Desktop Icon Deduplication & Safety', 'إخفاء الأيقونات المكررة وسلامة سطح المكتب')}</h2>
-        <span class="badge badge-positive">{store.l('Zero-Injection Journal v2', 'سجل آمن v2')}</span>
-      </div>
-
-      <Toggle
-        checked={cfg.general.hide_desktop_icons}
-        label={store.l('Hide Native Windows Desktop Icons (Deduplicate Boxed Items)', 'إخفاء أيقونات ويندوز الأصلية لمنع التكرار')}
-        description={store.l(
-          'Uses reversible ShowWindowAsync with automatic crash recovery by --guard. Never deletes or moves user files.',
-          'يستخدم إخفاءً قابلاً للاستعادة الفورية مع حماية --guard دون حذف أو نقل ملفاتك.',
-        )}
-        onchange={toggleHideDesktopIcons}
-      />
-
-      <Toggle
-        checked={cfg.general.unboxed_icons_stay_visible}
-        label={store.l('Render Interactive Unboxed Desktop Overlay', 'عرض الأيقونات غير المصنفة في طبقة تفاعلية')}
-        description={store.l(
-          'Keeps unboxed desktop items clickable and visible while boxed items stay exclusively inside Boxes.',
-          'يحافظ على ظهور وتفاعل الأيقونات خارج الصناديق بينما تبقى العناصر المصنفة داخل الصناديق فقط.',
-        )}
-        onchange={(v) =>
-          store.updateConfig((c) => {
-            c.general.unboxed_icons_stay_visible = v;
-          })}
-      />
-
-      <Toggle
-        checked={cfg.general.check_for_updates}
-        label={store.l('Allow Opt-In Signed Update Checks', 'السماح بالتحقق الاختياري من التحديثات الموقّعة')}
-        description={store.l(
-          'Disabled by default for strict zero-background-network privacy.',
-          'معطّل افتراضياً لضمان عدم إجراء أي اتصال شبكي في الخلفية.',
-        )}
-        onchange={(v) =>
-          store.updateConfig((c) => {
-            c.general.check_for_updates = v;
-          })}
-      />
-    </section>
-
-    <section class="panel">
-      <div class="panel-head">
-        <h2>
-          <Keyboard size={15} strokeWidth={1.5} />
-          <span>{store.l('Global Hotkeys', 'الاختصارات العامة')}</span>
-        </h2>
-      </div>
-
-      <div class="hotkey-grid">
-        <label class="field-label">
-          <span>{store.l('Toggle Boxes', 'إظهار/إخفاء الصناديق')}</span>
+    <section>
+      <p class="group-label">{store.l('Global Shortcuts', 'الاختصارات العامة')}</p>
+      <div class="sheet">
+        <div class="setting-row">
+          <span class="setting-title">{store.l('Toggle Boxes', 'إظهار/إخفاء الصناديق')}</span>
           <input
-            class="field-input mono"
+            class="field-input mono shortcut-in"
             type="text"
             value={cfg.hotkeys.toggle_boxes}
             onchange={(e) => {
@@ -204,11 +202,11 @@
               if (v) void store.updateConfig((c) => (c.hotkeys.toggle_boxes = v));
             }}
           />
-        </label>
-        <label class="field-label">
-          <span>{store.l('Open Control Center', 'فتح مركز التحكم')}</span>
+        </div>
+        <div class="setting-row">
+          <span class="setting-title">{store.l('Open Control Center', 'فتح مركز التحكم')}</span>
           <input
-            class="field-input mono"
+            class="field-input mono shortcut-in"
             type="text"
             value={cfg.hotkeys.open_control_center}
             onchange={(e) => {
@@ -216,11 +214,11 @@
               if (v) void store.updateConfig((c) => (c.hotkeys.open_control_center = v));
             }}
           />
-        </label>
-        <label class="field-label">
-          <span>{store.l('Quick Filter Focus', 'تركيز البحث السريع')}</span>
+        </div>
+        <div class="setting-row">
+          <span class="setting-title">{store.l('Quick Filter Focus', 'تركيز البحث السريع')}</span>
           <input
-            class="field-input mono"
+            class="field-input mono shortcut-in"
             type="text"
             value={cfg.hotkeys.quick_filter_focus}
             onchange={(e) => {
@@ -228,11 +226,11 @@
               if (v) void store.updateConfig((c) => (c.hotkeys.quick_filter_focus = v));
             }}
           />
-        </label>
-        <label class="field-label">
-          <span>{store.l('Quick Create Box', 'إنشاء صندوق سريع')}</span>
+        </div>
+        <div class="setting-row">
+          <span class="setting-title">{store.l('Quick Create Box', 'إنشاء صندوق سريع')}</span>
           <input
-            class="field-input mono"
+            class="field-input mono shortcut-in"
             type="text"
             value={cfg.hotkeys.quick_create_box}
             onchange={(e) => {
@@ -240,32 +238,34 @@
               if (v) void store.updateConfig((c) => (c.hotkeys.quick_create_box = v));
             }}
           />
-        </label>
+        </div>
       </div>
     </section>
 
-    <section class="panel danger-panel">
-      <div class="panel-head">
-        <h2>
-          <ShieldAlert size={15} strokeWidth={1.5} />
-          <span>{store.l('Restore Windows Defaults', 'استعادة إعدادات ويندوز الافتراضية')}</span>
-        </h2>
-        <button
-          type="button"
-          class="btn btn-danger"
-          disabled={!store.connected}
-          onclick={() => (confirmRestoreOpen = true)}
-        >
-          <RotateCcw size={14} strokeWidth={1.5} />
-          <span>{store.l('Restore All Defaults', 'استعادة كافة الافتراضيات')}</span>
-        </button>
+    <section>
+      <p class="group-label">{store.l('Recovery', 'الاستعادة')}</p>
+      <div class="sheet">
+        <div class="setting-row">
+          <div class="setting-copy">
+            <span class="setting-title">{store.l('Restore Windows Defaults', 'استعادة إعدادات ويندوز الافتراضية')}</span>
+            <span class="setting-desc">
+              {store.l(
+                'Replays the OS state journal to restore desktop icons, cursors, wallpaper, and personalization.',
+                'يعيد تنفيذ سجل النظام لاستعادة أيقونات سطح المكتب والمؤشرات والخلفية والتخصيص.',
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            class="btn btn-danger btn-sm"
+            disabled={!store.connected}
+            onclick={() => (confirmRestoreOpen = true)}
+          >
+            <RotateCcw size={13} strokeWidth={1.6} />
+            <span>{store.l('Restore Defaults', 'استعادة الافتراضي')}</span>
+          </button>
+        </div>
       </div>
-      <p class="muted danger-copy">
-        {store.l(
-          'Replays the OS state journal to restore native desktop icon visibility, Windows cursor scheme, wallpaper, and personalization settings.',
-          'يعيد تنفيذ سجل النظام لاستعادة إظهار أيقونات سطح المكتب، ومؤشرات ويندوز، والخلفية، وإعدادات التخصيص.',
-        )}
-      </p>
     </section>
   </div>
 {/if}
@@ -275,53 +275,39 @@
   danger={true}
   title={store.l('Restore Windows Defaults', 'استعادة إعدادات ويندوز الافتراضية')}
   body={store.l(
-    'This immediately restores native Windows desktop icons, default cursors, and journaled OS settings. Your files and Deskr snapshots remain intact.',
-    'سيتم فوراً استعادة أيقونات سطح المكتب الأصلية والمؤشرات الافتراضية وإعدادات النظام المسجلة. ستبقى ملفاتك ولقطاتك محفوظة.',
+    'This immediately restores native Windows desktop icons, default cursors, and journaled OS settings. Your files and snapshots remain untouched.',
+    'سيتم فوراً استعادة أيقونات سطح المكتب الأصلية والمؤشرات الافتراضية وإعدادات النظام. ستبقى ملفاتك ولقطاتك محفوظة.',
   )}
-  confirmLabel={store.l('Restore Defaults', 'استعادة الافتراضيات')}
+  confirmLabel={store.l('Restore Defaults', 'استعادة الافتراضي')}
   cancelLabel={store.l('Cancel', 'إلغاء')}
   onconfirm={confirmRestoreDefaults}
   oncancel={() => (confirmRestoreOpen = false)}
 />
 
 <style>
-  .view-stack {
+  .page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: 24px;
+    max-width: 780px;
   }
 
-  .setting-controls {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-  }
-
-  .row-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-size: var(--text-base);
-    font-weight: 500;
-  }
-
-  .row-copy .muted {
-    font-size: var(--text-xs);
-    font-weight: 400;
-  }
-
-  .hotkey-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: var(--space-3);
-  }
-
-  .danger-panel {
-    border-color: var(--status-danger-bg);
-  }
-
-  .danger-copy {
+  h1 {
     margin: 0;
-    font-size: var(--text-xs);
+    font-size: var(--text-xl);
+    font-weight: 650;
+    letter-spacing: -0.025em;
+  }
+
+  .page-sub {
+    margin: 5px 0 0;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+
+  .shortcut-in {
+    width: 170px;
+    text-align: center;
+    height: 32px;
   }
 </style>

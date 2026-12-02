@@ -182,12 +182,14 @@ pub enum HostInputEvent {
     HotkeyTriggered(HotkeyAction),
     /// System tray icon menu command selected.
     TrayCommand(TrayCommand),
-    /// Pointer moved over an unboxed desktop icon tile.
+    /// Pointer moved over an unboxed desktop icon tile (or while dragging with capture).
     OverlayPointerMoved {
         /// Overlay-local X coordinate in DIPs.
         x_dip: f32,
         /// Overlay-local Y coordinate in DIPs.
         y_dip: f32,
+        /// Virtual-screen physical pixels sampled via `ClientToScreen` at message receipt.
+        screen_px: Option<(i32, i32)>,
     },
     /// Pointer left the unboxed desktop overlay window.
     OverlayPointerLeft,
@@ -199,10 +201,12 @@ pub enum HostInputEvent {
         x_dip: f32,
         /// Overlay-local Y coordinate in DIPs.
         y_dip: f32,
+        /// Virtual-screen physical pixels sampled via `ClientToScreen` at message receipt.
+        screen_px: Option<(i32, i32)>,
         /// Active keyboard modifiers.
         modifiers: KeyModifiers,
     },
-    /// Mouse button released over the unboxed desktop overlay window.
+    /// Mouse button released over the unboxed desktop overlay window (or capture lost).
     OverlayMouseUp {
         /// Released button.
         button: MouseButton,
@@ -210,6 +214,8 @@ pub enum HostInputEvent {
         x_dip: f32,
         /// Overlay-local Y coordinate in DIPs.
         y_dip: f32,
+        /// Virtual-screen physical pixels (`None` when cancelled by `WM_CAPTURECHANGED`).
+        screen_px: Option<(i32, i32)>,
     },
     /// Primary double-click over an unboxed desktop icon tile.
     OverlayDoubleClick {

@@ -1,11 +1,18 @@
 <script lang="ts">
+  import Check from '@lucide/svelte/icons/check';
   import Eye from '@lucide/svelte/icons/eye';
   import EyeOff from '@lucide/svelte/icons/eye-off';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import Layers from '@lucide/svelte/icons/layers';
+  import Lock from '@lucide/svelte/icons/lock';
+  import Play from '@lucide/svelte/icons/play';
   import Plus from '@lucide/svelte/icons/plus';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import ConfirmModal from '../components/ui/ConfirmModal.svelte';
+  import EmptyState from '../components/ui/EmptyState.svelte';
+  import InspectorDrawer from '../components/ui/InspectorDrawer.svelte';
   import SegmentedControl from '../components/ui/SegmentedControl.svelte';
   import Toggle from '../components/ui/Toggle.svelte';
   import { store } from '../lib/store.svelte';
@@ -13,18 +20,19 @@
 
   const colorSwatches: Array<{ label: string; rgb: number | null }> = [
     { label: 'Default', rgb: null },
-    { label: 'Slate', rgb: 0x1e242e },
-    { label: 'Steel', rgb: 0x1c2c3d },
-    { label: 'Pine', rgb: 0x1c2f2a },
-    { label: 'Amber', rgb: 0x332a1d },
-    { label: 'Clay', rgb: 0x342126 },
+    { label: 'Obsidian', rgb: 0x13161c },
+    { label: 'Cobalt', rgb: 0x162438 },
+    { label: 'Forest', rgb: 0x152924 },
+    { label: 'Amber', rgb: 0x2d2417 },
+    { label: 'Burgundy', rgb: 0x2e1b22 },
   ];
 
+  let creating = $state(false);
   let newBoxTitle = $state('');
   let newTabName = $state('');
+  let inspectorOpen = $state(false);
   let confirmDeleteBoxId = $state<number | null>(null);
 
-  // Local editable form state synced whenever selected_box changes
   let editTitle = $state('');
   let editFrozen = $state(false);
   let editTitleVis = $state<TitleVisibility>('Always');
@@ -56,8 +64,13 @@
   });
 
   function hexFromRgb(rgb: number | null): string {
-    if (rgb === null) return 'transparent';
+    if (rgb === null) return 'var(--surface-active)';
     return `#${(rgb & 0xffffff).toString(16).padStart(6, '0')}`;
+  }
+
+  async function openBoxInspector(boxId: number) {
+    await store.loadBoxDetails(boxId);
+    inspectorOpen = true;
   }
 
   async function createBox() {
@@ -81,7 +94,10 @@
       },
       store.l('Desktop box created', 'تم إنشاء صندوق سطح المكتب'),
     );
-    if (ok) newBoxTitle = '';
+    if (ok) {
+      newBoxTitle = '';
+      creating = false;
+    }
   }
 
   async function saveBoxSettings() {
@@ -100,7 +116,7 @@
           title_font_size_dip: editFontSize,
         },
       },
-      store.l('Box settings saved', 'تم حفظ إعدادات الصندوق'),
+      store.l('Box updated', 'تم تحديث الصندوق'),
     );
   }
 
@@ -143,9 +159,10 @@
     if (confirmDeleteBoxId === null) return;
     const id = confirmDeleteBoxId;
     confirmDeleteBoxId = null;
+    inspectorOpen = false;
     await store.runIpc(
       { DeleteBox: { box_id: id } },
-      store.l('Box deleted (pre-change snapshot saved)', 'تم حذف الصندوق مع حفظ لقطة تلقائية'),
+      store.l('Box removed (safety snapshot recorded)', 'تم حذف الصندوق مع حفظ لقطة تلقائية'),
     );
   }
 
@@ -154,10 +171,70 @@
   }
 </script>
 
-<div class="view-stack">
-  <section class="panel toolbar-bar">
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>{store.l('Desktop Boxes', 'صناديق سطح المكتب')}</h1>
+      <p class="page-sub">
+        {store.l(
+          'Organize desktop items into clean, GPU-rendered spaces without moving files on disk.',
+          'نظّم عناصر سطح المكتب في مساحات أنيقة دون نقل أو حذف أي ملف من القرص.',
+        )}
+      </p>
+    </div>
+
+    {#if store.connected}
+      <div class="head-actions">
+        <button
+          type="button"
+          class="btn btn-icon"
+          title={store.l('Show all boxes', 'إظهار كل الصناديق')}
+          aria-label={store.l('Show all boxes', 'إظهار كل الصناديق')}
+          disabled={store.busy}
+          onclick={() => store.runIpc({ SetBoxesVisible: { visible: true } })}
+        >
+          <Eye size={16} strokeWidth={1.6} />
+        </button>
+        <button
+          type="button"
+          class="btn btn-icon"
+          title={store.l('Hide all boxes', 'إخفاء كل الصناديق')}
+          aria-label={store.l('Hide all boxes', 'إخفاء كل الصناديق')}
+          disabled={store.busy}
+          onclick={() => store.runIpc({ SetBoxesVisible: { visible: false } })}
+        >
+          <EyeOff size={16} strokeWidth={1.6} />
+        </button>
+        <button
+          type="button"
+          class="btn btn-icon"
+          title={store.l('Clean missing items', 'تنظيف العناصر المفقودة')}
+          aria-label={store.l('Clean missing items', 'تنظيف العناصر المفقودة')}
+          disabled={store.busy}
+          onclick={() =>
+            store.runIpc(
+              { CleanupMissingItems: { scope: 'AllMissing' } },
+              store.l('Missing references cleaned', 'تم تنظيف العناصر المفقودة'),
+            )}
+        >
+          <Sparkles size={16} strokeWidth={1.6} />
+        </button>
+        <button
+          type="button"
+          class="btn btn-cta"
+          disabled={store.busy}
+          onclick={() => (creating = !creating)}
+        >
+          <Plus size={15} strokeWidth={2} />
+          <span>{store.l('New Box', 'صندوق جديد')}</span>
+        </button>
+      </div>
+    {/if}
+  </div>
+
+  {#if creating && store.connected}
     <form
-      class="create-form"
+      class="create-bar sheet-pad view-enter"
       onsubmit={(e) => {
         e.preventDefault();
         void createBox();
@@ -166,357 +243,320 @@
       <input
         class="field-input"
         type="text"
-        placeholder={store.l('New box title...', 'اسم الصندوق الجديد...')}
+        placeholder={store.l('Name your new desktop box...', 'اسم الصندوق الجديد...')}
         bind:value={newBoxTitle}
-        disabled={!store.connected || store.busy}
       />
-      <button type="submit" class="btn btn-primary" disabled={!store.connected || store.busy}>
-        <Plus size={14} strokeWidth={1.6} />
-        <span>{store.t('center', 'btn_new_box', store.l('New Box', 'صندوق جديد'))}</span>
+      <button type="submit" class="btn btn-cta" disabled={store.busy}>
+        <Check size={14} strokeWidth={2} />
+        <span>{store.l('Create', 'إنشاء')}</span>
+      </button>
+      <button type="button" class="btn btn-ghost" onclick={() => (creating = false)}>
+        {store.l('Cancel', 'إلغاء')}
       </button>
     </form>
+  {/if}
 
-    <div class="toolbar-actions">
-      <button
-        type="button"
-        class="btn"
-        disabled={!store.connected || store.busy}
-        onclick={() => store.runIpc({ SetBoxesVisible: { visible: true } })}
-      >
-        <Eye size={14} strokeWidth={1.5} />
-        <span>{store.l('Show All', 'إظهار الكل')}</span>
-      </button>
-      <button
-        type="button"
-        class="btn"
-        disabled={!store.connected || store.busy}
-        onclick={() => store.runIpc({ SetBoxesVisible: { visible: false } })}
-      >
-        <EyeOff size={14} strokeWidth={1.5} />
-        <span>{store.l('Hide All', 'إخفاء الكل')}</span>
-      </button>
-      <button
-        type="button"
-        class="btn"
-        disabled={!store.connected || store.busy}
-        onclick={() =>
-          store.runIpc(
-            { CleanupMissingItems: { scope: 'AllMissing' } },
-            store.l('Missing items cleaned', 'تم تنظيف العناصر المفقودة'),
+  {#if boxes.length === 0}
+    <EmptyState
+      title={store.connected
+        ? store.l('No desktop boxes yet', 'لا توجد صناديق سطح مكتب بعد')
+        : store.l('Start Deskr Engine to manage boxes', 'شغّل محرك Deskr لإدارة الصناديق')}
+      subtitle={store.connected
+        ? store.l(
+            'Create your first box to group shortcuts, projects, and files right on your desktop.',
+            'أنشئ صندوقك الأول لتجميع اختصاراتك وملفاتك بوضوح على سطح المكتب.',
+          )
+        : store.l(
+            'Live desktop boxes run natively inside the pure-Rust background engine.',
+            'تعمل صناديق سطح المكتب أصلياً داخل محرك Rust في الخلفية.',
           )}
-      >
-        <span>{store.t('center', 'btn_clean_missing', store.l('Clean Missing', 'تنظيف المفقود'))}</span>
-      </button>
-    </div>
-  </section>
-
-  <div class="split-layout">
-    <section class="panel list-pane">
-      <div class="panel-head">
-        <h2>
-          <Layers size={15} strokeWidth={1.5} />
-          <span>{store.l('Workspace Boxes', 'صناديق مساحة العمل')}</span>
-        </h2>
-        <span class="badge tabular"><bdi>{boxes.length}</bdi></span>
-      </div>
-
-      {#if boxes.length === 0}
-        <p class="empty-msg">
-          {store.connected
-            ? store.l('No desktop boxes created yet.', 'لم يتم إنشاء أي صناديق سطح مكتب بعد.')
-            : store.l('Start Deskr Engine to inspect and manage live boxes.', 'شغّل محرك Deskr لإدارة الصناديق الحية.')}
-        </p>
-      {:else}
-        <div class="box-list">
-          {#each boxes as b (b.id)}
-            <button
-              type="button"
-              class="box-row"
-              class:selected={store.activeBoxId === b.id}
-              onclick={() => store.loadBoxDetails(b.id)}
-            >
-              <div class="box-row-main">
-                <span class="box-row-title">{b.title}</span>
-                <span class="box-row-meta">
-                  <bdi>{b.tab_count}</bdi>
-                  {store.l('tabs', 'تبويبات')} · <bdi>{b.item_count}</bdi>
-                  {store.l('items', 'عناصر')}
-                </span>
-              </div>
-              {#if b.placement?.frozen}
-                <span class="badge">{store.l('Frozen', 'مثبّت')}</span>
-              {/if}
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </section>
-
-    <section class="panel inspector-pane">
-      {#if selectedBox}
-        <div class="panel-head">
-          <h2>{selectedBox.title}</h2>
+    >
+      {#snippet icon()}
+        <Layers size={24} strokeWidth={1.5} />
+      {/snippet}
+      {#snippet action()}
+        {#if store.connected}
           <button
             type="button"
-            class="btn btn-danger btn-sm"
-            disabled={!store.connected || store.busy}
-            onclick={() => (confirmDeleteBoxId = selectedBox.id)}
+            class="btn btn-cta"
+            onclick={() => (creating = true)}
           >
-            <Trash2 size={13} strokeWidth={1.5} />
-            <span>{store.l('Delete Box', 'حذف الصندوق')}</span>
+            <Plus size={15} strokeWidth={2} />
+            <span>{store.l('Create First Box', 'إنشاء أول صندوق')}</span>
           </button>
-        </div>
-
-        <div class="inspector-grid">
-          <label class="field-label">
-            <span>{store.l('Box Title', 'عنوان الصندوق')}</span>
-            <input class="field-input" type="text" bind:value={editTitle} />
-          </label>
-
-          <label class="field-label">
-            <span>{store.l('Title Bar Visibility', 'ظهور شريط العنوان')}</span>
-            <SegmentedControl
-              ariaLabel={store.l('Title visibility', 'ظهور العنوان')}
-              value={editTitleVis}
-              options={[
-                { value: 'Always', label: store.l('Always', 'دائماً') },
-                { value: 'Mouseover', label: store.l('Hover', 'عند التمرير') },
-                { value: 'InTabMode', label: store.l('Tabs', 'التبويبات') },
-                { value: 'Never', label: store.l('Hidden', 'مخفي') },
-              ]}
-              onchange={(v) => (editTitleVis = v as TitleVisibility)}
-            />
-          </label>
-        </div>
-
-        <div class="inspector-grid">
-          <label class="field-label">
+        {:else}
+          <button
+            type="button"
+            class="btn btn-cta"
+            disabled={store.startingEngine}
+            onclick={() => store.startEngine()}
+          >
+            <Play size={13} strokeWidth={2} />
             <span>
-              {store.l('Active Opacity', 'الشفافية النشطة')} ·
-              <bdi class="mono">{Math.round(editOpacity * 100)}%</bdi>
+              {store.startingEngine
+                ? store.l('Starting Engine...', 'جار التشغيل...')
+                : store.l('Start Engine', 'تشغيل المحرك')}
             </span>
-            <input
-              class="field-range"
-              type="range"
-              min="0.1"
-              max="1"
-              step="0.02"
-              bind:value={editOpacity}
-            />
-          </label>
-
-          <label class="field-label">
-            <span>
-              {store.l('Cursor-Away Opacity', 'شفافية ابتعاد المؤشر')} ·
-              <bdi class="mono">{Math.round(editAwayOpacity * 100)}%</bdi>
-            </span>
-            <input
-              class="field-range"
-              type="range"
-              min="0.05"
-              max="1"
-              step="0.02"
-              bind:value={editAwayOpacity}
-            />
-          </label>
-        </div>
-
-        <div class="inspector-grid">
-          <div class="field-label">
-            <span>{store.l('Surface Tint', 'لون السطح')}</span>
-            <div class="swatch-row">
-              {#each colorSwatches as sw (sw.label)}
-                <button
-                  type="button"
-                  class="swatch"
-                  class:active={editColorRgb === sw.rgb}
-                  title={sw.label}
-                  aria-label={sw.label}
-                  style:background={sw.rgb === null ? 'var(--surface-3)' : hexFromRgb(sw.rgb)}
-                  onclick={() => (editColorRgb = sw.rgb)}
-                ></button>
-              {/each}
+          </button>
+        {/if}
+      {/snippet}
+    </EmptyState>
+  {:else}
+    <div class="box-grid">
+      {#each boxes as b (b.id)}
+        {@const isSelected = store.activeBoxId === b.id && inspectorOpen}
+        <button
+          type="button"
+          class="box-card"
+          class:selected={isSelected}
+          onclick={() => openBoxInspector(b.id)}
+        >
+          <div class="box-card-top">
+            <div class="box-card-ico">
+              <Layers size={16} strokeWidth={1.6} />
+            </div>
+            <div class="box-card-badges">
+              {#if b.placement?.frozen}
+                <span class="tag"><Lock size={11} strokeWidth={1.6} /></span>
+              {/if}
+              <span class="inspect-hint">
+                <SlidersHorizontal size={14} strokeWidth={1.6} />
+              </span>
             </div>
           </div>
 
-          <label class="field-label">
-            <span>
-              {store.l('Title Font Size', 'حجم خط العنوان')} ·
-              <bdi class="mono">{editFontSize.toFixed(0)} DIP</bdi>
-            </span>
-            <input
-              class="field-range"
-              type="range"
-              min="9"
-              max="24"
-              step="1"
-              bind:value={editFontSize}
-            />
-          </label>
+          <div class="box-card-body">
+            <h3>{b.title}</h3>
+            <p class="tabular">
+              <bdi>{b.item_count}</bdi>
+              {store.l('items', 'عناصر')} · <bdi>{b.tab_count}</bdi>
+              {store.l('tabs', 'تبويبات')}
+            </p>
+          </div>
+        </button>
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<InspectorDrawer
+  open={inspectorOpen && selectedBox !== null}
+  title={selectedBox?.title ?? ''}
+  subtitle={store.l('Box appearance, placement & tabs', 'مظهر الصندوق والتبويبات')}
+  onclose={() => (inspectorOpen = false)}
+>
+  {#if selectedBox}
+    <section>
+      <p class="group-label">{store.l('Appearance', 'المظهر')}</p>
+      <div class="sheet">
+        <div class="drawer-field-row">
+          <label class="drawer-lbl" for="box-title-in">{store.l('Title', 'العنوان')}</label>
+          <input id="box-title-in" class="field-input" type="text" bind:value={editTitle} />
+        </div>
+
+        <div class="drawer-field-row">
+          <span class="drawer-lbl">{store.l('Title Bar', 'شريط العنوان')}</span>
+          <SegmentedControl
+            ariaLabel={store.l('Title visibility', 'ظهور العنوان')}
+            value={editTitleVis}
+            options={[
+              { value: 'Always', label: store.l('Always', 'دائماً') },
+              { value: 'Mouseover', label: store.l('Hover', 'تمرير') },
+              { value: 'InTabMode', label: store.l('Tabs', 'تبويب') },
+              { value: 'Never', label: store.l('Off', 'مخفي') },
+            ]}
+            onchange={(v) => (editTitleVis = v as TitleVisibility)}
+          />
+        </div>
+
+        <div class="drawer-field-row">
+          <div class="range-head">
+            <span class="drawer-lbl">{store.l('Active Opacity', 'الشفافية النشطة')}</span>
+            <span class="mono muted"><bdi>{Math.round(editOpacity * 100)}%</bdi></span>
+          </div>
+          <input class="field-range" type="range" min="0.1" max="1" step="0.02" bind:value={editOpacity} />
+        </div>
+
+        <div class="drawer-field-row">
+          <div class="range-head">
+            <span class="drawer-lbl">{store.l('Away Opacity', 'شفافية الابتعاد')}</span>
+            <span class="mono muted"><bdi>{Math.round(editAwayOpacity * 100)}%</bdi></span>
+          </div>
+          <input class="field-range" type="range" min="0.05" max="1" step="0.02" bind:value={editAwayOpacity} />
+        </div>
+
+        <div class="drawer-field-row">
+          <div class="range-head">
+            <span class="drawer-lbl">{store.l('Surface Tint', 'لون السطح')}</span>
+          </div>
+          <div class="swatch-row">
+            {#each colorSwatches as sw (sw.label)}
+              <button
+                type="button"
+                class="swatch"
+                class:active={editColorRgb === sw.rgb}
+                title={sw.label}
+                aria-label={sw.label}
+                style:background={hexFromRgb(sw.rgb)}
+                onclick={() => (editColorRgb = sw.rgb)}
+              ></button>
+            {/each}
+          </div>
+        </div>
+
+        <div class="drawer-field-row">
+          <div class="range-head">
+            <span class="drawer-lbl">{store.l('Title Font Size', 'حجم خط العنوان')}</span>
+            <span class="mono muted"><bdi>{editFontSize.toFixed(0)} px</bdi></span>
+          </div>
+          <input class="field-range" type="range" min="9" max="24" step="1" bind:value={editFontSize} />
         </div>
 
         <Toggle
           checked={editFrozen}
-          label={store.l('Freeze Position and Size', 'تثبيت الموضع والحجم')}
-          description={store.l(
-            'Prevent accidental dragging or resizing on the desktop.',
-            'منع تحريك الصندوق أو تغيير حجمه بالخطأ على سطح المكتب.',
-          )}
+          label={store.l('Freeze Position & Size', 'تثبيت الموضع والحجم')}
           onchange={(v) => (editFrozen = v)}
         />
+      </div>
 
-        <div class="save-bar">
-          {#if selectedBox.placement}
-            <span class="mono muted coords">
-              <bdi>
-                {Math.round(selectedBox.placement.rect_dip.x)},
-                {Math.round(selectedBox.placement.rect_dip.y)} ·
-                {Math.round(selectedBox.placement.rect_dip.width)}x{Math.round(
-                  selectedBox.placement.rect_dip.height,
-                )} DIP
-              </bdi>
-            </span>
-          {/if}
-          <button
-            type="button"
-            class="btn btn-primary"
-            disabled={!store.connected || store.busy}
-            onclick={saveBoxSettings}
-          >
-            {store.l('Save Box Settings', 'حفظ إعدادات الصندوق')}
-          </button>
-        </div>
+      <div class="drawer-cta-bar">
+        <button type="button" class="btn btn-cta" disabled={store.busy} onclick={saveBoxSettings}>
+          <Check size={14} strokeWidth={2} />
+          <span>{store.l('Save Changes', 'حفظ التغييرات')}</span>
+        </button>
+      </div>
+    </section>
 
-        <div class="divider"></div>
-
-        <div class="tabs-section">
-          <div class="panel-head">
-            <h2>{store.l('Tabs', 'التبويبات')}</h2>
-            <form
-              class="inline-tab-form"
-              onsubmit={(e) => {
-                e.preventDefault();
-                void addTab();
-              }}
-            >
-              <input
-                class="field-input"
-                type="text"
-                placeholder={store.l('Tab name...', 'اسم التبويب...')}
-                bind:value={newTabName}
-                disabled={!store.connected || store.busy}
-              />
-              <button type="submit" class="btn btn-sm" disabled={!store.connected || store.busy}>
-                <FolderPlus size={13} strokeWidth={1.5} />
-                <span>{store.l('Add Tab', 'إضافة تبويب')}</span>
+    <section>
+      <p class="group-label">{store.l('Tabs', 'التبويبات')}</p>
+      <div class="sheet-pad tab-sheet">
+        <div class="tab-pills">
+          {#each selectedBox.tabs as tab (tab.id)}
+            <div class="tab-pill" class:active={tab.id === selectedBox.active_tab}>
+              <button
+                type="button"
+                class="tab-pill-main"
+                onclick={() =>
+                  store.runIpc({ SetActiveTab: { box_id: selectedBox.id, tab_id: tab.id } })}
+              >
+                <span>{tab.name}</span>
+                {#if tab.item_count > 0}
+                  <span class="muted tabular"><bdi>{tab.item_count}</bdi></span>
+                {/if}
               </button>
-            </form>
-          </div>
-
-          <div class="tab-chips">
-            {#each selectedBox.tabs as tab (tab.id)}
-              <div class="tab-chip" class:active={tab.id === selectedBox.active_tab}>
+              {#if selectedBox.tabs.length > 1}
                 <button
                   type="button"
-                  class="tab-chip-btn"
+                  class="tab-pill-del"
+                  aria-label={store.l('Remove tab', 'حذف التبويب')}
                   onclick={() =>
-                    store.runIpc({ SetActiveTab: { box_id: selectedBox.id, tab_id: tab.id } })}
+                    store.runIpc({ RemoveTab: { box_id: selectedBox.id, tab_id: tab.id } })}
                 >
-                  <span>{tab.name}</span>
-                  <span class="mono muted"><bdi>({tab.item_count})</bdi></span>
+                  <Trash2 size={11.5} strokeWidth={1.6} />
                 </button>
-                {#if selectedBox.tabs.length > 1}
-                  <button
-                    type="button"
-                    class="tab-del"
-                    aria-label={store.l('Remove tab', 'حذف التبويب')}
-                    onclick={() =>
-                      store.runIpc({ RemoveTab: { box_id: selectedBox.id, tab_id: tab.id } })}
-                  >
-                    <Trash2 size={12} strokeWidth={1.5} />
-                  </button>
-                {/if}
-              </div>
-            {/each}
+              {/if}
+            </div>
+          {/each}
+        </div>
+
+        <form
+          class="add-tab-row"
+          onsubmit={(e) => {
+            e.preventDefault();
+            void addTab();
+          }}
+        >
+          <input
+            class="field-input"
+            type="text"
+            placeholder={store.l('Add new tab...', 'إضافة تبويب جديد...')}
+            bind:value={newTabName}
+          />
+          <button type="submit" class="btn btn-sm" disabled={store.busy}>
+            <FolderPlus size={13} strokeWidth={1.6} />
+            <span>{store.l('Add', 'إضافة')}</span>
+          </button>
+        </form>
+      </div>
+
+      {#if activeTabObj}
+        <div class="sheet" style:margin-top="12px">
+          <div class="drawer-field-row">
+            <label class="drawer-lbl" for="tab-sort-sel">{store.l('Sort Order', 'الترتيب')}</label>
+            <select
+              id="tab-sort-sel"
+              class="field-select"
+              value={activeTabObj.sort.mode}
+              onchange={(e) =>
+                updateActiveTab({ sortMode: (e.target as HTMLSelectElement).value as SortMode })}
+            >
+              <option value="None">{store.l('Manual', 'يدوي')}</option>
+              <option value="Name">{store.l('Name', 'الاسم')}</option>
+              <option value="Size">{store.l('Size', 'الحجم')}</option>
+              <option value="ItemType">{store.l('Type', 'النوع')}</option>
+              <option value="DateModified">{store.l('Date Modified', 'تاريخ التعديل')}</option>
+              <option value="DateAdded">{store.l('Date Added', 'تاريخ الإضافة')}</option>
+              <option value="UsageFrequency">{store.l('Most Used', 'الأكثر استخداماً')}</option>
+            </select>
           </div>
 
-          {#if activeTabObj}
-            <div class="inspector-grid">
-              <label class="field-label">
-                <span>{store.l('Sort Order', 'ترتيب العناصر')}</span>
-                <select
-                  class="field-select"
-                  value={activeTabObj.sort.mode}
-                  onchange={(e) =>
-                    updateActiveTab({ sortMode: (e.target as HTMLSelectElement).value as SortMode })}
-                >
-                  <option value="None">{store.l('Manual', 'يدوي')}</option>
-                  <option value="Name">{store.l('Name', 'الاسم')}</option>
-                  <option value="Size">{store.l('Size', 'الحجم')}</option>
-                  <option value="ItemType">{store.l('Type', 'النوع')}</option>
-                  <option value="DateModified">{store.l('Date Modified', 'تاريخ التعديل')}</option>
-                  <option value="DateAdded">{store.l('Date Added', 'تاريخ الإضافة')}</option>
-                  <option value="UsageFrequency">{store.l('Most Used', 'الأكثر استخداماً')}</option>
-                </select>
-              </label>
+          <div class="setting-row">
+            <span class="setting-title">{store.l('Layout', 'التخطيط')}</span>
+            <SegmentedControl
+              ariaLabel={store.l('Layout', 'التخطيط')}
+              value={activeTabObj.view.kind}
+              options={[
+                { value: 'Grid', label: store.l('Grid', 'شبكة') },
+                { value: 'List', label: store.l('List', 'قائمة') },
+              ]}
+              onchange={(v) => updateActiveTab({ viewKind: v as BoxViewKind })}
+            />
+          </div>
 
-              <div class="field-label">
-                <span>{store.l('View Layout', 'نمط العرض')}</span>
-                <SegmentedControl
-                  ariaLabel={store.l('View layout', 'نمط العرض')}
-                  value={activeTabObj.view.kind}
-                  options={[
-                    { value: 'Grid', label: store.l('Grid', 'شبكة') },
-                    { value: 'List', label: store.l('List', 'قائمة') },
-                  ]}
-                  onchange={(v) => updateActiveTab({ viewKind: v as BoxViewKind })}
-                />
-              </div>
-            </div>
+          <div class="setting-row">
+            <span class="setting-title">{store.l('Icons', 'الأيقونات')}</span>
+            <SegmentedControl
+              ariaLabel={store.l('Icons', 'الأيقونات')}
+              value={iconSizeKey(activeTabObj.view.icon_size)}
+              options={[
+                { value: 'Small', label: store.l('S', 'ص') },
+                { value: 'Medium', label: store.l('M', 'م') },
+                { value: 'Large', label: store.l('L', 'ك') },
+              ]}
+              onchange={(v) => updateActiveTab({ iconSize: v as 'Small' | 'Medium' | 'Large' })}
+            />
+          </div>
 
-            <div class="inspector-grid">
-              <div class="field-label">
-                <span>{store.l('Icon Size', 'حجم الأيقونات')}</span>
-                <SegmentedControl
-                  ariaLabel={store.l('Icon size', 'حجم الأيقونات')}
-                  value={iconSizeKey(activeTabObj.view.icon_size)}
-                  options={[
-                    { value: 'Small', label: store.l('Small', 'صغير') },
-                    { value: 'Medium', label: store.l('Medium', 'متوسط') },
-                    { value: 'Large', label: store.l('Large', 'كبير') },
-                  ]}
-                  onchange={(v) =>
-                    updateActiveTab({ iconSize: v as 'Small' | 'Medium' | 'Large' })}
-                />
-              </div>
-
-              <Toggle
-                checked={activeTabObj.view.show_names}
-                label={store.l('Show Item Labels', 'إظهار أسماء العناصر')}
-                onchange={(v) => updateActiveTab({ showNames: v })}
-              />
-            </div>
-          {/if}
+          <Toggle
+            checked={activeTabObj.view.show_names}
+            label={store.l('Show Item Labels', 'إظهار أسماء العناصر')}
+            onchange={(v) => updateActiveTab({ showNames: v })}
+          />
         </div>
-      {:else}
-        <p class="empty-msg">
-          {store.l(
-            'Select a desktop box on the left to inspect its appearance, placement, and tabs.',
-            'اختر صندوقاً من القائمة لمعاينة وتعديل مظهره وتبويباته.',
-          )}
-        </p>
       {/if}
     </section>
-  </div>
-</div>
+
+    <section class="danger-zone">
+      <button
+        type="button"
+        class="btn btn-danger"
+        style:width="100%"
+        onclick={() => (confirmDeleteBoxId = selectedBox.id)}
+      >
+        <Trash2 size={14} strokeWidth={1.6} />
+        <span>{store.l('Delete Box', 'حذف الصندوق')}</span>
+      </button>
+    </section>
+  {/if}
+</InspectorDrawer>
 
 <ConfirmModal
   open={confirmDeleteBoxId !== null}
   danger={true}
   title={store.l('Delete Desktop Box', 'حذف صندوق سطح المكتب')}
   body={store.l(
-    'An automatic pre-change snapshot will be recorded first. Your underlying files on disk will never be deleted.',
-    'سيتم حفظ لقطة استعادة تلقائية قبل الحذف. لن يتم حذف أي ملفات فعلية من القرص.',
+    'An automatic recovery snapshot will be recorded first. Your underlying files on disk are never deleted.',
+    'سيتم حفظ لقطة استعادة تلقائية أولاً. لن يتم حذف أي ملفات فعلية من القرص.',
   )}
   confirmLabel={store.l('Delete Box', 'حذف الصندوق')}
   cancelLabel={store.l('Cancel', 'إلغاء')}
@@ -525,194 +565,241 @@
 />
 
 <style>
-  .view-stack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
-  .toolbar-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-  }
-
-  .create-form {
-    display: flex;
-    gap: var(--space-2);
+  .page {
     flex: 1;
-    min-width: 220px;
-    max-width: 380px;
-  }
-
-  .toolbar-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  .split-layout {
-    display: grid;
-    grid-template-columns: 260px 1fr;
-    gap: var(--space-4);
-    align-items: stretch;
-  }
-
-  @media (max-width: 820px) {
-    .split-layout {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .box-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 22px;
   }
 
-  .box-row {
-    width: 100%;
+  .page-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: var(--text-xl);
+    font-weight: 650;
+    letter-spacing: -0.025em;
+    line-height: var(--leading-tight);
+  }
+
+  .page-sub {
+    margin: 5px 0 0;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+
+  .head-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .create-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .box-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 14px;
+  }
+
+  .box-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 22px;
+    padding: 18px;
+    border-radius: var(--radius-lg);
+    background: var(--surface-elevated);
+    text-align: start;
+    transition:
+      background var(--dur-fast) var(--ease-press),
+      transform var(--dur-fast) var(--ease-spring),
+      box-shadow var(--dur-fast) var(--ease-press);
+  }
+
+  .box-card:hover {
+    background: var(--surface-interactive);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  .box-card:active {
+    transform: scale(0.98);
+  }
+
+  .box-card.selected {
+    box-shadow: inset 0 0 0 1.5px var(--accent-bright);
+  }
+
+  .box-card-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-control);
-    border: 1px solid transparent;
-    text-align: start;
-    transition: background var(--dur-fast) var(--ease-fast);
   }
 
-  .box-row:hover {
-    background: var(--surface-3);
-  }
-
-  .box-row.selected {
-    background: var(--accent-subtle);
-    border-color: var(--accent-primary);
-  }
-
-  .box-row-main {
+  .box-card-ico {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--surface-interactive);
+    color: var(--accent-bright);
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
+    align-items: center;
+    justify-content: center;
   }
 
-  .box-row-title {
-    font-size: var(--text-base);
-    font-weight: 500;
-    color: var(--text-primary);
+  .box-card-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .inspect-hint {
+    color: var(--text-muted);
+    opacity: 0;
+    transition: opacity var(--dur-fast) ease;
+  }
+
+  .box-card:hover .inspect-hint {
+    opacity: 1;
+  }
+
+  .box-card-body h3 {
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .box-row-meta {
+  .box-card-body p {
+    margin: 4px 0 0;
     font-size: var(--text-xs);
-    color: var(--text-muted);
+    color: var(--text-secondary);
   }
 
-  .inspector-pane {
+  .drawer-field-row {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: 8px;
+    padding: 13px var(--space-5);
+    position: relative;
   }
 
-  .inspector-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-    gap: var(--space-3);
-    align-items: end;
+  .drawer-field-row + .drawer-field-row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    inset-inline: var(--space-5);
+    height: 1px;
+    background: var(--hairline);
+  }
+
+  .drawer-lbl {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .range-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: var(--text-xs);
   }
 
   .swatch-row {
     display: flex;
-    gap: 8px;
-    padding-block: 4px;
+    gap: 10px;
   }
 
   .swatch {
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
-    border: 2px solid var(--border-strong);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    transition: transform var(--dur-instant) var(--ease-press);
+  }
+
+  .swatch:hover {
+    transform: scale(1.1);
   }
 
   .swatch.active {
-    border-color: var(--accent-interactive);
-    box-shadow: 0 0 0 2px var(--accent-ring);
+    box-shadow:
+      0 0 0 2px var(--bg-canvas),
+      0 0 0 4px var(--accent-bright);
   }
 
-  .save-bar {
+  .drawer-cta-bar {
+    margin-top: 12px;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding-top: var(--space-1);
+    justify-content: flex-end;
   }
 
-  .coords {
-    font-size: var(--text-xs);
-  }
-
-  .tabs-section {
+  .tab-sheet {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: 12px;
+    padding: 14px;
   }
 
-  .inline-tab-form {
-    display: flex;
-    gap: var(--space-2);
-    max-width: 260px;
-  }
-
-  .tab-chips {
+  .tab-pills {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: 6px;
   }
 
-  .tab-chip {
+  .tab-pill {
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    height: 30px;
     padding-inline: 10px;
-    min-height: 28px;
-    border-radius: var(--radius-control);
-    background: var(--surface-1);
-    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-pill);
+    background: var(--surface-interactive);
   }
 
-  .tab-chip.active {
-    background: var(--accent-subtle);
-    border-color: var(--accent-primary);
+  .tab-pill.active {
+    background: var(--accent-soft);
+    color: var(--accent-bright);
   }
 
-  .tab-chip-btn {
+  .tab-pill-main {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: var(--text-sm);
-    color: var(--text-primary);
+    font-size: var(--text-xs);
+    font-weight: 500;
   }
 
-  .tab-del {
+  .tab-pill-del {
     color: var(--text-muted);
+    display: inline-flex;
     padding: 2px;
   }
 
-  .tab-del:hover {
+  .tab-pill-del:hover {
     color: var(--status-danger);
   }
 
-  .empty-msg {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
+  .add-tab-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .danger-zone {
+    padding-top: 4px;
   }
 </style>

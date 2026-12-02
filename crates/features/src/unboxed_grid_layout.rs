@@ -1,0 +1,155 @@
+//! Strict 3-pass fixed-slot anchoring layout (zero auto-arrange / zero gap compaction).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use deskr_core::RectI32;
+
+use crate::unboxed_grid::{DesktopGridSpec, lookup_saved_position, record_saved_position};
+use crate::unboxed_items::UnboxedDesktopEntry;
+
+struct LayoutWork<'a> {
+    entries: &'a [UnboxedDesktopEntry],
+    saved: &'a mut BTreeMap<String, (i32, i32)>,
+    grid: &'a DesktopGridSpec,
+    occupied: BTreeSet<(usize, usize)>,
+    placed: Vec<(usize, RectI32)>,
+    placed_flags: Vec<bool>,
+}
+
+impl<'a> LayoutWork<'a> {
+    fn new(
+        entries: &'a [UnboxedDesktopEntry],
+        saved: &'a mut BTreeMap<String, (i32, i32)>,
+        grid: &'a DesktopGridSpec,
+    ) -> Self {
+        Self {
+            entries,
+            saved,
+            grid,
+            occupied: BTreeSet::new(),
+            placed: Vec::with_capacity(entries.len()),
+            placed_flags: vec![false; entries.len()],
+        }
+    }
+
+    fn resolve_collisions(&mut self, collisions: &[(usize, usize, usize)]) -> bool {
+        let mut mutated = false;
+        for &(idx, pc, pr) in collisions {
+            if let Some((c, r)) = self.grid.nearest_free_cell(pc, pr, &self.occupied) {
+                self.occupied.insert((c, r));
+                self.placed.push((idx, self.grid.cell_rect(c, r)));
+                self.placed_flags[idx] = true;
+                record_saved_position(
+                    self.saved,
+                    &self.entries[idx].identity,
+                    self.grid.cell_screen_origin(c, r),
+                );
+                mutated = true;
+            }
+        }
+        mutated
+    }
+
+    fn run_anchored_pass(&mut self) -> bool {
+        let mut collisions = Vec::new();
+        for (idx, entry) in self.entries.iter().enumerate() {
+            let Some((sx, sy)) = lookup_saved_position(self.saved, &entry.identity) else {
+                continue;
+            };
+            let Some((pc, pr)) = self.grid.captured_pos_to_cell(sx, sy) else {
+                continue;
+            };
+            if self.occupied.insert((pc, pr)) {
+                self.placed.push((idx, self.grid.cell_rect(pc, pr)));
+                self.placed_flags[idx] = true;
+            } else {
+                collisions.push((idx, pc, pr));
+            }
+        }
+        self.resolve_collisions(&collisions)
+    }
+
+    fn run_native_pass(&mut self) -> bool {
+        let mut mutated = false;
+        let mut collisions = Vec::new();
+        for (idx, entry) in self.entries.iter().enumerate() {
+            if self.placed_flags[idx] {
+                continue;
+            }
+            let Some((sx, sy)) = entry.original_pos_px else {
+                continue;
+            };
+            let Some((pc, pr)) = self.grid.captured_pos_to_cell(sx, sy) else {
+                continue;
+            };
+            if self.occupied.insert((pc, pr)) {
+                self.placed.push((idx, self.grid.cell_rect(pc, pr)));
+                self.placed_flags[idx] = true;
+                record_saved_position(
+                    self.saved,
+                    &entry.identity,
+                    self.grid.cell_screen_origin(pc, pr),
+                );
+                mutated = true;
+            } else {
+                collisions.push((idx, pc, pr));
+            }
+        }
+        mutated | self.resolve_collisions(&collisions)
+    }
+
+    fn run_unknown_pass(&mut self) -> bool {
+        let mut mutated = false;
+        for (idx, entry) in self.entries.iter().enumerate() {
+            if !self.placed_flags[idx]
+                && let Some((c, r)) = self.grid.first_free_cell(&self.occupied)
+            {
+                self.occupied.insert((c, r));
+                self.placed.push((idx, self.grid.cell_rect(c, r)));
+                self.placed_flags[idx] = true;
+                record_saved_position(
+                    self.saved,
+                    &entry.identity,
+                    self.grid.cell_screen_origin(c, r),
+                );
+                mutated = true;
+            }
+        }
+        mutated
+    }
+}
+
+/// Strict 3-pass fixed-slot layout (ZERO auto-arrange / ZERO gap compaction):
+/// 1. Already-anchored items in `saved_positions` lock their exact stored slot first.
+/// 2. Newly captured native Explorer positions anchor to their exact cell (resolving collisions only).
+/// 3. Brand-new unknown items take the first free slot and immediately anchor into `saved_positions`.
+///
+/// Returns `(placed_rects, saved_positions_mutated)`.
+pub fn reconcile_unboxed_layout(
+    entries: &[UnboxedDesktopEntry],
+    saved_positions: &mut BTreeMap<String, (i32, i32)>,
+    grid: &DesktopGridSpec,
+) -> (Vec<(usize, RectI32)>, bool) {
+    if entries.is_empty() || grid.work_area_px.width <= 0 || grid.work_area_px.height <= 0 {
+        return (Vec::new(), false);
+    }
+    let mut work = LayoutWork::new(entries, saved_positions, grid);
+    let m1 = work.run_anchored_pass();
+    let m2 = work.run_native_pass();
+    let m3 = work.run_unknown_pass();
+    work.placed.sort_by_key(|(idx, _)| *idx);
+    (work.placed, m1 || m2 || m3)
+}
+
+/// Read-only layout wrapper evaluating [`reconcile_unboxed_layout`] against a snapshot of `saved_positions`.
+#[must_use]
+pub fn layout_unboxed_entries_with_saved(
+    entries: &[UnboxedDesktopEntry],
+    saved_positions: &BTreeMap<String, (i32, i32)>,
+    work_area_px: RectI32,
+    dpi: u32,
+) -> Vec<(usize, RectI32)> {
+    let grid = DesktopGridSpec::for_work_area(work_area_px, dpi);
+    let mut scratch = saved_positions.clone();
+    reconcile_unboxed_layout(entries, &mut scratch, &grid).0
+}

@@ -1,10 +1,12 @@
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
-  import ImageIcon from '@lucide/svelte/icons/image';
   import Moon from '@lucide/svelte/icons/moon';
   import SkipForward from '@lucide/svelte/icons/skip-forward';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Upload from '@lucide/svelte/icons/upload';
+  import InspectorDrawer from '../components/ui/InspectorDrawer.svelte';
+  import MediaImage from '../components/ui/MediaImage.svelte';
   import SegmentedControl from '../components/ui/SegmentedControl.svelte';
   import Toggle from '../components/ui/Toggle.svelte';
   import { store } from '../lib/store.svelte';
@@ -12,6 +14,7 @@
 
   let toneFilter = $state<string>('all');
   let selectedId = $state<string | null>(null);
+  let settingsOpen = $state(false);
 
   let wallpapers = $derived(store.data?.catalogs.wallpapers ?? []);
   let cfg = $derived(store.data?.config.wallpaper ?? null);
@@ -41,7 +44,7 @@
         c.wallpaper.mode = 'static_per_monitor';
         c.wallpaper.default_image = wp.path;
       },
-      store.l(`Applied wallpaper: ${wp.title}`, `تم تطبيق الخلفية: ${wp.title}`),
+      store.l(`Applied ${wp.title}`, `تم تطبيق ${wp.title}`),
     );
   }
 
@@ -53,7 +56,7 @@
         c.wallpaper.day_image = wp.path;
         c.wallpaper.night_image = wp.night_pair_path;
       },
-      store.l('Day/Night wallpaper pair enabled', 'تم تفعيل زوج خلفية النهار والليل'),
+      store.l('Day & Night wallpaper pair active', 'تم تفعيل زوج خلفية النهار والليل'),
     );
   }
 
@@ -73,14 +76,14 @@
           c.wallpaper.default_image = paths[0];
           c.wallpaper.mode = 'static_per_monitor';
         },
-        store.l('Added local wallpaper path to config.toml', 'تمت إضافة مسار الخلفية إلى config.toml'),
+        store.l('Saved wallpaper selection', 'تم حفظ الخلفية المختارة'),
       );
     }
   }
 
   async function importPicturesFolder() {
     if (!store.connected) {
-      store.notify(store.l('Start Deskr Engine to import Pictures folder', 'شغّل المحرك لاستيراد مجلد الصور'));
+      store.notify(store.l('Start Engine to import your Pictures folder', 'شغّل المحرك لاستيراد مجلد الصور'));
       return;
     }
     await store.runIpc(
@@ -91,219 +94,228 @@
   }
 </script>
 
-<div class="view-stack">
-  {#if selected}
-    <section class="panel hero-stage">
-      <div class="hero-media">
-        {#if selected.image_url ?? selected.thumb_url}
-          <img
-            src={selected.image_url ?? selected.thumb_url}
-            alt={selected.title}
-            width="1280"
-            height="720"
-            decoding="async"
-          />
-        {/if}
-        <div class="hero-badge-row">
-          <span class="badge mono"><bdi>{selected.width}x{selected.height}</bdi></span>
-          <span class="badge"><bdi>{selected.license}</bdi></span>
-          {#if status?.paused_reason}
-            <span class="badge badge-warn">{status.paused_reason}</span>
-          {/if}
-        </div>
-      </div>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>{store.l('Wallpapers', 'الخلفيات')}</h1>
+      <p class="page-sub">
+        {store.l(
+          'Curated CC0 photography with zero-waste pause on games, fullscreen, and battery saver.',
+          'مجموعة صور عالية الدقة بترخيص CC0 مع إيقاف تلقائي ذكي أثناء الألعاب وموفر البطارية.',
+        )}
+      </p>
+    </div>
 
-      <div class="hero-info">
-        <div class="hero-copy">
+    <div class="head-actions">
+      <button type="button" class="btn btn-ghost" onclick={importFiles}>
+        <Upload size={14} strokeWidth={1.6} />
+        <span>{store.l('Import', 'استيراد')}</span>
+      </button>
+      <button
+        type="button"
+        class="btn btn-icon"
+        title={store.l('Import Pictures folder', 'استيراد مجلد الصور')}
+        aria-label={store.l('Import Pictures folder', 'استيراد مجلد الصور')}
+        disabled={!store.connected}
+        onclick={importPicturesFolder}
+      >
+        <FolderOpen size={16} strokeWidth={1.6} />
+      </button>
+      <button type="button" class="btn" onclick={() => (settingsOpen = true)}>
+        <SlidersHorizontal size={14} strokeWidth={1.6} />
+        <span>{store.l('Engine', 'المحرك')}</span>
+      </button>
+    </div>
+  </div>
+
+  {#if selected}
+    <section class="hero-stage">
+      <MediaImage
+        src={selected.image_url ?? selected.thumb_url}
+        alt={selected.title}
+        ratio="21 / 9"
+        eager={true}
+      />
+
+      <div class="hero-scrim">
+        <div class="hero-meta">
+          <div class="hero-tags">
+            <span class="glass-tag mono"><bdi>{selected.width}×{selected.height}</bdi></span>
+            <span class="glass-tag"><bdi>{selected.license}</bdi></span>
+            {#if status?.paused_reason}
+              <span class="glass-tag warn">{status.paused_reason}</span>
+            {/if}
+          </div>
           <h2>{selected.title}</h2>
-          <p class="muted">
-            <bdi>{selected.author}</bdi> · <bdi>{selected.license}</bdi> ·
-            <bdi>{selected.tone}</bdi>
-          </p>
+          <p><bdi>{selected.author}</bdi></p>
         </div>
 
         <div class="hero-actions">
-          <button type="button" class="btn btn-primary" onclick={() => applyStatic(selected)}>
-            <Check size={14} strokeWidth={1.6} />
-            <span>{store.l('Apply Wallpaper', 'تطبيق الخلفية')}</span>
-          </button>
           {#if selected.night_pair_path}
-            <button type="button" class="btn" onclick={() => applyDayNightPair(selected)}>
-              <Moon size={14} strokeWidth={1.5} />
-              <span>{store.l('Use Day/Night Pair', 'زوج نهار/ليل')}</span>
+            <button type="button" class="btn glass-btn" onclick={() => applyDayNightPair(selected)}>
+              <Moon size={14} strokeWidth={1.6} />
+              <span>{store.l('Day / Night', 'نهار / ليل')}</span>
             </button>
           {/if}
-          <button type="button" class="btn" onclick={importFiles}>
-            <Upload size={14} strokeWidth={1.5} />
-            <span>{store.l('Import Local', 'استيراد محلي')}</span>
-          </button>
-          <button
-            type="button"
-            class="btn"
-            disabled={!store.connected}
-            onclick={importPicturesFolder}
-          >
-            <FolderOpen size={14} strokeWidth={1.5} />
-            <span>{store.l('Pictures Folder', 'مجلد الصور')}</span>
+          <button type="button" class="btn btn-cta" onclick={() => applyStatic(selected)}>
+            <Check size={14} strokeWidth={2} />
+            <span>{store.l('Set Wallpaper', 'تعيين كخلفية')}</span>
           </button>
         </div>
       </div>
     </section>
   {/if}
 
-  <section class="panel">
-    <div class="panel-head">
-      <h2>
-        <ImageIcon size={15} strokeWidth={1.5} />
-        <span>{store.l('Curated CC0 Wallpaper Gallery', 'معرض الخلفيات الموثقة CC0')}</span>
-      </h2>
-      <div class="tone-chips">
-        {#each ['all', 'dark', 'dusk', 'light', 'neutral', 'warm'] as tone (tone)}
-          <button
-            type="button"
-            class="chip"
-            class:active={toneFilter === tone}
-            onclick={() => (toneFilter = tone)}
-          >
-            {tone === 'all' ? store.l('All', 'الكل') : tone}
-          </button>
-        {/each}
-      </div>
-    </div>
-
-    <div class="gallery-grid">
-      {#each filtered as wp (wp.id)}
-        {@const isActive = cfg?.default_image === wp.path}
+  <div class="filter-bar">
+    <div class="tone-pills">
+      {#each ['all', 'dark', 'dusk', 'light', 'neutral', 'warm'] as tone (tone)}
         <button
           type="button"
-          class="wp-card"
-          class:selected={selected?.id === wp.id}
-          class:active={isActive}
-          onclick={() => (selectedId = wp.id)}
-          ondblclick={() => applyStatic(wp)}
+          class="filter-pill"
+          class:active={toneFilter === tone}
+          onclick={() => (toneFilter = tone)}
         >
-          <div class="wp-frame">
-            {#if wp.thumb_url}
-              <img
-                src={wp.thumb_url}
-                alt={wp.title}
-                width="480"
-                height="270"
-                loading="lazy"
-                decoding="async"
-              />
-            {/if}
-            {#if isActive}
-              <span class="active-pill">{store.l('Active', 'نشط')}</span>
-            {/if}
-          </div>
-          <div class="wp-meta">
-            <span class="wp-title">{wp.title}</span>
-            <span class="wp-sub"><bdi>{wp.author} · {wp.license}</bdi></span>
-          </div>
+          {tone === 'all' ? store.l('All', 'الكل') : tone}
         </button>
       {/each}
     </div>
-  </section>
+    {#if cfg?.mode === 'slideshow' && store.connected}
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm"
+        onclick={() => store.runIpc('NextWallpaperSlide')}
+      >
+        <SkipForward size={13} strokeWidth={1.6} />
+        <span>{store.l('Next Slide', 'الصورة التالية')}</span>
+      </button>
+    {/if}
+  </div>
 
+  <div class="gallery">
+    {#each filtered as wp (wp.id)}
+      {@const isActive = cfg?.default_image === wp.path}
+      {@const isSelected = selected?.id === wp.id}
+      <div class="wp-tile" class:selected={isSelected}>
+        <button
+          type="button"
+          class="wp-thumb-btn"
+          onclick={() => (selectedId = wp.id)}
+          ondblclick={() => applyStatic(wp)}
+          aria-label={wp.title}
+        >
+          <MediaImage src={wp.thumb_url} alt={wp.title} ratio="16 / 9" />
+          {#if isActive}
+            <span class="active-badge">
+              <Check size={11} strokeWidth={2.5} />
+              <span>{store.l('Active', 'نشط')}</span>
+            </span>
+          {/if}
+        </button>
+
+        <button
+          type="button"
+          class="quick-apply"
+          onclick={() => applyStatic(wp)}
+        >
+          {store.l('Apply', 'تطبيق')}
+        </button>
+
+        <div class="wp-caption">
+          <span class="wp-name">{wp.title}</span>
+          <span class="wp-author"><bdi>{wp.author}</bdi></span>
+        </div>
+      </div>
+    {/each}
+  </div>
+</div>
+
+<InspectorDrawer
+  open={settingsOpen && cfg !== null}
+  title={store.l('Wallpaper Engine', 'إعدادات محرك الخلفيات')}
+  subtitle={store.l('Mode, fit, schedule & zero-waste pause', 'الوضع والملاءمة والإيقاف الذكي')}
+  onclose={() => (settingsOpen = false)}
+>
   {#if cfg}
-    <div class="controls-split">
-      <section class="panel">
-        <div class="panel-head">
-          <h2>{store.l('Engine Mode & Fit', 'وضع المحرك والملاءمة')}</h2>
-          {#if cfg.mode === 'slideshow'}
-            <button
-              type="button"
-              class="btn btn-sm"
-              disabled={!store.connected}
-              onclick={() => store.runIpc('NextWallpaperSlide')}
-            >
-              <SkipForward size={13} strokeWidth={1.5} />
-              <span>{store.l('Next Slide', 'الصورة التالية')}</span>
-            </button>
-          {/if}
+    <section>
+      <p class="group-label">{store.l('Playback & Fit', 'الوضع والملاءمة')}</p>
+      <div class="sheet">
+        <div class="drawer-block">
+          <span class="drawer-lbl">{store.l('Mode', 'الوضع')}</span>
+          <SegmentedControl
+            ariaLabel={store.l('Wallpaper mode', 'وضع الخلفية')}
+            value={cfg.mode}
+            options={[
+              { value: 'disabled', label: store.l('Off', 'معطل') },
+              { value: 'static_per_monitor', label: store.l('Static', 'ثابت') },
+              { value: 'slideshow', label: store.l('Slides', 'شرائح') },
+              { value: 'day_night', label: store.l('Day/Night', 'نهار/ليل') },
+            ]}
+            onchange={(v) =>
+              store.updateConfig((c) => {
+                c.wallpaper.mode = v as WallpaperMode;
+              })}
+          />
         </div>
 
-        <div class="control-stack">
-          <div class="field-label">
-            <span>{store.l('Wallpaper Mode', 'وضع الخلفية')}</span>
-            <SegmentedControl
-              ariaLabel={store.l('Wallpaper mode', 'وضع الخلفية')}
-              value={cfg.mode}
-              options={[
-                { value: 'disabled', label: store.l('Off', 'معطل') },
-                { value: 'static_per_monitor', label: store.l('Static', 'ثابت') },
-                { value: 'slideshow', label: store.l('Slideshow', 'عرض شرائح') },
-                { value: 'day_night', label: store.l('Day / Night', 'نهار / ليل') },
-              ]}
-              onchange={(v) =>
-                store.updateConfig((c) => {
-                  c.wallpaper.mode = v as WallpaperMode;
-                })}
+        <div class="drawer-block">
+          <span class="drawer-lbl">{store.l('Fit Style', 'الاحتواء')}</span>
+          <SegmentedControl
+            ariaLabel={store.l('Fit style', 'الاحتواء')}
+            value={cfg.fit}
+            options={[
+              { value: 'fill', label: store.l('Fill', 'ملء') },
+              { value: 'fit', label: store.l('Fit', 'ملاءمة') },
+              { value: 'stretch', label: store.l('Stretch', 'تمديد') },
+              { value: 'center', label: store.l('Center', 'وسط') },
+              { value: 'span', label: store.l('Span', 'امتداد') },
+            ]}
+            onchange={(v) =>
+              store.updateConfig((c) => {
+                c.wallpaper.fit = v as WallpaperFit;
+              })}
+          />
+        </div>
+
+        {#if cfg.mode === 'slideshow'}
+          <div class="drawer-block">
+            <div class="range-head">
+              <span class="drawer-lbl">{store.l('Slide Interval', 'الفاصل الزمني')}</span>
+              <span class="mono muted"><bdi>{scheduleMins} min</bdi></span>
+            </div>
+            <input
+              class="field-range"
+              type="range"
+              min="1"
+              max="180"
+              step="1"
+              value={scheduleMins}
+              onchange={(e) => {
+                const mins = Number((e.target as HTMLInputElement).value);
+                void store.updateConfig((c) => {
+                  c.wallpaper.schedule = { interval_secs: mins * 60 };
+                });
+              }}
             />
           </div>
 
-          <div class="field-label">
-            <span>{store.l('Fit Style', 'أسلوب الاحتواء')}</span>
-            <SegmentedControl
-              ariaLabel={store.l('Wallpaper fit', 'أسلوب الاحتواء')}
-              value={cfg.fit}
-              options={[
-                { value: 'fill', label: store.l('Fill', 'ملء') },
-                { value: 'fit', label: store.l('Fit', 'ملاءمة') },
-                { value: 'stretch', label: store.l('Stretch', 'تمديد') },
-                { value: 'center', label: store.l('Center', 'توسيط') },
-                { value: 'span', label: store.l('Span', 'امتداد') },
-              ]}
-              onchange={(v) =>
-                store.updateConfig((c) => {
-                  c.wallpaper.fit = v as WallpaperFit;
-                })}
-            />
-          </div>
+          <Toggle
+            checked={cfg.shuffle}
+            label={store.l('Shuffle Slides', 'ترتيب عشوائي')}
+            onchange={(v) =>
+              store.updateConfig((c) => {
+                c.wallpaper.shuffle = v;
+              })}
+          />
+        {/if}
+      </div>
+    </section>
 
-          {#if cfg.mode === 'slideshow'}
-            <label class="field-label">
-              <span>
-                {store.l('Slide Interval', 'الفاصل الزمني')} ·
-                <bdi class="mono">{scheduleMins} min</bdi>
-              </span>
-              <input
-                class="field-range"
-                type="range"
-                min="1"
-                max="180"
-                step="1"
-                value={scheduleMins}
-                onchange={(e) => {
-                  const mins = Number((e.target as HTMLInputElement).value);
-                  void store.updateConfig((c) => {
-                    c.wallpaper.schedule = { interval_secs: mins * 60 };
-                  });
-                }}
-              />
-            </label>
-
-            <Toggle
-              checked={cfg.shuffle}
-              label={store.l('Shuffle Slideshow Order', 'ترتيب عشوائي للشرائح')}
-              onchange={(v) =>
-                store.updateConfig((c) => {
-                  c.wallpaper.shuffle = v;
-                })}
-            />
-          {/if}
-        </div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head">
-          <h2>{store.l('Zero-Waste Auto-Pause Policy', 'سياسة الإيقاف التلقائي الذكي')}</h2>
-        </div>
-
+    <section>
+      <p class="group-label">{store.l('Auto-Pause Policy', 'الإيقاف التلقائي الذكي')}</p>
+      <div class="sheet">
         <Toggle
           checked={cfg.auto_pause.pause_on_fullscreen}
-          label={store.l('Pause during fullscreen apps or games', 'إيقاف مؤقت مع التطبيقات بملء الشاشة')}
+          label={store.l('Fullscreen apps & games', 'التطبيقات والألعاب بملء الشاشة')}
           onchange={(v) =>
             store.updateConfig((c) => {
               c.wallpaper.auto_pause.pause_on_fullscreen = v;
@@ -311,7 +323,7 @@
         />
         <Toggle
           checked={cfg.auto_pause.pause_on_covered_desktop}
-          label={store.l('Pause when desktop is covered', 'إيقاف مؤقت عند تغطية سطح المكتب')}
+          label={store.l('Covered desktop', 'عند تغطية سطح المكتب')}
           onchange={(v) =>
             store.updateConfig((c) => {
               c.wallpaper.auto_pause.pause_on_covered_desktop = v;
@@ -319,7 +331,7 @@
         />
         <Toggle
           checked={cfg.auto_pause.pause_on_battery_saver}
-          label={store.l('Pause on Windows Battery Saver', 'إيقاف مؤقت عند موفر البطارية')}
+          label={store.l('Battery Saver', 'موفر البطارية')}
           onchange={(v) =>
             store.updateConfig((c) => {
               c.wallpaper.auto_pause.pause_on_battery_saver = v;
@@ -327,7 +339,7 @@
         />
         <Toggle
           checked={cfg.auto_pause.pause_on_screen_off_or_locked}
-          label={store.l('Pause when screen is locked or off', 'إيقاف مؤقت عند قفل الشاشة')}
+          label={store.l('Screen locked or off', 'عند قفل الشاشة')}
           onchange={(v) =>
             store.updateConfig((c) => {
               c.wallpaper.auto_pause.pause_on_screen_off_or_locked = v;
@@ -335,7 +347,7 @@
         />
         <Toggle
           checked={cfg.auto_pause.pause_on_remote_session}
-          label={store.l('Pause over Remote Desktop', 'إيقاف مؤقت عبر سطح المكتب البعيد')}
+          label={store.l('Remote Desktop sessions', 'جلسات سطح المكتب البعيد')}
           onchange={(v) =>
             store.updateConfig((c) => {
               c.wallpaper.auto_pause.pause_on_remote_session = v;
@@ -343,165 +355,263 @@
         />
         <Toggle
           checked={cfg.auto_pause.pause_on_user_idle}
-          label={store.l('Pause when user is idle', 'إيقاف مؤقت عند خمول المستخدم')}
+          label={store.l('User idle', 'خمول المستخدم')}
           onchange={(v) =>
             store.updateConfig((c) => {
               c.wallpaper.auto_pause.pause_on_user_idle = v;
             })}
         />
-      </section>
-    </div>
+      </div>
+    </section>
   {/if}
-</div>
+</InspectorDrawer>
 
 <style>
-  .view-stack {
+  .page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: 20px;
   }
 
-  .hero-stage {
-    padding: 0;
-    overflow: hidden;
-  }
-
-  .hero-media {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 21 / 9;
-    max-height: 290px;
-    background: var(--surface-1);
-    overflow: hidden;
-  }
-
-  .hero-media img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-  }
-
-  .hero-badge-row {
-    position: absolute;
-    inset-block-start: var(--space-3);
-    inset-inline-end: var(--space-3);
+  .page-head {
     display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-4);
+    flex-wrap: wrap;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: var(--text-xl);
+    font-weight: 650;
+    letter-spacing: -0.025em;
+  }
+
+  .page-sub {
+    margin: 5px 0 0;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+
+  .head-actions {
+    display: flex;
+    align-items: center;
     gap: 6px;
   }
 
-  .hero-info {
+  .hero-stage {
+    position: relative;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    max-height: 310px;
+  }
+
+  .hero-scrim {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding: 24px;
+    background: linear-gradient(
+      to top,
+      rgba(9, 10, 13, 0.88) 0%,
+      rgba(9, 10, 13, 0.25) 55%,
+      transparent 100%
+    );
+  }
+
+  .hero-meta {
+    min-width: 0;
+  }
+
+  .hero-tags {
     display: flex;
     flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .glass-tag {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-4);
+    height: 21px;
+    padding-inline: 8px;
+    border-radius: var(--radius-pill);
+    background: rgba(9, 10, 13, 0.62);
+    color: #e2e8f0;
+    font-size: 10.5px;
+    font-weight: 500;
   }
 
-  .hero-copy h2 {
+  .glass-tag.warn {
+    background: rgba(245, 158, 11, 0.28);
+    color: #fde68a;
+  }
+
+  .hero-meta h2 {
     margin: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-lg);
     font-weight: 600;
+    color: #ffffff;
   }
 
-  .hero-copy p {
+  .hero-meta p {
     margin: 3px 0 0;
     font-size: var(--text-xs);
+    color: rgba(255, 255, 255, 0.72);
   }
 
   .hero-actions {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
   }
 
-  .tone-chips {
+  .glass-btn {
+    background: rgba(9, 10, 13, 0.62);
+    color: #f5f7fa;
+  }
+
+  .glass-btn:hover {
+    background: rgba(24, 28, 38, 0.85);
+  }
+
+  .filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .tone-pills {
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
   }
 
-  .chip {
-    min-height: 24px;
-    padding-inline: 10px;
+  .filter-pill {
+    height: 28px;
+    padding-inline: 12px;
     border-radius: var(--radius-pill);
     font-size: var(--text-xs);
+    font-weight: 500;
     text-transform: capitalize;
     color: var(--text-secondary);
-    background: var(--surface-1);
-    border: 1px solid var(--border-hairline);
-  }
-
-  .chip.active {
-    background: var(--accent-primary);
-    color: var(--text-on-accent);
-    border-color: transparent;
-  }
-
-  .gallery-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
-    gap: var(--space-3);
-  }
-
-  .wp-card {
-    display: flex;
-    flex-direction: column;
-    text-align: start;
-    background: var(--surface-1);
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-card);
-    overflow: hidden;
     transition:
-      border-color var(--dur-fast) var(--ease-fast),
-      transform var(--dur-fast) var(--ease-fast);
+      background var(--dur-fast) var(--ease-press),
+      color var(--dur-fast) var(--ease-press),
+      transform var(--dur-instant) var(--ease-press);
   }
 
-  .wp-card:hover {
-    border-color: var(--border-strong);
+  .filter-pill:hover {
+    background: var(--surface-elevated);
+    color: var(--text-primary);
   }
 
-  .wp-card.selected {
-    border-color: var(--accent-interactive);
-    box-shadow: 0 0 0 1px var(--accent-interactive);
+  .filter-pill:active {
+    transform: scale(0.96);
   }
 
-  .wp-frame {
-    position: relative;
-    aspect-ratio: 16 / 9;
-    background: var(--surface-3);
-    overflow: hidden;
-  }
-
-  .wp-frame img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    display: block;
-  }
-
-  .active-pill {
-    position: absolute;
-    inset-block-end: 6px;
-    inset-inline-start: 6px;
-    padding-block: 2px;
-    padding-inline: 7px;
-    border-radius: var(--radius-pill);
-    background: var(--accent-primary);
-    color: var(--text-on-accent);
-    font-size: 10px;
+  .filter-pill.active {
+    background: var(--surface-interactive);
+    color: var(--text-primary);
     font-weight: 600;
   }
 
-  .wp-meta {
-    padding: 8px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+  .gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 16px;
   }
 
-  .wp-title {
+  .wp-tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .wp-thumb-btn {
+    position: relative;
+    width: 100%;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    transition:
+      transform var(--dur-fast) var(--ease-spring),
+      box-shadow var(--dur-fast) var(--ease-press);
+  }
+
+  .wp-tile:hover .wp-thumb-btn {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  .wp-thumb-btn:active {
+    transform: scale(0.98);
+  }
+
+  .wp-tile.selected .wp-thumb-btn {
+    box-shadow:
+      0 0 0 2px var(--bg-canvas),
+      0 0 0 3.5px var(--accent-bright);
+  }
+
+  .active-badge {
+    position: absolute;
+    top: 8px;
+    inset-inline-start: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding-inline: 8px;
+    border-radius: var(--radius-pill);
+    background: rgba(9, 10, 13, 0.78);
+    color: var(--status-live);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  .quick-apply {
+    position: absolute;
+    top: 8px;
+    inset-inline-end: 8px;
+    height: 26px;
+    padding-inline: 11px;
+    border-radius: var(--radius-pill);
+    background: var(--cta-bg);
+    color: var(--cta-text);
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0;
+    transform: translateY(-2px);
+    transition:
+      opacity var(--dur-fast) ease,
+      transform var(--dur-fast) var(--ease-spring);
+  }
+
+  .wp-tile:hover .quick-apply,
+  .quick-apply:focus-visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .quick-apply:active {
+    transform: scale(0.95);
+  }
+
+  .wp-caption {
+    display: flex;
+    flex-direction: column;
+    padding-inline: 2px;
+    gap: 1px;
+  }
+
+  .wp-name {
     font-size: var(--text-sm);
     font-weight: 500;
     color: var(--text-primary);
@@ -510,7 +620,7 @@
     white-space: nowrap;
   }
 
-  .wp-sub {
+  .wp-author {
     font-size: var(--text-xs);
     color: var(--text-muted);
     overflow: hidden;
@@ -518,15 +628,32 @@
     white-space: nowrap;
   }
 
-  .controls-split {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: var(--space-4);
-  }
-
-  .control-stack {
+  .drawer-block {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: 9px;
+    padding: 14px var(--space-5);
+    position: relative;
+  }
+
+  .drawer-block + .drawer-block::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    inset-inline: var(--space-5);
+    height: 1px;
+    background: var(--hairline);
+  }
+
+  .drawer-lbl {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .range-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: var(--text-xs);
   }
 </style>

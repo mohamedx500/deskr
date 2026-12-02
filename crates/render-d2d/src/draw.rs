@@ -244,11 +244,7 @@ fn draw_text_op(
         X: request.bounds.x,
         Y: request.bounds.y,
     };
-    let options = if request.single_line {
-        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP
-    } else {
-        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
-    };
+    let options = D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP;
     // SAFETY: `layout`, `brush`, and `dc` are valid; grayscale AA was set on `dc`.
     unsafe {
         brush.SetColor(&to_d2d_color(request.style.color));

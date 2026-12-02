@@ -14,8 +14,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HWND_BOTTOM, LWA_ALPHA, MA_NOACTIVATE, RegisterClassExW, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowLongPtrW,
     SetWindowPos, UnregisterClassW, WINDOWPOS, WM_CONTEXTMENU, WM_ERASEBKGND, WM_LBUTTONDBLCLK,
-    WM_MOUSEACTIVATE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_WINDOWPOSCHANGING, WNDCLASSEXW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    WM_MOUSEACTIVATE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_WINDOWPOSCHANGING,
+    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -61,6 +61,7 @@ impl DesktopBackdropWindow {
             style: CS_DBLCLKS,
             lpfnWndProc: Some(backdrop_wndproc),
             hInstance: hinstance,
+            hCursor: crate::win32_raii::load_arrow_cursor(),
             lpszClassName: PCWSTR(class_w.as_ptr()),
             ..Default::default()
         };
@@ -237,6 +238,7 @@ fn handle_backdrop_msg(
 ) -> Option<LRESULT> {
     match msg {
         WM_ERASEBKGND => Some(LRESULT(1)),
+        WM_SETCURSOR => crate::win32_raii::handle_client_setcursor(lparam),
         WM_MOUSEACTIVATE => Some(LRESULT(MA_NOACTIVATE as isize)),
         WM_PAINT => {
             // SAFETY: Validates region so `WM_PAINT` does not spin.

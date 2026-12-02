@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
     SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, TranslateMessage, WINDOWPOS,
     WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT,
-    WM_WINDOWPOSCHANGING,
+    WM_SETCURSOR, WM_WINDOWPOSCHANGING,
 };
 use windows::core::BOOL;
 
@@ -316,6 +316,9 @@ fn handle_state_msg(
             .taskbar_created_count
             .set(state.taskbar_created_count.get().saturating_add(1));
         return LRESULT(0);
+    }
+    if msg == WM_SETCURSOR && let Some(res) = crate::win32_raii::handle_client_setcursor(lparam) {
+        return res;
     }
     if let Some(res) = handle_pointer_and_key_msg(hwnd, msg, wparam, lparam, &state.input) {
         return res;

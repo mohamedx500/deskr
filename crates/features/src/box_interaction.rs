@@ -282,7 +282,7 @@ impl BoxInteractionState {
         if let Some((_id, start)) = self.drag_candidate {
             let dx = x_dip - start.x;
             let dy = y_dip - start.y;
-            if dx * dx + dy * dy >= 25.0 {
+            if dx * dx + dy * dy >= 16.0 {
                 self.drag_candidate = None;
                 let items: Vec<ItemId> = self.selected.iter().copied().collect();
                 if !items.is_empty() {

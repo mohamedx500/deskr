@@ -16,7 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
     WM_DROPFILES, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCDESTROY, WM_PAINT, WM_SIZE, WS_OVERLAPPEDWINDOW,
+    WM_NCDESTROY, WM_PAINT, WM_SETCURSOR, WM_SIZE, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::PCWSTR;
 
@@ -281,6 +281,9 @@ fn handle_center_msg(
     lparam: LPARAM,
     state: &CenterState,
 ) -> LRESULT {
+    if msg == WM_SETCURSOR && let Some(res) = crate::win32_raii::handle_client_setcursor(lparam) {
+        return res;
+    }
     match msg {
         WM_ERASEBKGND => LRESULT(1),
         WM_PAINT => {

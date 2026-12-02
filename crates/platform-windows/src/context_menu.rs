@@ -324,15 +324,20 @@ fn append_deskr_submenu(hmenu: HMENU, label: &str, entries: &[DeskrMenuEntry]) {
     }
     // SAFETY: Appends separator to existing popup `hmenu`.
     let _ = unsafe { AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null()) };
+    let rest = if entries.len() >= 2 && !entries[0].is_separator && entries[1].is_separator {
+        populate_menu(hmenu, &entries[..1]);
+        &entries[2..]
+    } else {
+        entries
+    };
     // SAFETY: Allocates child submenu owned by parent `hmenu`.
     let Ok(sub) = (unsafe { CreatePopupMenu() }) else {
         return;
     };
-    populate_menu(sub, entries);
+    populate_menu(sub, rest);
     let label_w = to_wide(label);
-    let flags = MF_POPUP | MF_STRING;
     // SAFETY: Attaches `sub` under `hmenu` (parent `DestroyMenu` owns and frees `sub`).
-    let _ = unsafe { AppendMenuW(hmenu, flags, sub.0 as usize, PCWSTR(label_w.as_ptr())) };
+    let _ = unsafe { AppendMenuW(hmenu, MF_POPUP | MF_STRING, sub.0 as usize, PCWSTR(label_w.as_ptr())) };
 }
 
 fn populate_menu(hmenu: HMENU, entries: &[DeskrMenuEntry]) {

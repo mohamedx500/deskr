@@ -217,32 +217,20 @@ pub fn compute_unboxed_items(
     out
 }
 
-/// Places unboxed entries honoring captured native `IFolderView` coordinates when valid and
-/// collision-free inside `work_area_px`, falling back to column-major grid slots otherwise.
+/// Places unboxed entries honoring captured native `IFolderView` coordinates snapped onto
+/// a clean non-overlapping DPI-scaled desktop grid inside `work_area_px`.
 #[must_use]
 pub fn layout_unboxed_entries(
     entries: &[UnboxedDesktopEntry],
     work_area_px: RectI32,
     dpi: u32,
 ) -> Vec<(usize, RectI32)> {
-    if entries.is_empty() || work_area_px.width <= 0 || work_area_px.height <= 0 {
-        return Vec::new();
-    }
-    let metrics = GridMetrics::for_work_area(work_area_px, dpi);
-    let mut placed: Vec<(usize, RectI32)> = Vec::with_capacity(entries.len());
-    let mut deferred = Vec::new();
-    for (idx, entry) in entries.iter().enumerate() {
-        if let Some(cand) = native_tile_rect(entry.original_pos_px, work_area_px, metrics)
-            && !placed.iter().any(|(_, r)| rects_overlap(*r, cand))
-        {
-            placed.push((idx, cand));
-        } else {
-            deferred.push(idx);
-        }
-    }
-    place_deferred_in_grid(&deferred, metrics, &mut placed);
-    placed.sort_by_key(|(idx, _)| *idx);
-    placed
+    crate::unboxed_grid::layout_unboxed_entries_with_saved(
+        entries,
+        &BTreeMap::new(),
+        work_area_px,
+        dpi,
+    )
 }
 
 /// Computes column-major desktop-icon tile rects in monitor-local pixels for `WM_NCHITTEST` hit-testing.
@@ -255,92 +243,19 @@ pub fn layout_unboxed_grid(
     if items.is_empty() || work_area_px.width <= 0 || work_area_px.height <= 0 {
         return Vec::new();
     }
-    let m = GridMetrics::for_work_area(work_area_px, dpi);
-    let max_slots = m.rows_per_col.saturating_mul(m.max_cols);
+    let grid = crate::unboxed_grid::DesktopGridSpec::for_work_area(work_area_px, dpi);
+    let max_slots = grid.rows_per_col.saturating_mul(grid.max_cols);
     (0..items.len().min(max_slots))
-        .map(|idx| (idx, m.slot_rect(idx)))
+        .map(|idx| {
+            let col = idx / grid.rows_per_col;
+            let row = idx % grid.rows_per_col;
+            (idx, grid.cell_rect(col, row))
+        })
         .collect()
 }
 
-#[derive(Clone, Copy)]
-struct GridMetrics {
-    margin: i32,
-    cell_w: i32,
-    cell_h: i32,
-    gap: i32,
-    rows_per_col: usize,
-    max_cols: usize,
-}
-
-impl GridMetrics {
-    fn for_work_area(work_area_px: RectI32, dpi: u32) -> Self {
-        let scale = dpi.max(96) as i32;
-        let scale_px = |dip: i32| ((dip * scale) + 48) / 96;
-        let margin = scale_px(12);
-        let cell_w = scale_px(84).max(32);
-        let cell_h = scale_px(92).max(32);
-        let gap = scale_px(8);
-        let usable_h = (work_area_px.height - margin * 2).max(cell_h);
-        let rows_per_col = ((usable_h + gap) / (cell_h + gap)).max(1) as usize;
-        let max_cols = (((work_area_px.width - margin * 2).max(cell_w) + gap) / (cell_w + gap))
-            .max(1) as usize;
-        Self {
-            margin,
-            cell_w,
-            cell_h,
-            gap,
-            rows_per_col,
-            max_cols,
-        }
-    }
-
-    fn slot_rect(self, slot_idx: usize) -> RectI32 {
-        let col = slot_idx / self.rows_per_col;
-        let row = slot_idx % self.rows_per_col;
-        RectI32::new(
-            self.margin + (col as i32) * (self.cell_w + self.gap),
-            self.margin + (row as i32) * (self.cell_h + self.gap),
-            self.cell_w,
-            self.cell_h,
-        )
-    }
-}
-
-fn native_tile_rect(
-    original_pos_px: Option<(i32, i32)>,
-    work_area_px: RectI32,
-    m: GridMetrics,
-) -> Option<RectI32> {
-    let (sx, sy) = original_pos_px?;
-    let lx = sx - work_area_px.x;
-    let ly = sy - work_area_px.y;
-    let inside = lx >= 0
-        && ly >= 0
-        && lx + m.cell_w <= work_area_px.width
-        && ly + m.cell_h <= work_area_px.height;
-    inside.then_some(RectI32::new(lx, ly, m.cell_w, m.cell_h))
-}
-
-fn place_deferred_in_grid(
-    deferred: &[usize],
-    m: GridMetrics,
-    placed: &mut Vec<(usize, RectI32)>,
-) {
-    let max_slots = m.rows_per_col.saturating_mul(m.max_cols);
-    let mut slot_idx = 0usize;
-    for &idx in deferred {
-        while slot_idx < max_slots {
-            let cand = m.slot_rect(slot_idx);
-            slot_idx += 1;
-            if !placed.iter().any(|(_, r)| rects_overlap(*r, cand)) {
-                placed.push((idx, cand));
-                break;
-            }
-        }
-    }
-}
-
-const fn rects_overlap(a: RectI32, b: RectI32) -> bool {
+#[cfg(test)]
+pub(crate) const fn rects_overlap(a: RectI32, b: RectI32) -> bool {
     a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
 }
 

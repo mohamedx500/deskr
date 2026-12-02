@@ -2,10 +2,11 @@
   import Check from '@lucide/svelte/icons/check';
   import Download from '@lucide/svelte/icons/download';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
-  import MousePointer2 from '@lucide/svelte/icons/mouse-pointer-2';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Upload from '@lucide/svelte/icons/upload';
   import X from '@lucide/svelte/icons/x';
+  import InspectorDrawer from '../components/ui/InspectorDrawer.svelte';
   import Toggle from '../components/ui/Toggle.svelte';
   import { store } from '../lib/store.svelte';
   import type { CursorPackDto } from '../lib/types';
@@ -31,7 +32,7 @@
   ];
 
   let selectedId = $state<string | null>(null);
-  let showRoles = $state(false);
+  let customizeOpen = $state(false);
 
   let packs = $derived(store.data?.catalogs.cursor_packs ?? []);
   let cfg = $derived(store.data?.config.cursors ?? null);
@@ -48,7 +49,7 @@
         c.cursors.enabled = true;
         c.cursors.active_pack = pack.id;
       },
-      store.l(`Applied cursor pack: ${pack.name}`, `تم تطبيق حزمة المؤشرات: ${pack.name}`),
+      store.l(`Applied ${pack.name}`, `تم تطبيق ${pack.name}`),
     );
   }
 
@@ -64,7 +65,7 @@
           c.cursors.enabled = false;
           c.cursors.per_role_overrides = {};
         },
-        store.l('Custom cursors disabled in config.toml', 'تم تعطيل المؤشرات المخصصة في config.toml'),
+        store.l('Custom cursors disabled', 'تم تعطيل المؤشرات المخصصة'),
       );
     }
   }
@@ -73,7 +74,7 @@
     const paths = await store.pickDialog('cursor_pack');
     if (paths.length === 0) return;
     if (!store.connected) {
-      store.notify(store.l('Start Deskr Engine to import cursor packs', 'شغّل المحرك لاستيراد حزم المؤشرات'));
+      store.notify(store.l('Start Engine to import cursor packs', 'شغّل المحرك لاستيراد حزم المؤشرات'));
       return;
     }
     await store.runIpc(
@@ -87,7 +88,7 @@
     if (!store.connected) return;
     await store.runIpc(
       { ExportCursorPack: { dest_dir: '' } },
-      store.l('Active cursor pack exported to data directory', 'تم تصدير حزمة المؤشرات النشطة'),
+      store.l('Active cursor pack exported', 'تم تصدير حزمة المؤشرات النشطة'),
     );
   }
 
@@ -106,10 +107,52 @@
   }
 </script>
 
-<div class="view-stack">
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>{store.l('Cursors', 'المؤشرات')}</h1>
+      <p class="page-sub">
+        {store.l(
+          'Real Windows .cur & .ani packs applied per-user with automatic crash restoration.',
+          'حزم مؤشرات حقيقية تُطبق للمستخدم الحالي مع استعادة تلقائية كاملة.',
+        )}
+      </p>
+    </div>
+
+    <div class="head-actions">
+      <button type="button" class="btn btn-ghost" onclick={restoreWindowsDefaults}>
+        <RotateCcw size={14} strokeWidth={1.6} />
+        <span>{store.l('Restore Defaults', 'استعادة الافتراضي')}</span>
+      </button>
+      <button
+        type="button"
+        class="btn btn-icon"
+        title={store.l('Import cursor pack', 'استيراد حزمة مؤشرات')}
+        aria-label={store.l('Import cursor pack', 'استيراد حزمة مؤشرات')}
+        onclick={importPack}
+      >
+        <Upload size={16} strokeWidth={1.6} />
+      </button>
+      <button
+        type="button"
+        class="btn btn-icon"
+        title={store.l('Export active pack', 'تصدير الحزمة النشطة')}
+        aria-label={store.l('Export active pack', 'تصدير الحزمة النشطة')}
+        disabled={!store.connected}
+        onclick={exportPack}
+      >
+        <Download size={16} strokeWidth={1.6} />
+      </button>
+      <button type="button" class="btn" onclick={() => (customizeOpen = true)}>
+        <SlidersHorizontal size={14} strokeWidth={1.6} />
+        <span>{store.l('Customize', 'تخصيص')}</span>
+      </button>
+    </div>
+  </div>
+
   {#if selected}
-    <section class="panel hero-pack">
-      <div class="hero-strip">
+    <section class="hero-stage sheet">
+      <div class="cursor-canvas">
         {#if selected.preview_url}
           <img
             src={selected.preview_url}
@@ -121,311 +164,311 @@
         {/if}
       </div>
 
-      <div class="hero-footer">
-        <div>
+      <div class="hero-bar">
+        <div class="hero-copy">
           <h2>{selected.name}</h2>
-          <p class="muted">
+          <p>
             <bdi>{selected.author}</bdi> · <bdi>{selected.license}</bdi> ·
-            <bdi>{selected.role_count}</bdi>
-            {store.l('roles', 'أدوار')}
+            <bdi>{selected.role_count}</bdi> {store.l('roles', 'أدوار')}
           </p>
         </div>
 
-        <div class="hero-actions">
-          <button type="button" class="btn btn-primary" onclick={() => applyPack(selected)}>
-            <Check size={14} strokeWidth={1.6} />
-            <span>{store.l('Apply Pack', 'تطبيق الحزمة')}</span>
-          </button>
-          <button type="button" class="btn" onclick={restoreWindowsDefaults}>
-            <RotateCcw size={14} strokeWidth={1.5} />
-            <span>{store.l('Restore Windows Defaults', 'استعادة الافتراضي')}</span>
-          </button>
-          <button type="button" class="btn" onclick={importPack}>
-            <Upload size={14} strokeWidth={1.5} />
-            <span>{store.l('Import Pack', 'استيراد حزمة')}</span>
-          </button>
-          <button type="button" class="btn" disabled={!store.connected} onclick={exportPack}>
-            <Download size={14} strokeWidth={1.5} />
-            <span>{store.l('Export', 'تصدير')}</span>
-          </button>
-        </div>
+        <button type="button" class="btn btn-cta" onclick={() => applyPack(selected)}>
+          <Check size={14} strokeWidth={2} />
+          <span>{store.l('Apply Pack', 'تطبيق الحزمة')}</span>
+        </button>
       </div>
     </section>
   {/if}
 
-  <section class="panel">
-    <div class="panel-head">
-      <h2>
-        <MousePointer2 size={15} strokeWidth={1.5} />
-        <span>{store.l('Installed Cursor Packs', 'حزم المؤشرات المثبتة')}</span>
-      </h2>
-      <span class="badge tabular"><bdi>{packs.length}</bdi></span>
-    </div>
-
-    <div class="pack-grid">
-      {#each packs as pack (pack.id)}
-        {@const isActive = cfg?.enabled && cfg?.active_pack === pack.id}
-        <button
-          type="button"
-          class="pack-card"
-          class:selected={selected?.id === pack.id}
-          onclick={() => (selectedId = pack.id)}
-          ondblclick={() => applyPack(pack)}
-        >
-          <div class="pack-preview">
-            {#if pack.preview_url}
-              <img
-                src={pack.preview_url}
-                alt={pack.name}
-                width="480"
-                height="96"
-                loading="lazy"
-                decoding="async"
-              />
-            {/if}
-          </div>
-          <div class="pack-meta">
-            <div class="pack-title-row">
-              <span class="pack-title">{pack.name}</span>
-              {#if isActive}
-                <span class="badge badge-accent">{store.l('Active', 'نشط')}</span>
-              {/if}
-            </div>
-            <span class="pack-sub"><bdi>{pack.author} · {pack.license}</bdi></span>
-          </div>
-        </button>
-      {/each}
-    </div>
-  </section>
-
-  {#if cfg}
-    <section class="panel">
-      <div class="panel-head">
-        <h2>{store.l('Cursor Behavior & Size', 'سلوك وحجم المؤشر')}</h2>
-      </div>
-
-      <Toggle
-        checked={cfg.enabled}
-        label={store.l('Enable Custom Windows Cursors', 'تفعيل مؤشرات ويندوز المخصصة')}
-        description={store.l(
-          'Per-user HKCU cursor scheme with automatic crash recovery.',
-          'مخطط مؤشرات للمستخدم الحالي مع استعادة تلقائية عند التعطل.',
-        )}
-        onchange={(v) =>
-          store.updateConfig((c) => {
-            c.cursors.enabled = v;
-          })}
-      />
-
-      <label class="field-label slider-block">
-        <span>
-          {store.l('Cursor Base Size', 'حجم المؤشر الأساسي')} ·
-          <bdi class="mono">{cfg.size_px} px</bdi>
-        </span>
-        <input
-          class="field-range"
-          type="range"
-          min="24"
-          max="128"
-          step="4"
-          value={cfg.size_px}
-          onchange={(e) => {
-            const px = Number((e.target as HTMLInputElement).value);
-            void store.updateConfig((c) => {
-              c.cursors.size_px = px;
-            });
-          }}
-        />
-      </label>
-
-      <Toggle
-        checked={cfg.click_ripple_enabled}
-        label={store.l('Opt-in Click Ripple', 'تأثير التموج عند النقر')}
-        description={store.l(
-          'Lightweight visual feedback ring on mouse clicks.',
-          'حلقة مرئية خفيفة عند النقر بالماوس.',
-        )}
-        onchange={(v) =>
-          store.updateConfig((c) => {
-            c.cursors.click_ripple_enabled = v;
-          })}
-      />
-
-      <Toggle
-        checked={cfg.spotlight_enabled}
-        label={store.l('Opt-in Cursor Spotlight', 'إضاءة موضع المؤشر')}
-        description={store.l(
-          'Highlights the cursor location on large multi-monitor setups.',
-          'تساعد على تحديد موقع المؤشر بسرعة في الشاشات المتعددة.',
-        )}
-        onchange={(v) =>
-          store.updateConfig((c) => {
-            c.cursors.spotlight_enabled = v;
-          })}
-      />
-    </section>
-
-    <section class="panel">
-      <div class="panel-head">
-        <h2>{store.l('Per-Role Cursor Overrides (17 Roles)', 'تخصيص كل دور على حدة (17 دوراً)')}</h2>
-        <button type="button" class="btn btn-sm" onclick={() => (showRoles = !showRoles)}>
-          {showRoles ? store.l('Collapse', 'طيّ') : store.l('Configure Roles', 'تعديل الأدوار')}
-        </button>
-      </div>
-
-      {#if showRoles}
-        <div class="roles-list">
-          {#each cursorRoles as role (role.key)}
-            {@const overridePath = cfg.per_role_overrides[role.key]}
-            <div class="role-row">
-              <div class="role-name">
-                <span>{store.l(role.en, role.ar)}</span>
-                <span class="mono muted"><bdi>{role.key}</bdi></span>
-              </div>
-              <div class="role-path mono muted">
-                <bdi>{overridePath ?? store.l('Pack default', 'افتراضي الحزمة')}</bdi>
-              </div>
-              <div class="role-btns">
-                <button
-                  type="button"
-                  class="btn btn-sm"
-                  onclick={() => pickRoleFile(role.key)}
-                >
-                  <FolderOpen size={12} strokeWidth={1.5} />
-                  <span>{store.l('Browse', 'استعراض')}</span>
-                </button>
-                {#if overridePath}
-                  <button
-                    type="button"
-                    class="btn btn-sm"
-                    aria-label={store.l('Clear override', 'مسح التخصيص')}
-                    onclick={() => clearRoleFile(role.key)}
-                  >
-                    <X size={12} strokeWidth={1.5} />
-                  </button>
-                {/if}
-              </div>
-            </div>
-          {/each}
+  <div class="pack-grid">
+    {#each packs as pack (pack.id)}
+      {@const isActive = cfg?.enabled && cfg?.active_pack === pack.id}
+      {@const isSelected = selected?.id === pack.id}
+      <button
+        type="button"
+        class="pack-card"
+        class:selected={isSelected}
+        onclick={() => (selectedId = pack.id)}
+        ondblclick={() => applyPack(pack)}
+      >
+        <div class="pack-stage">
+          {#if pack.preview_url}
+            <img
+              src={pack.preview_url}
+              alt={pack.name}
+              width="480"
+              height="96"
+              loading="lazy"
+              decoding="async"
+            />
+          {/if}
+          {#if isActive}
+            <span class="active-dot" title={store.l('Active', 'نشط')}></span>
+          {/if}
         </div>
-      {/if}
-    </section>
-  {/if}
+        <div class="pack-info">
+          <div class="pack-top">
+            <span class="pack-name">{pack.name}</span>
+            <span class="tag"><bdi>{pack.license}</bdi></span>
+          </div>
+          <span class="pack-sub"><bdi>{pack.author}</bdi></span>
+        </div>
+      </button>
+    {/each}
+  </div>
 </div>
 
+<InspectorDrawer
+  open={customizeOpen && cfg !== null}
+  title={store.l('Cursor Customization', 'تخصيص المؤشرات')}
+  subtitle={store.l('Size, visual effects & 17-role overrides', 'الحجم والتأثيرات وتخصيص 17 دوراً')}
+  onclose={() => (customizeOpen = false)}
+>
+  {#if cfg}
+    <section>
+      <p class="group-label">{store.l('Behavior', 'السلوك')}</p>
+      <div class="sheet">
+        <Toggle
+          checked={cfg.enabled}
+          label={store.l('Enable Custom Cursors', 'تفعيل المؤشرات المخصصة')}
+          onchange={(v) =>
+            store.updateConfig((c) => {
+              c.cursors.enabled = v;
+            })}
+        />
+
+        <div class="drawer-block">
+          <div class="range-head">
+            <span class="setting-title">{store.l('Base Size', 'الحجم الأساسي')}</span>
+            <span class="mono muted"><bdi>{cfg.size_px} px</bdi></span>
+          </div>
+          <input
+            class="field-range"
+            type="range"
+            min="24"
+            max="128"
+            step="4"
+            value={cfg.size_px}
+            onchange={(e) => {
+              const px = Number((e.target as HTMLInputElement).value);
+              void store.updateConfig((c) => {
+                c.cursors.size_px = px;
+              });
+            }}
+          />
+        </div>
+
+        <Toggle
+          checked={cfg.click_ripple_enabled}
+          label={store.l('Click Ripple', 'تموج النقر')}
+          description={store.l('Subtle visual ring on pointer clicks.', 'حلقة خفيفة عند النقر.')}
+          onchange={(v) =>
+            store.updateConfig((c) => {
+              c.cursors.click_ripple_enabled = v;
+            })}
+        />
+
+        <Toggle
+          checked={cfg.spotlight_enabled}
+          label={store.l('Cursor Spotlight', 'إضاءة المؤشر')}
+          description={store.l('Quickly locate the pointer on wide displays.', 'تحديد سريع لموقع المؤشر.')}
+          onchange={(v) =>
+            store.updateConfig((c) => {
+              c.cursors.spotlight_enabled = v;
+            })}
+        />
+      </div>
+    </section>
+
+    <section>
+      <p class="group-label">{store.l('Per-Role Overrides', 'تخصيص الأدوار')}</p>
+      <div class="sheet">
+        {#each cursorRoles as role (role.key)}
+          {@const overridePath = cfg.per_role_overrides[role.key]}
+          <div class="setting-row role-row">
+            <div class="setting-copy">
+              <span class="setting-title">{store.l(role.en, role.ar)}</span>
+              <span class="setting-desc mono">
+                <bdi>{overridePath ? overridePath.split(/[\\/]/).pop() : store.l('Pack default', 'افتراضي الحزمة')}</bdi>
+              </span>
+            </div>
+            <div class="role-actions">
+              <button
+                type="button"
+                class="btn btn-icon"
+                title={store.l('Browse .cur/.ani', 'اختيار ملف مؤشر')}
+                aria-label={store.l('Browse', 'استعراض')}
+                onclick={() => pickRoleFile(role.key)}
+              >
+                <FolderOpen size={14} strokeWidth={1.6} />
+              </button>
+              {#if overridePath}
+                <button
+                  type="button"
+                  class="btn btn-icon"
+                  aria-label={store.l('Clear override', 'مسح التخصيص')}
+                  onclick={() => clearRoleFile(role.key)}
+                >
+                  <X size={14} strokeWidth={1.6} />
+                </button>
+              {/if}
+            </div>
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+</InspectorDrawer>
+
 <style>
-  .view-stack {
+  .page {
     display: flex;
     flex-direction: column;
+    gap: 20px;
+  }
+
+  .page-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
     gap: var(--space-4);
+    flex-wrap: wrap;
   }
 
-  .hero-pack {
+  h1 {
+    margin: 0;
+    font-size: var(--text-xl);
+    font-weight: 650;
+    letter-spacing: -0.025em;
+  }
+
+  .page-sub {
+    margin: 5px 0 0;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+
+  .head-actions {
     display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
+    align-items: center;
+    gap: 6px;
   }
 
-  .hero-strip {
-    min-height: 92px;
-    padding: var(--space-3);
-    border-radius: var(--radius-card);
-    background: var(--surface-1);
-    border: 1px solid var(--border-hairline);
+  .cursor-canvas {
+    min-height: 124px;
+    padding: 20px 24px;
+    background: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.05), transparent 72%),
+      var(--bg-void);
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
-  .hero-strip img {
+  .cursor-canvas img {
     max-width: 100%;
-    height: 76px;
+    height: 80px;
     object-fit: contain;
     display: block;
   }
 
-  .hero-footer {
+  .hero-bar {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-3);
+    gap: var(--space-4);
+    padding: 16px 20px;
   }
 
-  .hero-footer h2 {
+  .hero-copy h2 {
     margin: 0;
     font-size: var(--text-md);
     font-weight: 600;
   }
 
-  .hero-footer p {
+  .hero-copy p {
     margin: 3px 0 0;
     font-size: var(--text-xs);
-  }
-
-  .hero-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
+    color: var(--text-secondary);
   }
 
   .pack-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    gap: var(--space-3);
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 14px;
   }
 
   .pack-card {
     display: flex;
     flex-direction: column;
     text-align: start;
-    background: var(--surface-1);
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-lg);
+    background: var(--surface-elevated);
     overflow: hidden;
+    transition:
+      transform var(--dur-fast) var(--ease-spring),
+      background var(--dur-fast) var(--ease-press),
+      box-shadow var(--dur-fast) var(--ease-press);
   }
 
   .pack-card:hover {
-    border-color: var(--border-strong);
+    background: var(--surface-interactive);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  .pack-card:active {
+    transform: scale(0.98);
   }
 
   .pack-card.selected {
-    border-color: var(--accent-interactive);
-    box-shadow: 0 0 0 1px var(--accent-interactive);
+    box-shadow: inset 0 0 0 1.5px var(--accent-bright);
   }
 
-  .pack-preview {
-    height: 68px;
-    padding: 8px 12px;
-    background: var(--surface-3);
+  .pack-stage {
+    position: relative;
+    height: 76px;
+    padding: 12px 16px;
+    background: var(--bg-void);
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
-  .pack-preview img {
+  .pack-stage img {
     max-width: 100%;
     max-height: 52px;
     object-fit: contain;
   }
 
-  .pack-meta {
-    padding: 10px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
+  .active-dot {
+    position: absolute;
+    top: 10px;
+    inset-inline-end: 10px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--status-live);
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
   }
 
-  .pack-title-row {
+  .pack-info {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .pack-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 8px;
   }
 
-  .pack-title {
+  .pack-name {
     font-size: var(--text-sm);
-    font-weight: 500;
+    font-weight: 600;
     color: var(--text-primary);
   }
 
@@ -434,41 +477,37 @@
     color: var(--text-muted);
   }
 
-  .slider-block {
-    padding-block: var(--space-2);
-  }
-
-  .roles-list {
+  .drawer-block {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 10px;
+    padding: 14px var(--space-5);
+    position: relative;
+  }
+
+  .drawer-block::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    inset-inline: var(--space-5);
+    height: 1px;
+    background: var(--hairline);
+  }
+
+  .range-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: var(--text-xs);
   }
 
   .role-row {
-    display: grid;
-    grid-template-columns: 190px 1fr auto;
-    align-items: center;
-    gap: var(--space-3);
-    padding: 6px 10px;
-    border-radius: var(--radius-control);
-    background: var(--surface-1);
+    min-height: 46px;
+    padding-block: 8px;
   }
 
-  .role-name {
+  .role-actions {
     display: flex;
-    flex-direction: column;
-    font-size: var(--text-xs);
-  }
-
-  .role-path {
-    font-size: var(--text-xs);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .role-btns {
-    display: flex;
-    gap: 4px;
+    gap: 2px;
   }
 </style>

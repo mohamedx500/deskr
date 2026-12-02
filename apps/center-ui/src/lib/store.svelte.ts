@@ -45,6 +45,7 @@ class CenterStore {
   activeTab = $state<NavTabId>('boxes');
   activeBoxId = $state<number | null>(null);
   searchQuery = $state('');
+  commandPaletteOpen = $state(false);
   windowFocused = $state(true);
 
   private unsubEvents: (() => void) | null = null;
@@ -389,9 +390,19 @@ class CenterStore {
   selectTab(tab: NavTabId, boxId?: number): void {
     this.activeTab = tab;
     this.searchQuery = '';
+    this.commandPaletteOpen = false;
     if (boxId !== undefined) {
       void this.loadBoxDetails(boxId);
     }
+  }
+
+  openCommandPalette(): void {
+    this.commandPaletteOpen = true;
+  }
+
+  closeCommandPalette(): void {
+    this.commandPaletteOpen = false;
+    this.searchQuery = '';
   }
 
   private applyLaunchTarget(target: LaunchTarget): void {

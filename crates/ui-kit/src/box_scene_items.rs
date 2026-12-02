@@ -287,11 +287,13 @@ fn draw_item_label(
             r.height - 8.0,
         )
     } else {
+        let line_h = (11.0 * tokens.text_scale * 1.32).ceil();
+        let avail_h = (r.bottom() - icon_rect.bottom() - 3.0).clamp(line_h, line_h * 2.0);
         Rect::new(
             r.x + 2.0,
             icon_rect.bottom() + 2.0,
             (r.width - 4.0).max(12.0),
-            22.0,
+            avail_h,
         )
     };
     scene.push(DrawOp::DrawText {
@@ -315,7 +317,7 @@ fn draw_item_label(
                 direction: TextDirection::from_layout(dir),
                 locale: locale.to_owned(),
             },
-            single_line: true,
+            single_line: is_list,
         },
     });
 }

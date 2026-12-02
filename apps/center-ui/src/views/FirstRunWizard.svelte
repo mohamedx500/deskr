@@ -25,7 +25,7 @@
             locale,
           },
         },
-        store.l('Initial setup applied', 'تم تطبيق الإعداد الأولي بنجاح'),
+        store.l('Workspace ready', 'مساحة العمل جاهزة'),
       );
     } else {
       await store.updateConfig(
@@ -34,7 +34,7 @@
           c.general.locale = locale;
           c.appearance.theme_mode = themeMode;
         },
-        store.l('Preferences saved to config.toml', 'تم حفظ التفضيلات في config.toml'),
+        store.l('Preferences saved', 'تم حفظ التفضيلات'),
       );
     }
     store.wizardDismissed = true;
@@ -42,14 +42,14 @@
 </script>
 
 {#if store.showWizard}
-  <div class="wizard-overlay" role="dialog" aria-modal="true" aria-label="Deskr Setup">
-    <div class="wizard-card">
-      <div class="wizard-head">
+  <div class="wiz-layer" role="dialog" aria-modal="true" aria-label="Deskr Setup">
+    <div class="wiz-sheet">
+      <div class="wiz-head">
         <div>
-          <span class="badge mono"><bdi>{step} / 3</bdi></span>
+          <span class="tag mono"><bdi>{step} / 3</bdi></span>
           <h2>{store.l('Welcome to Deskr', 'مرحباً بك في Deskr')}</h2>
         </div>
-        <button type="button" class="btn btn-sm" onclick={() => (store.wizardDismissed = true)}>
+        <button type="button" class="btn btn-ghost btn-sm" onclick={() => (store.wizardDismissed = true)}>
           {store.l('Skip', 'تخطي')}
         </button>
       </div>
@@ -57,13 +57,13 @@
       {#if step === 1}
         <p class="wiz-copy">
           {store.l(
-            'Choose your preferred language and color mode. Everything can be changed later.',
-            'اختر اللغة والمظهر المفضلين. يمكنك تعديل جميع الخيارات لاحقاً.',
+            'Choose your interface language and appearance.',
+            'اختر لغة الواجهة ونمط الألوان المفضل.',
           )}
         </p>
-        <div class="wiz-fields">
-          <div class="field-label">
-            <span>{store.l('Language', 'اللغة')}</span>
+        <div class="sheet">
+          <div class="setting-row">
+            <span class="setting-title">{store.l('Language', 'اللغة')}</span>
             <SegmentedControl
               ariaLabel="Language"
               value={locale}
@@ -74,8 +74,8 @@
               onchange={(v) => (locale = v as 'en' | 'ar')}
             />
           </div>
-          <div class="field-label">
-            <span>{store.l('Appearance', 'المظهر')}</span>
+          <div class="setting-row">
+            <span class="setting-title">{store.l('Appearance', 'المظهر')}</span>
             <SegmentedControl
               ariaLabel="Theme"
               value={themeMode}
@@ -91,52 +91,42 @@
       {:else if step === 2}
         <p class="wiz-copy">
           {store.l(
-            'Select how Deskr should initialize your desktop boxes. Your files are never deleted or relocated on disk.',
-            'اختر كيفية تنظيم صناديق سطح المكتب. لا تُحذف ملفاتك أو تُنقل أبداً على القرص.',
+            'Pick how Deskr should initialize your desktop boxes. Your files on disk are never moved or deleted.',
+            'اختر طريقة تهيئة صناديق سطح المكتب. لا تُنقل ملفاتك أو تُحذف أبداً.',
           )}
         </p>
         <div class="preset-grid">
           <button
             type="button"
-            class="preset-card"
+            class="preset"
             class:active={autoOrganize}
             onclick={() => (autoOrganize = true)}
           >
-            <strong>{store.l('Auto-Organize Preset', 'تنظيم تلقائي ذكي')}</strong>
-            <span>
-              {store.l(
-                'Creates clean Media and Inbox boxes with deduplicated desktop icons.',
-                'ينشئ صناديق وسائط وصندوق وارد مع إخفاء التكرار عن سطح المكتب.',
-              )}
-            </span>
+            <strong>{store.l('Auto-Organize', 'تنظيم تلقائي')}</strong>
+            <span>{store.l('Creates Media & Inbox boxes with icon deduplication.', 'ينشئ صناديق الوسائط والوارد مع منع تكرار الأيقونات.')}</span>
           </button>
           <button
             type="button"
-            class="preset-card"
+            class="preset"
             class:active={!autoOrganize}
             onclick={() => (autoOrganize = false)}
           >
-            <strong>{store.l('Minimal Starter Box', 'صندوق بداية مبسط')}</strong>
-            <span>
-              {store.l(
-                'Starts with a single empty box so you can organize manually.',
-                'يبدأ بصندوق فارغ واحد لتنظيم سطح مكتبك يدوياً.',
-              )}
-            </span>
+            <strong>{store.l('Minimal Starter', 'بداية مبسطة')}</strong>
+            <span>{store.l('Starts with one clean box for manual organization.', 'يبدأ بصندوق واحد لتنظيم سطح مكتبك يدوياً.')}</span>
           </button>
         </div>
       {:else}
         <p class="wiz-copy">
           {store.l(
-            'Deskr Engine runs in pure Rust with crash-proof OS state recovery. Closing this Control Center releases its memory immediately.',
-            'يعمل محرك Deskr بلغة Rust الخالصة مع استعادة آمنة لحالة النظام، وإغلاق هذه النافذة يحرر ذاكرتها فوراً.',
+            'Deskr Engine runs in pure Rust with crash-proof OS state recovery. Closing Control Center releases its memory immediately.',
+            'يعمل المحرك بلغة Rust الخالصة مع استعادة آمنة، وإغلاق مركز التحكم يحرر ذاكرته فوراً.',
           )}
         </p>
       {/if}
 
-      <div class="wizard-foot">
+      <div class="wiz-foot">
         {#if step > 1}
-          <button type="button" class="btn" onclick={() => (step -= 1)}>
+          <button type="button" class="btn btn-ghost" onclick={() => (step -= 1)}>
             {store.l('Back', 'السابق')}
           </button>
         {:else}
@@ -144,12 +134,12 @@
         {/if}
 
         {#if step < 3}
-          <button type="button" class="btn btn-primary" onclick={() => (step += 1)}>
+          <button type="button" class="btn btn-cta" onclick={() => (step += 1)}>
             {store.l('Continue', 'متابعة')}
           </button>
         {:else}
-          <button type="button" class="btn btn-primary" onclick={finishWizard}>
-            {store.l('Finish Setup', 'إنهاء الإعداد')}
+          <button type="button" class="btn btn-cta" onclick={finishWizard}>
+            {store.l('Get Started', 'ابدأ الآن')}
           </button>
         {/if}
       </div>
@@ -158,40 +148,38 @@
 {/if}
 
 <style>
-  .wizard-overlay {
+  .wiz-layer {
     position: fixed;
     inset: 0;
-    z-index: 40;
-    background: rgba(11, 13, 17, 0.72);
+    z-index: 70;
+    background: var(--surface-scrim);
     display: flex;
     align-items: center;
     justify-content: center;
     padding: var(--space-5);
   }
 
-  .wizard-card {
-    width: 100%;
-    max-width: 480px;
-    background: var(--surface-2);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-panel);
-    padding: var(--space-5);
+  .wiz-sheet {
+    width: min(460px, 100%);
+    background: var(--bg-canvas);
+    border-radius: var(--radius-lg);
+    padding: 24px;
+    box-shadow: var(--shadow-popover);
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: 18px;
   }
 
-  .wizard-head {
+  .wiz-head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: var(--space-3);
   }
 
-  .wizard-head h2 {
-    margin: 6px 0 0;
+  .wiz-head h2 {
+    margin: 8px 0 0;
     font-size: var(--text-lg);
-    font-weight: 600;
+    font-weight: 650;
   }
 
   .wiz-copy {
@@ -200,46 +188,51 @@
     color: var(--text-secondary);
   }
 
-  .wiz-fields {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-  }
-
   .preset-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: var(--space-3);
+    gap: 10px;
   }
 
-  .preset-card {
+  .preset {
     display: flex;
     flex-direction: column;
     gap: 4px;
     text-align: start;
-    padding: var(--space-3);
-    border-radius: var(--radius-card);
-    background: var(--surface-1);
-    border: 1px solid var(--border-hairline);
+    padding: 14px;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    transition:
+      background var(--dur-fast) var(--ease-press),
+      transform var(--dur-instant) var(--ease-press);
   }
 
-  .preset-card.active {
-    background: var(--accent-subtle);
-    border-color: var(--accent-interactive);
+  .preset:hover {
+    background: var(--surface-interactive);
   }
 
-  .preset-card strong {
+  .preset:active {
+    transform: scale(0.975);
+  }
+
+  .preset.active {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1.5px var(--accent-bright);
+  }
+
+  .preset strong {
     font-size: var(--text-sm);
   }
 
-  .preset-card span {
+  .preset span {
     font-size: var(--text-xs);
     color: var(--text-secondary);
   }
 
-  .wizard-foot {
+  .wiz-foot {
     display: flex;
     justify-content: space-between;
-    gap: var(--space-2);
+    align-items: center;
+    padding-top: 4px;
   }
 </style>

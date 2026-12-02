@@ -8,10 +8,30 @@ use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_DBLCLKS, DestroyWindow, GWLP_USERDATA, IsWindow, RegisterClassExW, SetWindowLongPtrW,
-    UnregisterClassW, WNDCLASSEXW,
+    CS_DBLCLKS, DestroyWindow, GWLP_USERDATA, HCURSOR, HTCLIENT, IDC_ARROW, IsWindow, LoadCursorW,
+    RegisterClassExW, SetCursor, SetWindowLongPtrW, UnregisterClassW, WNDCLASSEXW,
 };
 use windows::core::{PCWSTR, PWSTR};
+
+/// Loads the shared Windows standard arrow cursor (`IDC_ARROW`) without owning it.
+pub(crate) fn load_arrow_cursor() -> HCURSOR {
+    // SAFETY: `IDC_ARROW` is a shared system cursor; Win32 manages its lifetime.
+    unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default()
+}
+
+/// Explicitly sets `IDC_ARROW` on `WM_SETCURSOR` for `HTCLIENT`, letting non-client areas fall through.
+pub(crate) fn handle_client_setcursor(lparam: LPARAM) -> Option<LRESULT> {
+    let hit_code = u32::from((lparam.0 & 0xFFFF) as u16);
+    if hit_code == HTCLIENT {
+        let cur = load_arrow_cursor();
+        if !cur.0.is_null() {
+            // SAFETY: Sets the shared standard arrow cursor over our window's client area.
+            unsafe { SetCursor(Some(cur)) };
+        }
+        return Some(LRESULT(1));
+    }
+    None
+}
 
 // SAFETY: Standard Win32 window procedure function pointer signature.
 pub type WndProcFn = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
@@ -37,6 +57,7 @@ impl RegisteredClass {
             style: CS_DBLCLKS,
             lpfnWndProc: Some(wndproc),
             hInstance: hinstance,
+            hCursor: load_arrow_cursor(),
             lpszClassName: PCWSTR(class_name_w.as_ptr()),
             ..Default::default()
         };
@@ -152,5 +173,19 @@ impl Drop for CoTaskMemGuard {
             // SAFETY: `self.0` was allocated by COM (`SHGetKnownFolderPath`) and is freed once.
             unsafe { CoTaskMemFree(Some(self.0.0.cast())) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::UI::WindowsAndMessaging::HTLEFT;
+
+    use super::*;
+
+    #[test]
+    fn client_setcursor_handles_htclient_and_defers_non_client_areas() {
+        assert!(!load_arrow_cursor().0.is_null());
+        assert_eq!(handle_client_setcursor(LPARAM(HTCLIENT as isize)), Some(LRESULT(1)));
+        assert_eq!(handle_client_setcursor(LPARAM(HTLEFT as isize)), None);
     }
 }

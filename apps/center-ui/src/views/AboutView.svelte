@@ -1,99 +1,79 @@
 <script lang="ts">
-  import Info from '@lucide/svelte/icons/info';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import { store } from '../lib/store.svelte';
 
   let wallpapers = $derived(store.data?.catalogs.wallpapers ?? []);
   let cursorPacks = $derived(store.data?.catalogs.cursor_packs ?? []);
-  let optInUpdates = $derived(store.data?.config.general.check_for_updates ?? false);
 </script>
 
-<div class="view-stack">
-  <section class="panel">
-    <div class="panel-head">
-      <h2>
-        <Info size={15} strokeWidth={1.5} />
-        <span>Deskr · <bdi class="mono">v1.0.0</bdi></span>
-      </h2>
-      <button
-        type="button"
-        class="btn btn-sm"
-        disabled={store.busy}
-        onclick={() => store.runUpdateCheck()}
-      >
-        <RefreshCw size={13} strokeWidth={1.5} />
-        <span>{store.l('Check for Updates', 'التحقق من التحديثات')}</span>
+<div class="page">
+  <section class="brand-card sheet-pad">
+    <div class="brand-top">
+      <div class="brand-ident">
+        <div class="logo-box" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 16 16">
+            <rect x="1" y="1" width="6" height="6" rx="1.8" fill="var(--text-primary)" />
+            <rect x="9" y="1" width="6" height="6" rx="1.8" fill="var(--text-secondary)" opacity="0.45" />
+            <rect x="1" y="9" width="6" height="6" rx="1.8" fill="var(--text-secondary)" opacity="0.28" />
+            <rect x="9" y="9" width="6" height="6" rx="1.8" fill="var(--accent-bright)" />
+          </svg>
+        </div>
+        <div>
+          <h1>Deskr <span class="ver mono"><bdi>1.0.0</bdi></span></h1>
+          <p class="secondary">
+            {store.l(
+              'Pure-Rust Windows desktop engine paired with an ephemeral Control Center.',
+              'محرك سطح مكتب بلغة Rust الخالصة مقترن بمركز تحكم عابر.',
+            )}
+          </p>
+        </div>
+      </div>
+
+      <button type="button" class="btn" disabled={store.busy} onclick={() => store.runUpdateCheck()}>
+        <RefreshCw size={13.5} strokeWidth={1.6} />
+        <span>{store.l('Check Updates', 'التحقق من التحديثات')}</span>
       </button>
     </div>
 
-    <p class="about-copy">
-      {store.l(
-        'Hybrid desktop architecture: a 100% pure-Rust background engine (deskr.exe) with zero WebView2 runtime overhead paired with this ephemeral Tauri 2 Control Center that launches on demand and exits cleanly on close.',
-        'بنية هجينة متقدمة: محرك خلفية بلغة Rust الخالصة (deskr.exe) دون أي استهلاك لـ WebView2، مقترن بمركز تحكم عابر يُفتح عند الطلب ويُغلق بالكامل عند الإغلاق.',
-      )}
-    </p>
-
     {#if store.updateResult}
-      <div class="update-box">
+      <div class="update-note">
         {#if store.updateResult.status === 'opt_in_disabled'}
-          <span>
-            {store.l(
-              'Update checks are disabled in Settings (zero-network privacy default). Enable opt-in updates in Settings to query signed releases.',
-              'التحقق من التحديثات معطّل افتراضياً لحماية الخصوصية. يمكنك تفعيله من صفحة الإعدادات.',
-            )}
-          </span>
+          {store.l(
+            'Signed update checks are disabled in Settings (zero-network privacy default).',
+            'التحقق من التحديثات معطّل في الإعدادات (الوضع الصامت افتراضياً).',
+          )}
         {:else if store.updateResult.status === 'up_to_date'}
-          <span class="badge badge-positive">
-            {store.l('Up to date', 'محدّث بالكامل')} · <bdi class="mono">{store.updateResult.current_version}</bdi>
+          <span class="tag tag-live">
+            {store.l('Up to date', 'أحدث إصدار')} · <bdi class="mono">{store.updateResult.current_version}</bdi>
           </span>
         {:else}
-          <span>
-            {store.l('Signed release available:', 'يتوفر إصدار موقّع:')}
-            <bdi class="mono">{store.updateResult.version}</bdi>
-            (<bdi class="mono">{store.updateResult.sha256.slice(0, 12)}...</bdi>)
-          </span>
+          {store.l('Signed release available:', 'يتوفر إصدار موقّع:')}
+          <bdi class="mono">{store.updateResult.version}</bdi>
         {/if}
       </div>
-    {:else if !optInUpdates}
-      <p class="muted opt-hint">
-        {store.l(
-          'Zero-network default active: no outbound connections are made unless you enable update checks in Settings.',
-          'الوضع الصامت افتراضياً: لا تُجرى أي اتصالات خارجية إلا عند تفعيل التحقق من التحديثات.',
-        )}
-      </p>
     {/if}
   </section>
 
-  <section class="panel">
-    <div class="panel-head">
-      <h2>
-        <ShieldCheck size={15} strokeWidth={1.5} />
-        <span>{store.l('External Open-Source Asset Attribution', 'تراخيص وإسناد الأصول مفتوحة المصدر')}</span>
-      </h2>
-      <span class="badge tabular">
-        <bdi>{wallpapers.length + cursorPacks.length}</bdi>
-      </span>
-    </div>
-
-    <div class="license-table">
+  <section>
+    <p class="group-label">{store.l('Open-Source Asset Attribution', 'إسناد الأصول مفتوحة المصدر')}</p>
+    <div class="sheet attr-sheet scroll-y">
       {#each cursorPacks as p (p.id)}
-        <div class="lic-row">
-          <div class="lic-main">
-            <span class="lic-name">{p.name}</span>
-            <span class="lic-meta"><bdi>{p.author} · {p.attribution || p.source_url}</bdi></span>
+        <div class="setting-row">
+          <div class="setting-copy">
+            <span class="setting-title">{p.name}</span>
+            <span class="setting-desc"><bdi>{p.author} · {p.attribution || p.source_url}</bdi></span>
           </div>
-          <span class="badge mono"><bdi>{p.license}</bdi></span>
+          <span class="tag mono"><bdi>{p.license}</bdi></span>
         </div>
       {/each}
 
       {#each wallpapers as w (w.id)}
-        <div class="lic-row">
-          <div class="lic-main">
-            <span class="lic-name">{w.title}</span>
-            <span class="lic-meta"><bdi>{w.author} · {w.width}x{w.height} WebP</bdi></span>
+        <div class="setting-row">
+          <div class="setting-copy">
+            <span class="setting-title">{w.title}</span>
+            <span class="setting-desc"><bdi>{w.author} · {w.width}×{w.height} WebP</bdi></span>
           </div>
-          <span class="badge mono"><bdi>{w.license}</bdi></span>
+          <span class="tag mono"><bdi>{w.license}</bdi></span>
         </div>
       {/each}
     </div>
@@ -101,68 +81,65 @@
 </div>
 
 <style>
-  .view-stack {
+  .page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: 24px;
+    max-width: 780px;
   }
 
-  .about-copy {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-    line-height: var(--leading-normal);
-  }
-
-  .opt-hint {
-    margin: var(--space-2) 0 0;
-    font-size: var(--text-xs);
-  }
-
-  .update-box {
-    margin-top: var(--space-3);
-    padding: var(--space-3);
-    border-radius: var(--radius-control);
-    background: var(--surface-1);
-    border: 1px solid var(--border-hairline);
-    font-size: var(--text-xs);
-  }
-
-  .license-table {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    max-height: 360px;
-    overflow-y: auto;
-  }
-
-  .lic-row {
+  .brand-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-3);
-    padding: 7px 10px;
-    border-radius: var(--radius-control);
-    background: var(--surface-1);
+    gap: var(--space-4);
+    flex-wrap: wrap;
   }
 
-  .lic-main {
+  .brand-ident {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
+    align-items: center;
+    gap: 14px;
   }
 
-  .lic-name {
-    font-size: var(--text-sm);
-    font-weight: 500;
+  .logo-box {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background: var(--surface-interactive);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
   }
 
-  .lic-meta {
+  h1 {
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: 650;
+  }
+
+  .ver {
     font-size: var(--text-xs);
+    font-weight: 500;
     color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    margin-inline-start: 6px;
+  }
+
+  .brand-ident p {
+    margin: 3px 0 0;
+    font-size: var(--text-sm);
+  }
+
+  .update-note {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--hairline);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .attr-sheet {
+    max-height: 400px;
   }
 </style>

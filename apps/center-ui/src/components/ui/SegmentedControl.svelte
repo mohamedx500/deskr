@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { onDestroy, tick } from 'svelte';
+  import { createSpring, SPRING_SPATIAL, type SpringController } from '../../lib/motion';
+  import { store } from '../../lib/store.svelte';
+
   interface Option {
     value: string;
     label: string;
@@ -13,15 +17,62 @@
   }
 
   let { options, value, disabled = false, ariaLabel, onchange }: Props = $props();
+
+  let trackEl = $state<HTMLDivElement | null>(null);
+  let btnEls = $state<Record<string, HTMLButtonElement | null>>({});
+  let pillX = $state(0);
+  let pillW = $state(0);
+  let ready = $state(false);
+
+  let xSpring: SpringController | null = null;
+  let wSpring: SpringController | null = null;
+
+  function syncIndicator(instant = false) {
+    const el = btnEls[value];
+    if (!el || !trackEl) return;
+    const x = el.offsetLeft;
+    const w = el.offsetWidth;
+    if (!xSpring || !wSpring) {
+      pillX = x;
+      pillW = w;
+      ready = true;
+      xSpring = createSpring(x, SPRING_SPATIAL, (v) => (pillX = v), () => store.reducedMotion);
+      wSpring = createSpring(w, SPRING_SPATIAL, (v) => (pillW = v), () => store.reducedMotion);
+      return;
+    }
+    xSpring.setTarget(x, instant);
+    wSpring.setTarget(w, instant);
+  }
+
+  $effect(() => {
+    void value;
+    void options;
+    void store.direction;
+    void tick().then(() => syncIndicator(false));
+  });
+
+  onDestroy(() => {
+    xSpring?.destroy();
+    wSpring?.destroy();
+  });
 </script>
 
-<div class="segmented" role="radiogroup" aria-label={ariaLabel}>
+<div class="seg-track" bind:this={trackEl} role="radiogroup" aria-label={ariaLabel}>
+  {#if ready && pillW > 0}
+    <div
+      class="seg-thumb"
+      style:transform={`translate3d(${pillX}px, 0, 0)`}
+      style:width={`${pillW}px`}
+    ></div>
+  {/if}
+
   {#each options as opt (opt.value)}
     <button
       type="button"
       role="radio"
+      bind:this={btnEls[opt.value]}
       aria-checked={value === opt.value}
-      class="seg-btn"
+      class="seg-item"
       class:active={value === opt.value}
       {disabled}
       onclick={() => onchange(opt.value)}
@@ -32,40 +83,56 @@
 </div>
 
 <style>
-  .segmented {
+  .seg-track {
+    position: relative;
     display: inline-flex;
-    flex-wrap: wrap;
-    gap: 2px;
+    align-items: center;
     padding: 3px;
-    border-radius: var(--radius-control);
-    background: var(--surface-1);
-    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-pill);
+    background: var(--surface-interactive);
+    max-width: 100%;
   }
 
-  .seg-btn {
-    min-height: 26px;
-    padding-inline: 10px;
-    border-radius: 4px;
-    font-size: var(--text-sm);
-    font-weight: 500;
+  .seg-thumb {
+    position: absolute;
+    top: 3px;
+    left: 0;
+    height: calc(100% - 6px);
+    border-radius: var(--radius-pill);
+    background: var(--cta-bg);
+    pointer-events: none;
+    will-change: transform, width;
+  }
+
+  .seg-item {
+    position: relative;
+    z-index: 1;
+    height: 26px;
+    padding-inline: 12px;
+    border-radius: var(--radius-pill);
+    font-size: var(--text-xs);
+    font-weight: 550;
+    white-space: nowrap;
     color: var(--text-secondary);
     transition:
-      background var(--dur-fast) var(--ease-fast),
-      color var(--dur-fast) var(--ease-fast);
+      color var(--dur-fast) var(--ease-press),
+      transform var(--dur-instant) var(--ease-press);
   }
 
-  .seg-btn:hover:not(:disabled):not(.active) {
+  .seg-item:hover:not(:disabled):not(.active) {
     color: var(--text-primary);
-    background: var(--surface-3);
   }
 
-  .seg-btn.active {
-    background: var(--accent-primary);
-    color: var(--text-on-accent);
+  .seg-item:active:not(:disabled) {
+    transform: scale(0.96);
   }
 
-  .seg-btn:disabled {
-    opacity: 0.5;
+  .seg-item.active {
+    color: var(--cta-text);
+  }
+
+  .seg-item:disabled {
+    opacity: 0.45;
     cursor: not-allowed;
   }
 </style>

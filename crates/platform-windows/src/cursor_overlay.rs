@@ -135,6 +135,7 @@ fn ensure_overlay_class() -> Result<(), PlatformError> {
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(overlay_wndproc),
                 hInstance: HINSTANCE(hmod.0),
+                hCursor: crate::win32_raii::load_arrow_cursor(),
                 lpszClassName: overlay_class_name(),
                 ..Default::default()
             };

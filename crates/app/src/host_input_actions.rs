@@ -329,22 +329,7 @@ fn launch_items(ids: &[ItemId], hctx: &mut HostInputContext<'_>) {
 }
 
 fn start_outbound_drag(box_id: BoxId, items: Vec<ItemId>, hctx: &mut HostInputContext<'_>) {
-    let Some(tab_id) = hctx
-        .doc
-        .state()
-        .boxes
-        .iter()
-        .find(|b| b.id == box_id)
-        .map(|b| b.active_tab)
-    else {
-        return;
-    };
-    let paths: Vec<PathBuf> = items
-        .iter()
-        .filter_map(|id| hctx.doc.state().items.get(id).map(|i| PathBuf::from(&i.path)))
-        .collect();
-    let _ = hctx.dnd.start_outbound_drag(box_id, tab_id, items, paths);
-    hctx.render.mark_box_dirty(box_id);
+    crate::host_item_drag::begin_box_item_drag(box_id, items, hctx);
 }
 
 fn commit_rename(box_id: BoxId, item_id: ItemId, new_name: String, hctx: &mut HostInputContext<'_>) {
@@ -373,11 +358,7 @@ fn delete_box_items(box_id: BoxId, items: &[ItemId], hctx: &mut HostInputContext
     };
     let tab_id = tab.id;
     if matches!(tab.source, TabSource::Manual) {
-        for &id in items {
-            let _ = hctx.doc.remove_item_from_manual_tab(tab_id, id);
-        }
-        hctx.persistence.mark_dirty(hctx.now_mono);
-        hctx.render.mark_box_dirty(box_id);
+        crate::host_item_drag::return_items_to_desktop(box_id, tab_id, items, None, hctx);
     } else {
         let paths: Vec<PathBuf> = items
             .iter()

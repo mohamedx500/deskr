@@ -14,7 +14,7 @@ use windows::Win32::System::StationsAndDesktops::{
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, CreateProcessW, GetCurrentThreadId, GetExitCodeProcess, INFINITE,
     PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-    STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    STARTF_FORCEOFFFEEDBACK, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{PCWSTR, PWSTR, w};
 
@@ -189,6 +189,7 @@ pub fn spawn_on_default_desktop(
         cb: u32::try_from(std::mem::size_of::<STARTUPINFOW>())
             .map_err(|e| PlatformError::OperationFailed(format!("STARTUPINFOW size: {e}")))?,
         lpDesktop: PWSTR(desktop_w.as_mut_ptr()),
+        dwFlags: STARTF_FORCEOFFFEEDBACK,
         ..Default::default()
     };
     let mut pi = PROCESS_INFORMATION::default();
