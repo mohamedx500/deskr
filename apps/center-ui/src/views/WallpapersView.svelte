@@ -1,7 +1,13 @@
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check';
+  import CloudDownload from '@lucide/svelte/icons/cloud-download';
+  import Film from '@lucide/svelte/icons/film';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
+  import Globe from '@lucide/svelte/icons/globe';
+  import ImageIcon from '@lucide/svelte/icons/image';
   import Moon from '@lucide/svelte/icons/moon';
+  import Play from '@lucide/svelte/icons/play';
+  import Search from '@lucide/svelte/icons/search';
   import SkipForward from '@lucide/svelte/icons/skip-forward';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Upload from '@lucide/svelte/icons/upload';
@@ -10,25 +16,89 @@
   import SegmentedControl from '../components/ui/SegmentedControl.svelte';
   import Toggle from '../components/ui/Toggle.svelte';
   import { store } from '../lib/store.svelte';
-  import type { WallpaperDto, WallpaperFit, WallpaperMode } from '../lib/types';
+  import type {
+    LiveWallpaperDto,
+    OnlineCatalogDto,
+    WallpaperDto,
+    WallpaperFit,
+    WallpaperMode,
+  } from '../lib/types';
 
-  let toneFilter = $state<string>('all');
+  type GalleryTab = 'library' | 'live' | 'online';
+
+  const CATEGORY_LABELS: Record<string, { en: string; ar: string }> = {
+    all: { en: 'All', ar: 'الكل' },
+    nature: { en: 'Nature', ar: 'طبيعة' },
+    landscapes: { en: 'Landscapes', ar: 'مناظر طبيعية' },
+    ocean: { en: 'Ocean', ar: 'محيط' },
+    minimal: { en: 'Minimal', ar: 'بسيط' },
+    city_night: { en: 'City & Night', ar: 'المدينة والليل' },
+    automotive: { en: 'Automotive', ar: 'سيارات' },
+    space_aurora: { en: 'Space & Aurora', ar: 'فضاء وشفق' },
+    architecture: { en: 'Architecture', ar: 'عمارة' },
+    dark_oled: { en: 'Dark / OLED', ar: 'داكن OLED' },
+    live: { en: 'Live Video', ar: 'فيديو حي' },
+  };
+
+  let activeTab = $state<GalleryTab>('library');
+  let categoryFilter = $state<string>('all');
+  let onlineQuery = $state<string>('');
   let selectedId = $state<string | null>(null);
+  let selectedLiveId = $state<string | null>(null);
   let settingsOpen = $state(false);
 
   let wallpapers = $derived(store.data?.catalogs.wallpapers ?? []);
+  let liveWallpapers = $derived(store.data?.catalogs.live_wallpapers ?? []);
+  let onlineWallpapers = $derived(
+    (store.data?.catalogs.online_catalog ?? []).filter(
+      (e) => e.kind === 'wallpaper' || e.kind === 'live_wallpaper',
+    ),
+  );
   let cfg = $derived(store.data?.config.wallpaper ?? null);
   let status = $derived(store.data?.wallpaper_status ?? null);
 
-  let filtered = $derived(
-    toneFilter === 'all' ? wallpapers : wallpapers.filter((w) => w.tone === toneFilter),
+  let libraryCategories = $derived([
+    'all',
+    ...Array.from(new Set(wallpapers.map((w) => w.category).filter(Boolean))),
+  ]);
+
+  let onlineCategories = $derived([
+    'all',
+    ...Array.from(new Set(onlineWallpapers.map((o) => o.category).filter(Boolean))),
+  ]);
+
+  let filteredWallpapers = $derived(
+    categoryFilter === 'all'
+      ? wallpapers
+      : wallpapers.filter((w) => w.category === categoryFilter),
   );
+
+  let filteredOnline = $derived.by(() => {
+    const q = onlineQuery.trim().toLowerCase();
+    return onlineWallpapers.filter((item) => {
+      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.author.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.quality_tier.toLowerCase().includes(q)
+      );
+    });
+  });
 
   let selected = $derived<WallpaperDto | null>(
     wallpapers.find((w) => w.id === selectedId) ??
       wallpapers.find((w) => w.path === cfg?.default_image) ??
-      filtered[0] ??
+      filteredWallpapers[0] ??
       wallpapers[0] ??
+      null,
+  );
+
+  let selectedLive = $derived<LiveWallpaperDto | null>(
+    liveWallpapers.find((l) => l.id === selectedLiveId) ??
+      liveWallpapers.find((l) => l.video_path === cfg?.live_video_path) ??
+      liveWallpapers[0] ??
       null,
   );
 
@@ -38,6 +108,21 @@
       : 30,
   );
 
+  function catLabel(cat: string): string {
+    const entry = CATEGORY_LABELS[cat];
+    return entry ? store.l(entry.en, entry.ar) : cat.replace(/_/g, ' ');
+  }
+
+  function formatSize(bytes: number): string {
+    if (bytes <= 0) return '';
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function switchTab(tab: GalleryTab) {
+    activeTab = tab;
+    categoryFilter = 'all';
+  }
+
   async function applyStatic(wp: WallpaperDto) {
     await store.updateConfig(
       (c) => {
@@ -45,6 +130,18 @@
         c.wallpaper.default_image = wp.path;
       },
       store.l(`Applied ${wp.title}`, `تم تطبيق ${wp.title}`),
+    );
+  }
+
+  async function applyLive(live: LiveWallpaperDto) {
+    await store.updateConfig(
+      (c) => {
+        c.wallpaper.mode = 'live_video';
+        c.wallpaper.live_video_path = live.video_path;
+        c.wallpaper.live_poster_path = live.poster_path;
+        c.wallpaper.live_fps_cap = Math.min(60, Math.max(15, live.fps || 30));
+      },
+      store.l(`Live wallpaper active: ${live.title}`, `تم تفعيل الخلفية الحية: ${live.title}`),
     );
   }
 
@@ -58,6 +155,39 @@
       },
       store.l('Day & Night wallpaper pair active', 'تم تفعيل زوج خلفية النهار والليل'),
     );
+  }
+
+  async function downloadAndApplyOnline(item: OnlineCatalogDto) {
+    if (item.installed) {
+      if (item.kind === 'live_wallpaper') {
+        const local = liveWallpapers.find((l) => l.id === item.id);
+        if (local) await applyLive(local);
+      } else {
+        const local = wallpapers.find((w) => w.id === item.id);
+        if (local) await applyStatic(local);
+      }
+      return;
+    }
+    const done = await store.downloadFromCatalog(item.id, item.title);
+    if (!done?.installed_path) return;
+    if (item.kind === 'live_wallpaper') {
+      await store.updateConfig(
+        (c) => {
+          c.wallpaper.mode = 'live_video';
+          c.wallpaper.live_video_path = done.installed_path;
+          c.wallpaper.live_fps_cap = item.fps ?? 30;
+        },
+        store.l(`Live wallpaper active: ${item.title}`, `تم تفعيل الخلفية الحية: ${item.title}`),
+      );
+    } else {
+      await store.updateConfig(
+        (c) => {
+          c.wallpaper.mode = 'static_per_monitor';
+          c.wallpaper.default_image = done.installed_path;
+        },
+        store.l(`Applied ${item.title}`, `تم تطبيق ${item.title}`),
+      );
+    }
   }
 
   async function importFiles() {
@@ -100,8 +230,8 @@
       <h1>{store.l('Wallpapers', 'الخلفيات')}</h1>
       <p class="page-sub">
         {store.l(
-          'Curated CC0 photography with zero-waste pause on games, fullscreen, and battery saver.',
-          'مجموعة صور عالية الدقة بترخيص CC0 مع إيقاف تلقائي ذكي أثناء الألعاب وموفر البطارية.',
+          '4K & 1440p photography, hardware-accelerated live loops, and a verified on-demand catalog.',
+          'خلفيات 4K و1440p وخلفيات حية مسرّعة بالعتاد ومكتبة عبر الإنترنت موثقة ببصمة SHA-256.',
         )}
       </p>
     </div>
@@ -128,105 +258,285 @@
     </div>
   </div>
 
-  {#if selected}
-    <section class="hero-stage">
-      <MediaImage
-        src={selected.image_url ?? selected.thumb_url}
-        alt={selected.title}
-        ratio="21 / 9"
-        eager={true}
-      />
+  <div class="mode-tabs" role="tablist">
+    <button
+      type="button"
+      role="tab"
+      class="mode-tab"
+      class:active={activeTab === 'library'}
+      aria-selected={activeTab === 'library'}
+      onclick={() => switchTab('library')}
+    >
+      <ImageIcon size={14} strokeWidth={1.7} />
+      <span>{store.l('4K Library', 'مكتبة 4K')}</span>
+      <span class="tab-count">{wallpapers.length}</span>
+    </button>
+    <button
+      type="button"
+      role="tab"
+      class="mode-tab"
+      class:active={activeTab === 'live'}
+      aria-selected={activeTab === 'live'}
+      onclick={() => switchTab('live')}
+    >
+      <Film size={14} strokeWidth={1.7} />
+      <span>{store.l('Live Wallpapers', 'الخلفيات الحية')}</span>
+      <span class="tab-count">{liveWallpapers.length}</span>
+    </button>
+    <button
+      type="button"
+      role="tab"
+      class="mode-tab"
+      class:active={activeTab === 'online'}
+      aria-selected={activeTab === 'online'}
+      onclick={() => switchTab('online')}
+    >
+      <Globe size={14} strokeWidth={1.7} />
+      <span>{store.l('Online Catalog', 'المكتبة عبر الإنترنت')}</span>
+      <span class="tab-count">{onlineWallpapers.length}</span>
+    </button>
+  </div>
 
-      <div class="hero-scrim">
-        <div class="hero-meta">
-          <div class="hero-tags">
-            <span class="glass-tag mono"><bdi>{selected.width}×{selected.height}</bdi></span>
-            <span class="glass-tag"><bdi>{selected.license}</bdi></span>
-            {#if status?.paused_reason}
-              <span class="glass-tag warn">{status.paused_reason}</span>
-            {/if}
+  {#if activeTab === 'library'}
+    {#if selected}
+      <section class="hero-stage">
+        <MediaImage
+          src={selected.image_url ?? selected.thumb_url}
+          alt={selected.title}
+          ratio="21 / 9"
+          eager={true}
+        />
+
+        <div class="hero-scrim">
+          <div class="hero-meta">
+            <div class="hero-tags">
+              {#if selected.quality_tier}
+                <span class="glass-tag tier"><bdi>{selected.quality_tier}</bdi></span>
+              {/if}
+              <span class="glass-tag mono"><bdi>{selected.width}×{selected.height}</bdi></span>
+              <span class="glass-tag"><bdi>{selected.license}</bdi></span>
+              {#if status?.paused_reason}
+                <span class="glass-tag warn">{status.paused_reason}</span>
+              {/if}
+            </div>
+            <h2>{selected.title}</h2>
+            <p><bdi>{selected.author}</bdi></p>
           </div>
-          <h2>{selected.title}</h2>
-          <p><bdi>{selected.author}</bdi></p>
-        </div>
 
-        <div class="hero-actions">
-          {#if selected.night_pair_path}
-            <button type="button" class="btn glass-btn" onclick={() => applyDayNightPair(selected)}>
-              <Moon size={14} strokeWidth={1.6} />
-              <span>{store.l('Day / Night', 'نهار / ليل')}</span>
+          <div class="hero-actions">
+            {#if selected.night_pair_path}
+              <button type="button" class="btn glass-btn" onclick={() => applyDayNightPair(selected)}>
+                <Moon size={14} strokeWidth={1.6} />
+                <span>{store.l('Day / Night', 'نهار / ليل')}</span>
+              </button>
+            {/if}
+            <button type="button" class="btn btn-cta" onclick={() => applyStatic(selected)}>
+              <Check size={14} strokeWidth={2} />
+              <span>{store.l('Set Wallpaper', 'تعيين كخلفية')}</span>
             </button>
-          {/if}
-          <button type="button" class="btn btn-cta" onclick={() => applyStatic(selected)}>
-            <Check size={14} strokeWidth={2} />
-            <span>{store.l('Set Wallpaper', 'تعيين كخلفية')}</span>
-          </button>
+          </div>
         </div>
-      </div>
-    </section>
-  {/if}
+      </section>
+    {/if}
 
-  <div class="filter-bar">
-    <div class="tone-pills">
-      {#each ['all', 'dark', 'dusk', 'light', 'neutral', 'warm'] as tone (tone)}
+    <div class="filter-bar">
+      <div class="tone-pills">
+        {#each libraryCategories as cat (cat)}
+          <button
+            type="button"
+            class="filter-pill"
+            class:active={categoryFilter === cat}
+            onclick={() => (categoryFilter = cat)}
+          >
+            {catLabel(cat)}
+          </button>
+        {/each}
+      </div>
+      {#if cfg?.mode === 'slideshow' && store.connected}
         <button
           type="button"
-          class="filter-pill"
-          class:active={toneFilter === tone}
-          onclick={() => (toneFilter = tone)}
+          class="btn btn-ghost btn-sm"
+          onclick={() => store.runIpc('NextWallpaperSlide')}
         >
-          {tone === 'all' ? store.l('All', 'الكل') : tone}
+          <SkipForward size={13} strokeWidth={1.6} />
+          <span>{store.l('Next Slide', 'الصورة التالية')}</span>
         </button>
+      {/if}
+    </div>
+
+    <div class="gallery">
+      {#each filteredWallpapers as wp (wp.id)}
+        {@const isActive = cfg?.mode !== 'live_video' && cfg?.default_image === wp.path}
+        {@const isSelected = selected?.id === wp.id}
+        <div class="wp-tile" class:selected={isSelected}>
+          <button
+            type="button"
+            class="wp-thumb-btn"
+            onclick={() => (selectedId = wp.id)}
+            ondblclick={() => applyStatic(wp)}
+            aria-label={wp.title}
+          >
+            <MediaImage src={wp.thumb_url} alt={wp.title} ratio="16 / 9" />
+            {#if isActive}
+              <span class="active-badge">
+                <Check size={11} strokeWidth={2.5} />
+                <span>{store.l('Active', 'نشط')}</span>
+              </span>
+            {:else if wp.quality_tier}
+              <span class="tier-badge"><bdi>{wp.quality_tier}</bdi></span>
+            {/if}
+          </button>
+
+          <button type="button" class="quick-apply" onclick={() => applyStatic(wp)}>
+            {store.l('Apply', 'تطبيق')}
+          </button>
+
+          <div class="wp-caption">
+            <span class="wp-name">{wp.title}</span>
+            <span class="wp-author"><bdi>{wp.author}</bdi> · <bdi>{catLabel(wp.category)}</bdi></span>
+          </div>
+        </div>
       {/each}
     </div>
-    {#if cfg?.mode === 'slideshow' && store.connected}
-      <button
-        type="button"
-        class="btn btn-ghost btn-sm"
-        onclick={() => store.runIpc('NextWallpaperSlide')}
-      >
-        <SkipForward size={13} strokeWidth={1.6} />
-        <span>{store.l('Next Slide', 'الصورة التالية')}</span>
-      </button>
-    {/if}
-  </div>
+  {:else if activeTab === 'live'}
+    {#if selectedLive}
+      <section class="hero-stage">
+        <MediaImage
+          src={selectedLive.poster_url ?? selectedLive.thumb_url}
+          alt={selectedLive.title}
+          ratio="21 / 9"
+          eager={true}
+        />
 
-  <div class="gallery">
-    {#each filtered as wp (wp.id)}
-      {@const isActive = cfg?.default_image === wp.path}
-      {@const isSelected = selected?.id === wp.id}
-      <div class="wp-tile" class:selected={isSelected}>
-        <button
-          type="button"
-          class="wp-thumb-btn"
-          onclick={() => (selectedId = wp.id)}
-          ondblclick={() => applyStatic(wp)}
-          aria-label={wp.title}
-        >
-          <MediaImage src={wp.thumb_url} alt={wp.title} ratio="16 / 9" />
-          {#if isActive}
-            <span class="active-badge">
-              <Check size={11} strokeWidth={2.5} />
-              <span>{store.l('Active', 'نشط')}</span>
-            </span>
-          {/if}
-        </button>
+        <div class="hero-scrim">
+          <div class="hero-meta">
+            <div class="hero-tags">
+              <span class="glass-tag live-pill"><Play size={10} strokeWidth={2.5} /> LIVE</span>
+              <span class="glass-tag mono"><bdi>{selectedLive.width}×{selectedLive.height} · {selectedLive.fps}fps</bdi></span>
+              <span class="glass-tag mono"><bdi>{selectedLive.duration_secs.toFixed(1)}s loop</bdi></span>
+              <span class="glass-tag"><bdi>{selectedLive.license}</bdi></span>
+            </div>
+            <h2>{selectedLive.title}</h2>
+            <p><bdi>{selectedLive.author}</bdi> · {store.l('Zero-CPU pause on fullscreen & battery saver', 'إيقاف تلقائي عند الألعاب وموفر البطارية')}</p>
+          </div>
 
-        <button
-          type="button"
-          class="quick-apply"
-          onclick={() => applyStatic(wp)}
-        >
-          {store.l('Apply', 'تطبيق')}
-        </button>
-
-        <div class="wp-caption">
-          <span class="wp-name">{wp.title}</span>
-          <span class="wp-author"><bdi>{wp.author}</bdi></span>
+          <div class="hero-actions">
+            <button type="button" class="btn btn-cta" onclick={() => applyLive(selectedLive)}>
+              <Play size={14} strokeWidth={2} />
+              <span>{store.l('Set Live Wallpaper', 'تفعيل الخلفية الحية')}</span>
+            </button>
+          </div>
         </div>
+      </section>
+    {/if}
+
+    <div class="gallery">
+      {#each liveWallpapers as live (live.id)}
+        {@const isActive = cfg?.mode === 'live_video' && cfg?.live_video_path === live.video_path}
+        {@const isSelected = selectedLive?.id === live.id}
+        <div class="wp-tile" class:selected={isSelected}>
+          <button
+            type="button"
+            class="wp-thumb-btn"
+            onclick={() => (selectedLiveId = live.id)}
+            ondblclick={() => applyLive(live)}
+            aria-label={live.title}
+          >
+            <MediaImage src={live.thumb_url ?? live.poster_url} alt={live.title} ratio="16 / 9" />
+            {#if isActive}
+              <span class="active-badge">
+                <Check size={11} strokeWidth={2.5} />
+                <span>{store.l('Live', 'نشط')}</span>
+              </span>
+            {:else}
+              <span class="tier-badge live-badge">LIVE · {live.fps}fps</span>
+            {/if}
+          </button>
+
+          <button type="button" class="quick-apply" onclick={() => applyLive(live)}>
+            {store.l('Play', 'تشغيل')}
+          </button>
+
+          <div class="wp-caption">
+            <span class="wp-name">{live.title}</span>
+            <span class="wp-author"><bdi>{live.duration_secs.toFixed(1)}s</bdi> · <bdi>{live.license}</bdi></span>
+          </div>
+        </div>
+      {/each}
+    </div>
+  {:else}
+    <div class="filter-bar online-bar">
+      <div class="tone-pills">
+        {#each onlineCategories as cat (cat)}
+          <button
+            type="button"
+            class="filter-pill"
+            class:active={categoryFilter === cat}
+            onclick={() => (categoryFilter = cat)}
+          >
+            {catLabel(cat)}
+          </button>
+        {/each}
       </div>
-    {/each}
-  </div>
+      <div class="online-search">
+        <Search size={13} strokeWidth={1.7} />
+        <input
+          type="search"
+          bind:value={onlineQuery}
+          placeholder={store.l('Search 4K & live catalog...', 'ابحث في المكتبة...')}
+        />
+      </div>
+    </div>
+
+    <div class="gallery">
+      {#each filteredOnline as item (item.id)}
+        {@const dl = store.downloads[item.id]}
+        {@const isBusy = dl && (dl.phase === 'queued' || dl.phase === 'downloading' || dl.phase === 'verifying' || dl.phase === 'installing')}
+        {@const pct = dl && dl.total_bytes > 0 ? Math.min(100, Math.round((dl.bytes_downloaded / dl.total_bytes) * 100)) : 0}
+        <div class="wp-tile">
+          <div class="wp-thumb-btn static-thumb">
+            <MediaImage src={item.preview_url} alt={item.title} ratio="16 / 9" />
+            {#if item.installed}
+              <span class="active-badge">
+                <Check size={11} strokeWidth={2.5} />
+                <span>{store.l('Downloaded', 'مثبت')}</span>
+              </span>
+            {:else}
+              <span class="tier-badge" class:live-badge={item.kind === 'live_wallpaper'}>
+                <bdi>{item.quality_tier}</bdi>
+              </span>
+            {/if}
+            {#if isBusy}
+              <div class="dl-bar"><div class="dl-fill" style:width={`${Math.max(8, pct)}%`}></div></div>
+            {/if}
+          </div>
+
+          <button
+            type="button"
+            class="quick-apply always-visible"
+            disabled={isBusy}
+            onclick={() => downloadAndApplyOnline(item)}
+          >
+            {#if isBusy}
+              <span>{dl.phase === 'verifying' ? store.l('Verifying…', 'تحقق…') : `${pct}%`}</span>
+            {:else if item.installed}
+              <span>{store.l('Apply', 'تطبيق')}</span>
+            {:else}
+              <CloudDownload size={12} strokeWidth={2} />
+              <span>{store.l('Download', 'تنزيل')}</span>
+            {/if}
+          </button>
+
+          <div class="wp-caption">
+            <span class="wp-name">{item.title}</span>
+            <span class="wp-author">
+              <bdi>{formatSize(item.expected_bytes)}</bdi> · <bdi>{item.license}</bdi> · <bdi>{catLabel(item.category)}</bdi>
+            </span>
+          </div>
+        </div>
+      {/each}
+    </div>
+  {/if}
 </div>
 
 <InspectorDrawer
@@ -247,6 +557,7 @@
             options={[
               { value: 'disabled', label: store.l('Off', 'معطل') },
               { value: 'static_per_monitor', label: store.l('Static', 'ثابت') },
+              { value: 'live_video', label: store.l('Live', 'حي') },
               { value: 'slideshow', label: store.l('Slides', 'شرائح') },
               { value: 'day_night', label: store.l('Day/Night', 'نهار/ليل') },
             ]}
@@ -275,6 +586,25 @@
               })}
           />
         </div>
+
+        {#if cfg.mode === 'live_video'}
+          <div class="drawer-block">
+            <span class="drawer-lbl">{store.l('Live FPS Cap', 'معدل الإطارات الأقصى')}</span>
+            <SegmentedControl
+              ariaLabel={store.l('Live FPS cap', 'معدل الإطارات')}
+              value={String(cfg.live_fps_cap || 30)}
+              options={[
+                { value: '24', label: '24 fps' },
+                { value: '30', label: '30 fps' },
+                { value: '60', label: '60 fps' },
+              ]}
+              onchange={(v) =>
+                store.updateConfig((c) => {
+                  c.wallpaper.live_fps_cap = Number(v);
+                })}
+            />
+          </div>
+        {/if}
 
         {#if cfg.mode === 'slideshow'}
           <div class="drawer-block">
@@ -370,7 +700,7 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 18px;
   }
 
   .page-head {
@@ -400,11 +730,56 @@
     gap: 6px;
   }
 
+  .mode-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    align-self: flex-start;
+  }
+
+  .mode-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding-inline: 12px;
+    border-radius: calc(var(--radius-md) - 2px);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-secondary);
+    transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+  }
+
+  .mode-tab:hover {
+    color: var(--text-primary);
+  }
+
+  .mode-tab.active {
+    background: var(--surface-interactive);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .tab-count {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-muted);
+  }
+
+  .mode-tab.active .tab-count {
+    color: var(--text-primary);
+  }
+
   .hero-stage {
     position: relative;
     border-radius: var(--radius-lg);
     overflow: hidden;
-    max-height: 310px;
+    max-height: 300px;
   }
 
   .hero-scrim {
@@ -417,8 +792,8 @@
     padding: 24px;
     background: linear-gradient(
       to top,
-      rgba(9, 10, 13, 0.88) 0%,
-      rgba(9, 10, 13, 0.25) 55%,
+      rgba(9, 10, 13, 0.9) 0%,
+      rgba(9, 10, 13, 0.28) 55%,
       transparent 100%
     );
   }
@@ -437,13 +812,26 @@
   .glass-tag {
     display: inline-flex;
     align-items: center;
+    gap: 4px;
     height: 21px;
     padding-inline: 8px;
     border-radius: var(--radius-pill);
-    background: rgba(9, 10, 13, 0.62);
+    background: rgba(9, 10, 13, 0.68);
     color: #e2e8f0;
     font-size: 10.5px;
     font-weight: 500;
+  }
+
+  .glass-tag.tier {
+    background: rgba(59, 130, 246, 0.34);
+    color: #dbeafe;
+    font-weight: 650;
+  }
+
+  .glass-tag.live-pill {
+    background: rgba(16, 185, 129, 0.28);
+    color: #a7f3d0;
+    font-weight: 650;
   }
 
   .glass-tag.warn {
@@ -485,6 +873,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
+    flex-wrap: wrap;
   }
 
   .tone-pills {
@@ -499,7 +888,6 @@
     border-radius: var(--radius-pill);
     font-size: var(--text-xs);
     font-weight: 500;
-    text-transform: capitalize;
     color: var(--text-secondary);
     transition:
       background var(--dur-fast) var(--ease-press),
@@ -520,6 +908,27 @@
     background: var(--surface-interactive);
     color: var(--text-primary);
     font-weight: 600;
+  }
+
+  .online-search {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding-inline: 10px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-elevated);
+    color: var(--text-muted);
+    min-width: 210px;
+  }
+
+  .online-search input {
+    background: transparent;
+    border: 0;
+    outline: 0;
+    color: var(--text-primary);
+    font-size: var(--text-xs);
+    width: 100%;
   }
 
   .gallery {
@@ -560,26 +969,55 @@
       0 0 0 3.5px var(--accent-bright);
   }
 
-  .active-badge {
+  .active-badge,
+  .tier-badge {
     position: absolute;
     top: 8px;
     inset-inline-start: 8px;
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 22px;
+    height: 21px;
     padding-inline: 8px;
     border-radius: var(--radius-pill);
-    background: rgba(9, 10, 13, 0.78);
-    color: var(--status-live);
+    background: rgba(9, 10, 13, 0.76);
     font-size: 10.5px;
     font-weight: 600;
+  }
+
+  .active-badge {
+    color: var(--status-live);
+  }
+
+  .tier-badge {
+    color: #dbeafe;
+  }
+
+  .tier-badge.live-badge {
+    color: #a7f3d0;
+  }
+
+  .dl-bar {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: 3px;
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  .dl-fill {
+    height: 100%;
+    background: var(--accent-bright);
+    transition: width 120ms linear;
   }
 
   .quick-apply {
     position: absolute;
     top: 8px;
     inset-inline-end: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     height: 26px;
     padding-inline: 11px;
     border-radius: var(--radius-pill);
@@ -595,13 +1033,19 @@
   }
 
   .wp-tile:hover .quick-apply,
-  .quick-apply:focus-visible {
+  .quick-apply:focus-visible,
+  .quick-apply.always-visible {
     opacity: 1;
     transform: translateY(0);
   }
 
   .quick-apply:active {
     transform: scale(0.95);
+  }
+
+  .quick-apply:disabled {
+    opacity: 0.72;
+    cursor: default;
   }
 
   .wp-caption {

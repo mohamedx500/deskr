@@ -62,6 +62,7 @@ pub fn run() {
             commands::save_config,
             commands::start_deskr_engine,
             commands::refresh_catalogs,
+            commands::download_catalog_asset,
             commands::copy_to_clipboard,
             commands::check_for_updates,
             commands::pick_native_dialog,
@@ -98,11 +99,13 @@ pub fn run() {
                         *g = Some(catalogs.clone());
                     }
                     bench_trace(&format!(
-                        "PREWARM_CATALOGS_DONE elapsed_ms={} walls={} cursors={} themes={}",
+                        "PREWARM_CATALOGS_DONE elapsed_ms={} walls={} live={} cursors={} themes={} online={}",
                         started_at.elapsed().as_millis(),
                         catalogs.wallpapers.len(),
+                        catalogs.live_wallpapers.len(),
                         catalogs.cursor_packs.len(),
                         catalogs.themes.len(),
+                        catalogs.online_catalog.len(),
                     ));
                     let _ = prewarm_app.emit("deskr://catalogs-ready", &catalogs);
                 });

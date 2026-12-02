@@ -2,10 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use deskr_core::{Config, StoragePaths, ThemeManifest, ThemeMode, builtin_theme_manifests};
+use deskr_core::{Config, OnlineAssetKind, StoragePaths, ThemeManifest, ThemeMode, builtin_theme_manifests};
 use deskr_features::asset_library::{
     curated_theme_library, discover_cursor_pack_library, discover_wallpaper_library_merged,
     resolve_theme_wallpaper_path,
+};
+use deskr_features::asset_library_live::{
+    discover_live_wallpaper_library_merged, discover_online_catalog,
 };
 use deskr_features::i18n::LocaleCatalog;
 use deskr_features::theme_engine::list_available_themes;
@@ -59,8 +62,51 @@ pub struct WallpaperDto {
     pub width: u32,
     pub height: u32,
     pub tone: String,
+    pub category: String,
+    pub quality_tier: String,
     pub night_pair_path: Option<String>,
     pub is_user_asset: bool,
+}
+
+/// Verified looping live wallpaper entry with WebP poster & thumbnail URLs.
+#[derive(Debug, Clone, Serialize)]
+pub struct LiveWallpaperDto {
+    pub id: String,
+    pub title: String,
+    pub video_path: String,
+    pub poster_path: Option<String>,
+    pub poster_url: Option<String>,
+    pub thumb_url: Option<String>,
+    pub author: String,
+    pub source_url: String,
+    pub license: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub duration_secs: f32,
+    pub category: String,
+    pub tone: String,
+    pub is_user_asset: bool,
+}
+
+/// Verified on-demand online catalog entry with local WebP preview URL and install status.
+#[derive(Debug, Clone, Serialize)]
+pub struct OnlineCatalogDto {
+    pub id: String,
+    pub kind: OnlineAssetKind,
+    pub title: String,
+    pub category: String,
+    pub quality_tier: String,
+    pub author: String,
+    pub license: String,
+    pub source_url: String,
+    pub preview_url: Option<String>,
+    pub expected_bytes: u64,
+    pub width: u32,
+    pub height: u32,
+    pub fps: Option<u32>,
+    pub duration_secs: Option<f32>,
+    pub installed: bool,
 }
 
 /// Verified external cursor pack entry with crisp Win32-rendered preview strip URL.
@@ -103,8 +149,10 @@ pub struct ThemeDto {
 #[derive(Debug, Clone, Serialize)]
 pub struct AssetCatalogsDto {
     pub wallpapers: Vec<WallpaperDto>,
+    pub live_wallpapers: Vec<LiveWallpaperDto>,
     pub cursor_packs: Vec<CursorPackDto>,
     pub themes: Vec<ThemeDto>,
+    pub online_catalog: Vec<OnlineCatalogDto>,
 }
 
 /// Locale payload combining `locales/{en,ar}.toml` with its layout direction.
@@ -154,7 +202,8 @@ pub fn build_locale_bundle(locale: &str) -> LocaleBundleDto {
 /// Collects verified read-only starter + writable user asset catalogs with `deskr-asset://` URLs.
 #[must_use]
 pub fn build_asset_catalogs(paths: &StoragePaths) -> AssetCatalogsDto {
-    let wallpapers = discover_wallpaper_library_merged(Some(&paths.user_wallpapers_dir))
+    let wallpapers: Vec<WallpaperDto> =
+        discover_wallpaper_library_merged(Some(&paths.user_wallpapers_dir))
         .into_iter()
         .map(|w| WallpaperDto {
             id: w.id,
@@ -173,6 +222,8 @@ pub fn build_asset_catalogs(paths: &StoragePaths) -> AssetCatalogsDto {
             width: w.width,
             height: w.height,
             tone: w.tone,
+            category: w.category,
+            quality_tier: w.quality_tier,
             night_pair_path: w
                 .night_pair_path
                 .map(|p| p.to_string_lossy().into_owned()),
@@ -180,7 +231,30 @@ pub fn build_asset_catalogs(paths: &StoragePaths) -> AssetCatalogsDto {
         })
         .collect();
 
-    let cursor_packs = discover_cursor_pack_library(&paths.cursors_dir)
+    let live_wallpapers: Vec<LiveWallpaperDto> =
+        discover_live_wallpaper_library_merged(Some(&paths.user_live_wallpapers_dir))
+            .into_iter()
+            .map(|l| LiveWallpaperDto {
+                id: l.id,
+                title: l.title,
+                video_path: l.video_path.to_string_lossy().into_owned(),
+                poster_url: l.poster_path.as_deref().and_then(|p| asset_url_for_path(p, paths)),
+                poster_path: l.poster_path.map(|p| p.to_string_lossy().into_owned()),
+                thumb_url: l.thumb_path.as_deref().and_then(|p| asset_url_for_path(p, paths)),
+                author: l.author,
+                source_url: l.source_url,
+                license: l.license,
+                width: l.width,
+                height: l.height,
+                fps: u32::from(l.fps),
+                duration_secs: l.duration_ms as f32 / 1000.0,
+                category: l.category,
+                tone: l.tone,
+                is_user_asset: l.is_user_asset,
+            })
+            .collect();
+
+    let cursor_packs: Vec<CursorPackDto> = discover_cursor_pack_library(&paths.cursors_dir)
         .into_iter()
         .map(|c| CursorPackDto {
             id: c.manifest.id,
@@ -200,11 +274,45 @@ pub fn build_asset_catalogs(paths: &StoragePaths) -> AssetCatalogsDto {
         })
         .collect();
 
+    let online_catalog = discover_online_catalog()
+        .into_iter()
+        .map(|item| {
+            let e = item.entry;
+            let installed = match e.kind {
+                OnlineAssetKind::Wallpaper => wallpapers.iter().any(|w| w.id == e.id),
+                OnlineAssetKind::LiveWallpaper => live_wallpapers.iter().any(|l| l.id == e.id),
+                OnlineAssetKind::CursorPack => cursor_packs.iter().any(|c| c.id == e.id),
+            };
+            OnlineCatalogDto {
+                id: e.id,
+                kind: e.kind,
+                title: e.title,
+                category: e.category,
+                quality_tier: e.quality_tier,
+                author: e.author,
+                license: e.license,
+                source_url: e.source_url,
+                preview_url: item
+                    .local_preview_path
+                    .as_deref()
+                    .and_then(|p| asset_url_for_path(p, paths)),
+                expected_bytes: e.file_size_bytes,
+                width: e.width,
+                height: e.height,
+                fps: (e.kind == OnlineAssetKind::LiveWallpaper).then_some(30),
+                duration_secs: None,
+                installed,
+            }
+        })
+        .collect();
+
     let themes = build_theme_dtos(paths);
     AssetCatalogsDto {
         wallpapers,
+        live_wallpapers,
         cursor_packs,
         themes,
+        online_catalog,
     }
 }
 

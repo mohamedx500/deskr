@@ -1,7 +1,10 @@
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check';
+  import CloudDownload from '@lucide/svelte/icons/cloud-download';
   import Download from '@lucide/svelte/icons/download';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
+  import Globe from '@lucide/svelte/icons/globe';
+  import MousePointer from '@lucide/svelte/icons/mouse-pointer';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Upload from '@lucide/svelte/icons/upload';
@@ -9,7 +12,7 @@
   import InspectorDrawer from '../components/ui/InspectorDrawer.svelte';
   import Toggle from '../components/ui/Toggle.svelte';
   import { store } from '../lib/store.svelte';
-  import type { CursorPackDto } from '../lib/types';
+  import type { CursorPackDto, OnlineCatalogDto } from '../lib/types';
 
   const cursorRoles: Array<{ key: string; en: string; ar: string }> = [
     { key: 'arrow', en: 'Normal Select', ar: 'التحديد العادي' },
@@ -31,10 +34,14 @@
     { key: 'person', en: 'Person Select', ar: 'تحديد شخص' },
   ];
 
+  let activeTab = $state<'installed' | 'online'>('installed');
   let selectedId = $state<string | null>(null);
   let customizeOpen = $state(false);
 
   let packs = $derived(store.data?.catalogs.cursor_packs ?? []);
+  let onlineCursors = $derived(
+    (store.data?.catalogs.online_catalog ?? []).filter((e) => e.kind === 'cursor_pack'),
+  );
   let cfg = $derived(store.data?.config.cursors ?? null);
   let selected = $derived<CursorPackDto | null>(
     packs.find((p) => p.id === selectedId) ??
@@ -42,6 +49,23 @@
       packs[0] ??
       null,
   );
+
+  async function downloadAndApplyCursor(item: OnlineCatalogDto) {
+    if (item.installed) {
+      const local = packs.find((p) => p.id === item.id);
+      if (local) await applyPack(local);
+      return;
+    }
+    const done = await store.downloadFromCatalog(item.id, item.title);
+    if (!done) return;
+    await store.updateConfig(
+      (c) => {
+        c.cursors.enabled = true;
+        c.cursors.active_pack = item.id;
+      },
+      store.l(`Applied ${item.title}`, `تم تطبيق ${item.title}`),
+    );
+  }
 
   async function applyPack(pack: CursorPackDto) {
     await store.updateConfig(
@@ -150,73 +174,148 @@
     </div>
   </div>
 
-  {#if selected}
-    <section class="hero-stage sheet">
-      <div class="cursor-canvas">
-        {#if selected.preview_url}
-          <img
-            src={selected.preview_url}
-            alt={selected.name}
-            width="480"
-            height="96"
-            decoding="async"
-          />
-        {/if}
-      </div>
+  <div class="mode-tabs" role="tablist">
+    <button
+      type="button"
+      role="tab"
+      class="mode-tab"
+      class:active={activeTab === 'installed'}
+      aria-selected={activeTab === 'installed'}
+      onclick={() => (activeTab = 'installed')}
+    >
+      <MousePointer size={14} strokeWidth={1.7} />
+      <span>{store.l('Installed Packs', 'الحزم المثبتة')}</span>
+      <span class="tab-count">{packs.length}</span>
+    </button>
+    <button
+      type="button"
+      role="tab"
+      class="mode-tab"
+      class:active={activeTab === 'online'}
+      aria-selected={activeTab === 'online'}
+      onclick={() => (activeTab = 'online')}
+    >
+      <Globe size={14} strokeWidth={1.7} />
+      <span>{store.l('Online Catalog', 'المكتبة عبر الإنترنت')}</span>
+      <span class="tab-count">{onlineCursors.length}</span>
+    </button>
+  </div>
 
-      <div class="hero-bar">
-        <div class="hero-copy">
-          <h2>{selected.name}</h2>
-          <p>
-            <bdi>{selected.author}</bdi> · <bdi>{selected.license}</bdi> ·
-            <bdi>{selected.role_count}</bdi> {store.l('roles', 'أدوار')}
-          </p>
-        </div>
-
-        <button type="button" class="btn btn-cta" onclick={() => applyPack(selected)}>
-          <Check size={14} strokeWidth={2} />
-          <span>{store.l('Apply Pack', 'تطبيق الحزمة')}</span>
-        </button>
-      </div>
-    </section>
-  {/if}
-
-  <div class="pack-grid">
-    {#each packs as pack (pack.id)}
-      {@const isActive = cfg?.enabled && cfg?.active_pack === pack.id}
-      {@const isSelected = selected?.id === pack.id}
-      <button
-        type="button"
-        class="pack-card"
-        class:selected={isSelected}
-        onclick={() => (selectedId = pack.id)}
-        ondblclick={() => applyPack(pack)}
-      >
-        <div class="pack-stage">
-          {#if pack.preview_url}
+  {#if activeTab === 'installed'}
+    {#if selected}
+      <section class="hero-stage sheet">
+        <div class="cursor-canvas">
+          {#if selected.preview_url}
             <img
-              src={pack.preview_url}
-              alt={pack.name}
+              src={selected.preview_url}
+              alt={selected.name}
               width="480"
               height="96"
-              loading="lazy"
               decoding="async"
             />
           {/if}
-          {#if isActive}
-            <span class="active-dot" title={store.l('Active', 'نشط')}></span>
-          {/if}
         </div>
-        <div class="pack-info">
-          <div class="pack-top">
-            <span class="pack-name">{pack.name}</span>
-            <span class="tag"><bdi>{pack.license}</bdi></span>
+
+        <div class="hero-bar">
+          <div class="hero-copy">
+            <h2>{selected.name}</h2>
+            <p>
+              <bdi>{selected.author}</bdi> · <bdi>{selected.license}</bdi> ·
+              <bdi>{selected.role_count}</bdi> {store.l('roles', 'أدوار')}
+            </p>
           </div>
-          <span class="pack-sub"><bdi>{pack.author}</bdi></span>
+
+          <button type="button" class="btn btn-cta" onclick={() => applyPack(selected)}>
+            <Check size={14} strokeWidth={2} />
+            <span>{store.l('Apply Pack', 'تطبيق الحزمة')}</span>
+          </button>
         </div>
-      </button>
-    {/each}
-  </div>
+      </section>
+    {/if}
+
+    <div class="pack-grid">
+      {#each packs as pack (pack.id)}
+        {@const isActive = cfg?.enabled && cfg?.active_pack === pack.id}
+        {@const isSelected = selected?.id === pack.id}
+        <button
+          type="button"
+          class="pack-card"
+          class:selected={isSelected}
+          onclick={() => (selectedId = pack.id)}
+          ondblclick={() => applyPack(pack)}
+        >
+          <div class="pack-stage">
+            {#if pack.preview_url}
+              <img
+                src={pack.preview_url}
+                alt={pack.name}
+                width="480"
+                height="96"
+                loading="lazy"
+                decoding="async"
+              />
+            {/if}
+            {#if isActive}
+              <span class="active-dot" title={store.l('Active', 'نشط')}></span>
+            {/if}
+          </div>
+          <div class="pack-info">
+            <div class="pack-top">
+              <span class="pack-name">{pack.name}</span>
+              <span class="tag"><bdi>{pack.license}</bdi></span>
+            </div>
+            <span class="pack-sub"><bdi>{pack.author}</bdi></span>
+          </div>
+        </button>
+      {/each}
+    </div>
+  {:else}
+    <div class="pack-grid">
+      {#each onlineCursors as item (item.id)}
+        {@const dl = store.downloads[item.id]}
+        {@const isBusy = dl && (dl.phase === 'queued' || dl.phase === 'downloading' || dl.phase === 'verifying' || dl.phase === 'installing')}
+        <div class="pack-card">
+          <div class="pack-stage">
+            {#if item.preview_url}
+              <img
+                src={item.preview_url}
+                alt={item.title}
+                width="480"
+                height="96"
+                loading="lazy"
+                decoding="async"
+              />
+            {/if}
+          </div>
+          <div class="pack-info">
+            <div class="pack-top">
+              <span class="pack-name">{item.title}</span>
+              <span class="tag"><bdi>{item.license}</bdi></span>
+            </div>
+            <div class="pack-bottom">
+              <span class="pack-sub"><bdi>{item.author}</bdi></span>
+              <button
+                type="button"
+                class="btn btn-cta btn-xs"
+                disabled={isBusy}
+                onclick={() => downloadAndApplyCursor(item)}
+              >
+                {#if isBusy}
+                  <span>{store.l('Installing…', 'جاري التثبيت…')}</span>
+                {:else if item.installed}
+                  <Check size={12} strokeWidth={2.2} />
+                  <span>{store.l('Apply', 'تطبيق')}</span>
+                {:else}
+                  <CloudDownload size={12} strokeWidth={2} />
+                  <span>{store.l('Install', 'تثبيت')}</span>
+                {/if}
+              </button>
+            </div>
+          </div>
+        </div>
+      {/each}
+    </div>
+  {/if}
 </div>
 
 <InspectorDrawer
@@ -475,6 +574,56 @@
   .pack-sub {
     font-size: var(--text-xs);
     color: var(--text-muted);
+  }
+
+  .mode-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    align-self: flex-start;
+  }
+
+  .mode-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding-inline: 12px;
+    border-radius: calc(var(--radius-md) - 2px);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .mode-tab.active {
+    background: var(--surface-interactive);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .tab-count {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-muted);
+  }
+
+  .pack-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .btn-xs {
+    height: 26px;
+    padding-inline: 10px;
+    font-size: 11px;
   }
 
   .drawer-block {

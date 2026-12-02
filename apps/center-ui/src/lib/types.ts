@@ -24,7 +24,14 @@ export type SortMode =
   | 'DateAdded'
   | 'UsageFrequency'
   | 'ReverseOrder';
-export type WallpaperMode = 'disabled' | 'static_per_monitor' | 'slideshow' | 'day_night';
+export type WallpaperMode =
+  | 'disabled'
+  | 'static_per_monitor'
+  | 'slideshow'
+  | 'day_night'
+  | 'live_video';
+export type OnlineAssetKind = 'wallpaper' | 'live_wallpaper' | 'cursor_pack';
+export type CatalogDownloadPhase = 'queued' | 'downloading' | 'verifying' | 'installing' | 'completed' | 'failed';
 export type WallpaperFit = 'center' | 'tile' | 'stretch' | 'fit' | 'fill' | 'span';
 export type WidgetKind = 'clock' | 'date_calendar' | 'notes' | 'pomodoro';
 export type ClockSkin = 'digital' | 'analog_minimal' | 'analog_classic';
@@ -178,8 +185,56 @@ export interface WallpaperDto {
   width: number;
   height: number;
   tone: string;
+  category: string;
+  quality_tier: string;
   night_pair_path: string | null;
   is_user_asset: boolean;
+}
+
+export interface LiveWallpaperDto {
+  id: string;
+  title: string;
+  video_path: string;
+  poster_path: string | null;
+  poster_url: string | null;
+  thumb_url: string | null;
+  author: string;
+  source_url: string;
+  license: string;
+  width: number;
+  height: number;
+  fps: number;
+  duration_secs: number;
+  category: string;
+  tone: string;
+  is_user_asset: boolean;
+}
+
+export interface OnlineCatalogDto {
+  id: string;
+  kind: OnlineAssetKind;
+  title: string;
+  category: string;
+  quality_tier: string;
+  author: string;
+  license: string;
+  source_url: string;
+  preview_url: string | null;
+  expected_bytes: number;
+  width: number;
+  height: number;
+  fps: number | null;
+  duration_secs: number | null;
+  installed: boolean;
+}
+
+export interface CatalogDownloadProgress {
+  asset_id: string;
+  phase: CatalogDownloadPhase;
+  bytes_downloaded: number;
+  total_bytes: number;
+  installed_path: string | null;
+  error: string | null;
 }
 
 export interface CursorPackDto {
@@ -216,8 +271,10 @@ export interface ThemeDto {
 
 export interface AssetCatalogsDto {
   wallpapers: WallpaperDto[];
+  live_wallpapers: LiveWallpaperDto[];
   cursor_packs: CursorPackDto[];
   themes: ThemeDto[];
+  online_catalog: OnlineCatalogDto[];
 }
 
 export interface LocaleBundleDto {
@@ -341,6 +398,9 @@ export interface DeskrConfig {
     night_image: string | null;
     day_start_hour: number;
     night_start_hour: number;
+    live_video_path: string | null;
+    live_poster_path: string | null;
+    live_fps_cap: number;
     auto_pause: WallpaperAutoPausePolicy;
   };
   cursors: {

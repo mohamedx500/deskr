@@ -5,6 +5,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
   AssetCatalogsDto,
   BootstrapStateDto,
+  CatalogDownloadProgress,
   DeskrConfig,
   LaunchTarget,
   LocaleBundleDto,
@@ -40,6 +41,10 @@ export function refreshCatalogs(): Promise<AssetCatalogsDto> {
   return invoke<AssetCatalogsDto>('refresh_catalogs');
 }
 
+export function downloadCatalogAsset(entryId: string): Promise<CatalogDownloadProgress> {
+  return invoke<CatalogDownloadProgress>('download_catalog_asset', { entryId });
+}
+
 export function copyToClipboard(text: string): Promise<void> {
   return invoke<void>('copy_to_clipboard', { text });
 }
@@ -57,6 +62,7 @@ export async function subscribeHostEvents(handlers: {
   onHostEvent: (event: unknown) => void;
   onNavigate: (target: LaunchTarget) => void;
   onCatalogsReady: (catalogs: AssetCatalogsDto) => void;
+  onCatalogDownload?: (progress: CatalogDownloadProgress) => void;
 }): Promise<() => void> {
   const unsubs: UnlistenFn[] = [];
   unsubs.push(
@@ -79,6 +85,14 @@ export async function subscribeHostEvents(handlers: {
       handlers.onCatalogsReady(ev.payload);
     }),
   );
+  if (handlers.onCatalogDownload) {
+    const cb = handlers.onCatalogDownload;
+    unsubs.push(
+      await listen<CatalogDownloadProgress>('deskr://catalog-download', (ev) => {
+        cb(ev.payload);
+      }),
+    );
+  }
   return () => {
     for (const unsub of unsubs) {
       unsub();

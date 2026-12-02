@@ -3,6 +3,7 @@
 import {
   checkForUpdates,
   copyToClipboard,
+  downloadCatalogAsset,
   getBootstrapState,
   getLocaleCatalog,
   pickNativeDialog,
@@ -15,6 +16,7 @@ import {
 import type {
   BootstrapStateDto,
   BoxDetailsInfo,
+  CatalogDownloadProgress,
   DeskrConfig,
   LaunchTarget,
   NativeDialogKind,
@@ -41,6 +43,7 @@ class CenterStore {
   statusNotice = $state<string | null>(null);
   updateResult = $state<UpdateCheckDto | null>(null);
   wizardDismissed = $state(false);
+  downloads = $state<Record<string, CatalogDownloadProgress>>({});
 
   activeTab = $state<NavTabId>('boxes');
   activeBoxId = $state<number | null>(null);
@@ -199,6 +202,9 @@ class CenterStore {
             this.data = { ...this.data, catalogs, catalogs_ready: true };
           }
         },
+        onCatalogDownload: (progress) => {
+          this.downloads = { ...this.downloads, [progress.asset_id]: progress };
+        },
       });
       if (!state.catalogs_ready) {
         void refreshCatalogs()
@@ -299,6 +305,30 @@ class CenterStore {
       }
     } catch (err) {
       this.notify(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async downloadFromCatalog(entryId: string, label: string): Promise<CatalogDownloadProgress | null> {
+    this.downloads = {
+      ...this.downloads,
+      [entryId]: {
+        asset_id: entryId,
+        phase: 'queued',
+        bytes_downloaded: 0,
+        total_bytes: 0,
+        installed_path: null,
+        error: null,
+      },
+    };
+    try {
+      const result = await downloadCatalogAsset(entryId);
+      this.downloads = { ...this.downloads, [entryId]: result };
+      this.notify(this.l(`Installed ${label}`, `تم تثبيت ${label}`));
+      return result;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.notify(msg);
+      return null;
     }
   }
 

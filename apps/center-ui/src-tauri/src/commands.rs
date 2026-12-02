@@ -4,12 +4,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use deskr_core::{BoxId, Config};
+use deskr_core::{BoxId, CatalogDownloadPhase, CatalogDownloadProgress, Config};
+use deskr_features::asset_library_live::discover_online_catalog;
+use deskr_features::online_catalog_manager::{
+    CatalogDownloadTracker, download_and_install_catalog_entry,
+};
 use deskr_ipc::{IpcRequest, IpcResponse};
 use deskr_platform::{
     Clipboard, SystemMetadata, VerifiedUpdateOutcome, VisualPreferencesProvider,
     check_signed_release,
 };
+use deskr_platform_windows::catalog_winhttp::WindowsCatalogDownloader;
 use deskr_platform_windows::clipboard::WindowsClipboard;
 use deskr_platform_windows::security::WindowsSystemMetadata;
 use deskr_platform_windows::shell_dialogs::{
@@ -18,7 +23,7 @@ use deskr_platform_windows::shell_dialogs::{
 use deskr_platform_windows::update_winhttp::WindowsUpdateClient;
 use deskr_platform_windows::visual_prefs::WindowsVisualPreferencesProvider;
 use serde::Serialize;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 
 use crate::args::LaunchTarget;
 use crate::catalog_dto::{
@@ -184,8 +189,10 @@ pub async fn get_bootstrap_state(state: State<'_, AppState>) -> Result<Bootstrap
             None => (
                 AssetCatalogsDto {
                     wallpapers: Vec::new(),
+                    live_wallpapers: Vec::new(),
                     cursor_packs: Vec::new(),
                     themes: Vec::new(),
+                    online_catalog: Vec::new(),
                 },
                 false,
             ),
@@ -286,6 +293,78 @@ pub async fn refresh_catalogs(state: State<'_, AppState>) -> Result<AssetCatalog
     })
     .await
     .map_err(|e| format!("refresh_catalogs task failed: {e}"))
+}
+
+/// Downloads, SHA-256-verifies, and installs an online catalog asset into writable user storage.
+#[tauri::command]
+pub async fn download_catalog_asset(
+    entry_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<CatalogDownloadProgress, String> {
+    let paths = state.bridge.paths().clone();
+    let cache = Arc::clone(&state.catalogs_cache);
+    tauri::async_runtime::spawn_blocking(move || {
+        let item = discover_online_catalog()
+            .into_iter()
+            .find(|e| e.entry.id == entry_id)
+            .ok_or_else(|| format!("unknown online catalog entry: {entry_id}"))?;
+        let tracker = CatalogDownloadTracker::default();
+        let poll_tracker = tracker.clone();
+        let poll_done = Arc::new(AtomicBool::new(false));
+        let poll_flag = Arc::clone(&poll_done);
+        let poll_app = app.clone();
+        let poll_id = item.entry.id.clone();
+        let poller = std::thread::spawn(move || {
+            while !poll_flag.load(Ordering::Acquire) {
+                if let Some(p) = poll_tracker.get(&poll_id) {
+                    let _ = poll_app.emit("deskr://catalog-download", &p);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(120));
+            }
+        });
+        let res = download_and_install_catalog_entry(
+            &item.entry,
+            &paths,
+            &WindowsCatalogDownloader,
+            &tracker,
+        );
+        poll_done.store(true, Ordering::Release);
+        let _ = poller.join();
+        match res {
+            Ok(installed_path) => {
+                let done = CatalogDownloadProgress {
+                    asset_id: item.entry.id,
+                    phase: CatalogDownloadPhase::Completed,
+                    bytes_downloaded: item.entry.file_size_bytes,
+                    total_bytes: item.entry.file_size_bytes,
+                    installed_path: Some(installed_path.to_string_lossy().into_owned()),
+                    error: None,
+                };
+                let catalogs = build_asset_catalogs(&paths);
+                if let Ok(mut g) = cache.lock() {
+                    *g = Some(catalogs.clone());
+                }
+                let _ = app.emit("deskr://catalog-download", &done);
+                let _ = app.emit("deskr://catalogs-ready", &catalogs);
+                Ok(done)
+            }
+            Err(err) => {
+                let failed = CatalogDownloadProgress {
+                    asset_id: item.entry.id,
+                    phase: CatalogDownloadPhase::Failed,
+                    bytes_downloaded: 0,
+                    total_bytes: item.entry.file_size_bytes,
+                    installed_path: None,
+                    error: Some(err.to_string()),
+                };
+                let _ = app.emit("deskr://catalog-download", &failed);
+                Err(err.to_string())
+            }
+        }
+    })
+    .await
+    .map_err(|e| format!("download task failed: {e}"))?
 }
 
 /// Copies sanitized text (such as a PII-scrubbed diagnostic report) to the Windows clipboard.
