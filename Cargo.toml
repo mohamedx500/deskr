@@ -17,7 +17,7 @@ members = [
     "crates/app",
     "xtask",
 ]
-exclude = ["fuzz", "tests/e2e"]
+exclude = ["fuzz", "tests/e2e", "apps/center-ui/src-tauri"]
 
 [workspace.package]
 version = "1.0.0"

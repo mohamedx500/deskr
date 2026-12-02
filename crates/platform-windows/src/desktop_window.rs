@@ -105,6 +105,20 @@ impl DesktopLayerWindow {
         wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
     ) {
         self.state.input.box_id.set(Some(box_id));
+        self.state.input.is_unboxed_overlay.set(false);
+        self.state.input.last_dpi.set(self.current_dpi().max(96));
+        *self.state.input.input_tx.borrow_mut() = Some(tx);
+        *self.state.input.wakeup.borrow_mut() = wakeup;
+    }
+
+    /// Attaches a pointer/context-menu [`HostInputEvent`] sink for the unboxed desktop overlay.
+    pub fn set_overlay_input_sink(
+        &self,
+        tx: mpsc::Sender<HostInputEvent>,
+        wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) {
+        self.state.input.box_id.set(None);
+        self.state.input.is_unboxed_overlay.set(true);
         self.state.input.last_dpi.set(self.current_dpi().max(96));
         *self.state.input.input_tx.borrow_mut() = Some(tx);
         *self.state.input.wakeup.borrow_mut() = wakeup;
@@ -218,8 +232,20 @@ impl DesktopLayerWindow {
         .map_err(|e| PlatformError::OperationFailed(format!("reposition_px failed: {e}")))
     }
 
-    /// Shows or hides this desktop-layer window without stealing focus.
+    /// Moves ONLY the window origin in physical pixels (`SWP_NOSIZE`), avoiding D2D/DWM resize work.
+    pub fn move_origin_px(&self, x: i32, y: i32) -> Result<(), PlatformError> {
+        let flags = SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER;
+        // SAFETY: `self.handle.hwnd()` is a valid top-level `HWND` owned by this thread.
+        unsafe { SetWindowPos(self.handle.hwnd(), None, x, y, 0, 0, flags) }
+            .map_err(|e| PlatformError::OperationFailed(format!("move_origin_px failed: {e}")))
+    }
+
+    /// Shows or hides this desktop-layer window without stealing focus, skipping redundant calls.
     pub fn set_visible(&self, visible: bool) {
+        if self.state.last_visible.get() == Some(visible) {
+            return;
+        }
+        self.state.last_visible.set(Some(visible));
         let cmd = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
         // SAFETY: `ShowWindow` on own `HWND` with `SW_SHOWNOACTIVATE`/`SW_HIDE` never activates.
         let _ = unsafe { ShowWindow(self.handle.hwnd(), cmd) };

@@ -167,3 +167,44 @@ fn item_slots_and_visible_range_handle_rtl_and_scrolling() {
     assert!(visible.start > 0);
     assert!(visible.end <= 1000);
 }
+
+#[test]
+fn move_and_resize_box_live_track_unquantized_and_clamp_only() {
+    let mut placement = BoxPlacement {
+        monitor_id: "M1".into(),
+        rect_dip: RectDip {
+            x: 100.0,
+            y: 100.0,
+            width: 300.0,
+            height: 200.0,
+        },
+        z_order: 0,
+        frozen: false,
+        ..BoxPlacement::default()
+    };
+    let work_area = RectDip {
+        x: 0.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1040.0,
+    };
+    let cfg = SnapConfig::default();
+    assert!(move_box_live(BoxId(1), &mut placement, (101.25, 103.5), work_area, &cfg).is_ok());
+    assert!((placement.rect_dip.x - 101.25).abs() < 0.001);
+    assert!((placement.rect_dip.y - 103.5).abs() < 0.001);
+
+    let resized = RectDip {
+        x: 101.25,
+        y: 103.5,
+        width: 305.5,
+        height: 211.25,
+    };
+    assert!(resize_box_live(BoxId(1), &mut placement, resized, work_area, &cfg).is_ok());
+    assert!((placement.rect_dip.width - 305.5).abs() < 0.001);
+    assert!((placement.rect_dip.height - 211.25).abs() < 0.001);
+
+    // Work-area clamping still protects bounds.
+    assert!(move_box_live(BoxId(1), &mut placement, (-50.0, 2000.0), work_area, &cfg).is_ok());
+    assert!((placement.rect_dip.x - 0.0).abs() < 0.001);
+    assert!((placement.rect_dip.bottom() - 1040.0).abs() < 0.001);
+}

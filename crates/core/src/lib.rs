@@ -2,6 +2,10 @@
 //! Pure domain models, branding constants, layout math, configuration, and state journaling for `deskr`.
 
 pub mod appearance;
+pub mod asset_manifest;
+pub mod asset_pins;
+pub mod asset_security;
+pub mod asset_trust;
 pub mod brand;
 pub mod config;
 pub mod config_reload;
@@ -24,6 +28,7 @@ pub mod hotkeys;
 pub mod ics_parser;
 pub mod items;
 pub mod journal;
+mod journal_io;
 pub mod layout;
 pub mod layout_slots;
 pub mod layout_topology;
@@ -36,6 +41,7 @@ pub mod preblur;
 mod preblur_blur;
 pub mod rules;
 pub mod sha256;
+pub mod shell_identity;
 pub mod snapshot;
 pub mod sort;
 pub mod tabs;
@@ -50,6 +56,22 @@ pub use appearance::{
     BoxAppearance, MAX_BOX_OPACITY, MAX_RGB_U32, MAX_TITLE_FONT_SIZE_DIP, MIN_BOX_OPACITY,
     MIN_TITLE_FONT_SIZE_DIP,
 };
+pub use asset_manifest::{
+    ASSET_MANIFEST_SCHEMA_VERSION, AssetManifest, CATALOG_TRUST_SCHEMA_VERSION, CatalogTrustState,
+    CursorPackManifestEntry, MAX_ASSET_MANIFEST_BYTES, SignedCatalogEnvelope, ThemeManifestEntry,
+    WallpaperManifestEntry, validate_cursor_entry, validate_theme_entry, validate_wallpaper_entry,
+    verify_pinned_manifest_bytes,
+};
+pub use asset_pins::{
+    MIN_CATALOG_VERSION, OFFICIAL_CATALOG_KEY_ID, OFFICIAL_CATALOG_PUBKEY_P256_HEX,
+    STARTER_CURSOR_MANIFEST_SHA256, STARTER_THEME_MANIFEST_SHA256,
+    STARTER_WALLPAPER_MANIFEST_SHA256,
+};
+pub use asset_security::{
+    ImageFormatKind, ImageHeaderInfo, MAX_IMAGE_DIMENSION_PX, MAX_IMAGE_FILE_BYTES,
+    MAX_IMAGE_PIXELS, inspect_image_file_header, inspect_image_header, validate_contained_path,
+    validate_safe_asset_id, validate_safe_relative_path,
+};
 pub use config::{
     AppearanceConfig, CONFIG_SCHEMA_VERSION, Config, ConfigChangeMask, ConfigHotReload, LogLevel,
     ThemeMode, fuzz_parse_config,
@@ -57,8 +79,8 @@ pub use config::{
 pub use crash_history::{CrashHistory, MAX_CRASH_RECORDS};
 pub use cursor_builtin::builtin_vector_svg_for_role;
 pub use cursor_format::{
-    CursorBinaryMeta, CursorBitmapFrame, CursorFormatKind, encode_cur_frames, fuzz_parse_cursor,
-    validate_cursor_bytes,
+    CursorBinaryMeta, CursorBitmapFrame, CursorFormatKind, MAX_CURSOR_FILE_BYTES,
+    encode_cur_frames, fuzz_parse_cursor, validate_cursor_bytes,
 };
 pub use cursor_profiles::{
     MAX_PER_APP_CURSOR_PROFILES, normalize_process_key, resolve_pack_for_process,
@@ -86,14 +108,15 @@ pub use items::{
     normalize_path_key, reconcile_observed_item,
 };
 pub use journal::{
-    AutostartSnapshot, DesktopIconSnapshot, IconHideMechanism, JournalRecovery, StateJournal,
-    WallpaperMonitorEntry, WallpaperSnapshot, default_journal_path,
+    AutostartSnapshot, DesktopIconSnapshot, IconHideMechanism, JournalPhase, JournalRecovery,
+    RecoveryActor, StateJournal, WallpaperMonitorEntry, WallpaperSnapshot, default_journal_path,
+    should_guard_replay, should_restore_desktop_icons,
 };
 pub use layout::{
     BoxPlacement, ItemSlot, MonitorDescriptor, MonitorTopologyKey, RectDip, RectI32, SnapConfig,
-    compute_item_slots, compute_max_scroll_dip, dip_to_px, move_box, placement_to_screen_px,
-    px_to_dip, resize_box, resolve_topology_placements, scroll_offset_to_reveal_index,
-    snap_box_rect, visible_item_range,
+    compute_item_slots, compute_max_scroll_dip, dip_to_px, move_box, move_box_live,
+    placement_to_screen_px, px_to_dip, resize_box, resize_box_live, resolve_topology_placements,
+    scroll_offset_to_reveal_index, snap_box_rect, visible_item_range,
 };
 pub use model::{
     BoxId, IconSourceKey, ItemId, SnapshotId, SortMode, TabId, TabSort, ThemeTokens,
@@ -113,6 +136,10 @@ pub use preblur::{
 pub use rules::{
     MAX_RULE_DEPTH, RuleEvalContext, evaluate_rule, evaluate_tab_rules, glob_match_ci,
     item_extension, item_matches_category, matches_folder_portal, validate_tab_source,
+};
+pub use shell_identity::{
+    FileObjectId, JournaledDesktopItem, ShellIdentityMatch, ShellItemIdentity, extract_clsid,
+    reconcile_shell_identity,
 };
 pub use snapshot::{
     CleanupScope, DesktopBox, DestructiveAction, SnapshotKind, SnapshotRecord, TitleVisibility,

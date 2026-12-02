@@ -1,0 +1,51 @@
+[workspace]
+
+[package]
+name = "deskr-center-ui"
+version = "1.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Isolated ephemeral Tauri 2 Control Center for Deskr"
+
+[lib]
+name = "deskr_center_ui"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "deskr-center"
+path = "src/main.rs"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+deskr-core = { path = "../../../crates/core" }
+deskr-features = { path = "../../../crates/features" }
+deskr-ipc = { path = "../../../crates/ipc" }
+deskr-platform = { path = "../../../crates/platform" }
+deskr-platform-windows = { path = "../../../crates/platform-windows" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[profile.release.package.deskr-core]
+opt-level = 3

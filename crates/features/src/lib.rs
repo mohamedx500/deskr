@@ -2,6 +2,7 @@
 //! Unified `Feature` lifecycle contract and registry for `deskr`.
 
 pub mod asset_library;
+pub mod asset_library_verify;
 pub mod box_anim;
 mod box_anim_state;
 pub mod box_interaction;

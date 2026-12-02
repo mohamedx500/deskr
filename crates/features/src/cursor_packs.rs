@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 
 use deskr_core::{
     BUILTIN_VECTOR_PACK_ID, CURSOR_PACK_SCHEMA_VERSION, CursorConfig, CursorPackManifest,
-    CursorRasterEntry, CursorRasterJobSpec, CursorRole, StateJournal, builtin_vector_svg_for_role,
-    parse_svg_cursor, validate_cursor_bytes,
+    CursorRasterEntry, CursorRasterJobSpec, CursorRole, MAX_CURSOR_FILE_BYTES, StateJournal,
+    builtin_vector_svg_for_role, parse_svg_cursor, validate_contained_path, validate_cursor_bytes,
+    validate_safe_asset_id,
 };
 use deskr_platform::{CursorManager, JournalStore, PlatformError};
 
@@ -70,14 +71,18 @@ pub fn import_cursor_pack_dir(
         PlatformError::OperationFailed(format!("missing pack.toml in {}: {e}", src_dir.display()))
     })?;
     let manifest = CursorPackManifest::parse_and_validate(&raw)?;
+    validate_safe_asset_id(&manifest.id)?;
     for rel_file in manifest.roles.values() {
-        validate_pack_asset(&src_dir.join(rel_file))?;
+        let src_asset = validate_contained_path(src_dir, rel_file)?;
+        validate_pack_asset(&src_asset)?;
     }
     let dst_dir = cursors_dir.join(&manifest.id);
     fs::create_dir_all(&dst_dir)
         .map_err(|e| PlatformError::OperationFailed(format!("mkdir {}: {e}", dst_dir.display())))?;
     for rel_file in manifest.roles.values() {
-        fs::copy(src_dir.join(rel_file), dst_dir.join(rel_file)).map_err(|e| {
+        let src_asset = validate_contained_path(src_dir, rel_file)?;
+        let dst_asset = validate_contained_path(&dst_dir, rel_file)?;
+        fs::copy(&src_asset, &dst_asset).map_err(|e| {
             PlatformError::OperationFailed(format!("copy cursor asset {rel_file}: {e}"))
         })?;
     }
@@ -252,6 +257,23 @@ pub(crate) fn ensure_cursor_baseline_journaled(
 }
 
 fn validate_pack_asset(path: &Path) -> Result<(), FeatureError> {
+    let meta = fs::symlink_metadata(path).map_err(|e| {
+        PlatformError::OperationFailed(format!("stat cursor {}: {e}", path.display()))
+    })?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(PlatformError::OperationFailed(format!(
+            "cursor asset must be a regular non-symlink file: {}",
+            path.display()
+        ))
+        .into());
+    }
+    if meta.len() > MAX_CURSOR_FILE_BYTES as u64 {
+        return Err(PlatformError::OperationFailed(format!(
+            "cursor asset exceeds 4 MiB limit: {}",
+            path.display()
+        ))
+        .into());
+    }
     if is_svg_path(path) {
         let text = fs::read_to_string(path).map_err(|e| {
             PlatformError::OperationFailed(format!("unreadable SVG {}: {e}", path.display()))

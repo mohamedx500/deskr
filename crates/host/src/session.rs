@@ -1,6 +1,9 @@
 //! Startup self-heal, Safe Mode crash attribution, and journaled session lifecycle.
 
-use deskr_core::{DesktopIconSnapshot, IconHideMechanism, JournalRecovery, StateJournal};
+use deskr_core::{
+    DesktopIconSnapshot, IconHideMechanism, JournalPhase, JournalRecovery, RecoveryActor,
+    StateJournal, should_restore_desktop_icons,
+};
 use deskr_platform::{CrashHistoryStore, DesktopHost, JournalStore};
 
 use crate::HostError;
@@ -22,6 +25,7 @@ pub struct SelfHealReport {
 ///
 /// Returns `Ok(true)` if restoration or orphaned-icon recovery ran, `Ok(false)` otherwise.
 pub fn startup_self_heal(journal_store: &dyn JournalStore) -> Result<bool, HostError> {
+    let _lock = journal_store.acquire_lock()?;
     match journal_store.load_recoverable()? {
         JournalRecovery::Loaded(existing) => heal_loaded_journal(journal_store, &existing),
         JournalRecovery::RecoveredFromBackup {
@@ -55,6 +59,7 @@ pub fn startup_self_heal_with_crashes(
     window_secs: u64,
     threshold: u32,
 ) -> Result<SelfHealReport, HostError> {
+    let _lock = journal_store.acquire_lock()?;
     let mut history = crash_store.load_recoverable()?;
     let mut history_dirty = false;
     let recovery = journal_store.load_recoverable()?;
@@ -155,7 +160,7 @@ fn process_previous_journal(
             "unclean previous session detected; executing startup self-heal"
         );
         if existing.needs_recovery() {
-            journal_store.restore_defaults()?;
+            let _ = journal_store.restore_for_actor(RecoveryActor::StartupSelfHeal, None, None)?;
         } else {
             journal_store.mark_clean()?;
         }
@@ -195,7 +200,7 @@ fn heal_loaded_journal(
             session_id = existing.session_id,
             "unclean previous session detected; executing startup self-heal"
         );
-        journal_store.restore_defaults()?;
+        let _ = journal_store.restore_for_actor(RecoveryActor::StartupSelfHeal, None, None)?;
         return Ok(true);
     }
     Ok(false)
@@ -210,11 +215,17 @@ pub fn begin_session(
     started_at_epoch_secs: u64,
     hide_icons: bool,
 ) -> Result<StateJournal, HostError> {
+    let _lock = journal_store.acquire_lock()?;
     let _healed = startup_self_heal(journal_store)?;
     let baseline = host.desktop_icon_state()?;
     let should_hide = hide_icons && baseline.defview_visible;
 
     let mut journal = StateJournal::new(session_id, host_pid, started_at_epoch_secs);
+    journal.phase = if should_hide {
+        JournalPhase::PendingMutation
+    } else {
+        JournalPhase::Active
+    };
     journal.desktop_icons = Some(DesktopIconSnapshot {
         original_registry_hide_icons: baseline.registry_hide_icons,
         original_f_hide_icons: baseline.shell_hide_icons,
@@ -231,6 +242,9 @@ pub fn begin_session(
 
     if should_hide {
         host.set_desktop_icons_visible(false)?;
+        journal.phase = JournalPhase::Active;
+        journal.bump_generation(started_at_epoch_secs);
+        journal_store.save(&journal)?;
     }
     Ok(journal)
 }
@@ -241,14 +255,30 @@ pub fn end_session(
     journal_store: &dyn JournalStore,
     journal: &mut StateJournal,
 ) -> Result<(), HostError> {
-    if let Some(ref icons) = journal.desktop_icons
+    let _lock = journal_store.acquire_lock()?;
+    if let Some(ref mut icons) = journal.desktop_icons
         && icons.modified_by_deskr
-        && icons.original_defview_visible
     {
-        host.set_desktop_icons_visible(true)?;
+        let allow_restore = match host.desktop_icon_state() {
+            Ok(live) => should_restore_desktop_icons(
+                icons,
+                live.registry_hide_icons,
+                live.shell_hide_icons,
+            ),
+            Err(_) => icons.original_defview_visible,
+        };
+        if allow_restore {
+            host.set_desktop_icons_visible(true)?;
+        }
+        icons.modified_by_deskr = false;
     }
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(journal.updated_at_epoch_secs, |d| d.as_secs());
+    journal.phase = JournalPhase::CleanExit;
     journal.clean_exit = true;
     journal.recovered_by_guard = false;
+    journal.bump_generation(now_secs);
     journal_store.save(journal)?;
     Ok(())
 }

@@ -6,14 +6,13 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use deskr_core::{
-    BoxId, BoxPlacement, Config, DesktopBox, DesktopDocument, DesktopTab, ItemId, ItemRef,
-    MonitorDescriptor, RectI32, TabSource, WorkspaceState, dip_to_px, placement_to_screen_px,
+    BoxId, BoxPlacement, Config, DesktopBox, DesktopTab, ItemId, ItemRef, MonitorDescriptor,
+    RectI32, TabSource, WorkspaceState, dip_to_px, placement_to_screen_px,
 };
 use deskr_features::icon_cache::IconCacheConfig;
-use deskr_features::unboxed_items::{compute_unboxed_items, layout_unboxed_grid};
 use deskr_host::HostRuntimeContext;
 use deskr_platform::{
-    DesktopFolders, DesktopLifecycleEvent, DirectoryScanner, SurfacePresentationMode, TrayHost,
+    DesktopLifecycleEvent, DirectoryScanner, SurfacePresentationMode, TrayHost,
 };
 use deskr_platform_windows::WindowsDesktopHost;
 use deskr_platform_windows::backdrop_window::DesktopBackdropWindow;
@@ -31,6 +30,7 @@ use crate::host_dnd::{BoxDropSnapshot, HostDndCoordinator};
 use crate::host_hotkeys::register_configured_hotkeys;
 use crate::host_render::HostRenderState;
 use crate::host_surface::WindowsSurfaceAdapter;
+use crate::host_unboxed::HostUnboxedState;
 use crate::host_widgets::HostWidgetSurfaces;
 
 pub(crate) fn is_headless_test_desktop() -> bool {
@@ -71,6 +71,7 @@ pub(crate) fn create_windows_adapter(
         unboxed_enabled,
         backdrop_enabled,
         desktop_folders: WindowsFilesystem.desktop_folders().ok(),
+        unboxed: HostUnboxedState::default(),
         render,
         dnd: HostDndCoordinator::default(),
         input_tx,
@@ -130,11 +131,22 @@ impl WindowsSurfaceAdapter {
                 self.ensure_d2d_surface(box_id, &specs);
             }
         }
+        self.sync_auxiliary_surfaces(desktop_root, workspace, monitors);
+    }
+
+    pub(crate) fn sync_auxiliary_surfaces(
+        &mut self,
+        desktop_root: isize,
+        workspace: &WorkspaceState,
+        monitors: &[MonitorDescriptor],
+    ) {
         self.dnd.sync_box_targets(&self.manager.hwnd_entries());
         self.sync_backdrop(desktop_root, monitors);
-        sync_unboxed_overlay(
+        let eff_unboxed = self.unboxed_enabled && !is_headless_test_desktop();
+        self.unboxed.sync(
             &mut self.manager,
-            self.unboxed_enabled,
+            &mut self.renderer,
+            eff_unboxed,
             self.desktop_folders.as_ref(),
             desktop_root,
             workspace,
@@ -345,55 +357,4 @@ pub(crate) fn build_window_specs(
             ))
         })
         .collect()
-}
-
-pub(crate) fn sync_unboxed_overlay(
-    manager: &mut WindowsDesktopManager,
-    unboxed_enabled: bool,
-    desktop_folders: Option<&DesktopFolders>,
-    desktop_root: isize,
-    workspace: &WorkspaceState,
-    monitors: &[MonitorDescriptor],
-) {
-    if !unboxed_enabled {
-        let _ = manager.sync_unboxed_overlay(desktop_root, None, Vec::new());
-        return;
-    }
-    let Some(primary) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
-        return;
-    };
-    let entries = scan_desktop_entries(desktop_folders);
-    let doc = DesktopDocument::from_parts(workspace.clone(), Vec::new(), 1).unwrap_or_default();
-    let unboxed = compute_unboxed_items(&entries, &doc);
-    let rects: Vec<RectI32> = layout_unboxed_grid(&unboxed, primary.work_area_px, primary.dpi)
-        .into_iter()
-        .map(|(_, r)| r)
-        .collect();
-    let cfg = DesktopWindowConfig {
-        title: "deskr_unboxed_overlay".to_owned(),
-        x: primary.work_area_px.x,
-        y: primary.work_area_px.y,
-        width: primary.work_area_px.width.max(1),
-        height: primary.work_area_px.height.max(1),
-        presentation: SurfacePresentationMode::DirectComposition,
-        corner_radius_px: 0,
-    };
-    let _ = manager.sync_unboxed_overlay(desktop_root, Some(&cfg), rects);
-}
-
-fn scan_desktop_entries(
-    desktop_folders: Option<&DesktopFolders>,
-) -> Vec<deskr_platform::ScannedEntry> {
-    let Some(f) = desktop_folders else {
-        return Vec::new();
-    };
-    let mut out = WindowsFilesystem
-        .scan_directory(&f.user_desktop, Default::default())
-        .unwrap_or_default();
-    if let Some(ref pub_dir) = f.public_desktop
-        && let Ok(p) = WindowsFilesystem.scan_directory(pub_dir, Default::default())
-    {
-        out.extend(p);
-    }
-    out
 }

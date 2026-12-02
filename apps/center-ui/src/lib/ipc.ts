@@ -1,0 +1,87 @@
+/** Typed Tauri 2 invoke & event bridge (zero direct fs/shell/http access). */
+
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type {
+  AssetCatalogsDto,
+  BootstrapStateDto,
+  DeskrConfig,
+  LaunchTarget,
+  LocaleBundleDto,
+  NativeDialogKind,
+  UpdateCheckDto,
+} from './types';
+
+export function markReadyAndShow(): Promise<void> {
+  return invoke<void>('mark_ready_and_show');
+}
+
+export function getBootstrapState(): Promise<BootstrapStateDto> {
+  return invoke<BootstrapStateDto>('get_bootstrap_state');
+}
+
+export function getLocaleCatalog(locale: string): Promise<LocaleBundleDto> {
+  return invoke<LocaleBundleDto>('get_locale_catalog', { locale });
+}
+
+export function sendIpc<T = unknown>(request: unknown): Promise<T> {
+  return invoke<T>('send_ipc', { request });
+}
+
+export function saveConfig(config: DeskrConfig): Promise<boolean> {
+  return invoke<boolean>('save_config', { config });
+}
+
+export function startDeskrEngine(): Promise<boolean> {
+  return invoke<boolean>('start_deskr_engine');
+}
+
+export function refreshCatalogs(): Promise<AssetCatalogsDto> {
+  return invoke<AssetCatalogsDto>('refresh_catalogs');
+}
+
+export function copyToClipboard(text: string): Promise<void> {
+  return invoke<void>('copy_to_clipboard', { text });
+}
+
+export function checkForUpdates(optIn: boolean): Promise<UpdateCheckDto> {
+  return invoke<UpdateCheckDto>('check_for_updates', { optIn });
+}
+
+export function pickNativeDialog(kind: NativeDialogKind): Promise<string[]> {
+  return invoke<string[]>('pick_native_dialog', { kind });
+}
+
+export async function subscribeHostEvents(handlers: {
+  onConnectionChanged: (connected: boolean) => void;
+  onHostEvent: (event: unknown) => void;
+  onNavigate: (target: LaunchTarget) => void;
+  onCatalogsReady: (catalogs: AssetCatalogsDto) => void;
+}): Promise<() => void> {
+  const unsubs: UnlistenFn[] = [];
+  unsubs.push(
+    await listen<{ connected: boolean }>('deskr://connection-changed', (ev) => {
+      handlers.onConnectionChanged(ev.payload.connected);
+    }),
+  );
+  unsubs.push(
+    await listen<unknown>('deskr://host-event', (ev) => {
+      handlers.onHostEvent(ev.payload);
+    }),
+  );
+  unsubs.push(
+    await listen<LaunchTarget>('deskr://navigate', (ev) => {
+      handlers.onNavigate(ev.payload);
+    }),
+  );
+  unsubs.push(
+    await listen<AssetCatalogsDto>('deskr://catalogs-ready', (ev) => {
+      handlers.onCatalogsReady(ev.payload);
+    }),
+  );
+  return () => {
+    for (const unsub of unsubs) {
+      unsub();
+    }
+  };
+}

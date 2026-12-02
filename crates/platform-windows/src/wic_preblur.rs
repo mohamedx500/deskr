@@ -127,6 +127,9 @@ pub(crate) fn decode_first_frame(
     factory: &IWICImagingFactory,
     path: &Path,
 ) -> Result<IWICBitmapFrameDecode, PlatformError> {
+    deskr_core::inspect_image_file_header(path).map_err(|e| {
+        PlatformError::OperationFailed(format!("image header rejected {}: {e}", path.display()))
+    })?;
     let path_h = HSTRING::from(path.as_os_str());
     // SAFETY: `path_h` is valid UTF-16; opens `path` read-only via WIC decoder.
     let decoder = unsafe {
@@ -149,9 +152,15 @@ fn frame_size(frame: &IWICBitmapFrameDecode) -> Result<(u32, u32), PlatformError
     // SAFETY: `w` and `h` are stack `u32` out-params for `GetSize`.
     unsafe { frame.GetSize(&raw mut w, &raw mut h) }
         .map_err(|e| PlatformError::OperationFailed(format!("WIC GetSize: {e}")))?;
-    if w == 0 || h == 0 {
+    let pixels = u64::from(w).saturating_mul(u64::from(h));
+    if w == 0
+        || h == 0
+        || w > deskr_core::MAX_IMAGE_DIMENSION_PX
+        || h > deskr_core::MAX_IMAGE_DIMENSION_PX
+        || pixels > deskr_core::MAX_IMAGE_PIXELS
+    {
         return Err(PlatformError::OperationFailed(
-            "WIC decoded frame has zero width or height".into(),
+            "WIC decoded frame dimensions outside safety bounds".into(),
         ));
     }
     Ok((w, h))

@@ -36,6 +36,11 @@ fn portable_flag_redirects_all_storage_paths_to_exe_data_dir() {
     assert_eq!(paths.crash_history_json, data.join("crash_history.json"));
     assert_eq!(paths.icon_cache_dir, data.join("icon_cache"));
     assert_eq!(paths.preblur_cache_dir, data.join("preblur_cache"));
+    assert_eq!(paths.assets_dir, data.join("assets"));
+    assert_eq!(paths.user_wallpapers_dir, data.join("assets").join("wallpapers"));
+    assert_eq!(paths.user_cursors_dir, data.join("assets").join("cursors"));
+    assert_eq!(paths.user_themes_dir, data.join("assets").join("themes"));
+    assert_eq!(paths.asset_trust_state_json, data.join("assets").join("trust_state.json"));
     assert_eq!(paths.logs_dir, data.join("logs"));
 
     let _ = fs::remove_dir_all(&base);
@@ -62,7 +67,30 @@ fn installed_mode_routes_all_storage_paths_under_local_app_data() {
     assert_eq!(paths.motion_toml, app_root.join("motion.toml"));
     assert_eq!(paths.icon_cache_dir, app_root.join("icon_cache"));
     assert_eq!(paths.preblur_cache_dir, app_root.join("preblur_cache"));
+    assert_eq!(paths.assets_dir, app_root.join("assets"));
+    assert_eq!(paths.user_wallpapers_dir, app_root.join("assets").join("wallpapers"));
+    assert_eq!(paths.user_cursors_dir, app_root.join("assets").join("cursors"));
+    assert_eq!(paths.user_themes_dir, app_root.join("assets").join("themes"));
     assert_eq!(paths.logs_dir, app_root.join("logs"));
+
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn finds_verified_assets_in_nested_build_tree_ancestors_only() {
+    let base = temp_dir("ancestor_assets");
+    let nested = base.join("apps/center-ui/src-tauri/target/release");
+    let decoy = base.join("apps/assets");
+    let valid_wallpapers = base.join("assets/wallpapers");
+    assert!(fs::create_dir_all(&nested).is_ok());
+    assert!(fs::create_dir_all(&decoy).is_ok());
+    assert!(fs::create_dir_all(&valid_wallpapers).is_ok());
+    assert!(fs::write(valid_wallpapers.join("manifest.json"), b"{}").is_ok());
+
+    assert_eq!(
+        find_verified_assets_in_ancestors(&nested),
+        Some(base.join("assets"))
+    );
 
     let _ = fs::remove_dir_all(&base);
 }

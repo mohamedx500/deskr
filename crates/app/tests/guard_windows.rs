@@ -87,9 +87,8 @@ fn guard_forced_terminate_restores_journal_and_triggers_safe_mode() -> anyhow::R
     let sid = WindowsSystemMetadata.current_user_sid()?;
     let j_kill = dir.0.join("journal_kill.json");
     let c_kill = dir.0.join("crashes_kill.json");
-    sample_dirty_journal(20, 8888).save_atomic(&j_kill)?;
-
     let (_hold_ev, victim) = spawn_waiting_target(exe, &sid, &dir.0, 2)?;
+    sample_dirty_journal(20, victim.pid()).save_atomic(&j_kill)?;
     let kill_ev_name = guard_clean_event_name(&sid, victim.pid());
     let _kill_ev = NamedCleanExitEvent::create(&kill_ev_name, &sid)?;
     let guard_kill = spawn_guard_for(exe, victim.pid(), &j_kill, &kill_ev_name, &c_kill)?;
@@ -97,7 +96,11 @@ fn guard_forced_terminate_restores_journal_and_triggers_safe_mode() -> anyhow::R
     victim.terminate(1)?;
     assert_eq!(guard_kill.wait()?, 0);
     let healed_j = StateJournal::load(&j_kill)?.context("missing healed journal")?;
-    assert!(healed_j.clean_exit && healed_j.recovered_by_guard);
+    assert!(
+        healed_j.clean_exit
+            && healed_j.recovered_by_guard
+            && healed_j.recovery_actor == Some(deskr_core::RecoveryActor::Guard)
+    );
     let hist = CrashHistory::load(&c_kill)?.context("missing crash history")?;
     assert_eq!(hist.recent_crashes_epoch_secs.len(), 1);
 
@@ -116,7 +119,10 @@ fn verify_offline_restore_and_three_crash_safe_mode(
         .status()?;
     assert!(status.success());
     let cli_healed = StateJournal::load(&j_cli)?.context("missing cli journal")?;
-    assert!(cli_healed.clean_exit && cli_healed.recovered_by_guard);
+    assert!(
+        cli_healed.clean_exit
+            && cli_healed.recovery_actor == Some(deskr_core::RecoveryActor::RestoreDefaultsCli)
+    );
 
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -289,7 +295,10 @@ fn restore_defaults_and_host_dry_run_honor_deskr_data_dir() -> anyhow::Result<()
         .output()?;
     assert!(out1.status.success());
     let loaded1 = StateJournal::load(&j1)?.context("missing journal in DESKR_DATA_DIR")?;
-    assert!(loaded1.clean_exit && loaded1.recovered_by_guard);
+    assert!(
+        loaded1.clean_exit
+            && loaded1.recovery_actor == Some(deskr_core::RecoveryActor::RestoreDefaultsCli)
+    );
 
     let dir2 = TempDirGuard::new("data_dir_dry_run")?;
     let j2 = dir2.0.join("journal.json");

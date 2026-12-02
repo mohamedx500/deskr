@@ -5,8 +5,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::appearance::{BoxAppearance, MAX_RGB_U32};
+use crate::asset_security::inspect_image_header;
 use crate::config::ThemeMode;
 use crate::config_reload::val_err;
+use crate::cursor_format::{MAX_CURSOR_FILE_BYTES, validate_cursor_bytes};
 use crate::cursors::BUILTIN_VECTOR_PACK_ID;
 use crate::error::CoreError;
 pub use crate::personalization::{
@@ -222,11 +224,43 @@ impl DeskrThemeBundle {
                 return Err(val_err("deskrtheme", "archive missing cursor pack asset"));
             }
         }
+        validate_bundle_payloads(&manifest, &entries)?;
         Ok(Self {
             manifest,
             files: entries,
         })
     }
+}
+
+fn validate_bundle_payloads(
+    manifest: &ThemeManifest,
+    entries: &BTreeMap<String, Vec<u8>>,
+) -> Result<(), CoreError> {
+    if !manifest
+        .preview_entry
+        .to_ascii_lowercase()
+        .ends_with(".svg")
+        && let Some(bytes) = entries.get(&manifest.preview_entry)
+    {
+        inspect_image_header(bytes)?;
+    }
+    if let Some(ref wp) = manifest.wallpaper_entry
+        && let Some(bytes) = entries.get(wp)
+    {
+        inspect_image_header(bytes)?;
+    }
+    for cp in &manifest.cursor_pack_files {
+        let lower = cp.to_ascii_lowercase();
+        if (lower.ends_with(".cur") || lower.ends_with(".ani"))
+            && let Some(bytes) = entries.get(cp)
+        {
+            if bytes.len() > MAX_CURSOR_FILE_BYTES {
+                return Err(val_err("deskrtheme", "bundled cursor exceeds 4 MiB"));
+            }
+            validate_cursor_bytes(bytes)?;
+        }
+    }
+    Ok(())
 }
 
 /// Panic-free fuzz entrypoint for `.deskrtheme` ZIP + `manifest.toml` parsing (`M2.4`).

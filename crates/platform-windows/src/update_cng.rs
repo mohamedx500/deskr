@@ -1,7 +1,7 @@
 //! Windows CNG (`bcrypt.dll`) ECDSA NIST P-256 signature verification over SHA-256 (`M4`).
 
 use deskr_core::sha256::sha256_bytes;
-use deskr_platform::PlatformError;
+use deskr_platform::{CatalogSignatureVerifier, PlatformError};
 use windows::Win32::Security::Cryptography::{
     BCRYPT_ALG_HANDLE, BCRYPT_ECCKEY_BLOB, BCRYPT_ECCPUBLIC_BLOB, BCRYPT_ECDSA_P256_ALGORITHM,
     BCRYPT_ECDSA_PUBLIC_P256_MAGIC, BCRYPT_FLAGS, BCRYPT_KEY_HANDLE, BCryptCloseAlgorithmProvider,
@@ -70,6 +70,21 @@ pub fn verify_ecdsa_p256_sha256(
     Ok(status.is_ok())
 }
 
+/// Windows CNG (`bcrypt.dll`) ECDSA NIST P-256 verifier for signed remote asset catalogs.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct WindowsCngCatalogVerifier;
+
+impl CatalogSignatureVerifier for WindowsCngCatalogVerifier {
+    fn verify_p256_signature(
+        &self,
+        pubkey_xy_64: &[u8; 64],
+        payload: &[u8],
+        sig_rs_64: &[u8; 64],
+    ) -> Result<bool, PlatformError> {
+        verify_ecdsa_p256_sha256(pubkey_xy_64, payload, sig_rs_64)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
@@ -81,7 +96,7 @@ mod tests {
         BCryptSignHash,
     };
 
-    use super::{AlgGuard, KeyGuard, verify_ecdsa_p256_sha256};
+    use super::{AlgGuard, KeyGuard, WindowsCngCatalogVerifier, verify_ecdsa_p256_sha256};
 
     fn sign_test_payload(payload: &[u8]) -> ([u8; 64], [u8; 64]) {
         let mut alg = Default::default();
@@ -200,5 +215,48 @@ mod tests {
         // 3. Flipping 1 bit in signature MUST fail verification.
         sig[0] ^= 0x01;
         assert!(!verify_ecdsa_p256_sha256(&pub_xy, canonical.as_bytes(), &sig).expect("tampered"));
+    }
+
+    #[test]
+    fn cng_signed_catalog_verifies_signature_and_blocks_downgrade_and_tampering() {
+        use deskr_core::{CatalogTrustState, SignedCatalogEnvelope};
+        use deskr_platform::{PinnedCatalogKey, verify_signed_catalog_manifest};
+
+        let make_signed = |ver: u64, payload: &[u8]| {
+            let mut e = SignedCatalogEnvelope {
+                schema_version: 1,
+                key_id: "deskr-catalog-2026-p256".into(),
+                category: "wallpapers".into(),
+                catalog_version: ver,
+                published_at_epoch: 1764500000,
+                entries_sha256: sha256_hex(payload),
+                signature_p256_hex: String::new(),
+            };
+            let (pk, sig) = sign_test_payload(&e.canonical_signing_payload());
+            e.signature_p256_hex = encode_hex(&sig);
+            (e, encode_hex(&pk))
+        };
+        let v3_bytes = br#"{"schema_version":1,"category":"wallpapers","catalog_version":3,"published_at_epoch":1764500000,"entries":[]}"#;
+        let (env3, pk3) = make_signed(3, v3_bytes);
+        let pins3 = [PinnedCatalogKey { key_id: "deskr-catalog-2026-p256", pubkey_hex: &pk3 }];
+        let mut trust = CatalogTrustState::default();
+        let ver = verify_signed_catalog_manifest(
+            &WindowsCngCatalogVerifier, &env3, v3_bytes, &pins3, &mut trust, 1,
+        ).expect("v3 accepted");
+        assert_eq!((ver, trust.min_acceptable_version("wallpapers", 1)), (3, 3));
+        assert!(verify_signed_catalog_manifest(
+            &WindowsCngCatalogVerifier, &env3, b"tampered", &pins3, &mut trust, 1,
+        ).is_err());
+        let mut wrong_key = env3.clone();
+        wrong_key.key_id = "untrusted-key".into();
+        assert!(verify_signed_catalog_manifest(
+            &WindowsCngCatalogVerifier, &wrong_key, v3_bytes, &pins3, &mut trust, 1,
+        ).is_err());
+        let v2_bytes = br#"{"schema_version":1,"category":"wallpapers","catalog_version":2,"published_at_epoch":1764400000,"entries":[]}"#;
+        let (env2, pk2) = make_signed(2, v2_bytes);
+        let pins2 = [PinnedCatalogKey { key_id: "deskr-catalog-2026-p256", pubkey_hex: &pk2 }];
+        assert!(verify_signed_catalog_manifest(
+            &WindowsCngCatalogVerifier, &env2, v2_bytes, &pins2, &mut trust, 1,
+        ).is_err());
     }
 }

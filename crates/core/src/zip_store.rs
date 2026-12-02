@@ -30,22 +30,8 @@ pub fn crc32_ieee(bytes: &[u8]) -> u32 {
 
 /// Validates that a relative archive entry path is safe against traversal and device injection.
 pub fn validate_archive_entry_path(name: &str) -> Result<(), CoreError> {
-    if name.is_empty()
-        || name.len() > 200
-        || name.starts_with('/')
-        || name.starts_with('\\')
-        || name.contains('\\')
-        || name.contains(':')
-        || name.contains('\0')
-    {
-        return Err(val_err("zip.path", "unsafe or invalid archive entry path"));
-    }
-    for seg in name.split('/') {
-        if seg.is_empty() || seg == "." || seg == ".." {
-            return Err(val_err("zip.path", "path traversal segment rejected"));
-        }
-    }
-    Ok(())
+    crate::asset_security::validate_safe_relative_path(name)
+        .map_err(|_| val_err("zip.path", "unsafe or invalid archive entry path"))
 }
 
 /// Encodes `(relative_path, payload)` entries into a standard PKZIP Stored (`method = 0`) byte buffer.
@@ -186,49 +172,65 @@ fn read_central_entries(
     let mut files = BTreeMap::new();
     let mut unpacked_sum = 0usize;
     for _ in 0..expected_entries {
-        if pos + 46 > cd_end {
-            return Err(val_err("zip.read", "truncated central header"));
+        let (name, payload, next_pos) = parse_central_entry(raw, pos, cd_end, &mut unpacked_sum)?;
+        if files.contains_key(&name) {
+            return Err(val_err("zip.dup", "duplicate archive entry rejected"));
         }
-        let sig = u32::from_le_bytes([raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3]]);
-        let method = u16::from_le_bytes([raw[pos + 10], raw[pos + 11]]);
-        let crc = u32::from_le_bytes([raw[pos + 16], raw[pos + 17], raw[pos + 18], raw[pos + 19]]);
-        let comp_sz =
-            u32::from_le_bytes([raw[pos + 20], raw[pos + 21], raw[pos + 22], raw[pos + 23]])
-                as usize;
-        let uncomp_sz =
-            u32::from_le_bytes([raw[pos + 24], raw[pos + 25], raw[pos + 26], raw[pos + 27]])
-                as usize;
-        let name_len = u16::from_le_bytes([raw[pos + 28], raw[pos + 29]]) as usize;
-        let extra_len = u16::from_le_bytes([raw[pos + 30], raw[pos + 31]]) as usize;
-        let comment_len = u16::from_le_bytes([raw[pos + 32], raw[pos + 33]]) as usize;
-        let local_off =
-            u32::from_le_bytes([raw[pos + 42], raw[pos + 43], raw[pos + 44], raw[pos + 45]])
-                as usize;
-        if sig != SIG_CENTRAL || method != 0 || comp_sz != uncomp_sz {
-            return Err(val_err("zip.read", "unsupported zip compression or header"));
-        }
-        let name_end = pos + 46 + name_len;
-        let next_pos = name_end + extra_len + comment_len;
-        if next_pos > cd_end {
-            return Err(val_err("zip.read", "central header name/extra overflow"));
-        }
-        let name = std::str::from_utf8(&raw[pos + 46..name_end])
-            .map_err(|_| val_err("zip.read", "non-UTF8 entry name"))?;
-        validate_archive_entry_path(name)?;
-        unpacked_sum = unpacked_sum.saturating_add(uncomp_sz);
-        if unpacked_sum > MAX_THEME_ARCHIVE_BYTES {
-            return Err(val_err("zip.read", "unpacked size exceeds 16 MiB"));
-        }
-        let payload = extract_local_payload(raw, local_off, uncomp_sz, crc)?;
-        files.insert(name.to_owned(), payload);
+        files.insert(name, payload);
         pos = next_pos;
     }
     Ok(files)
 }
 
+fn parse_central_entry(
+    raw: &[u8],
+    pos: usize,
+    cd_end: usize,
+    unpacked_sum: &mut usize,
+) -> Result<(String, Vec<u8>, usize), CoreError> {
+    if pos + 46 > cd_end {
+        return Err(val_err("zip.read", "truncated central header"));
+    }
+    let sig = u32::from_le_bytes([raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3]]);
+    let method = u16::from_le_bytes([raw[pos + 10], raw[pos + 11]]);
+    let crc = u32::from_le_bytes([raw[pos + 16], raw[pos + 17], raw[pos + 18], raw[pos + 19]]);
+    let comp_sz =
+        u32::from_le_bytes([raw[pos + 20], raw[pos + 21], raw[pos + 22], raw[pos + 23]]) as usize;
+    let uncomp_sz =
+        u32::from_le_bytes([raw[pos + 24], raw[pos + 25], raw[pos + 26], raw[pos + 27]]) as usize;
+    let name_len = u16::from_le_bytes([raw[pos + 28], raw[pos + 29]]) as usize;
+    let extra_len = u16::from_le_bytes([raw[pos + 30], raw[pos + 31]]) as usize;
+    let comment_len = u16::from_le_bytes([raw[pos + 32], raw[pos + 33]]) as usize;
+    let ext_attr =
+        u32::from_le_bytes([raw[pos + 38], raw[pos + 39], raw[pos + 40], raw[pos + 41]]);
+    let local_off =
+        u32::from_le_bytes([raw[pos + 42], raw[pos + 43], raw[pos + 44], raw[pos + 45]]) as usize;
+    if ((ext_attr >> 16) & 0xF000) == 0xA000 {
+        return Err(val_err("zip.symlink", "symlink archive entry rejected"));
+    }
+    if sig != SIG_CENTRAL || method != 0 || comp_sz != uncomp_sz {
+        return Err(val_err("zip.read", "unsupported zip compression or header"));
+    }
+    let name_end = pos + 46 + name_len;
+    let next_pos = name_end + extra_len + comment_len;
+    if next_pos > cd_end {
+        return Err(val_err("zip.read", "central header name/extra overflow"));
+    }
+    let name = std::str::from_utf8(&raw[pos + 46..name_end])
+        .map_err(|_| val_err("zip.read", "non-UTF8 entry name"))?;
+    validate_archive_entry_path(name)?;
+    *unpacked_sum = unpacked_sum.saturating_add(uncomp_sz);
+    if *unpacked_sum > MAX_THEME_ARCHIVE_BYTES {
+        return Err(val_err("zip.read", "unpacked size exceeds 16 MiB"));
+    }
+    let payload = extract_local_payload(raw, local_off, name, uncomp_sz, crc)?;
+    Ok((name.to_owned(), payload, next_pos))
+}
+
 fn extract_local_payload(
     raw: &[u8],
     local_off: usize,
+    expected_name: &str,
     size: usize,
     expected_crc: u32,
 ) -> Result<Vec<u8>, CoreError> {
@@ -242,19 +244,31 @@ fn extract_local_payload(
         raw[local_off + 3],
     ]);
     let method = u16::from_le_bytes([raw[local_off + 8], raw[local_off + 9]]);
+    let local_sz = u32::from_le_bytes([
+        raw[local_off + 22],
+        raw[local_off + 23],
+        raw[local_off + 24],
+        raw[local_off + 25],
+    ]) as usize;
     let n_len = u16::from_le_bytes([raw[local_off + 26], raw[local_off + 27]]) as usize;
     let x_len = u16::from_le_bytes([raw[local_off + 28], raw[local_off + 29]]) as usize;
-    if sig != SIG_LOCAL || method != 0 {
+    if sig != SIG_LOCAL || method != 0 || local_sz != size {
         return Err(val_err("zip.local", "invalid local header"));
     }
-    let data_start = local_off
-        .checked_add(30 + n_len + x_len)
+    let name_end = local_off
+        .checked_add(30 + n_len)
+        .ok_or_else(|| val_err("zip.local", "local header name overflow"))?;
+    let data_start = name_end
+        .checked_add(x_len)
         .ok_or_else(|| val_err("zip.local", "local header overflow"))?;
     let data_end = data_start
         .checked_add(size)
         .ok_or_else(|| val_err("zip.local", "local payload overflow"))?;
     if data_end > raw.len() {
         return Err(val_err("zip.local", "truncated local payload"));
+    }
+    if &raw[local_off + 30..name_end] != expected_name.as_bytes() {
+        return Err(val_err("zip.local", "local/central header name mismatch"));
     }
     let slice = &raw[data_start..data_end];
     if crc32_ieee(slice) != expected_crc {

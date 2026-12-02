@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use deskr_core::CursorRole;
 use deskr_features::asset_library::{
-    WallpaperLibraryItem, discover_cursor_pack_manifests, discover_wallpaper_library,
+    WallpaperLibraryItem, discover_cursor_pack_manifests, discover_wallpaper_library_merged,
     resolve_theme_wallpaper_path,
 };
 use deskr_features::theme_engine::list_available_themes;
@@ -104,7 +104,9 @@ fn refresh_asset_catalogs(state: &mut CenterState) {
     state.available_cursor_packs = discover_cursor_pack_manifests(&cursors_dir);
     state.available_theme_manifests = list_available_themes(&themes_dir);
 
-    let mut walls = discover_wallpaper_library();
+    let user_wp_dir = (!data_root.as_os_str().is_empty())
+        .then(|| data_root.join("assets").join("wallpapers"));
+    let mut walls = discover_wallpaper_library_merged(user_wp_dir.as_deref());
     for raw in &state.config.wallpaper.imported_images {
         let p = PathBuf::from(raw);
         if p.is_file() && !walls.iter().any(|w| w.path == p) {
@@ -117,8 +119,18 @@ fn refresh_asset_catalogs(state: &mut CenterState) {
                 id: stem.clone(),
                 title: stem,
                 path: p,
-                license: "Local",
+                thumb_path: None,
+                author: "Local User".to_owned(),
+                source_url: String::new(),
+                license: "Local".to_owned(),
+                license_url: String::new(),
+                attribution: String::new(),
+                sha256: String::new(),
+                width: 0,
+                height: 0,
+                tone: "neutral".to_owned(),
                 night_pair_path: None,
+                is_user_asset: true,
             });
         }
     }

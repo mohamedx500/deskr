@@ -208,9 +208,19 @@ impl CenterState {
     /// Effective cursor pack shown in the Live Multi-Role Preview Stage.
     #[must_use]
     pub fn effective_preview_cursor_pack(&self) -> &str {
-        self.preview_cursor_pack
-            .as_deref()
-            .unwrap_or(&self.config.cursors.active_pack)
+        if let Some(p) = self.preview_cursor_pack.as_deref() {
+            return p;
+        }
+        if self
+            .available_cursor_packs
+            .iter()
+            .any(|m| m.id == self.config.cursors.active_pack)
+        {
+            return &self.config.cursors.active_pack;
+        }
+        self.available_cursor_packs
+            .first()
+            .map_or(&self.config.cursors.active_pack, |m| m.id.as_str())
     }
 
     /// Effective wallpaper path shown in the Wallpaper Preview Stage.

@@ -121,6 +121,7 @@ fn guard_waits_for_pid_and_restores_dirty_journal_and_records_crash() {
 
     let res = run_monitored(GuardOptions {
         host_pid: Some(1234),
+        expected_session_id: Some(1),
         journal: Some(&journal),
         watchdog: Some(&watchdog),
         clean_event_name: Some("Local\\clean"),
@@ -155,6 +156,7 @@ fn guard_skips_restore_and_crash_when_clean_event_signaled() {
 
     let res = run_monitored(GuardOptions {
         host_pid: Some(5678),
+        expected_session_id: Some(2),
         journal: Some(&journal),
         watchdog: Some(&watchdog),
         clean_event_name: Some("Local\\clean"),
@@ -234,6 +236,7 @@ fn guard_samples_crash_timestamp_after_wait_when_now_is_none() {
 
     let res = run_monitored(GuardOptions {
         host_pid: Some(4242),
+        expected_session_id: Some(12),
         journal: Some(&journal),
         watchdog: Some(&watchdog),
         clean_event_name: None,
@@ -259,6 +262,7 @@ fn guard_corrupt_quarantined_same_second_crashes_are_distinct_and_trigger_safe_m
     for i in 0..3 {
         let res = run_monitored(GuardOptions {
             host_pid: None,
+            expected_session_id: None,
             journal: Some(&corrupt),
             watchdog: None,
             clean_event_name: None,
@@ -272,4 +276,39 @@ fn guard_corrupt_quarantined_same_second_crashes_are_distinct_and_trigger_safe_m
         assert_eq!(hist.recent_crashes_epoch_secs.len(), i + 1);
         assert_eq!(hist.safe_mode_active, i == 2);
     }
+}
+
+#[test]
+fn stale_guard_is_fenced_out_when_newer_host_session_owns_journal() {
+    let mut newer = StateJournal::new(999, 8888, 500);
+    newer.desktop_icons = Some(DesktopIconSnapshot {
+        original_registry_hide_icons: Some(0),
+        original_f_hide_icons: false,
+        original_defview_visible: true,
+        original_listview_visible: true,
+        mechanism: IconHideMechanism::WindowVisibility,
+        modified_by_deskr: true,
+    });
+    let journal = MockJournal::with_entry(Some(newer));
+    let watchdog = MockWatchdog {
+        pid_seen: AtomicU32::new(0),
+        outcome: WatchdogWaitOutcome::ProcessExited(ProcessExitStatus { exit_code: 1 }),
+    };
+    let crashes = MockCrashStore(RefCell::new(CrashHistory::new()));
+
+    // Old guard watching PID 1234 / session 1 wakes up after newer host 8888 / session 999 started.
+    let res = run_monitored(GuardOptions {
+        host_pid: Some(1234),
+        expected_session_id: Some(1),
+        journal: Some(&journal),
+        watchdog: Some(&watchdog),
+        clean_event_name: None,
+        crash_history: Some(&crashes),
+        now_epoch_secs: Some(700),
+        crash_window_secs: 300,
+        crash_threshold: 3,
+    });
+    assert_eq!(res.ok(), Some(GuardExitKind::NoAction));
+    assert!(!journal.restored.load(Ordering::SeqCst));
+    assert!(crashes.0.borrow().recent_crashes_epoch_secs.is_empty());
 }

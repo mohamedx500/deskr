@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use deskr_core::{
     BoxId, BoxPlacement, DesktopDocument, ItemId, MonitorDescriptor, MonitorTopologyKey, RectDip,
-    SnapConfig, TabSource, WorkspaceState, dip_to_px, move_box, px_to_dip, resize_box,
+    SnapConfig, TabSource, WorkspaceState, dip_to_px, move_box, move_box_live, px_to_dip,
+    resize_box, resize_box_live,
 };
 use deskr_features::box_interaction::{BoxDragContext, BoxInteractionAction};
 use deskr_platform::{ShellExecutor, ShellFileOps};
@@ -48,18 +49,27 @@ pub(crate) fn cursor_monitor_dip(
     box_id: BoxId,
     x_dip: f32,
     y_dip: f32,
+    screen_px: Option<(i32, i32)>,
 ) -> Point {
     let pl = resolved_box_placement(hctx.doc, hctx.monitors, box_id);
     let mon = pl
         .and_then(|p| hctx.monitors.iter().find(|m| m.stable_id == p.monitor_id))
         .or_else(|| hctx.monitors.iter().find(|m| m.is_primary))
         .or_else(|| hctx.monitors.first());
+    let origin_x = mon.map_or(0, |m| m.work_area_px.x);
+    let origin_y = mon.map_or(0, |m| m.work_area_px.y);
+    let dpi = hctx
+        .manager
+        .get(box_id)
+        .map(|w| w.current_dpi().max(96))
+        .or_else(|| mon.map(|m| m.dpi.max(96)))
+        .unwrap_or(96);
+    if let Some((sx, sy)) = screen_px {
+        return Point::new(px_to_dip(sx - origin_x, dpi), px_to_dip(sy - origin_y, dpi));
+    }
     if let Some(win) = hctx.manager.get(box_id)
         && let Ok((left_px, top_px, _, _)) = win.bounds()
     {
-        let dpi = win.current_dpi().max(96);
-        let origin_x = mon.map_or(0, |m| m.work_area_px.x);
-        let origin_y = mon.map_or(0, |m| m.work_area_px.y);
         return Point::new(
             px_to_dip(left_px - origin_x, dpi) + x_dip,
             px_to_dip(top_px - origin_y, dpi) + y_dip,
@@ -76,11 +86,12 @@ pub(crate) fn build_drag_context(
     box_id: BoxId,
     x_dip: f32,
     y_dip: f32,
+    screen_px: Option<(i32, i32)>,
 ) -> Option<BoxDragContext> {
     let pl = resolved_box_placement(hctx.doc, hctx.monitors, box_id)?;
     Some(BoxDragContext {
         rect_dip: pl.rect_dip,
-        cursor_mon_dip: cursor_monitor_dip(hctx, box_id, x_dip, y_dip),
+        cursor_mon_dip: cursor_monitor_dip(hctx, box_id, x_dip, y_dip, screen_px),
         frozen: pl.frozen,
         rolled_up: pl.rolled_up,
         rtl: hctx.render.catalog.direction() == LayoutDirection::Rtl,
@@ -117,10 +128,19 @@ pub(crate) fn apply_box_action(
             start_outbound_drag(box_id, items, hctx);
         }
         BoxInteractionAction::MoveBox { box_id, new_origin } => {
-            apply_move_or_resize_box(box_id, Some(new_origin), None, hctx);
+            apply_move_or_resize_box(box_id, Some(new_origin), None, false, hctx);
         }
         BoxInteractionAction::ResizeBox { box_id, new_rect } => {
-            apply_move_or_resize_box(box_id, None, Some(new_rect), hctx);
+            apply_move_or_resize_box(box_id, None, Some(new_rect), false, hctx);
+        }
+        BoxInteractionAction::FinishBoxDrag {
+            box_id,
+            final_rect,
+            is_move,
+        } => {
+            let origin = is_move.then_some((final_rect.x, final_rect.y));
+            let rect = (!is_move).then_some(final_rect);
+            apply_move_or_resize_box(box_id, origin, rect, true, hctx);
         }
         BoxInteractionAction::CommitRename { item_id, new_name } => {
             commit_rename(box_id, item_id, new_name, hctx);
@@ -148,6 +168,7 @@ fn apply_move_or_resize_box(
     box_id: BoxId,
     new_origin: Option<(f32, f32)>,
     new_rect: Option<RectDip>,
+    commit_on_release: bool,
     hctx: &mut HostInputContext<'_>,
 ) {
     let topo = active_topology_key(hctx.doc.state(), hctx.monitors);
@@ -155,51 +176,71 @@ fn apply_move_or_resize_box(
         return;
     };
     let old_rect = pl.rect_dip;
-    let mon = hctx
-        .monitors
+    let work_area = monitor_work_area_dip(hctx.monitors, &pl.monitor_id);
+    let snap = snap_config_from_layout(&hctx.config.layout);
+    let res = if commit_on_release {
+        let peers = collect_peer_rects(hctx.doc, hctx.monitors, box_id, &pl.monitor_id);
+        match (new_origin, new_rect) {
+            (Some(origin), _) => move_box(box_id, &mut pl, origin, work_area, &peers, &snap),
+            (_, Some(rect)) => resize_box(box_id, &mut pl, rect, work_area, &peers, &snap),
+            _ => return,
+        }
+    } else {
+        match (new_origin, new_rect) {
+            (Some(origin), _) => move_box_live(box_id, &mut pl, origin, work_area, &snap),
+            (_, Some(rect)) => resize_box_live(box_id, &mut pl, rect, work_area, &snap),
+            _ => return,
+        }
+    };
+    if res.is_err() || (!commit_on_release && pl.rect_dip == old_rect) {
+        return;
+    }
+    pl.maximized = false;
+    pl.restore_rect_dip = None;
+    if hctx.doc.set_box_placement(topo.as_ref(), box_id, pl.clone()).is_ok() {
+        hctx.cached_placements.insert(box_id, pl);
+        hctx.render.anim.snap_geometry_for(box_id);
+        if commit_on_release {
+            hctx.persistence.mark_dirty(hctx.now_mono);
+            hctx.render.mark_box_dirty(box_id);
+        } else if new_origin.is_some() {
+            hctx.render.mark_box_moved(box_id);
+        } else {
+            hctx.render.mark_box_dirty(box_id);
+        }
+    }
+}
+
+fn monitor_work_area_dip(monitors: &[MonitorDescriptor], monitor_id: &str) -> RectDip {
+    let mon = monitors
         .iter()
-        .find(|m| m.stable_id == pl.monitor_id)
-        .or_else(|| hctx.monitors.iter().find(|m| m.is_primary))
-        .or_else(|| hctx.monitors.first());
-    let work_area = mon.map_or(RectDip::new(0.0, 0.0, 1920.0, 1040.0), |m| {
+        .find(|m| m.stable_id == monitor_id)
+        .or_else(|| monitors.iter().find(|m| m.is_primary))
+        .or_else(|| monitors.first());
+    mon.map_or(RectDip::new(0.0, 0.0, 1920.0, 1040.0), |m| {
         RectDip::new(
             0.0,
             0.0,
             px_to_dip(m.work_area_px.width.max(1), m.dpi),
             px_to_dip(m.work_area_px.height.max(1), m.dpi),
         )
-    });
-    let peers: Vec<RectDip> = hctx
-        .doc
-        .state()
+    })
+}
+
+fn collect_peer_rects(
+    doc: &DesktopDocument,
+    monitors: &[MonitorDescriptor],
+    box_id: BoxId,
+    monitor_id: &str,
+) -> Vec<RectDip> {
+    doc.state()
         .boxes
         .iter()
         .filter(|b| b.id != box_id)
-        .filter_map(|b| resolved_box_placement(hctx.doc, hctx.monitors, b.id))
-        .filter(|p| p.monitor_id == pl.monitor_id)
+        .filter_map(|b| resolved_box_placement(doc, monitors, b.id))
+        .filter(|p| p.monitor_id == monitor_id)
         .map(|p| p.rect_dip)
-        .collect();
-    let snap = snap_config_from_layout(&hctx.config.layout);
-    let res = match (new_origin, new_rect) {
-        (Some(origin), _) => move_box(box_id, &mut pl, origin, work_area, &peers, &snap),
-        (_, Some(rect)) => resize_box(box_id, &mut pl, rect, work_area, &peers, &snap),
-        _ => return,
-    };
-    if res.is_err() || pl.rect_dip == old_rect {
-        return;
-    }
-    pl.maximized = false;
-    pl.restore_rect_dip = None;
-    if hctx
-        .doc
-        .set_box_placement(topo.as_ref(), box_id, pl)
-        .is_ok()
-    {
-        hctx.persistence.mark_dirty(hctx.now_mono);
-        *hctx.layout_dirty = true;
-        hctx.render.anim.snap_geometry_for(box_id);
-        hctx.render.mark_box_dirty(box_id);
-    }
+        .collect()
 }
 
 fn toggle_rollup(id: BoxId, hctx: &mut HostInputContext<'_>) {
@@ -300,30 +341,14 @@ fn start_outbound_drag(box_id: BoxId, items: Vec<ItemId>, hctx: &mut HostInputCo
     };
     let paths: Vec<PathBuf> = items
         .iter()
-        .filter_map(|id| {
-            hctx.doc
-                .state()
-                .items
-                .get(id)
-                .map(|i| PathBuf::from(&i.path))
-        })
+        .filter_map(|id| hctx.doc.state().items.get(id).map(|i| PathBuf::from(&i.path)))
         .collect();
     let _ = hctx.dnd.start_outbound_drag(box_id, tab_id, items, paths);
     hctx.render.mark_box_dirty(box_id);
 }
 
-fn commit_rename(
-    box_id: BoxId,
-    item_id: ItemId,
-    new_name: String,
-    hctx: &mut HostInputContext<'_>,
-) {
-    if let Some(old_path) = hctx
-        .doc
-        .state()
-        .items
-        .get(&item_id)
-        .map(|i| PathBuf::from(&i.path))
+fn commit_rename(box_id: BoxId, item_id: ItemId, new_name: String, hctx: &mut HostInputContext<'_>) {
+    if let Some(old_path) = hctx.doc.state().items.get(&item_id).map(|i| PathBuf::from(&i.path))
         && let Ok(new_path) = WindowsShellOps.rename_item(&old_path, &new_name)
         && hctx
             .doc
@@ -347,8 +372,7 @@ fn delete_box_items(box_id: BoxId, items: &[ItemId], hctx: &mut HostInputContext
         return;
     };
     let tab_id = tab.id;
-    let is_manual = matches!(tab.source, TabSource::Manual);
-    if is_manual {
+    if matches!(tab.source, TabSource::Manual) {
         for &id in items {
             let _ = hctx.doc.remove_item_from_manual_tab(tab_id, id);
         }
@@ -357,13 +381,7 @@ fn delete_box_items(box_id: BoxId, items: &[ItemId], hctx: &mut HostInputContext
     } else {
         let paths: Vec<PathBuf> = items
             .iter()
-            .filter_map(|id| {
-                hctx.doc
-                    .state()
-                    .items
-                    .get(id)
-                    .map(|i| PathBuf::from(&i.path))
-            })
+            .filter_map(|id| hctx.doc.state().items.get(id).map(|i| PathBuf::from(&i.path)))
             .collect();
         let _ = WindowsShellOps.recycle_items(&paths);
     }

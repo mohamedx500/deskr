@@ -4,13 +4,13 @@
 
 use deskr_platform::TrayMenuLabels;
 use deskr_ui_kit::{LayoutDirection, WidgetLabels};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 const EN_TOML: &str = include_str!("../../../locales/en.toml");
 const AR_TOML: &str = include_str!("../../../locales/ar.toml");
 
 /// Context menu strings (`[box_menu]`).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BoxMenuStrings {
     pub create_box: String,
     pub view: String,
@@ -46,7 +46,7 @@ pub struct BoxMenuStrings {
 }
 
 /// Box surface UI strings (`[box_ui]`).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BoxUiStrings {
     pub filter_placeholder: String,
     pub missing_item_badge: String,
@@ -58,7 +58,7 @@ pub struct BoxUiStrings {
 }
 
 /// System tray strings (`[tray]`).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrayStrings {
     pub open_center: String,
     pub show_boxes: String,
@@ -68,7 +68,7 @@ pub struct TrayStrings {
 }
 
 /// Control Center strings (`[center]`).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CenterStrings {
     pub window_title: String,
     pub nav_boxes: String,
@@ -206,7 +206,7 @@ pub struct CenterStrings {
 }
 
 /// First-run wizard strings (`[wizard]`).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WizardStrings {
     pub title: String,
     pub step_1_title: String,
@@ -229,7 +229,7 @@ pub struct WizardStrings {
 }
 
 /// Core desktop widget strings (`[widgets]`, `M3`).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WidgetStrings {
     pub heading: String,
     pub enable_host: String,
@@ -272,10 +272,10 @@ pub struct WidgetStrings {
 }
 
 /// Complete localized string table loaded from `locales/{en,ar}.toml`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocaleCatalog {
     /// Active BCP-47 locale tag (`"en"` or `"ar"`).
-    #[serde(skip)]
+    #[serde(default)]
     pub locale: String,
     /// Box context menu strings.
     pub box_menu: BoxMenuStrings,

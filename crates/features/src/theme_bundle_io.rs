@@ -5,8 +5,9 @@ use std::fs;
 use std::path::Path;
 
 use deskr_core::{
-    BUILTIN_VECTOR_PACK_ID, BoxAppearance, Config, CursorPackManifest, DeskrThemeBundle,
-    DesktopDocument, ThemeManifest,
+    BUILTIN_VECTOR_PACK_ID, BoxAppearance, Config, CursorPackManifest, DESKRTHEME_EXTENSION,
+    DeskrThemeBundle, DesktopDocument, ThemeManifest, validate_contained_path,
+    validate_safe_asset_id,
 };
 use deskr_platform::PlatformError;
 
@@ -71,6 +72,7 @@ pub(crate) fn install_bundled_cursor_pack(
     let toml_str = std::str::from_utf8(toml_bytes)
         .map_err(|_| PlatformError::OperationFailed("bundled cursor pack.toml not UTF-8".into()))?;
     let pack_manifest = CursorPackManifest::parse_and_validate(toml_str)?;
+    validate_safe_asset_id(&pack_manifest.id)?;
     let dst_dir = data_dir.join("cursors").join(&pack_manifest.id);
     fs::create_dir_all(&dst_dir)
         .map_err(|e| PlatformError::OperationFailed(format!("mkdir {}: {e}", dst_dir.display())))?;
@@ -78,7 +80,8 @@ pub(crate) fn install_bundled_cursor_pack(
         if let Some(sub) = rel.strip_prefix(&prefix)
             && let Some(bytes) = bundle.files.get(rel)
         {
-            fs::write(dst_dir.join(sub), bytes).map_err(|e| {
+            let target = validate_contained_path(&dst_dir, sub)?;
+            fs::write(&target, bytes).map_err(|e| {
                 PlatformError::OperationFailed(format!("write cursor asset {sub}: {e}"))
             })?;
         }
@@ -135,6 +138,55 @@ pub(crate) fn restore_revert_box_appearances(
         let _ = doc.update_box_appearance(id, app);
     }
     let _ = fs::remove_file(&path);
+}
+
+pub(crate) fn collect_theme_dir(dir: &Path, out: &mut Vec<ThemeManifest>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let p = entry.path();
+        if p.extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case(DESKRTHEME_EXTENSION))
+        {
+            match fs::read(&p)
+                .ok()
+                .and_then(|b| DeskrThemeBundle::from_zip_bytes(&b).ok())
+            {
+                Some(bundle) if !out.iter().any(|m| m.id == bundle.manifest.id) => {
+                    out.push(bundle.manifest);
+                }
+                None => {
+                    tracing::warn!(path = %p.display(), "skipping corrupt .deskrtheme bundle");
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+pub(crate) fn unpack_bundle_assets(
+    bundle: &DeskrThemeBundle,
+    themes_dir: &Path,
+) -> Result<(), FeatureError> {
+    validate_safe_asset_id(&bundle.manifest.id)?;
+    let unpack_root = themes_dir.join("unpacked").join(&bundle.manifest.id);
+    fs::create_dir_all(&unpack_root).map_err(|e| {
+        PlatformError::OperationFailed(format!("mkdir {}: {e}", unpack_root.display()))
+    })?;
+    for (rel, bytes) in &bundle.files {
+        let target = validate_contained_path(&unpack_root, rel)?;
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| {
+                PlatformError::OperationFailed(format!("mkdir {}: {e}", parent.display()))
+            })?;
+        }
+        fs::write(&target, bytes).map_err(|e| {
+            PlatformError::OperationFailed(format!("unpack {}: {e}", target.display()))
+        })?;
+    }
+    Ok(())
 }
 
 pub(crate) fn should_clear_unpacked_theme_wallpaper(

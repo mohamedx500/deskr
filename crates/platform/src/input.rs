@@ -84,6 +84,8 @@ pub enum HostInputEvent {
         x_dip: f32,
         /// Box-local Y coordinate in DIPs.
         y_dip: f32,
+        /// Virtual-screen physical pixels sampled via `ClientToScreen` at message receipt.
+        screen_px: Option<(i32, i32)>,
         /// Active keyboard modifiers.
         modifiers: KeyModifiers,
     },
@@ -97,6 +99,8 @@ pub enum HostInputEvent {
         x_dip: f32,
         /// Box-local Y coordinate in DIPs.
         y_dip: f32,
+        /// Virtual-screen physical pixels sampled via `ClientToScreen` at message receipt.
+        screen_px: Option<(i32, i32)>,
         /// Active keyboard modifiers.
         modifiers: KeyModifiers,
     },
@@ -110,6 +114,8 @@ pub enum HostInputEvent {
         x_dip: f32,
         /// Box-local Y coordinate in DIPs.
         y_dip: f32,
+        /// Virtual-screen physical pixels sampled via `ClientToScreen` at message receipt.
+        screen_px: Option<(i32, i32)>,
         /// Active keyboard modifiers.
         modifiers: KeyModifiers,
     },
@@ -176,4 +182,51 @@ pub enum HostInputEvent {
     HotkeyTriggered(HotkeyAction),
     /// System tray icon menu command selected.
     TrayCommand(TrayCommand),
+    /// Pointer moved over an unboxed desktop icon tile.
+    OverlayPointerMoved {
+        /// Overlay-local X coordinate in DIPs.
+        x_dip: f32,
+        /// Overlay-local Y coordinate in DIPs.
+        y_dip: f32,
+    },
+    /// Pointer left the unboxed desktop overlay window.
+    OverlayPointerLeft,
+    /// Mouse button pressed over an unboxed desktop icon tile.
+    OverlayMouseDown {
+        /// Pressed button.
+        button: MouseButton,
+        /// Overlay-local X coordinate in DIPs.
+        x_dip: f32,
+        /// Overlay-local Y coordinate in DIPs.
+        y_dip: f32,
+        /// Active keyboard modifiers.
+        modifiers: KeyModifiers,
+    },
+    /// Mouse button released over the unboxed desktop overlay window.
+    OverlayMouseUp {
+        /// Released button.
+        button: MouseButton,
+        /// Overlay-local X coordinate in DIPs.
+        x_dip: f32,
+        /// Overlay-local Y coordinate in DIPs.
+        y_dip: f32,
+    },
+    /// Primary double-click over an unboxed desktop icon tile.
+    OverlayDoubleClick {
+        /// Overlay-local X coordinate in DIPs.
+        x_dip: f32,
+        /// Overlay-local Y coordinate in DIPs.
+        y_dip: f32,
+    },
+    /// Context menu requested over an unboxed desktop icon tile.
+    OverlayContextMenu {
+        /// Overlay-local X coordinate in DIPs.
+        x_dip: f32,
+        /// Overlay-local Y coordinate in DIPs.
+        y_dip: f32,
+        /// Screen X coordinate in physical pixels.
+        screen_x: i32,
+        /// Screen Y coordinate in physical pixels.
+        screen_y: i32,
+    },
 }

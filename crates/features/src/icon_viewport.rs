@@ -15,6 +15,9 @@ use crate::store::IconCacheIndexEntry;
 
 const UPLOAD_FRAME_BUDGET_US: u128 = 450;
 
+/// Tuple describing an unboxed overlay icon query (`(source_key, path, content_stamp)`).
+pub type UnboxedIconQuery = (IconSourceKey, PathBuf, Option<(u64, u64)>);
+
 /// Coordinates lazy background icon extraction, DPI fallback bitmaps, and `256`-entry GPU residency.
 pub struct IconViewportCoordinator {
     cache: IconCache,
@@ -173,6 +176,104 @@ impl IconViewportCoordinator {
             let _ = self.pool.submit(key, req, stamp);
         }
         let fallback = self.lookup_valid_fallback(&item.source, current_epoch)?;
+        self.cache.touch_gpu_bitmap_id(fallback, current_epoch);
+        pinned.insert(fallback);
+        Some(fallback)
+    }
+
+    /// Resolves GPU [`BitmapId`]s for unboxed desktop overlay items using the shared bounded GPU budget.
+    pub fn resolve_unboxed_icons(
+        &mut self,
+        items: &[UnboxedIconQuery],
+        icon_dip: f32,
+        dpi: f32,
+        renderer: &mut impl RendererBackend,
+    ) -> Vec<Option<BitmapId>> {
+        let target_px = quantize_icon_px(icon_dip, dpi);
+        let current_epoch = renderer.bitmap_epoch();
+        let mut out = vec![None; items.len()];
+        let mut pinned = HashSet::with_capacity(items.len().min(256));
+        for (idx, (source, _, stamp)) in items.iter().enumerate() {
+            let key = IconCacheKey {
+                source: source.clone(),
+                target_px,
+                kind: IconRequestKind::IconOrThumbnail,
+            };
+            let _ = self.cache.invalidate_if_stale(&key, *stamp, renderer);
+            if let Some(bmp) = self.cache.reuse_gpu_bitmap(&key, current_epoch) {
+                pinned.insert(bmp);
+                self.fallback_bitmaps.insert(source.clone(), bmp);
+                out[idx] = Some(bmp);
+            }
+        }
+        let mut uploads_halted = false;
+        let t0 = Instant::now();
+        for (idx, (source, path, stamp)) in items.iter().enumerate() {
+            if out[idx].is_some() {
+                continue;
+            }
+            out[idx] = self.resolve_raw_miss(
+                source,
+                path,
+                *stamp,
+                target_px,
+                current_epoch,
+                t0,
+                &mut uploads_halted,
+                &mut pinned,
+                renderer,
+            );
+        }
+        let post_epoch = renderer.bitmap_epoch();
+        for slot in &mut out {
+            if let Some(bmp) = *slot
+                && !self.cache.contains_gpu_bitmap_id(bmp, post_epoch)
+            {
+                *slot = None;
+            }
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_raw_miss(
+        &mut self,
+        source: &IconSourceKey,
+        path: &std::path::Path,
+        stamp: Option<(u64, u64)>,
+        target_px: u32,
+        current_epoch: u64,
+        t0: Instant,
+        uploads_halted: &mut bool,
+        pinned: &mut HashSet<BitmapId>,
+        renderer: &mut impl RendererBackend,
+    ) -> Option<BitmapId> {
+        let key = IconCacheKey {
+            source: source.clone(),
+            target_px,
+            kind: IconRequestKind::IconOrThumbnail,
+        };
+        if let Some(byte_len) = self.cache.cpu_bitmap_byte_len(&key) {
+            if !*uploads_halted && t0.elapsed().as_micros() <= UPLOAD_FRAME_BUDGET_US {
+                if self.cache.would_evict_pinned_gpu(&key, byte_len, pinned) {
+                    *uploads_halted = true;
+                } else if let Ok(Some(bmp)) = self.cache.get_bitmap(&key, renderer) {
+                    pinned.insert(bmp);
+                    self.fallback_bitmaps.insert(source.clone(), bmp);
+                    return Some(bmp);
+                }
+            }
+        } else if !*uploads_halted {
+            let req = IconRequest {
+                path: path.to_path_buf(),
+                source_hint: Some(source.clone()),
+                target_px,
+                kind: IconRequestKind::IconOrThumbnail,
+                crop_square: false,
+            };
+            let _ = self.pool.submit(key, req, stamp);
+        }
+        let fallback = self.lookup_valid_fallback(source, current_epoch)?;
         self.cache.touch_gpu_bitmap_id(fallback, current_epoch);
         pinned.insert(fallback);
         Some(fallback)

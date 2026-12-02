@@ -1,19 +1,22 @@
-//! Atomic state journaling for reversible desktop modifications and crash recovery.
+//! Write-ahead durable state journaling for reversible desktop modifications and crash recovery.
 
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
 use crate::cursors::CursorSnapshot;
+pub(crate) use crate::journal_io::{
+    ensure_parent_dir, quarantine_corrupt_file, write_atomic_bytes,
+};
+use crate::journal_io::upgrade_v1_in_place;
+pub use crate::journal_io::{
+    default_journal_path, should_guard_replay, should_restore_desktop_icons,
+};
 use crate::preblur::WallpaperPosition;
+use crate::shell_identity::JournaledDesktopItem;
 use crate::themes::PersonalizationSnapshot;
-
-static TEMP_WRITE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Mechanism used by `deskr` to hide native desktop icons while active.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -25,6 +28,33 @@ pub enum IconHideMechanism {
     /// Native desktop icons were not modified by `deskr`.
     #[default]
     None,
+}
+
+/// Lifecycle phase of a write-ahead [`StateJournal`] session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum JournalPhase {
+    /// Journal persisted immediately prior to applying OS Shell mutations.
+    PendingMutation,
+    /// Session is live with reversible OS state tracked.
+    #[default]
+    Active,
+    /// Recovery actor is actively replaying restoration under the journal lock.
+    Recovering,
+    /// All Deskr-owned OS modifications were restored cleanly.
+    CleanExit,
+}
+
+/// Process role that completed recovery of an incomplete session journal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecoveryActor {
+    /// Zero-CPU `--guard` watchdog immediately after abnormal `--host` termination.
+    Guard,
+    /// Next `--host` startup self-heal (e.g. after dual crash of `--host` + `--guard`).
+    StartupSelfHeal,
+    /// Explicit `--restore-defaults` CLI or IPC command.
+    RestoreDefaultsCli,
 }
 
 /// Captured pre-modification desktop icon state used for safe restoration.
@@ -98,25 +128,43 @@ pub enum JournalRecovery {
     },
 }
 
-/// Persistent session journal written atomically before modifying OS state.
+/// Persistent write-ahead session journal written atomically before modifying OS state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StateJournal {
-    /// Journal schema version for forward-compatible migrations.
+    /// Journal schema version (`2`; loads and upgrades `1` transparently).
     pub schema_version: u32,
     /// Monotonic or timestamp-derived session identifier.
     pub session_id: u64,
+    /// Strictly monotonic write generation counter for lock/replay fencing.
+    #[serde(default = "default_generation")]
+    pub generation: u64,
     /// Process ID of the `--host` process owning this session.
     pub host_pid: u32,
     /// Unix epoch timestamp in seconds when the session began.
     pub started_at_epoch_secs: u64,
+    /// Unix epoch timestamp in seconds of the most recent journal mutation.
+    #[serde(default)]
+    pub updated_at_epoch_secs: u64,
+    /// Write-ahead lifecycle phase.
+    #[serde(default)]
+    pub phase: JournalPhase,
     /// Set to `true` only after graceful restoration completes.
     pub clean_exit: bool,
     /// Set to `true` when `--guard` restored this session after an unclean exit, so `--host`
     /// still attributes the crash for Safe Mode even though `clean_exit` was cleared.
     #[serde(default)]
     pub recovered_by_guard: bool,
+    /// Explicit actor that performed recovery, if any.
+    #[serde(default)]
+    pub recovery_actor: Option<RecoveryActor>,
+    /// Last observed `explorer.exe` PID owning `SHELLDLL_DefView` (for restart reconciliation).
+    #[serde(default)]
+    pub observed_explorer_pid: Option<u32>,
     /// Desktop icon baseline captured before hiding icons.
     pub desktop_icons: Option<DesktopIconSnapshot>,
+    /// Captured desktop item persistent identities, original coordinates, monitor, and DPI context.
+    #[serde(default)]
+    pub desktop_item_contexts: Vec<JournaledDesktopItem>,
     /// Per-user autostart baseline captured before mutating `HKCU\...\Run\deskr`.
     #[serde(default)]
     pub autostart: Option<AutostartSnapshot>,
@@ -131,26 +179,53 @@ pub struct StateJournal {
     pub personalization: Option<PersonalizationSnapshot>,
 }
 
-impl StateJournal {
-    /// Current schema version for `journal.json`.
-    pub const SCHEMA_VERSION: u32 = 1;
+const fn default_generation() -> u64 {
+    1
+}
 
-    /// Creates a new active (`clean_exit = false`) journal entry for a host session.
+impl StateJournal {
+    /// Current schema version for `journal.json` (`v2`, backward-compatible with `v1`).
+    pub const SCHEMA_VERSION: u32 = 2;
+    /// Minimum schema version transparently upgraded on load.
+    pub const MIN_SUPPORTED_SCHEMA_VERSION: u32 = 1;
+
+    /// Creates a new active (`clean_exit = false`, `generation = 1`) journal for a host session.
     #[must_use]
     pub const fn new(session_id: u64, host_pid: u32, started_at_epoch_secs: u64) -> Self {
         Self {
             schema_version: Self::SCHEMA_VERSION,
             session_id,
+            generation: 1,
             host_pid,
             started_at_epoch_secs,
+            updated_at_epoch_secs: started_at_epoch_secs,
+            phase: JournalPhase::Active,
             clean_exit: false,
             recovered_by_guard: false,
+            recovery_actor: None,
+            observed_explorer_pid: None,
             desktop_icons: None,
+            desktop_item_contexts: Vec::new(),
             autostart: None,
             wallpaper: None,
             cursors: None,
             personalization: None,
         }
+    }
+
+    /// Advances the monotonic generation counter and timestamp prior to a write-ahead flush.
+    pub fn bump_generation(&mut self, now_epoch_secs: u64) {
+        self.generation = self.generation.saturating_add(1).max(1);
+        self.updated_at_epoch_secs = now_epoch_secs.max(self.updated_at_epoch_secs);
+    }
+
+    /// Marks the journal cleanly recovered by `actor` and advances `generation`.
+    pub fn mark_recovered(&mut self, actor: RecoveryActor, now_epoch_secs: u64) {
+        self.phase = JournalPhase::CleanExit;
+        self.clean_exit = true;
+        self.recovery_actor = Some(actor);
+        self.recovered_by_guard = actor == RecoveryActor::Guard;
+        self.bump_generation(now_epoch_secs);
     }
 
     /// Returns `true` when the previous session exited uncleanly after modifying OS state.
@@ -191,7 +266,7 @@ impl StateJournal {
         let _ = fs::remove_file(Self::backup_sibling_path(path));
     }
 
-    /// Loads `journal.json` from `path`, stripping UTF-8 BOM and validating `schema_version`.
+    /// Loads `journal.json` from `path`, stripping UTF-8 BOM and upgrading `v1 -> v2` cleanly.
     pub fn load(path: &Path) -> Result<Option<Self>, CoreError> {
         let bytes = match fs::read(path) {
             Ok(data) => data,
@@ -204,20 +279,24 @@ impl StateJournal {
             }
         };
         let slice = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
-        let journal = serde_json::from_slice::<Self>(slice).map_err(|err| {
+        let mut journal = serde_json::from_slice::<Self>(slice).map_err(|err| {
             CoreError::Serialization(format!(
                 "failed to parse journal '{}': {err}",
                 path.display()
             ))
         })?;
-        if journal.schema_version != Self::SCHEMA_VERSION {
+        if journal.schema_version < Self::MIN_SUPPORTED_SCHEMA_VERSION
+            || journal.schema_version > Self::SCHEMA_VERSION
+        {
             return Err(CoreError::Serialization(format!(
-                "unsupported journal schema_version {} in '{}' (expected {})",
+                "unsupported journal schema_version {} in '{}' (expected {}..={})",
                 journal.schema_version,
                 path.display(),
+                Self::MIN_SUPPORTED_SCHEMA_VERSION,
                 Self::SCHEMA_VERSION
             )));
         }
+        upgrade_v1_in_place(&mut journal);
         Ok(Some(journal))
     }
 
@@ -266,96 +345,6 @@ impl StateJournal {
         write_atomic_bytes(&Self::backup_sibling_path(path), &payload)?;
         Ok(())
     }
-}
-
-pub(crate) fn ensure_parent_dir(path: &Path) -> Result<(), CoreError> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent).map_err(|err| {
-            CoreError::Io(format!(
-                "failed to create journal dir '{}': {err}",
-                parent.display()
-            ))
-        })?;
-    }
-    Ok(())
-}
-
-fn unique_suffix() -> String {
-    let pid = std::process::id();
-    let seq = TEMP_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!("{pid}.{seq}.{nanos}")
-}
-
-fn temp_sibling_path(target: &Path) -> PathBuf {
-    let file_name = target
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("journal.json");
-    target.with_file_name(format!("{file_name}.tmp.{}", unique_suffix()))
-}
-
-fn corrupt_sibling_path(target: &Path) -> PathBuf {
-    let file_name = target
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("journal.json");
-    target.with_file_name(format!("{file_name}.corrupt.{}", unique_suffix()))
-}
-
-pub(crate) fn quarantine_corrupt_file(path: &Path) -> Option<PathBuf> {
-    let dest = corrupt_sibling_path(path);
-    if fs::rename(path, &dest).is_ok() {
-        return Some(dest);
-    }
-    if fs::remove_file(path).is_ok() {
-        return Some(path.to_path_buf());
-    }
-    None
-}
-
-pub(crate) fn write_atomic_bytes(target: &Path, payload: &[u8]) -> Result<(), CoreError> {
-    let tmp_path = temp_sibling_path(target);
-    write_and_sync(&tmp_path, payload)?;
-    if let Err(err) = fs::rename(&tmp_path, target) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(CoreError::Io(format!(
-            "failed to atomically replace '{}': {err}",
-            target.display()
-        )));
-    }
-    Ok(())
-}
-
-fn write_and_sync(tmp_path: &Path, payload: &[u8]) -> Result<(), CoreError> {
-    let mut file = File::create(tmp_path).map_err(|err| {
-        CoreError::Io(format!(
-            "failed to create temp journal '{}': {err}",
-            tmp_path.display()
-        ))
-    })?;
-    if let Err(err) = file.write_all(payload).and_then(|()| file.sync_all()) {
-        drop(file);
-        let _ = fs::remove_file(tmp_path);
-        return Err(CoreError::Io(format!(
-            "failed to write/sync temp journal '{}': {err}",
-            tmp_path.display()
-        )));
-    }
-    Ok(())
-}
-
-/// Resolves the canonical `journal.json` path honoring `portable.flag` beside the executable.
-#[must_use]
-pub fn default_journal_path(exe_dir: Option<&Path>, local_app_data: Option<&Path>) -> PathBuf {
-    if exe_dir.is_none() && local_app_data.is_none() {
-        return PathBuf::from("journal.json");
-    }
-    crate::paths::StoragePaths::resolve(exe_dir, local_app_data).journal_json
 }
 
 #[cfg(test)]

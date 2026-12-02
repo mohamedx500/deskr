@@ -70,6 +70,7 @@ pub(crate) struct WindowState {
     pub(crate) close_requested: Cell<bool>,
     pub(crate) drag_drop_registered: Cell<bool>,
     pub(crate) pinning_bottom: Cell<bool>,
+    pub(crate) last_visible: Cell<Option<bool>>,
     pub(crate) passthrough_outside_hit_rects: Cell<bool>,
     pub(crate) hit_rects: RefCell<Vec<RectI32>>,
     pub(crate) lifecycle_tx: RefCell<Option<mpsc::Sender<DesktopLifecycleEvent>>>,
@@ -96,6 +97,7 @@ impl WindowState {
             close_requested: Cell::new(false),
             drag_drop_registered: Cell::new(false),
             pinning_bottom: Cell::new(false),
+            last_visible: Cell::new(None),
             passthrough_outside_hit_rects: Cell::new(false),
             hit_rects: RefCell::new(Vec::new()),
             lifecycle_tx: RefCell::new(None),
@@ -361,15 +363,10 @@ fn handle_state_msg(
 
 fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM, state: &WindowState) -> LRESULT {
     let dpi = u32::try_from((wparam.0 >> 16) & 0xFFFF).unwrap_or(96);
-    state
-        .dpi_changed_count
-        .set(state.dpi_changed_count.get().saturating_add(1));
+    state.dpi_changed_count.set(state.dpi_changed_count.get().saturating_add(1));
     state.last_dpi.set(dpi);
     state.input.last_dpi.set(dpi);
-    state.corner_radius_px.set(scale_corner_radius_for_dpi(
-        state.base_corner_radius_96dpi,
-        dpi,
-    ));
+    state.corner_radius_px.set(scale_corner_radius_for_dpi(state.base_corner_radius_96dpi, dpi));
     // SAFETY: `lparam` points to the suggested `RECT` for `WM_DPICHANGED`.
     let rect = unsafe { &*(lparam.0 as *const RECT) };
     // SAFETY: Applies the OS-suggested DPI rect while keeping Z-order pinned.

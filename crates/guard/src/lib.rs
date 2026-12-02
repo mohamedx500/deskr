@@ -3,8 +3,8 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use deskr_core::JournalRecovery;
 use deskr_core::brand::PRODUCT_NAME;
+use deskr_core::{JournalRecovery, RecoveryActor, should_guard_replay};
 use deskr_ipc::PROTOCOL_VERSION;
 use deskr_platform::{
     CrashHistoryStore, JournalStore, PlatformError, ProcessWatchdog, WatchdogWaitOutcome,
@@ -34,6 +34,8 @@ pub enum GuardExitKind {
 pub struct GuardOptions<'a> {
     /// Optional `--host` OS PID to monitor.
     pub host_pid: Option<u32>,
+    /// Optional `--host` session identifier for journal replay fencing.
+    pub expected_session_id: Option<u64>,
     /// Optional journal store for OS state restoration.
     pub journal: Option<&'a dyn JournalStore>,
     /// Optional zero-CPU OS process/event watchdog.
@@ -58,6 +60,7 @@ pub fn run(
 ) -> Result<(), GuardError> {
     let _ = run_monitored(GuardOptions {
         host_pid,
+        expected_session_id: None,
         journal,
         watchdog,
         clean_event_name: None,
@@ -141,6 +144,7 @@ fn reconcile_journal_on_exit(
     proc_exit_clean: bool,
     crash_epoch_secs: u64,
 ) -> Result<GuardExitKind, GuardError> {
+    let _lock = store.acquire_lock()?;
     match store.load_recoverable()? {
         JournalRecovery::Loaded(entry) => {
             handle_loaded_journal(store, &entry, opts, proc_exit_clean, crash_epoch_secs)
@@ -183,13 +187,34 @@ fn handle_loaded_journal(
     if entry.clean_exit && (opts.host_pid.is_none() || proc_exit_clean) {
         return Ok(GuardExitKind::CleanHostExit);
     }
+    if !should_guard_replay(entry, opts.host_pid, opts.expected_session_id) {
+        tracing::info!(
+            journal_pid = entry.host_pid,
+            journal_session = entry.session_id,
+            expected_pid = ?opts.host_pid,
+            expected_session = ?opts.expected_session_id,
+            "journal already clean or superseded by newer host session; skipping guard replay"
+        );
+        return Ok(if entry.clean_exit {
+            GuardExitKind::CleanHostExit
+        } else {
+            GuardExitKind::NoAction
+        });
+    }
     if entry.needs_recovery() {
         tracing::warn!(
             host_pid = entry.host_pid,
             session_id = entry.session_id,
             "dirty journal detected; restoring defaults"
         );
-        store.restore_defaults()?;
+        let replayed = store.restore_for_actor(
+            RecoveryActor::Guard,
+            opts.host_pid,
+            opts.expected_session_id,
+        )?;
+        if !replayed {
+            return Ok(GuardExitKind::NoAction);
+        }
         record_crash_if_present(
             opts,
             Some(entry.session_id),

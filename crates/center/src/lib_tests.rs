@@ -272,18 +272,18 @@ fn preview_before_apply_galleries_stage_without_ipc_until_explicit_apply() {
     };
     let mut st = CenterState::new(OsVisualPreferences::default(), "Windows 11 26300".into());
     st.config.general.first_run_completed = true;
-    assert!(st.available_cursor_packs.len() >= 9);
-    assert!(st.available_wallpapers.len() >= 16);
+    assert_eq!(st.available_cursor_packs.len(), 6);
+    assert!(st.available_wallpapers.len() >= 15);
     assert!(st.available_theme_manifests.len() >= 9);
 
     actions::apply_center_action(
         &mut st,
-        CenterAction::PreviewCursorPack("modern_v2_dark".into()),
+        CenterAction::PreviewCursorPack("bibata_modern_classic".into()),
         &mut bridge,
     )
     .expect("preview cursor");
-    assert_eq!(st.effective_preview_cursor_pack(), "modern_v2_dark");
-    assert_ne!(st.config.cursors.active_pack, "modern_v2_dark");
+    assert_eq!(st.effective_preview_cursor_pack(), "bibata_modern_classic");
+    assert_ne!(st.config.cursors.active_pack, "bibata_modern_classic");
     assert!(
         bridge.sent.is_empty(),
         "preview must not mutate host before apply"
@@ -291,13 +291,13 @@ fn preview_before_apply_galleries_stage_without_ipc_until_explicit_apply() {
 
     actions::apply_center_action(&mut st, CenterAction::ApplyPreviewedCursorPack, &mut bridge)
         .expect("apply cursor");
-    assert_eq!(st.config.cursors.active_pack, "modern_v2_dark");
+    assert_eq!(st.config.cursors.active_pack, "bibata_modern_classic");
     assert!(st.config.cursors.enabled);
 
     bridge.sent.clear();
     actions::apply_center_action(
         &mut st,
-        CenterAction::PreviewTheme("rose_pine_moon".into()),
+        CenterAction::PreviewTheme("abyfjorden_night".into()),
         &mut bridge,
     )
     .expect("preview theme");
@@ -310,6 +310,6 @@ fn preview_before_apply_galleries_stage_without_ipc_until_explicit_apply() {
         .expect("apply theme");
     assert!(bridge.sent.iter().any(|r| matches!(
         r,
-        IpcRequest::ApplyTheme { theme_id } if theme_id == "rose_pine_moon"
+        IpcRequest::ApplyTheme { theme_id } if theme_id == "abyfjorden_night"
     )));
 }

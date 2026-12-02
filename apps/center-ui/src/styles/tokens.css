@@ -1,0 +1,167 @@
+/* Deskr Control Center — "Quiet Precision" Semantic Design Tokens (Dark / Light / High Contrast + Arabic RTL) */
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* 90% Layered Architectural Graphite Surfaces */
+  --bg-canvas: #111317;
+  --surface-1: #15181d;
+  --surface-2: #191c22;
+  --surface-3: #1f232b;
+  --surface-4: #252a33;
+
+  /* Hairline Architectural Borders */
+  --border-hairline: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.11);
+  --border-focus: #5b94ce;
+
+  /* 8% Crisp Neutral Typography (WCAG AA/AAA verified) */
+  --text-primary: #eef0f4;
+  --text-secondary: #9ca3b2;
+  --text-muted: #7e8696;
+  --text-on-accent: #ffffff;
+
+  /* 2% Restrained Steel-Blue Accent */
+  --accent-primary: #31669e;
+  --accent-primary-hover: #3a75b5;
+  --accent-interactive: #5b94ce;
+  --accent-subtle: rgba(49, 102, 158, 0.16);
+  --accent-ring: rgba(91, 148, 206, 0.34);
+
+  /* Semantic Status Colors */
+  --status-positive: #4cc38a;
+  --status-positive-bg: rgba(76, 195, 138, 0.12);
+  --status-warning: #e0a64b;
+  --status-warning-bg: rgba(224, 166, 75, 0.12);
+  --status-danger: #e55353;
+  --status-danger-bg: rgba(229, 83, 83, 0.14);
+
+  /* Close Button Hover */
+  --chrome-close-hover: #c42b1c;
+  --chrome-close-text: #ffffff;
+
+  /* Typography */
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --leading-tight: 1.25;
+  --leading-normal: 1.45;
+
+  /* Strict 4px / 8px Spacing Grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Nested Radii */
+  --radius-keycap: 4px;
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-panel: 12px;
+  --radius-pill: 999px;
+
+  /* Chrome Dimensions */
+  --titlebar-h: 36px;
+  --sidebar-w: 224px;
+
+  /* Spring-Aligned Easing Curves (matches crates/anim/src/spring.rs) */
+  --ease-fast: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spatial: cubic-bezier(0.2, 0.88, 0.28, 1);
+  --ease-soft: cubic-bezier(0.25, 0.9, 0.3, 1);
+  --dur-fast: 140ms;
+  --dur-spatial: 220ms;
+  --dur-soft: 260ms;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg-canvas: #f5f7fa;
+  --surface-1: #eceff4;
+  --surface-2: #ffffff;
+  --surface-3: #e6eaf0;
+  --surface-4: #dce2eb;
+
+  --border-hairline: rgba(17, 24, 39, 0.08);
+  --border-strong: rgba(17, 24, 39, 0.14);
+  --border-focus: #235080;
+
+  --text-primary: #111827;
+  --text-secondary: #4b5565;
+  --text-muted: #5f687a;
+  --text-on-accent: #ffffff;
+
+  --accent-primary: #27578a;
+  --accent-primary-hover: #214a77;
+  --accent-interactive: #235080;
+  --accent-subtle: rgba(39, 87, 138, 0.11);
+  --accent-ring: rgba(35, 80, 128, 0.28);
+
+  --status-positive: #15803d;
+  --status-positive-bg: rgba(21, 128, 61, 0.1);
+  --status-warning: #a16207;
+  --status-warning-bg: rgba(161, 98, 7, 0.11);
+  --status-danger: #dc2626;
+  --status-danger-bg: rgba(220, 38, 38, 0.11);
+}
+
+:root[data-theme='high_contrast'] {
+  color-scheme: dark;
+  --bg-canvas: Canvas;
+  --surface-1: Canvas;
+  --surface-2: Canvas;
+  --surface-3: ButtonFace;
+  --surface-4: Highlight;
+
+  --border-hairline: CanvasText;
+  --border-strong: CanvasText;
+  --border-focus: Highlight;
+
+  --text-primary: CanvasText;
+  --text-secondary: CanvasText;
+  --text-muted: GrayText;
+  --text-on-accent: HighlightText;
+
+  --accent-primary: Highlight;
+  --accent-primary-hover: Highlight;
+  --accent-interactive: Highlight;
+  --accent-subtle: ButtonFace;
+  --accent-ring: Highlight;
+
+  --status-positive: Highlight;
+  --status-positive-bg: ButtonFace;
+  --status-warning: Highlight;
+  --status-warning-bg: ButtonFace;
+  --status-danger: Highlight;
+  --status-danger-bg: ButtonFace;
+}
+
+/* Arabic RTL Typography Overrides (unslop/rtl.md) */
+:root[dir='rtl'] {
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'Tahoma', system-ui, sans-serif;
+  --leading-normal: 1.6;
+}
+
+:root[dir='rtl'] * {
+  letter-spacing: 0 !important;
+}
+
+:root[dir='rtl'] .icon-dir {
+  transform: scaleX(-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-spatial: 0ms;
+    --dur-soft: 0ms;
+  }
+}

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use deskr_core::{
@@ -5,15 +6,16 @@ use deskr_core::{
     RectI32, ViewMode, compute_item_slots,
 };
 use deskr_features::persistence::DebouncedPersistence;
-use deskr_platform::{KeyModifiers, VirtualKey};
+use deskr_platform::{HostInputEvent, KeyModifiers, VirtualKey};
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_render_d2d::D2dRenderer;
 
 use super::*;
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_hotkeys::build_global_hotkey_bindings;
-use crate::host_input::{create_default_box, handle_box_keydown};
+use crate::host_input::{coalesce_host_inputs, create_default_box, handle_box_keydown};
 use crate::host_render::HostRenderState;
+use crate::host_unboxed::HostUnboxedState;
 
 fn test_mon() -> MonitorDescriptor {
     MonitorDescriptor {
@@ -35,9 +37,11 @@ struct TestHarness {
     shutdown: bool,
     restore: bool,
     monitors: Vec<MonitorDescriptor>,
+    cached_placements: BTreeMap<BoxId, BoxPlacement>,
     manager: WindowsDesktopManager,
     renderer: D2dRenderer,
     render: HostRenderState,
+    unboxed: HostUnboxedState,
     dnd: HostDndCoordinator,
 }
 
@@ -54,9 +58,11 @@ impl TestHarness {
             shutdown: false,
             restore: false,
             monitors: vec![test_mon()],
+            cached_placements: BTreeMap::new(),
             manager: WindowsDesktopManager::new(None, None),
             renderer: D2dRenderer::default(),
             render,
+            unboxed: HostUnboxedState::default(),
             dnd: HostDndCoordinator::default(),
         }
     }
@@ -72,10 +78,12 @@ impl TestHarness {
             shutdown_requested: &mut self.shutdown,
             restore_defaults_requested: &mut self.restore,
             monitors: &self.monitors,
+            cached_placements: &mut self.cached_placements,
             manager: &self.manager,
             backdrop_hwnd: None,
             renderer: &mut self.renderer,
             render: &mut self.render,
+            unboxed: &mut self.unboxed,
             dnd: &mut self.dnd,
             tray: None,
             now_mono: Duration::from_secs(1),
@@ -85,7 +93,7 @@ impl TestHarness {
 }
 
 #[test]
-fn move_and_rollup_dirty_layout_and_snap() {
+fn move_tracks_1to1_without_mid_drag_snap_or_io_and_snaps_on_release() {
     let mut doc = DesktopDocument::new(4);
     let (b1, _) = doc
         .create_box("A", "Main", BoxPlacement::default())
@@ -101,9 +109,11 @@ fn move_and_rollup_dirty_layout_and_snap() {
         )
         .expect("b2");
     let mut h = TestHarness::new(doc, Config::default());
+    h.render.dirty_all = false;
 
     {
         let mut hctx = h.ctx();
+        // Live drag frame: unquantized 1:1 tracking, zero layout_dirty, zero persistence dirty.
         apply_box_action(
             b1,
             BoxInteractionAction::MoveBox {
@@ -112,7 +122,23 @@ fn move_and_rollup_dirty_layout_and_snap() {
             },
             &mut hctx,
         );
-        assert!(*hctx.layout_dirty);
+        assert!(!*hctx.layout_dirty);
+        assert!(!hctx.persistence.is_dirty());
+        assert_eq!(hctx.doc.state().default_layouts[&b1].rect_dip.x, 68.0);
+        assert!(hctx.render.move_only_boxes.contains(&b1));
+        assert!(!hctx.render.dirty_boxes.contains(&b1));
+
+        // Release commit: applies configured snap + marks persistence dirty once.
+        apply_box_action(
+            b1,
+            BoxInteractionAction::FinishBoxDrag {
+                box_id: b1,
+                final_rect: RectDip::new(68.0, 34.0, 320.0, 240.0),
+                is_move: true,
+            },
+            &mut hctx,
+        );
+        assert!(hctx.persistence.is_dirty());
         assert_eq!(hctx.doc.state().default_layouts[&b1].rect_dip.x, 72.0);
     }
 
@@ -126,7 +152,7 @@ fn move_and_rollup_dirty_layout_and_snap() {
 }
 
 #[test]
-fn resize_dirties_layout_and_reflows_columns() {
+fn resize_tracks_live_without_layout_dirty_and_commits_on_release() {
     let mut doc = DesktopDocument::new(4);
     let (b1, _) = doc
         .create_box("A", "Main", BoxPlacement::default())
@@ -145,11 +171,24 @@ fn resize_dirties_layout_and_reflows_columns() {
             b1,
             BoxInteractionAction::ResizeBox {
                 box_id: b1,
-                new_rect: RectDip::new(72.0, 32.0, 480.0, 260.0),
+                new_rect: RectDip::new(72.0, 32.0, 481.5, 260.0),
             },
             &mut hctx,
         );
-        assert!(*hctx.layout_dirty);
+        assert!(!*hctx.layout_dirty);
+        assert!(!hctx.persistence.is_dirty());
+        assert!((hctx.doc.state().default_layouts[&b1].rect_dip.width - 481.5).abs() < 0.01);
+
+        apply_box_action(
+            b1,
+            BoxInteractionAction::FinishBoxDrag {
+                box_id: b1,
+                final_rect: RectDip::new(72.0, 32.0, 481.5, 260.0),
+                is_move: false,
+            },
+            &mut hctx,
+        );
+        assert!(hctx.persistence.is_dirty());
     }
     let wide = compute_item_slots(
         RectDip::new(8.0, 68.0, 458.0, 200.0),
@@ -159,6 +198,47 @@ fn resize_dirties_layout_and_reflows_columns() {
         false,
     );
     assert!(wide[1].rect_dip.y < narrow[2].rect_dip.y);
+}
+
+#[test]
+fn coalesces_high_polling_rate_pointer_moves_and_uses_screen_px_delta() {
+    let mut raw = Vec::new();
+    for i in 1..=50 {
+        raw.push(HostInputEvent::PointerMovedBox {
+            box_id: BoxId(1),
+            x_dip: i as f32,
+            y_dip: i as f32,
+            screen_px: Some((100 + i, 200 + i)),
+            modifiers: KeyModifiers::default(),
+        });
+    }
+    raw.push(HostInputEvent::MouseUpBox {
+        box_id: BoxId(1),
+        button: deskr_platform::MouseButton::Left,
+        x_dip: 50.0,
+        y_dip: 50.0,
+        screen_px: Some((150, 250)),
+        modifiers: KeyModifiers::default(),
+    });
+    let coalesced = coalesce_host_inputs(raw);
+    assert_eq!(coalesced.len(), 2);
+    assert!(matches!(
+        coalesced[0],
+        HostInputEvent::PointerMovedBox {
+            screen_px: Some((150, 250)),
+            ..
+        }
+    ));
+
+    let mut doc = DesktopDocument::new(4);
+    let (b1, _) = doc
+        .create_box("A", "Main", BoxPlacement::default())
+        .expect("b1");
+    let mut h = TestHarness::new(doc, Config::default());
+    let hctx = h.ctx();
+    let pt = cursor_monitor_dip(&hctx, b1, 999.0, 999.0, Some((150, 250)));
+    assert!((pt.x - 150.0).abs() < 0.01);
+    assert!((pt.y - 250.0).abs() < 0.01);
 }
 
 #[test]

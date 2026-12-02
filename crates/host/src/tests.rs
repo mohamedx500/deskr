@@ -82,19 +82,28 @@ impl JournalStore for MockJournalStore<'_> {
     }
 
     fn restore_defaults(&self) -> Result<(), PlatformError> {
+        let _ = self.restore_for_actor(deskr_core::RecoveryActor::RestoreDefaultsCli, None, None)?;
+        Ok(())
+    }
+
+    fn restore_for_actor(
+        &self,
+        actor: deskr_core::RecoveryActor,
+        _expected_pid: Option<u32>,
+        _expected_session_id: Option<u64>,
+    ) -> Result<bool, PlatformError> {
         if let Some(ref mut j) = *self.saved.borrow_mut() {
-            if let Some(ref icons) = j.desktop_icons
+            if let Some(ref mut icons) = j.desktop_icons
                 && icons.modified_by_deskr
                 && icons.original_defview_visible
             {
                 self.host.borrow_mut().defview_visible = true;
+                icons.modified_by_deskr = false;
             }
-            if !j.clean_exit {
-                j.recovered_by_guard = true;
-            }
-            j.clean_exit = true;
+            j.mark_recovered(actor, 1);
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 }
 

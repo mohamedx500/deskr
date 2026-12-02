@@ -263,6 +263,23 @@ pub fn move_box(
     Ok(())
 }
 
+/// Moves a box continuously 1:1 during an active drag without mid-drag grid/edge snapping.
+pub fn move_box_live(
+    box_id: BoxId,
+    placement: &mut BoxPlacement,
+    new_origin: (f32, f32),
+    work_area: RectDip,
+    cfg: &SnapConfig,
+) -> Result<(), CoreError> {
+    let candidate = RectDip {
+        x: new_origin.0,
+        y: new_origin.1,
+        width: placement.rect_dip.width,
+        height: placement.rect_dip.height,
+    };
+    resize_box_live(box_id, placement, candidate, work_area, cfg)
+}
+
 /// Resizes a box unless `placement.frozen` is `true`, snapping the resulting bounds.
 pub fn resize_box(
     box_id: BoxId,
@@ -276,6 +293,25 @@ pub fn resize_box(
         return Err(CoreError::BoxFrozen(box_id));
     }
     placement.rect_dip = snap_box_rect(new_rect, work_area, peers, cfg);
+    Ok(())
+}
+
+/// Resizes a box continuously 1:1 during an active drag without mid-drag grid/edge snapping.
+pub fn resize_box_live(
+    box_id: BoxId,
+    placement: &mut BoxPlacement,
+    new_rect: RectDip,
+    work_area: RectDip,
+    cfg: &SnapConfig,
+) -> Result<(), CoreError> {
+    if placement.frozen {
+        return Err(CoreError::BoxFrozen(box_id));
+    }
+    let area = sanitize_work_area(work_area);
+    let min_w = sanitize_positive(cfg.min_width_dip, 160.0).min(area.width);
+    let min_h = sanitize_positive(cfg.min_height_dip, 120.0).min(area.height);
+    let sanitized = sanitize_candidate(new_rect, area, min_w, min_h);
+    placement.rect_dip = clamp_rect(sanitized, area, min_w, min_h);
     Ok(())
 }
 

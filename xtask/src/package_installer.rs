@@ -56,11 +56,18 @@ fn command_exists(bin: &str) -> bool {
 
 fn build_wix_msi(repo_root: &Path, stage_dir: &Path, msi_path: &Path) -> anyhow::Result<()> {
     let wxs = repo_root.join("packaging").join("wix").join("deskr.wxs");
+    let has_center = if stage_dir.join("deskr-center.exe").is_file() {
+        "1"
+    } else {
+        "0"
+    };
     let status = Command::new("wix")
         .arg("build")
         .arg(&wxs)
         .arg("-d")
         .arg(format!("StageDir={}", stage_dir.display()))
+        .arg("-d")
+        .arg(format!("HasCenterUi={has_center}"))
         .arg("-o")
         .arg(msi_path)
         .status()
@@ -90,6 +97,13 @@ fn build_iexpress_exe(stage_dir: &Path, out_exe: &Path) -> anyhow::Result<()> {
     for file in ["deskr.exe", "LICENSE-MIT", "LICENSE-APACHE", "README.md"] {
         fs::copy(stage_dir.join(file), payload_dir.join(file))?;
     }
+    let has_center = stage_dir.join("deskr-center.exe").is_file();
+    if has_center {
+        fs::copy(
+            stage_dir.join("deskr-center.exe"),
+            payload_dir.join("deskr-center.exe"),
+        )?;
+    }
     fs::copy(
         stage_dir.join("locales").join("en.toml"),
         payload_dir.join("en.toml"),
@@ -111,7 +125,10 @@ fn build_iexpress_exe(stage_dir: &Path, out_exe: &Path) -> anyhow::Result<()> {
 
     let built_exe = scratch.join("deskr-setup.exe");
     let sed_path = scratch.join("deskr.sed");
-    fs::write(&sed_path, render_iexpress_sed(&payload_dir, &built_exe))?;
+    fs::write(
+        &sed_path,
+        render_iexpress_sed(&payload_dir, &built_exe, has_center),
+    )?;
 
     let status = Command::new("iexpress.exe")
         .args(["/N", "/Q"])
@@ -137,62 +154,44 @@ fn write_installer_scripts(payload_dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn render_iexpress_sed(payload_dir: &Path, target_exe: &Path) -> String {
+fn render_iexpress_sed(payload_dir: &Path, target_exe: &Path, has_center: bool) -> String {
     let src_dir = format!("{}\\", payload_dir.display());
+    let mut files = vec![
+        "deskr.exe",
+        "LICENSE-MIT",
+        "LICENSE-APACHE",
+        "README.md",
+        "en.toml",
+        "ar.toml",
+        "install.cmd",
+        "install.ps1",
+        "assets.zip",
+    ];
+    if has_center {
+        files.push("deskr-center.exe");
+    }
+    let file_defs: String = files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| format!("FILE{i}=\"{f}\"\r\n"))
+        .collect();
+    let file_refs: String = (0..files.len()).map(|i| format!("%FILE{i}%=\r\n")).collect();
     format!(
-        "[Version]\r\n\
-         Class=IEXPRESS\r\n\
-         SEDVersion=3\r\n\
-         [Options]\r\n\
-         PackagePurpose=InstallApp\r\n\
-         ShowInstallProgramWindow=1\r\n\
-         HideExtractAnimation=1\r\n\
-         UseLongFileName=1\r\n\
-         InsideCompressed=0\r\n\
-         CAB_FixedSize=0\r\n\
-         CAB_ResvCodeSigning=0\r\n\
-         RebootMode=N\r\n\
-         InstallPrompt=%InstallPrompt%\r\n\
-         DisplayLicense=%DisplayLicense%\r\n\
-         FinishMessage=%FinishMessage%\r\n\
-         TargetName=%TargetName%\r\n\
-         FriendlyName=%FriendlyName%\r\n\
-         AppLaunched=%AppLaunched%\r\n\
-         PostInstallCmd=%PostInstallCmd%\r\n\
-         AdminQuietInstCmd=%AdminQuietInstCmd%\r\n\
-         UserQuietInstCmd=%UserQuietInstCmd%\r\n\
-         SourceFiles=SourceFiles\r\n\
-         [Strings]\r\n\
-         InstallPrompt=\r\n\
-         DisplayLicense=\r\n\
-         FinishMessage=\r\n\
-         TargetName={target}\r\n\
-         FriendlyName=deskr Per-User Setup\r\n\
-         AppLaunched=cmd.exe /c install.cmd --interactive\r\n\
-         PostInstallCmd=<None>\r\n\
+        "[Version]\r\nClass=IEXPRESS\r\nSEDVersion=3\r\n\
+         [Options]\r\nPackagePurpose=InstallApp\r\nShowInstallProgramWindow=1\r\n\
+         HideExtractAnimation=1\r\nUseLongFileName=1\r\nInsideCompressed=0\r\n\
+         CAB_FixedSize=0\r\nCAB_ResvCodeSigning=0\r\nRebootMode=N\r\n\
+         InstallPrompt=%InstallPrompt%\r\nDisplayLicense=%DisplayLicense%\r\n\
+         FinishMessage=%FinishMessage%\r\nTargetName=%TargetName%\r\n\
+         FriendlyName=%FriendlyName%\r\nAppLaunched=%AppLaunched%\r\n\
+         PostInstallCmd=%PostInstallCmd%\r\nAdminQuietInstCmd=%AdminQuietInstCmd%\r\n\
+         UserQuietInstCmd=%UserQuietInstCmd%\r\nSourceFiles=SourceFiles\r\n\
+         [Strings]\r\nInstallPrompt=\r\nDisplayLicense=\r\nFinishMessage=\r\n\
+         TargetName={target}\r\nFriendlyName=deskr Per-User Setup\r\n\
+         AppLaunched=cmd.exe /c install.cmd --interactive\r\nPostInstallCmd=<None>\r\n\
          AdminQuietInstCmd=cmd.exe /c install.cmd --quiet\r\n\
          UserQuietInstCmd=cmd.exe /c install.cmd --quiet\r\n\
-         FILE0=\"deskr.exe\"\r\n\
-         FILE1=\"LICENSE-MIT\"\r\n\
-         FILE2=\"LICENSE-APACHE\"\r\n\
-         FILE3=\"README.md\"\r\n\
-         FILE4=\"en.toml\"\r\n\
-         FILE5=\"ar.toml\"\r\n\
-         FILE6=\"install.cmd\"\r\n\
-         FILE7=\"install.ps1\"\r\n\
-         FILE8=\"assets.zip\"\r\n\
-         [SourceFiles]\r\n\
-         SourceFiles0={src_dir}\r\n\
-         [SourceFiles0]\r\n\
-         %FILE0%=\r\n\
-         %FILE1%=\r\n\
-         %FILE2%=\r\n\
-         %FILE3%=\r\n\
-         %FILE4%=\r\n\
-         %FILE5%=\r\n\
-         %FILE6%=\r\n\
-         %FILE7%=\r\n\
-         %FILE8%=\r\n",
+         {file_defs}[SourceFiles]\r\nSourceFiles0={src_dir}\r\n[SourceFiles0]\r\n{file_refs}",
         target = target_exe.display(),
         src_dir = src_dir
     )
@@ -209,6 +208,10 @@ New-Item -ItemType Directory -Force -Path (Join-Path $installDir "locales") | Ou
 
 foreach ($f in @("deskr.exe", "LICENSE-MIT", "LICENSE-APACHE", "README.md")) {
     Copy-Item -Force (Join-Path $src $f) (Join-Path $installDir $f)
+}
+$centerSrc = Join-Path $src "deskr-center.exe"
+if (Test-Path $centerSrc) {
+    Copy-Item -Force $centerSrc (Join-Path $installDir "deskr-center.exe")
 }
 Copy-Item -Force (Join-Path $src "en.toml") (Join-Path $installDir "locales\en.toml")
 Copy-Item -Force (Join-Path $src "ar.toml") (Join-Path $installDir "locales\ar.toml")
@@ -234,6 +237,10 @@ if (Test-Path $exe) {
     }
     $still = Get-Process -Name deskr -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
     if ($still) { $still | Stop-Process -Force -ErrorAction SilentlyContinue }
+}
+$centerExe = Join-Path $installDir "deskr-center.exe"
+if (Test-Path $centerExe) {
+    Get-Process -Name deskr-center -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $centerExe } | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 if (-not $skipShortcuts) {
     $sm = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\deskr"

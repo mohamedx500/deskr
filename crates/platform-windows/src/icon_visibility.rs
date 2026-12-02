@@ -9,10 +9,24 @@ use windows::Win32::System::Registry::{
     RegQueryValueExW,
 };
 use windows::Win32::UI::Shell::{SHELLSTATEA, SHGetSetSettings, SSF_HIDEICONS};
-use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SW_HIDE, SW_SHOW, ShowWindowAsync};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowThreadProcessId, IsWindowVisible, SW_HIDE, SW_SHOW, ShowWindowAsync,
+};
 use windows::core::w;
 
 use crate::desktop_hierarchy::detect_desktop_hierarchy;
+
+/// Returns the PID of the `explorer.exe` process currently owning `SHELLDLL_DefView`.
+#[must_use]
+pub fn current_explorer_pid() -> Option<u32> {
+    let hierarchy = detect_desktop_hierarchy().ok()?;
+    let defview_raw = hierarchy.defview_hwnd?;
+    let defview = HWND(defview_raw as *mut std::ffi::c_void);
+    let mut pid = 0u32;
+    // SAFETY: `defview` is a queried desktop HWND; `GetWindowThreadProcessId` writes the owner PID.
+    let _ = unsafe { GetWindowThreadProcessId(defview, Some(&raw mut pid)) };
+    (pid != 0).then_some(pid)
+}
 
 /// Reads current `HideIcons` registry value, `SHGetSetSettings`, and window visibility.
 pub fn read_desktop_icon_state() -> Result<DesktopIconState, PlatformError> {
@@ -62,6 +76,28 @@ pub fn set_desktop_icons_visible(visible: bool) -> Result<(), PlatformError> {
     }
 
     wait_until_visible_equals(defview, listview, visible, Duration::from_millis(2000))
+}
+
+/// Retries restoring native desktop icons while Explorer finishes restarting or settling.
+pub fn restore_icons_with_explorer_settle() -> Result<(), PlatformError> {
+    let deadline = Instant::now() + Duration::from_millis(2000);
+    loop {
+        match read_desktop_icon_state() {
+            Ok(current) if current.defview_visible && current.listview_visible => return Ok(()),
+            Ok(_) => match set_desktop_icons_visible(true) {
+                Ok(()) => return Ok(()),
+                Err(err) if Instant::now() < deadline => {
+                    tracing::debug!(error = %err, "retrying icon restore while Explorer settles");
+                }
+                Err(err) => return Err(err),
+            },
+            Err(err) if Instant::now() < deadline => {
+                tracing::debug!(error = %err, "waiting for Explorer shell hierarchy to settle");
+            }
+            Err(err) => return Err(err),
+        }
+        let _ = crate::desktop_window_state::wait_idle_pumping_messages(Duration::from_millis(50));
+    }
 }
 
 fn wait_until_visible_equals(

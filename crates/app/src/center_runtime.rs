@@ -311,6 +311,9 @@ fn write_config_atomic(cfg: &Config, path: &Path) -> Result<(), CenterError> {
 
 /// Launches the Windows `--center` Control Center window and exits cleanly when closed.
 pub fn run_center_window(tab: Option<&str>, box_id: Option<u64>) -> anyhow::Result<()> {
+    if crate::center_launcher::try_handoff_to_tauri_center(tab, box_id) {
+        return Ok(());
+    }
     let nav = match tab {
         Some("boxes") => Some(CenterNavTab::Boxes),
         Some("wallpapers") => Some(CenterNavTab::Wallpapers),

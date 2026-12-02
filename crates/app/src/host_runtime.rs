@@ -14,8 +14,8 @@ use deskr_host::{
 };
 use deskr_ipc::{ClientMode, IpcRequest, user_pipe_name};
 use deskr_platform::{
-    DesktopLifecycleEvent, JsonCrashHistoryStore, SingleInstanceLock, SingleInstanceOutcome,
-    SystemMetadata,
+    DesktopLifecycleEvent, JournalStore, JsonCrashHistoryStore, MonitorTopologyProvider,
+    SingleInstanceLock, SingleInstanceOutcome, SystemMetadata,
 };
 use deskr_platform_windows::WindowsDesktopHost;
 use deskr_platform_windows::crash_dump::install_minidump_handler;
@@ -113,26 +113,32 @@ fn run_resident_host_with_lock(
         .duration_since(UNIX_EPOCH)
         .unwrap_or_else(|_| Duration::from_secs(1));
     let now_secs = now_dur.as_secs().max(1);
-    let heal = startup_self_heal_with_crashes(
-        &journal_store,
-        &crash_store,
-        now_secs,
-        loaded.config.general.safe_mode_window_secs,
-        loaded.config.general.safe_mode_crash_threshold,
-    )?;
-
     let pid = std::process::id();
     let session_id = derive_session_id(now_dur, pid);
     let mut host_only = WindowsDesktopHost;
-    let mut journal = begin_session(
-        &mut host_only,
-        &journal_store,
-        session_id,
-        pid,
-        now_secs,
-        false,
-    )?;
-    let (clean_event, guard_child) = spawn_guard_companion(sid, pid, &journal_store, &crash_store)?;
+    let (heal, mut journal) = {
+        let _startup_lock = journal_store.acquire_lock()?;
+        let heal = startup_self_heal_with_crashes(
+            &journal_store,
+            &crash_store,
+            now_secs,
+            loaded.config.general.safe_mode_window_secs,
+            loaded.config.general.safe_mode_crash_threshold,
+        )?;
+        let mut journal = begin_session(
+            &mut host_only,
+            &journal_store,
+            session_id,
+            pid,
+            now_secs,
+            false,
+        )?;
+        capture_initial_desktop_context(&mut journal);
+        journal_store.save(&journal)?;
+        (heal, journal)
+    };
+    let (clean_event, guard_child) =
+        spawn_guard_companion(sid, pid, session_id, &journal_store, &crash_store)?;
     let mut ctx = build_host_context(pid, &heal, paths, loaded, false, os_build, log_level_handle);
     start_host_runtime_loop(
         sid,
@@ -216,9 +222,24 @@ fn cleanup_host_session(
     let _ = guard_child.wait_timeout(1500);
 }
 
+fn capture_initial_desktop_context(journal: &mut deskr_core::StateJournal) {
+    if crate::host_adapter::is_headless_test_desktop() {
+        return;
+    }
+    journal.observed_explorer_pid =
+        deskr_platform_windows::icon_visibility::current_explorer_pid();
+    let monitors = WindowsDesktopHost.enumerate_monitors().unwrap_or_default();
+    if let Ok(items) =
+        deskr_platform_windows::shell_desktop_view::read_native_desktop_items(&monitors)
+    {
+        journal.desktop_item_contexts = items;
+    }
+}
+
 fn spawn_guard_companion(
     sid: &str,
     pid: u32,
+    session_id: u64,
     journal_store: &WindowsJournalStore,
     crash_store: &JsonCrashHistoryStore,
 ) -> anyhow::Result<(NamedCleanExitEvent, DesktopChildProcess)> {
@@ -228,6 +249,7 @@ fn spawn_guard_companion(
     let guard_spec = GuardSpawnSpec {
         exe_path: &exe,
         host_pid: pid,
+        session_id: Some(session_id),
         journal_path: journal_store.path(),
         crash_history_path: crash_store.path(),
         clean_event_name: &clean_event_name,

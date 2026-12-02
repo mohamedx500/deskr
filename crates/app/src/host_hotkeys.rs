@@ -3,7 +3,6 @@
 
 use deskr_core::{BoxId, Config, HotkeyAction, HotkeyChord, RectDip, compute_item_slots};
 use deskr_platform::{HotkeyHost, KeyModifiers, VirtualKey};
-use deskr_platform_windows::desktop_attach::spawn_on_default_desktop;
 use deskr_ui_kit::{LayoutDirection, box_content_rect};
 
 use crate::host_input::HostInputContext;
@@ -115,21 +114,9 @@ pub(crate) fn estimate_cols(hctx: &HostInputContext<'_>, box_id: BoxId) -> usize
 }
 
 pub(crate) fn spawn_control_center() {
-    spawn_control_center_target(None, None);
+    crate::center_launcher::spawn_control_center_target(None, None);
 }
 
 pub(crate) fn spawn_control_center_target(tab: Option<&str>, box_id: Option<BoxId>) {
-    if let Ok(exe) = std::env::current_exe() {
-        let mut args = vec!["--center".to_owned()];
-        if let Some(t) = tab {
-            args.push("--tab".to_owned());
-            args.push(t.to_owned());
-        }
-        if let Some(id) = box_id {
-            args.push("--box".to_owned());
-            args.push(id.0.to_string());
-        }
-        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        let _ = spawn_on_default_desktop(&exe, &refs);
-    }
+    crate::center_launcher::spawn_control_center_target(tab, box_id);
 }

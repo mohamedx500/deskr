@@ -1,6 +1,7 @@
 //! Dispatches pointer, keyboard, backdrop, hotkey, and tray events on `--host`.
 #![cfg(windows)]
 
+use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,7 @@ use crate::host_input_actions::{
 };
 use crate::host_menus::{handle_backdrop_menu, handle_box_context_menu};
 use crate::host_render::HostRenderState;
+use crate::host_unboxed::HostUnboxedState;
 
 pub(crate) struct HostInputContext<'a> {
     pub(crate) doc: &'a mut DesktopDocument,
@@ -33,21 +35,50 @@ pub(crate) struct HostInputContext<'a> {
     pub(crate) shutdown_requested: &'a mut bool,
     pub(crate) restore_defaults_requested: &'a mut bool,
     pub(crate) monitors: &'a [MonitorDescriptor],
+    pub(crate) cached_placements: &'a mut BTreeMap<BoxId, BoxPlacement>,
     pub(crate) manager: &'a WindowsDesktopManager,
     pub(crate) backdrop_hwnd: Option<isize>,
     pub(crate) renderer: &'a mut D2dRenderer,
     pub(crate) render: &'a mut HostRenderState,
+    pub(crate) unboxed: &'a mut HostUnboxedState,
     pub(crate) dnd: &'a mut HostDndCoordinator,
     pub(crate) tray: Option<&'a mut dyn TrayHost>,
     pub(crate) now_mono: Duration,
     pub(crate) now_epoch_secs: u64,
 }
 
+/// Coalesces high-frequency consecutive pointer moves (e.g. 1000Hz mice) to the latest sample per pump.
+pub(crate) fn coalesce_host_inputs(raw: Vec<HostInputEvent>) -> Vec<HostInputEvent> {
+    let mut out: Vec<HostInputEvent> = Vec::with_capacity(raw.len());
+    for ev in raw {
+        let replace_last = match (out.last(), &ev) {
+            (
+                Some(HostInputEvent::PointerMovedBox { box_id: prev, .. }),
+                HostInputEvent::PointerMovedBox { box_id: cur, .. },
+            ) if prev == cur => true,
+            (
+                Some(HostInputEvent::OverlayPointerMoved { .. }),
+                HostInputEvent::OverlayPointerMoved { .. },
+            ) => true,
+            _ => false,
+        };
+        if replace_last {
+            if let Some(last) = out.last_mut() {
+                *last = ev;
+            }
+        } else {
+            out.push(ev);
+        }
+    }
+    out
+}
+
 pub(crate) fn drain_host_inputs(
     rx: &mpsc::Receiver<HostInputEvent>,
     hctx: &mut HostInputContext<'_>,
 ) {
-    for ev in rx.try_iter() {
+    let raw: Vec<HostInputEvent> = rx.try_iter().collect();
+    for ev in coalesce_host_inputs(raw) {
         match ev {
             HostInputEvent::TrayCommand(cmd) => handle_tray_command(cmd, hctx),
             HostInputEvent::HotkeyTriggered(action) => handle_hotkey(action, hctx),
@@ -58,6 +89,14 @@ pub(crate) fn drain_host_inputs(
             }
             HostInputEvent::BackdropContextMenu { screen_x, screen_y } => {
                 handle_backdrop_menu(screen_x, screen_y, hctx);
+            }
+            ev @ (HostInputEvent::OverlayPointerMoved { .. }
+            | HostInputEvent::OverlayPointerLeft
+            | HostInputEvent::OverlayMouseDown { .. }
+            | HostInputEvent::OverlayMouseUp { .. }
+            | HostInputEvent::OverlayDoubleClick { .. }
+            | HostInputEvent::OverlayContextMenu { .. }) => {
+                hctx.unboxed.handle_input(&ev, hctx.manager, hctx.dnd);
             }
             other => handle_box_input(other, hctx),
         }
@@ -166,15 +205,17 @@ fn handle_box_input(ev: HostInputEvent, hctx: &mut HostInputContext<'_>) {
             box_id,
             x_dip,
             y_dip,
+            screen_px,
             ..
-        } => handle_pointer_moved(box_id, x_dip, y_dip, os_reduce, hctx),
+        } => handle_pointer_moved(box_id, x_dip, y_dip, screen_px, os_reduce, hctx),
         HostInputEvent::MouseDownBox {
             box_id,
             button,
             x_dip,
             y_dip,
+            screen_px,
             modifiers,
-        } => handle_mouse_down_box(box_id, button, x_dip, y_dip, modifiers, hctx),
+        } => handle_mouse_down_box(box_id, button, x_dip, y_dip, screen_px, modifiers, hctx),
         HostInputEvent::MouseUpBox { box_id, button, .. } => {
             let act = hctx
                 .render
@@ -188,17 +229,19 @@ fn handle_box_input(ev: HostInputEvent, hctx: &mut HostInputContext<'_>) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_mouse_down_box(
     box_id: BoxId,
     button: deskr_platform::MouseButton,
     x_dip: f32,
     y_dip: f32,
+    screen_px: Option<(i32, i32)>,
     modifiers: KeyModifiers,
     hctx: &mut HostInputContext<'_>,
 ) {
     hctx.render.last_focused_box = Some(box_id);
     let ordered = ordered_tab_items(hctx.doc, box_id);
-    let drag_ctx = build_drag_context(hctx, box_id, x_dip, y_dip);
+    let drag_ctx = build_drag_context(hctx, box_id, x_dip, y_dip, screen_px);
     let Some(hit_map) = hctx.render.hit_maps.get(&box_id) else {
         return;
     };
@@ -217,10 +260,11 @@ fn handle_pointer_moved(
     box_id: BoxId,
     x_dip: f32,
     y_dip: f32,
+    screen_px: Option<(i32, i32)>,
     os_reduce: bool,
     hctx: &mut HostInputContext<'_>,
 ) {
-    let cursor_mon = cursor_monitor_dip(hctx, box_id, x_dip, y_dip);
+    let cursor_mon = cursor_monitor_dip(hctx, box_id, x_dip, y_dip, screen_px);
     let is_dragging = hctx
         .render
         .interactions

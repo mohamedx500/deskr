@@ -1,0 +1,390 @@
+/** Typed DTOs mirroring `deskr-core`, `deskr-ipc`, and `apps/center-ui/src-tauri/src/catalog_dto.rs`. */
+
+export type NavTabId =
+  | 'boxes'
+  | 'wallpapers'
+  | 'cursors'
+  | 'themes'
+  | 'widgets'
+  | 'snapshots'
+  | 'settings'
+  | 'diagnostics'
+  | 'about';
+
+export type ThemeMode = 'system' | 'light' | 'dark' | 'high_contrast';
+export type TitleVisibility = 'Always' | 'Mouseover' | 'Never' | 'InTabMode';
+export type BoxViewKind = 'Grid' | 'List';
+export type SortMode =
+  | 'None'
+  | 'Name'
+  | 'Size'
+  | 'ItemType'
+  | 'DateCreated'
+  | 'DateModified'
+  | 'DateAdded'
+  | 'UsageFrequency'
+  | 'ReverseOrder';
+export type WallpaperMode = 'disabled' | 'static_per_monitor' | 'slideshow' | 'day_night';
+export type WallpaperFit = 'center' | 'tile' | 'stretch' | 'fit' | 'fill' | 'span';
+export type WidgetKind = 'clock' | 'date_calendar' | 'notes' | 'pomodoro';
+export type ClockSkin = 'digital' | 'analog_minimal' | 'analog_classic';
+export type TaskbarAlignment = 'left' | 'center';
+export type NativeDialogKind = 'wallpapers' | 'cursor_pack' | 'cursor_file' | 'theme_bundle' | 'ics_file';
+
+export interface LaunchTarget {
+  tab: NavTabId | null;
+  box_id: number | null;
+}
+
+export interface OsVisualPrefsDto {
+  dark_mode: boolean;
+  high_contrast: boolean;
+  transparency_enabled: boolean;
+  reduced_motion: boolean;
+  accent_rgb: number;
+  text_scale_factor: number;
+}
+
+export interface HostStatusInfo {
+  host_pid: number;
+  safe_mode: boolean;
+  safe_mode_reason?: string | null;
+  recent_crash_count: number;
+  locale: string;
+  desktop_icons_hidden: boolean;
+  box_count: number;
+}
+
+export interface RectDip {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface BoxPlacement {
+  monitor_id: string;
+  rect_dip: RectDip;
+  z_order: number;
+  rolled_up: boolean;
+  visible: boolean;
+  maximized: boolean;
+  frozen: boolean;
+  restore_rect_dip?: RectDip | null;
+  [key: string]: unknown;
+}
+
+export interface BoxSummary {
+  id: number;
+  title: string;
+  active_tab: number;
+  tab_count: number;
+  item_count: number;
+  placement?: BoxPlacement | null;
+}
+
+export interface TabSort {
+  mode: SortMode;
+  descending: boolean;
+}
+
+export interface ViewMode {
+  kind: BoxViewKind;
+  icon_size: 'Small' | 'Medium' | 'Large' | { Custom: number };
+  show_names: boolean;
+}
+
+export interface TabDetailsInfo {
+  id: number;
+  name: string;
+  source: unknown;
+  sort: TabSort;
+  view: ViewMode;
+  item_count: number;
+}
+
+export interface BoxDetailsInfo {
+  id: number;
+  title: string;
+  active_tab: number;
+  title_visibility: TitleVisibility;
+  opacity: number;
+  away_opacity: number;
+  color_rgb: number | null;
+  title_font_family: string | null;
+  title_font_size_dip: number | null;
+  placement: BoxPlacement | null;
+  tabs: TabDetailsInfo[];
+}
+
+export interface SnapshotSummary {
+  id: number;
+  created_epoch_secs: number;
+  kind: unknown;
+  box_count: number;
+}
+
+export interface DiagnosticsInfo {
+  version: string;
+  is_portable: boolean;
+  data_dir: string;
+  logs_dir: string;
+  last_config_error: string | null;
+  last_store_notice: string | null;
+}
+
+export interface WallpaperStatusInfo {
+  mode: WallpaperMode;
+  paused_reason: string | null;
+  candidate_count: number;
+  active_monitors: [string, string][];
+}
+
+export interface CursorStatusInfo {
+  enabled: boolean;
+  active_pack: string;
+  size_px: number;
+  available_packs: string[];
+  override_count: number;
+  click_ripple_enabled: boolean;
+  spotlight_enabled: boolean;
+}
+
+export interface ThemeStatusInfo {
+  active_theme_id: string | null;
+  can_revert: boolean;
+  available_themes: [string, string][];
+}
+
+export interface WidgetStatusInfo {
+  enabled: boolean;
+  active_count: number;
+  running_pomodoros: number[];
+  provider_minute_refs: number;
+  provider_second_refs: number;
+}
+
+export interface WallpaperDto {
+  id: string;
+  title: string;
+  path: string;
+  thumb_url: string | null;
+  image_url: string | null;
+  author: string;
+  source_url: string;
+  license: string;
+  license_url: string;
+  attribution: string;
+  width: number;
+  height: number;
+  tone: string;
+  night_pair_path: string | null;
+  is_user_asset: boolean;
+}
+
+export interface CursorPackDto {
+  id: string;
+  name: string;
+  author: string;
+  license: string;
+  license_url: string;
+  source_url: string;
+  attribution: string;
+  preview_url: string | null;
+  role_count: number;
+  roles: Record<string, string>;
+  is_user_asset: boolean;
+}
+
+export interface ThemeDto {
+  id: string;
+  name: string;
+  author: string;
+  license: string;
+  license_url: string;
+  source_url: string;
+  attribution: string;
+  theme_mode: ThemeMode;
+  accent_rgb: number;
+  wallpaper_id: string | null;
+  wallpaper_path: string | null;
+  thumb_url: string | null;
+  cursor_pack_id: string;
+  is_builtin: boolean;
+  is_user_asset: boolean;
+}
+
+export interface AssetCatalogsDto {
+  wallpapers: WallpaperDto[];
+  cursor_packs: CursorPackDto[];
+  themes: ThemeDto[];
+}
+
+export interface LocaleBundleDto {
+  locale: 'en' | 'ar' | string;
+  direction: 'ltr' | 'rtl';
+  strings: {
+    center: Record<string, string>;
+    wizard: Record<string, string>;
+    widgets: Record<string, string>;
+    tray: Record<string, string>;
+    box_ui: Record<string, string>;
+    box_menu: Record<string, string>;
+  };
+}
+
+export interface WallpaperAutoPausePolicy {
+  pause_on_fullscreen: boolean;
+  pause_on_covered_desktop: boolean;
+  pause_on_battery_saver: boolean;
+  pause_on_screen_off_or_locked: boolean;
+  pause_on_remote_session: boolean;
+  pause_on_user_idle: boolean;
+  user_idle_threshold_secs: number;
+}
+
+export interface PersonalizationConfig {
+  enabled: boolean;
+  taskbar_alignment: TaskbarAlignment | null;
+  taskbar_auto_hide: boolean | null;
+  taskbar_transparency: boolean | null;
+  desktop_icon_size_px: number | null;
+  desktop_icon_spacing_px: number | null;
+}
+
+export interface WidgetInstance {
+  id: number;
+  kind: WidgetKind;
+  enabled: boolean;
+  pinned: boolean;
+  opacity: number;
+  placement: BoxPlacement;
+  clock: {
+    skin: ClockSkin;
+    use_24h: boolean;
+    show_seconds: boolean;
+    arabic_indic_digits: boolean;
+    world_clocks: Array<{ label: string; utc_offset_mins: number }>;
+  };
+  calendar: {
+    ics_source_path: string | null;
+    agenda_events: Array<{ summary: string; [key: string]: unknown }>;
+  };
+  notes: {
+    title: string;
+    body: string;
+  };
+  pomodoro: {
+    focus_mins: number;
+    break_mins: number;
+    phase: 'focus' | 'short_break';
+    remaining_secs: number;
+    completed_sessions: number;
+  };
+}
+
+export interface DeskrConfig {
+  schema_version: number;
+  general: {
+    locale: string;
+    autostart: boolean;
+    first_run_completed: boolean;
+    hide_desktop_icons: boolean;
+    unboxed_icons_stay_visible: boolean;
+    safe_mode_crash_threshold: number;
+    safe_mode_window_secs: number;
+    check_for_updates: boolean;
+  };
+  appearance: {
+    theme_mode: ThemeMode;
+    use_system_accent: boolean;
+    custom_accent_rgb: number;
+    respect_transparency_effects: boolean;
+    default_box_opacity: number;
+    default_away_opacity: number;
+    title_visibility: TitleVisibility;
+    title_font_family: string;
+    title_font_size_dip: number;
+    default_box_color_rgb: number | null;
+    frosted_glass_enabled: boolean;
+  };
+  layout: Record<string, unknown>;
+  boxes: {
+    double_click_desktop_toggles: boolean;
+    cursor_away_fade_enabled: boolean;
+    cursor_away_delay_ms: number;
+    inbox_box_name: string;
+    route_public_desktop: boolean;
+    auto_route_desktop_to_inbox: boolean;
+    confirm_destructive_actions: boolean;
+    max_auto_snapshots: number;
+  };
+  hotkeys: {
+    toggle_boxes: string;
+    open_control_center: string;
+    quick_filter_focus: string;
+    quick_create_box: string;
+  };
+  performance: Record<string, unknown>;
+  logging: Record<string, unknown>;
+  wallpaper: {
+    mode: WallpaperMode;
+    fit: WallpaperFit;
+    background_rgb: number;
+    per_monitor_images: Record<string, string>;
+    default_image: string | null;
+    slideshow_folders: string[];
+    imported_images: string[];
+    schedule: { interval_secs: number } | { time_of_day_hours: number[] } | 'on_login';
+    shuffle: boolean;
+    day_image: string | null;
+    night_image: string | null;
+    day_start_hour: number;
+    night_start_hour: number;
+    auto_pause: WallpaperAutoPausePolicy;
+  };
+  cursors: {
+    enabled: boolean;
+    active_pack: string;
+    size_px: number;
+    per_role_overrides: Record<string, string>;
+    click_ripple_enabled: boolean;
+    spotlight_enabled: boolean;
+    per_app_profiles: Record<string, string>;
+  };
+  themes: {
+    active_theme_id: string | null;
+    personalization: PersonalizationConfig;
+  };
+  widgets: {
+    enabled: boolean;
+    instances: WidgetInstance[];
+  };
+}
+
+export type UpdateCheckDto =
+  | { status: 'opt_in_disabled' }
+  | { status: 'up_to_date'; current_version: string }
+  | { status: 'update_available'; version: string; tag: string; download_url: string; sha256: string };
+
+export interface BootstrapStateDto {
+  connected: boolean;
+  os_build: string;
+  is_portable: boolean;
+  config_path: string;
+  host_status: HostStatusInfo | null;
+  config: DeskrConfig;
+  boxes: BoxSummary[];
+  selected_box: BoxDetailsInfo | null;
+  snapshots: SnapshotSummary[];
+  diagnostics: DiagnosticsInfo | null;
+  wallpaper_status: WallpaperStatusInfo | null;
+  cursor_status: CursorStatusInfo | null;
+  theme_status: ThemeStatusInfo | null;
+  widget_status: WidgetStatusInfo | null;
+  os_prefs: OsVisualPrefsDto;
+  catalogs: AssetCatalogsDto;
+  catalogs_ready: boolean;
+  locale_bundle: LocaleBundleDto;
+  launch_target: LaunchTarget;
+}

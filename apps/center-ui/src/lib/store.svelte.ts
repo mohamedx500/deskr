@@ -1,0 +1,421 @@
+/** Reactive Svelte 5 Control Center state store (IPC + offline fallback + live locale/theme/search). */
+
+import {
+  checkForUpdates,
+  copyToClipboard,
+  getBootstrapState,
+  getLocaleCatalog,
+  pickNativeDialog,
+  refreshCatalogs,
+  saveConfig,
+  sendIpc,
+  startDeskrEngine,
+  subscribeHostEvents,
+} from './ipc';
+import type {
+  BootstrapStateDto,
+  BoxDetailsInfo,
+  DeskrConfig,
+  LaunchTarget,
+  NativeDialogKind,
+  NavTabId,
+  ThemeMode,
+  UpdateCheckDto,
+} from './types';
+
+export interface SearchHit {
+  kind: 'section' | 'box' | 'wallpaper' | 'cursor' | 'theme';
+  tab: NavTabId;
+  title: string;
+  subtitle: string;
+  id: string;
+  boxId?: number;
+}
+
+class CenterStore {
+  data = $state<BootstrapStateDto | null>(null);
+  loading = $state(true);
+  startingEngine = $state(false);
+  busy = $state(false);
+  startupError = $state<string | null>(null);
+  statusNotice = $state<string | null>(null);
+  updateResult = $state<UpdateCheckDto | null>(null);
+  wizardDismissed = $state(false);
+
+  activeTab = $state<NavTabId>('boxes');
+  activeBoxId = $state<number | null>(null);
+  searchQuery = $state('');
+  windowFocused = $state(true);
+
+  private unsubEvents: (() => void) | null = null;
+  private noticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  connected = $derived(this.data?.connected ?? false);
+  locale = $derived(this.data?.locale_bundle.locale ?? 'en');
+  direction = $derived<'ltr' | 'rtl'>(this.data?.locale_bundle.direction ?? 'ltr');
+  reducedMotion = $derived(this.data?.os_prefs.reduced_motion ?? false);
+  showWizard = $derived(
+    !this.loading &&
+      !this.wizardDismissed &&
+      this.data !== null &&
+      !this.data.config.general.first_run_completed,
+  );
+
+  resolvedTheme = $derived<'dark' | 'light' | 'high_contrast'>(this.computeResolvedTheme());
+
+  private computeResolvedTheme(): 'dark' | 'light' | 'high_contrast' {
+    const mode: ThemeMode = this.data?.config.appearance.theme_mode ?? 'dark';
+    const os = this.data?.os_prefs;
+    if (mode === 'high_contrast' || os?.high_contrast) {
+      return 'high_contrast';
+    }
+    if (mode === 'light') return 'light';
+    if (mode === 'dark') return 'dark';
+    return os?.dark_mode === false ? 'light' : 'dark';
+  }
+
+  t(
+    section: 'center' | 'wizard' | 'widgets' | 'tray' | 'box_ui' | 'box_menu',
+    key: string,
+    fallback: string,
+  ): string {
+    return this.data?.locale_bundle.strings[section]?.[key] ?? fallback;
+  }
+
+  l(en: string, ar: string): string {
+    return this.locale === 'ar' ? ar : en;
+  }
+
+  notify(msg: string): void {
+    this.statusNotice = msg;
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => {
+      if (this.statusNotice === msg) this.statusNotice = null;
+    }, 4500);
+  }
+
+  searchHits = $derived.by((): SearchHit[] => {
+    const q = this.searchQuery.trim().toLowerCase();
+    if (!q || !this.data) return [];
+    const hits: SearchHit[] = [];
+
+    const sections: Array<{ id: NavTabId; label: string; keywords: string }> = [
+      { id: 'boxes', label: this.t('center', 'nav_boxes', 'Boxes'), keywords: 'boxes desktop layout tabs rules opacity freeze' },
+      { id: 'wallpapers', label: this.t('center', 'nav_wallpapers', 'Wallpapers'), keywords: 'wallpapers background slideshow day night cc0 autopause' },
+      { id: 'cursors', label: this.t('center', 'nav_cursors', 'Cursors'), keywords: 'cursors pointer bibata aero mouse size ripple spotlight' },
+      { id: 'themes', label: this.t('center', 'nav_themes', 'Themes'), keywords: 'themes bundle deskrtheme dark light palette taskbar personalization' },
+      { id: 'widgets', label: this.t('center', 'nav_widgets', 'Widgets'), keywords: 'widgets clock calendar notes pomodoro ics' },
+      { id: 'snapshots', label: this.t('center', 'snapshots_heading', 'Snapshots'), keywords: 'snapshots backup restore history' },
+      { id: 'settings', label: this.t('center', 'nav_settings', 'Settings'), keywords: 'settings general hotkeys autostart language arabic rtl hide icons restore' },
+      { id: 'diagnostics', label: this.l('Diagnostics', 'التشخيص'), keywords: 'diagnostics logs safe mode journal recovery report' },
+      { id: 'about', label: this.l('About', 'حول البرنامج'), keywords: 'about version license updates open source bibata' },
+    ];
+    for (const s of sections) {
+      if (s.label.toLowerCase().includes(q) || s.keywords.includes(q)) {
+        hits.push({ kind: 'section', tab: s.id, title: s.label, subtitle: s.id, id: `sec:${s.id}` });
+      }
+    }
+    for (const b of this.data.boxes) {
+      if (b.title.toLowerCase().includes(q)) {
+        hits.push({
+          kind: 'box',
+          tab: 'boxes',
+          title: b.title,
+          subtitle: `${b.item_count} ${this.l('items', 'عناصر')}`,
+          id: `box:${b.id}`,
+          boxId: b.id,
+        });
+      }
+    }
+    for (const w of this.data.catalogs.wallpapers) {
+      if (w.title.toLowerCase().includes(q) || w.author.toLowerCase().includes(q) || w.tone.includes(q)) {
+        hits.push({
+          kind: 'wallpaper',
+          tab: 'wallpapers',
+          title: w.title,
+          subtitle: `${w.author} · ${w.license}`,
+          id: `wp:${w.id}`,
+        });
+      }
+    }
+    for (const c of this.data.catalogs.cursor_packs) {
+      if (
+        c.name.toLowerCase().includes(q) ||
+        c.author.toLowerCase().includes(q) ||
+        c.license.toLowerCase().includes(q)
+      ) {
+        hits.push({
+          kind: 'cursor',
+          tab: 'cursors',
+          title: c.name,
+          subtitle: `${c.author} · ${c.license}`,
+          id: `cur:${c.id}`,
+        });
+      }
+    }
+    for (const th of this.data.catalogs.themes) {
+      if (th.name.toLowerCase().includes(q) || th.id.includes(q)) {
+        hits.push({
+          kind: 'theme',
+          tab: 'themes',
+          title: th.name,
+          subtitle: `${th.theme_mode} · ${th.cursor_pack_id}`,
+          id: `th:${th.id}`,
+        });
+      }
+    }
+    return hits.slice(0, 14);
+  });
+
+  async init(): Promise<void> {
+    this.loading = true;
+    this.startupError = null;
+    try {
+      const state = await getBootstrapState();
+      this.data = state;
+      this.activeBoxId = state.selected_box?.id ?? state.boxes[0]?.id ?? null;
+      this.applyLaunchTarget(state.launch_target);
+      this.syncDocumentAttributes();
+
+      this.unsubEvents?.();
+      this.unsubEvents = await subscribeHostEvents({
+        onConnectionChanged: (connected) => {
+          if (this.data) {
+            this.data = { ...this.data, connected };
+          }
+          if (connected) {
+            void this.refresh();
+          }
+        },
+        onHostEvent: () => {
+          void this.refresh();
+        },
+        onNavigate: (target) => {
+          this.applyLaunchTarget(target);
+        },
+        onCatalogsReady: (catalogs) => {
+          if (this.data) {
+            this.data = { ...this.data, catalogs, catalogs_ready: true };
+          }
+        },
+      });
+      if (!state.catalogs_ready) {
+        void refreshCatalogs()
+          .then((catalogs) => {
+            if (this.data && !this.data.catalogs_ready) {
+              this.data = { ...this.data, catalogs, catalogs_ready: true };
+            }
+          })
+          .catch(() => {});
+      }
+    } catch (err) {
+      this.startupError = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async refresh(): Promise<void> {
+    try {
+      const prevBox = this.activeBoxId;
+      const next = await getBootstrapState();
+      this.data = next;
+      if (prevBox !== null && next.boxes.some((b) => b.id === prevBox)) {
+        this.activeBoxId = prevBox;
+        if (next.connected && next.selected_box?.id !== prevBox) {
+          await this.loadBoxDetails(prevBox);
+        }
+      } else {
+        this.activeBoxId = next.selected_box?.id ?? next.boxes[0]?.id ?? null;
+      }
+      this.syncDocumentAttributes();
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async loadBoxDetails(boxId: number): Promise<void> {
+    this.activeBoxId = boxId;
+    if (!this.connected) return;
+    try {
+      const resp = await sendIpc<{ BoxDetails?: BoxDetailsInfo }>({ GetBoxDetails: boxId });
+      if (resp?.BoxDetails && this.data) {
+        this.data = { ...this.data, selected_box: resp.BoxDetails };
+      }
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async runIpc<T = unknown>(request: unknown, successNotice?: string): Promise<T | null> {
+    this.busy = true;
+    try {
+      const resp = await sendIpc<T>(request);
+      if (resp && typeof resp === 'object' && 'Error' in resp) {
+        const msg = (resp as { Error: { message?: string } }).Error?.message ?? 'Host returned error';
+        this.notify(msg);
+        return null;
+      }
+      if (successNotice) this.notify(successNotice);
+      await this.refresh();
+      return resp;
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async updateConfig(mutator: (cfg: DeskrConfig) => void, successNotice?: string): Promise<boolean> {
+    if (!this.data) return false;
+    const next = JSON.parse(JSON.stringify(this.data.config)) as DeskrConfig;
+    mutator(next);
+    try {
+      const prevLocale = this.data.config.general.locale;
+      const nextLocale = next.general.locale;
+      const localeBundle =
+        nextLocale !== prevLocale ? await getLocaleCatalog(nextLocale) : this.data.locale_bundle;
+      this.data = { ...this.data, config: next, locale_bundle: localeBundle };
+      this.syncDocumentAttributes();
+      await saveConfig(next);
+      if (successNotice) this.notify(successNotice);
+      if (this.connected) {
+        void this.refresh();
+      }
+      return true;
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }
+
+  async reloadCatalogs(): Promise<void> {
+    try {
+      const catalogs = await refreshCatalogs();
+      if (this.data) {
+        this.data = { ...this.data, catalogs, catalogs_ready: true };
+      }
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async pickDialog(kind: NativeDialogKind): Promise<string[]> {
+    try {
+      return await pickNativeDialog(kind);
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+      return [];
+    }
+  }
+
+  async copyDiagnostics(): Promise<void> {
+    try {
+      let text = '';
+      if (this.connected) {
+        const resp = await sendIpc<{ DiagnosticReport?: { text: string } }>('GetDiagnosticReport');
+        text = resp?.DiagnosticReport?.text ?? '';
+      }
+      if (!text && this.data) {
+        text = [
+          `Deskr Control Center v1.0.0`,
+          `OS: ${this.data.os_build}`,
+          `Mode: ${this.data.is_portable ? 'Portable' : 'Installed'}`,
+          `Engine: ${this.connected ? 'Connected' : 'Offline'}`,
+          `Config: ${this.data.config_path}`,
+        ].join('\n');
+      }
+      await copyToClipboard(text);
+      this.notify(this.t('center', 'copied_diagnostics', 'Diagnostics copied to clipboard'));
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async runUpdateCheck(): Promise<void> {
+    if (!this.data) return;
+    this.busy = true;
+    try {
+      this.updateResult = await checkForUpdates(this.data.config.general.check_for_updates);
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async startEngine(): Promise<void> {
+    if (this.startingEngine) return;
+    this.startingEngine = true;
+    this.statusNotice = null;
+    try {
+      const ok = await startDeskrEngine();
+      if (ok) {
+        await this.refresh();
+      } else {
+        this.notify(
+          this.l(
+            'Deskr Engine did not respond within 3 seconds',
+            'تعذر الاتصال بالمحرك خلال المهلة المحددة',
+          ),
+        );
+      }
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.startingEngine = false;
+    }
+  }
+
+  async toggleLocale(): Promise<void> {
+    if (!this.data) return;
+    const nextLocale = this.locale === 'ar' ? 'en' : 'ar';
+    await this.updateConfig((c) => {
+      c.general.locale = nextLocale;
+    });
+  }
+
+  async cycleThemeMode(): Promise<void> {
+    if (!this.data) return;
+    const order: ThemeMode[] = ['dark', 'light', 'system'];
+    const cur = this.data.config.appearance.theme_mode;
+    const nextMode = order[(order.indexOf(cur) + 1) % order.length];
+    await this.updateConfig((c) => {
+      c.appearance.theme_mode = nextMode;
+    });
+  }
+
+  selectTab(tab: NavTabId, boxId?: number): void {
+    this.activeTab = tab;
+    this.searchQuery = '';
+    if (boxId !== undefined) {
+      void this.loadBoxDetails(boxId);
+    }
+  }
+
+  private applyLaunchTarget(target: LaunchTarget): void {
+    if (target.tab) {
+      this.activeTab = target.tab;
+    }
+    if (target.box_id !== null) {
+      void this.loadBoxDetails(target.box_id);
+    }
+  }
+
+  syncDocumentAttributes(): void {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    root.lang = this.locale;
+    root.dir = this.direction;
+    root.dataset.theme = this.resolvedTheme;
+  }
+
+  destroy(): void {
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.unsubEvents?.();
+    this.unsubEvents = null;
+  }
+}
+
+export const store = new CenterStore();

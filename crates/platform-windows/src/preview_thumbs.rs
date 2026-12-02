@@ -231,16 +231,22 @@ mod tests {
     use deskr_core::resolve_bundled_assets_dir;
 
     #[test]
-    fn decodes_bundled_wallpaper_and_mit_cursors_to_valid_premultiplied_bgra() {
+    fn decodes_bundled_webp_wallpapers_and_external_cursors_to_valid_premultiplied_bgra() {
         let assets = resolve_bundled_assets_dir().expect("bundled assets");
-        let wp = decode_wallpaper_thumbnail(&assets.join("wallpapers/alpine_day.jpg"), 160, 100)
-            .expect("decode wallpaper thumb");
-        assert_eq!((wp.width, wp.height), (160, 100));
-        assert!(wp.is_valid_premultiplied());
+        for rel in [
+            "wallpapers/abyfjorden_milky_way.webp",
+            "wallpapers/thumbs/abyfjorden_milky_way.webp",
+        ] {
+            let wp = decode_wallpaper_thumbnail(&assets.join(rel), 160, 100).expect(rel);
+            assert_eq!((wp.width, wp.height), (160, 100));
+            assert!(wp.is_valid_premultiplied());
+        }
 
         for rel in [
-            "cursors/modern_v2_dark/arrow.cur",
-            "cursors/modern_v2_dark/wait.ani",
+            "cursors/bibata_modern_classic/arrow.cur",
+            "cursors/bibata_modern_classic/wait.ani",
+            "cursors/bibata_modern_ice/arrow.cur",
+            "cursors/aero_modern_dark/arrow.cur",
             "cursors/modern_inverted/arrow.cur",
             "cursors/mini_compact/arrow.cur",
         ] {
@@ -252,5 +258,10 @@ mod tests {
                 "{rel} had all-zero alpha"
             );
         }
+
+        let bad_img = std::env::temp_dir().join(format!("deskr_bad_wic_{}.webp", std::process::id()));
+        fs::write(&bad_img, b"RIFF\x00\x00\x00\x00WEBPGARBAGE").expect("write bad");
+        assert!(decode_wallpaper_thumbnail(&bad_img, 160, 100).is_err());
+        let _ = fs::remove_file(&bad_img);
     }
 }

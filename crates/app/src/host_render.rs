@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use deskr_core::{
     BoxId, BoxPlacement, Config, DesktopDocument, ItemId, MonitorDescriptor, MotionConfig,
+    dip_to_px,
 };
 use deskr_features::box_anim::BoxAnimRegistry;
 use deskr_features::box_interaction::BoxInteractionMap;
@@ -31,6 +32,7 @@ use deskr_ui_kit::{
 
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_render_scene::render_box_entry;
+use crate::host_unboxed::HostUnboxedState;
 
 struct WindowsPreblurLauncher;
 
@@ -65,6 +67,7 @@ pub(crate) struct HostRenderState {
     pub(crate) scenes: BTreeMap<BoxId, FrameScene>,
     pub(crate) hit_maps: BTreeMap<BoxId, BoxHitMap>,
     pub(crate) dirty_boxes: BTreeSet<BoxId>,
+    pub(crate) move_only_boxes: BTreeSet<BoxId>,
     pub(crate) dirty_all: bool,
     pub(crate) last_px_rects: BTreeMap<BoxId, (i32, i32, i32, i32, u32)>,
     pub(crate) last_focused_box: Option<BoxId>,
@@ -109,6 +112,7 @@ impl HostRenderState {
             scenes: BTreeMap::new(),
             hit_maps: BTreeMap::new(),
             dirty_boxes: BTreeSet::new(),
+            move_only_boxes: BTreeSet::new(),
             dirty_all: true,
             last_px_rects: BTreeMap::new(),
             last_focused_box: None,
@@ -124,10 +128,18 @@ impl HostRenderState {
     }
 
     pub(crate) fn mark_box_dirty(&mut self, box_id: BoxId) {
+        self.move_only_boxes.remove(&box_id);
         self.dirty_boxes.insert(box_id);
     }
 
+    pub(crate) fn mark_box_moved(&mut self, box_id: BoxId) {
+        if !self.dirty_all && !self.dirty_boxes.contains(&box_id) {
+            self.move_only_boxes.insert(box_id);
+        }
+    }
+
     pub(crate) fn mark_all_dirty(&mut self) {
+        self.move_only_boxes.clear();
         self.dirty_all = true;
     }
 
@@ -149,40 +161,33 @@ impl HostRenderState {
         motion: &MotionConfig,
         boxes_visible: bool,
         dnd: &HostDndCoordinator,
+        unboxed: &mut HostUnboxedState,
+        unboxed_enabled: bool,
         _now_mono: Duration,
     ) -> FrameWaitHint {
-        let (now, step, dir, tokens) =
+        let (now, step, dir, tokens, icons_drained) =
             self.prepare_frame_step(renderer, placements, doc, config, motion, boxes_visible);
-        let fallback_mon = monitors.iter().find(|m| m.is_primary).or(monitors.first());
-        let had_dirty = self.dirty_all || !self.dirty_boxes.is_empty();
-        let mut all_ok =
-            !doc.state().boxes.is_empty() && boxes_visible && (had_dirty || self.last_render_ok);
-        for dbox in &doc.state().boxes {
-            if !self.dirty_all && !self.dirty_boxes.contains(&dbox.id) {
-                continue;
-            }
-            if !render_box_entry(
-                self,
-                manager,
-                renderer,
-                dnd,
-                dbox,
-                doc,
-                surface_ids,
-                placements,
-                monitors,
-                fallback_mon,
-                config,
-                boxes_visible,
-                &tokens,
-                dir,
-            ) {
-                all_ok = false;
-            }
+        if icons_drained {
+            unboxed.mark_dirty();
         }
+        let (all_ok, any_dcomp_draw) = self.render_dirty_boxes(
+            manager, renderer, surface_ids, placements, monitors, doc, config, boxes_visible, dnd,
+            &tokens, dir,
+        );
         self.dirty_all = false;
         self.dirty_boxes.clear();
-        let batch_ok = renderer.commit_batch().is_ok();
+        self.move_only_boxes.clear();
+        let unboxed_drew = unboxed.render_if_dirty(
+            unboxed_enabled,
+            boxes_visible,
+            manager,
+            renderer,
+            &mut self.icons,
+            &tokens,
+            dir,
+            &self.catalog.locale,
+        );
+        let batch_ok = !(any_dcomp_draw || unboxed_drew) || renderer.commit_batch().is_ok();
         self.last_render_ok = all_ok && batch_ok;
         let next_deadline_ms = step.next_deadline.map(|dl| {
             dl.saturating_duration_since(now)
@@ -194,6 +199,104 @@ impl HostRenderState {
             next_deadline_ms,
             refresh_hz: self.visual_prefs.display_refresh_hz,
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_dirty_boxes(
+        &mut self,
+        manager: &WindowsDesktopManager,
+        renderer: &mut D2dRenderer,
+        surface_ids: &BTreeMap<BoxId, u64>,
+        placements: &BTreeMap<BoxId, BoxPlacement>,
+        monitors: &[MonitorDescriptor],
+        doc: &DesktopDocument,
+        config: &Config,
+        boxes_visible: bool,
+        dnd: &HostDndCoordinator,
+        tokens: &DesignTokens,
+        dir: LayoutDirection,
+    ) -> (bool, bool) {
+        let fallback_mon = monitors.iter().find(|m| m.is_primary).or(monitors.first());
+        let had_dirty =
+            self.dirty_all || !self.dirty_boxes.is_empty() || !self.move_only_boxes.is_empty();
+        let mut all_ok =
+            !doc.state().boxes.is_empty() && boxes_visible && (had_dirty || self.last_render_ok);
+        let mut any_dcomp_draw = false;
+        for dbox in &doc.state().boxes {
+            let full_dirty = self.dirty_all || self.dirty_boxes.contains(&dbox.id);
+            if !full_dirty {
+                if self.move_only_boxes.contains(&dbox.id)
+                    && !self.try_move_only_box(
+                        manager, dbox.id, placements, monitors, fallback_mon, config,
+                        boxes_visible, tokens,
+                    )
+                {
+                    any_dcomp_draw = true;
+                    all_ok &= render_box_entry(
+                        self, manager, renderer, dnd, dbox, doc, surface_ids, placements, monitors,
+                        fallback_mon, config, boxes_visible, tokens, dir,
+                    );
+                }
+                continue;
+            }
+            any_dcomp_draw = true;
+            all_ok &= render_box_entry(
+                self, manager, renderer, dnd, dbox, doc, surface_ids, placements, monitors,
+                fallback_mon, config, boxes_visible, tokens, dir,
+            );
+        }
+        (all_ok, any_dcomp_draw)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn try_move_only_box(
+        &mut self,
+        manager: &WindowsDesktopManager,
+        box_id: BoxId,
+        placements: &BTreeMap<BoxId, BoxPlacement>,
+        monitors: &[MonitorDescriptor],
+        fallback_mon: Option<&MonitorDescriptor>,
+        config: &Config,
+        boxes_visible: bool,
+        tokens: &DesignTokens,
+    ) -> bool {
+        let Some(snap) = self.anim.snapshot(box_id) else {
+            return false;
+        };
+        let glass_active = boxes_visible
+            && config.appearance.frosted_glass_enabled
+            && tokens.allow_transparency
+            && !tokens.high_contrast
+            && snap.backdrop_opacity < 0.99;
+        if glass_active {
+            return false;
+        }
+        let mon = placements
+            .get(&box_id)
+            .and_then(|p| monitors.iter().find(|m| m.stable_id == p.monitor_id))
+            .or(fallback_mon);
+        let dpi = mon.map_or(96, |m| m.dpi.max(96));
+        let px_w = dip_to_px(snap.width, dpi).max(160);
+        let px_h = dip_to_px(snap.expanded_height, dpi).max(36);
+        let Some((_, _, ow, oh, odpi)) = self.last_px_rects.get(&box_id).copied() else {
+            return false;
+        };
+        if ow != px_w || oh != px_h || odpi != dpi {
+            return false;
+        }
+        let (px_x, px_y) = if crate::host_adapter::is_headless_test_desktop() {
+            (-32_000, -32_000)
+        } else {
+            let ox = mon.map_or(0, |m| m.work_area_px.x);
+            let oy = mon.map_or(0, |m| m.work_area_px.y);
+            (ox + dip_to_px(snap.x, dpi), oy + dip_to_px(snap.y, dpi))
+        };
+        if self.last_px_rects.get(&box_id) != Some(&(px_x, px_y, px_w, px_h, dpi)) {
+            let _ = manager.move_origin_px(box_id, px_x, px_y);
+            self.last_px_rects
+                .insert(box_id, (px_x, px_y, px_w, px_h, dpi));
+        }
+        true
     }
 
     fn prepare_frame_step(
@@ -209,12 +312,14 @@ impl HostRenderState {
         deskr_features::box_anim::AnimStepResult,
         LayoutDirection,
         DesignTokens,
+        bool,
     ) {
         if self.catalog.locale != config.general.locale {
             self.catalog = LocaleCatalog::for_locale(&config.general.locale);
             self.dirty_all = true;
         }
-        if self.icons.drain_completed(4, renderer) > 0 {
+        let icons_drained = self.icons.drain_completed(4, renderer) > 0;
+        if icons_drained {
             self.dirty_all = true;
         }
         if self.preblur_cache.drain_completed() {
@@ -248,7 +353,7 @@ impl HostRenderState {
             }
         }
         self.release_idle_glass_if_unused(renderer, doc, config, boxes_visible, &tokens);
-        (now, step, dir, tokens)
+        (now, step, dir, tokens, icons_drained)
     }
 
     fn release_idle_glass_if_unused(

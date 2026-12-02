@@ -299,18 +299,15 @@ mod tests {
             ..BoxPlacement::default()
         };
         let (box_id, tab_id) = doc.create_box("Work", "Main", pl).expect("create");
-        let mut config = Config::default();
-        let motion = MotionConfig::default();
-        let mut persistence = DebouncedPersistence::default();
-        let mut boxes_visible = true;
-        let mut layout_dirty = false;
-        let mut shutdown = false;
-        let mut restore = false;
-        let monitors = test_monitors();
-        let manager = WindowsDesktopManager::new(None, None);
-        let mut renderer = D2dRenderer::default();
+        let (mut config, motion) = (Config::default(), MotionConfig::default());
+        let (mut persistence, mut boxes_visible, mut layout_dirty) =
+            (DebouncedPersistence::default(), true, false);
+        let (mut shutdown, mut restore) = (false, false);
+        let (monitors, mut cached_placements) = (test_monitors(), std::collections::BTreeMap::new());
+        let (manager, mut renderer) = (WindowsDesktopManager::new(None, None), D2dRenderer::default());
         let mut render = HostRenderState::new(&config, std::env::temp_dir(), "Win11".into(), None);
-        let mut dnd = HostDndCoordinator::default();
+        let (mut unboxed, mut dnd) =
+            (crate::host_unboxed::HostUnboxedState::default(), HostDndCoordinator::default());
         let mut hctx = HostInputContext {
             doc: &mut doc,
             config: &mut config,
@@ -321,10 +318,12 @@ mod tests {
             shutdown_requested: &mut shutdown,
             restore_defaults_requested: &mut restore,
             monitors: &monitors,
+            cached_placements: &mut cached_placements,
             manager: &manager,
             backdrop_hwnd: None,
             renderer: &mut renderer,
             render: &mut render,
+            unboxed: &mut unboxed,
             dnd: &mut dnd,
             tray: None,
             now_mono: Duration::from_secs(1),

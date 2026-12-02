@@ -28,6 +28,11 @@
       <Component Id="MainExecutable" Guid="3F50D84C-6E22-4F58-B34B-0B8662F3F001">
         <File Id="DeskrExe" Source="$(var.StageDir)\deskr.exe" KeyPath="yes" />
       </Component>
+      <?if $(var.HasCenterUi) = "1" ?>
+      <Component Id="ControlCenterExecutable" Guid="3F50D84C-6E22-4F58-B34B-0B8662F3F005">
+        <File Id="DeskrCenterExe" Source="$(var.StageDir)\deskr-center.exe" KeyPath="yes" />
+      </Component>
+      <?endif?>
       <Component Id="DocsAndLicenses" Guid="3F50D84C-6E22-4F58-B34B-0B8662F3F002">
         <File Id="LicenseMit" Source="$(var.StageDir)\LICENSE-MIT" KeyPath="yes" />
         <File Id="LicenseApache" Source="$(var.StageDir)\LICENSE-APACHE" />

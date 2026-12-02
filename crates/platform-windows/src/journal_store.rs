@@ -1,12 +1,15 @@
 //! Windows `JournalStore` and zero-CPU `ProcessWatchdog` implementations.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use deskr_core::{JournalRecovery, StateJournal, default_journal_path};
+use deskr_core::{
+    JournalRecovery, RecoveryActor, StateJournal, default_journal_path, should_guard_replay,
+    should_restore_desktop_icons,
+};
 use deskr_platform::{
     AutostartManager, JournalStore, PlatformError, ProcessExitStatus, ProcessWatchdog,
-    WatchdogWaitOutcome,
+    SingleInstanceGuard, WatchdogWaitOutcome,
 };
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, HANDLE, WAIT_OBJECT_0,
@@ -19,7 +22,8 @@ use windows::Win32::System::Threading::{
 use windows::core::PCWSTR;
 
 use crate::desktop_attach::ensure_default_desktop_on_current_thread;
-use crate::icon_visibility::{read_desktop_icon_state, set_desktop_icons_visible};
+use crate::icon_visibility::{read_desktop_icon_state, restore_icons_with_explorer_settle};
+use crate::journal_lock::{WindowsJournalLock, restore_non_icon_snapshots};
 
 /// Atomic JSON journal store backed by `deskr_core::StateJournal` and Win32 restoration.
 #[derive(Debug, Clone)]
@@ -59,6 +63,7 @@ impl WindowsJournalStore {
         &self,
         autostart: &dyn AutostartManager,
     ) -> Result<(), PlatformError> {
+        let _lock = WindowsJournalLock::acquire(&self.path)?;
         let loaded = match self.load_recoverable()? {
             JournalRecovery::Loaded(j)
             | JournalRecovery::RecoveredFromBackup { journal: j, .. } => Some(j),
@@ -75,66 +80,47 @@ impl WindowsJournalStore {
                 snap.original_run_value.as_deref(),
             )?;
             snap.modified_by_deskr = false;
+            journal.bump_generation(current_epoch_secs());
             self.save(&journal)?;
         }
         Ok(())
     }
 
-    fn apply_journal_restore(&self, journal: &mut StateJournal) -> Result<(), PlatformError> {
+    fn apply_journal_restore(
+        &self,
+        journal: &mut StateJournal,
+        actor: RecoveryActor,
+    ) -> Result<(), PlatformError> {
         let headless = std::env::var("DESKR_TEST_HEADLESS_DESKTOP").as_deref() == Ok("1");
         if let Some(ref mut icons) = journal.desktop_icons
             && icons.modified_by_deskr
         {
-            if !headless && icons.original_defview_visible {
-                restore_icons_with_explorer_settle()?;
+            if !headless {
+                let allow_restore = match read_desktop_icon_state() {
+                    Ok(live) => should_restore_desktop_icons(
+                        icons,
+                        live.registry_hide_icons,
+                        live.shell_hide_icons,
+                    ),
+                    Err(_) => icons.original_defview_visible,
+                };
+                if allow_restore {
+                    restore_icons_with_explorer_settle()?;
+                }
             }
             icons.modified_by_deskr = false;
         }
-        if let Some(ref mut wp) = journal.wallpaper
-            && wp.modified_by_deskr
-        {
-            if !headless {
-                let mut mgr = crate::wallpaper_manager::WindowsWallpaperManager;
-                deskr_platform::WallpaperManager::restore_snapshot(&mut mgr, wp)?;
-            }
-            wp.modified_by_deskr = false;
-        }
-        if let Some(ref mut cur) = journal.cursors
-            && cur.modified_by_deskr
-        {
-            let mut cmgr = if headless {
-                crate::cursor_manager::WindowsCursorManager::with_test_subkey(format!(
-                    r"Software\deskr_test_cursors_{}",
-                    std::process::id()
-                ))
-            } else {
-                crate::cursor_manager::WindowsCursorManager::new()
-            };
-            deskr_platform::CursorManager::restore_snapshot(&mut cmgr, cur)?;
-            cmgr.cleanup_test_subkey();
-            cur.modified_by_deskr = false;
-        }
-        if let Some(ref mut pers) = journal.personalization
-            && pers.modified_by_deskr
-        {
-            let mut pmgr = if headless {
-                crate::personalization_manager::WindowsPersonalizationManager::with_test_subkey(
-                    format!(r"Software\deskr_test_pers_{}", std::process::id()),
-                )
-            } else {
-                crate::personalization_manager::WindowsPersonalizationManager::new()
-            };
-            deskr_platform::PersonalizationManager::restore_snapshot(&mut pmgr, pers)?;
-            pmgr.cleanup_test_subkey();
-            pers.modified_by_deskr = false;
-        }
-        if !journal.clean_exit {
-            journal.recovered_by_guard = true;
-        }
-        journal.clean_exit = true;
+        restore_non_icon_snapshots(journal, headless)?;
+        journal.mark_recovered(actor, current_epoch_secs());
         self.save(journal)?;
         Ok(())
     }
+}
+
+fn current_epoch_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(1, |d| d.as_secs().max(1))
 }
 
 impl JournalStore for WindowsJournalStore {
@@ -144,28 +130,38 @@ impl JournalStore for WindowsJournalStore {
     }
 
     fn save(&self, journal: &StateJournal) -> Result<(), PlatformError> {
+        let _lock = WindowsJournalLock::acquire(&self.path)?;
         journal
             .save_atomic(&self.path)
             .map_err(|e| PlatformError::OperationFailed(format!("journal save error: {e}")))
     }
 
     fn mark_clean(&self) -> Result<(), PlatformError> {
+        let _lock = WindowsJournalLock::acquire(&self.path)?;
         let Some(mut journal) = self.load()? else {
             return Ok(());
         };
         if !journal.clean_exit {
+            journal.phase = deskr_core::JournalPhase::CleanExit;
             journal.clean_exit = true;
+            journal.bump_generation(current_epoch_secs());
             self.save(&journal)?;
         }
         Ok(())
     }
 
     fn load_recoverable(&self) -> Result<JournalRecovery, PlatformError> {
+        let _lock = WindowsJournalLock::acquire(&self.path)?;
         StateJournal::load_with_recovery(&self.path)
             .map_err(|e| PlatformError::OperationFailed(format!("journal recovery error: {e}")))
     }
 
+    fn acquire_lock(&self) -> Result<Box<dyn SingleInstanceGuard>, PlatformError> {
+        Ok(Box::new(WindowsJournalLock::acquire(&self.path)?))
+    }
+
     fn recover_orphaned_icons(&self) -> Result<(), PlatformError> {
+        let _lock = WindowsJournalLock::acquire(&self.path)?;
         if std::env::var("DESKR_TEST_HEADLESS_DESKTOP").as_deref() == Ok("1") {
             return Ok(());
         }
@@ -181,9 +177,28 @@ impl JournalStore for WindowsJournalStore {
     }
 
     fn restore_defaults(&self) -> Result<(), PlatformError> {
+        let _ = self.restore_for_actor(RecoveryActor::RestoreDefaultsCli, None, None)?;
+        Ok(())
+    }
+
+    fn restore_for_actor(
+        &self,
+        actor: RecoveryActor,
+        expected_pid: Option<u32>,
+        expected_session_id: Option<u64>,
+    ) -> Result<bool, PlatformError> {
+        let _lock = WindowsJournalLock::acquire(&self.path)?;
         let _attachment = ensure_default_desktop_on_current_thread()?;
         match self.load_recoverable()? {
-            JournalRecovery::Loaded(mut journal) => self.apply_journal_restore(&mut journal),
+            JournalRecovery::Loaded(mut journal) => {
+                if actor == RecoveryActor::Guard
+                    && !should_guard_replay(&journal, expected_pid, expected_session_id)
+                {
+                    return Ok(false);
+                }
+                self.apply_journal_restore(&mut journal, actor)?;
+                Ok(true)
+            }
             JournalRecovery::RecoveredFromBackup {
                 mut journal,
                 quarantined_primary,
@@ -193,7 +208,13 @@ impl JournalStore for WindowsJournalStore {
                     path = %self.path.display(),
                     "recovered journal from .bak before restoring defaults"
                 );
-                self.apply_journal_restore(&mut journal)
+                if actor == RecoveryActor::Guard
+                    && !should_guard_replay(&journal, expected_pid, expected_session_id)
+                {
+                    return Ok(false);
+                }
+                self.apply_journal_restore(&mut journal, actor)?;
+                Ok(true)
             }
             JournalRecovery::CorruptQuarantined { quarantined_paths } => {
                 tracing::warn!(
@@ -201,9 +222,13 @@ impl JournalStore for WindowsJournalStore {
                     path = %self.path.display(),
                     "quarantined corrupt journal(s); running orphaned icon recovery"
                 );
-                self.recover_orphaned_icons()
+                self.recover_orphaned_icons()?;
+                Ok(true)
             }
-            JournalRecovery::Missing => self.recover_orphaned_icons(),
+            JournalRecovery::Missing => {
+                self.recover_orphaned_icons()?;
+                Ok(false)
+            }
         }
     }
 }
@@ -278,27 +303,6 @@ fn wait_handles(
     Ok(WatchdogWaitOutcome::ProcessExited(read_exit_code(
         proc_handle,
     )))
-}
-
-fn restore_icons_with_explorer_settle() -> Result<(), PlatformError> {
-    let deadline = Instant::now() + Duration::from_millis(2000);
-    loop {
-        match read_desktop_icon_state() {
-            Ok(current) if current.defview_visible && current.listview_visible => return Ok(()),
-            Ok(_) => match set_desktop_icons_visible(true) {
-                Ok(()) => return Ok(()),
-                Err(err) if Instant::now() < deadline => {
-                    tracing::debug!(error = %err, "retrying icon restore while Explorer settles");
-                }
-                Err(err) => return Err(err),
-            },
-            Err(err) if Instant::now() < deadline => {
-                tracing::debug!(error = %err, "waiting for Explorer shell hierarchy to settle");
-            }
-            Err(err) => return Err(err),
-        }
-        let _ = crate::desktop_window_state::wait_idle_pumping_messages(Duration::from_millis(50));
-    }
 }
 
 fn read_exit_code(proc_handle: HANDLE) -> ProcessExitStatus {

@@ -14,9 +14,9 @@ use deskr_platform::{JournalStore, PersonalizationManager, PlatformError};
 use deskr_ui_kit::LayoutDirection;
 
 use crate::theme_bundle_io::{
-    collect_custom_cursor_pack_entries, install_bundled_cursor_pack,
+    collect_custom_cursor_pack_entries, collect_theme_dir, install_bundled_cursor_pack,
     restore_revert_box_appearances, save_revert_box_appearances,
-    should_clear_unpacked_theme_wallpaper,
+    should_clear_unpacked_theme_wallpaper, unpack_bundle_assets,
 };
 use crate::{Feature, FeatureError, FeatureId, FeatureManifest, FeatureState};
 
@@ -31,19 +31,18 @@ pub fn list_available_themes(themes_dir: &Path) -> Vec<ThemeManifest> {
             out.push(lib_m);
         }
     }
-    if let Ok(entries) = fs::read_dir(themes_dir) {
-        for entry in entries.filter_map(Result::ok) {
-            let p = entry.path();
-            if p.extension()
-                .and_then(|s| s.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case(DESKRTHEME_EXTENSION))
-                && let Ok(bytes) = fs::read(&p)
-                && let Ok(bundle) = DeskrThemeBundle::from_zip_bytes(&bytes)
-                && !out.iter().any(|m| m.id == bundle.manifest.id)
-            {
-                out.push(bundle.manifest);
-            }
+    let mut scan_dirs = Vec::new();
+    if let Some(data_root) = themes_dir.parent() {
+        let modern = data_root.join("assets").join("themes");
+        if modern != themes_dir && modern.is_dir() {
+            scan_dirs.push(modern);
         }
+    }
+    if themes_dir.is_dir() {
+        scan_dirs.push(themes_dir.to_path_buf());
+    }
+    for dir in scan_dirs {
+        collect_theme_dir(&dir, &mut out);
     }
     out
 }
@@ -70,22 +69,6 @@ pub fn import_deskrtheme_file(
     unpack_bundle_assets(&bundle, themes_dir)?;
     install_bundled_cursor_pack(&bundle, themes_dir)?;
     Ok(bundle.manifest)
-}
-
-fn unpack_bundle_assets(bundle: &DeskrThemeBundle, themes_dir: &Path) -> Result<(), FeatureError> {
-    let unpack_root = themes_dir.join("unpacked").join(&bundle.manifest.id);
-    for (rel, bytes) in &bundle.files {
-        let target = unpack_root.join(rel);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| {
-                PlatformError::OperationFailed(format!("mkdir {}: {e}", parent.display()))
-            })?;
-        }
-        fs::write(&target, bytes).map_err(|e| {
-            PlatformError::OperationFailed(format!("unpack {}: {e}", target.display()))
-        })?;
-    }
-    Ok(())
 }
 
 /// Exports the current active visual configuration into a `.deskrtheme` bundle file.

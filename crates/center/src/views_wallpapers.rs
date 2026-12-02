@@ -134,7 +134,7 @@ fn draw_stage_metadata(
         ctx.tokens.text_primary,
     );
 
-    let lic = item.map_or("Local", |w| w.license);
+    let lic = item.map_or("Local", |w| w.license.as_str());
     let badge = if is_active {
         &cat.center.active_badge
     } else {

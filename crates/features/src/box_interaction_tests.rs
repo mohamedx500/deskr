@@ -88,10 +88,13 @@ fn title_bar_drag_moves_box_and_releases_cleanly() {
     );
     assert_eq!(act0, BoxInteractionAction::None);
     assert!(st.is_dragging_box());
-    // Sub-threshold jitter keeps double-click safe.
+    // True 1:1 tracking: intentional 1 DIP nudge moves immediately with zero sticky deadzone.
     assert_eq!(
         st.on_pointer_move(BoxId(1), 21.0, 12.0, Some(Point::new(121.0, 92.0)), &hit),
-        BoxInteractionAction::None
+        BoxInteractionAction::MoveBox {
+            box_id: BoxId(1),
+            new_origin: (101.0, 80.0),
+        }
     );
     let moved = st.on_pointer_move(BoxId(1), 50.0, 30.0, Some(Point::new(160.0, 122.0)), &hit);
     assert_eq!(
@@ -103,7 +106,11 @@ fn title_bar_drag_moves_box_and_releases_cleanly() {
     );
     assert_eq!(
         st.on_mouse_up(MouseButton::Left),
-        BoxInteractionAction::None
+        BoxInteractionAction::FinishBoxDrag {
+            box_id: BoxId(1),
+            final_rect: RectDip::new(140.0, 110.0, 320.0, 240.0),
+            is_move: true,
+        }
     );
     assert!(!st.is_dragging_box());
 }

@@ -3,6 +3,8 @@
 //! Single-binary CLI dispatcher for `deskr`.
 
 #[cfg(windows)]
+mod center_launcher;
+#[cfg(windows)]
 mod center_runtime;
 #[cfg(windows)]
 mod center_thumbs;
@@ -36,6 +38,8 @@ mod host_runtime;
 mod host_runtime_init;
 #[cfg(windows)]
 mod host_surface;
+#[cfg(windows)]
+mod host_unboxed;
 #[cfg(windows)]
 mod host_widgets;
 #[cfg(windows)]
@@ -129,17 +133,15 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 Ok(deskr_center::run(false)?)
             }
         }
-        Command::Guard {
-            pid,
-            journal,
-            clean_event,
-            crash_history,
-        } => run_guard_mode(
-            pid,
-            journal.as_deref(),
-            clean_event.as_deref(),
-            crash_history.as_deref(),
-        ),
+        Command::Guard { pid, session_id, journal, clean_event, crash_history } => {
+            run_guard_mode(
+                pid,
+                session_id,
+                journal.as_deref(),
+                clean_event.as_deref(),
+                crash_history.as_deref(),
+            )
+        }
         Command::Worker { job } => run_worker_mode(job.as_deref()),
         Command::RestoreDefaults { journal } => run_restore_defaults(journal.as_deref()),
         Command::Shutdown => run_shutdown_command(),
@@ -156,6 +158,7 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
 
 fn run_guard_mode(
     pid: Option<u32>,
+    session_id: Option<u64>,
     journal: Option<&str>,
     clean_event: Option<&str>,
     crash_history: Option<&str>,
@@ -172,6 +175,7 @@ fn run_guard_mode(
         let watchdog = deskr_platform_windows::journal_store::WindowsProcessWatchdog;
         let _ = deskr_guard::run_monitored(GuardOptions {
             host_pid: pid,
+            expected_session_id: session_id,
             journal: Some(&store),
             watchdog: Some(&watchdog),
             clean_event_name: clean_event,
@@ -184,7 +188,7 @@ fn run_guard_mode(
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (journal, clean_event, crash_store);
+        let _ = (session_id, journal, clean_event, crash_store);
         Ok(deskr_guard::run(pid, None, None)?)
     }
 }
@@ -343,30 +347,15 @@ mod tests {
         );
         assert_eq!(
             parse_args(["--guard".into(), "--pid".into(), "42".into()]).ok(),
-            Some(Command::Guard {
-                pid: Some(42),
-                journal: None,
-                clean_event: None,
-                crash_history: None,
-            })
+            Some(Command::Guard { pid: Some(42), session_id: None, journal: None, clean_event: None, crash_history: None })
         );
         assert_eq!(
             parse_args([
-                "--guard".into(),
-                "--pid".into(),
-                "42".into(),
-                "--journal".into(),
-                "j.json".into(),
-                "--clean-event".into(),
-                "Local\\ev".into(),
+                "--guard".into(), "--pid".into(), "42".into(), "--session".into(), "77".into(),
+                "--journal".into(), "j.json".into(), "--clean-event".into(), "Local\\ev".into(),
             ])
             .ok(),
-            Some(Command::Guard {
-                pid: Some(42),
-                journal: Some("j.json".into()),
-                clean_event: Some("Local\\ev".into()),
-                crash_history: None,
-            })
+            Some(Command::Guard { pid: Some(42), session_id: Some(77), journal: Some("j.json".into()), clean_event: Some("Local\\ev".into()), crash_history: None })
         );
         assert_eq!(
             parse_args(["--worker".into(), "--job".into(), "preblur".into()]).ok(),

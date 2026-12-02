@@ -131,6 +131,16 @@ fn stage_portable_tree(repo_root: &Path, release_exe: &Path) -> anyhow::Result<P
     fs::create_dir_all(&locales_dir)?;
 
     fs::copy(release_exe, inner.join("deskr.exe"))?;
+    let tauri_center_exe = repo_root
+        .join("apps")
+        .join("center-ui")
+        .join("src-tauri")
+        .join("target")
+        .join("release")
+        .join("deskr-center.exe");
+    if tauri_center_exe.is_file() {
+        fs::copy(&tauri_center_exe, inner.join("deskr-center.exe"))?;
+    }
     fs::write(inner.join("portable.flag"), b"portable\n")?;
     for file in ["LICENSE-MIT", "LICENSE-APACHE", "README.md"] {
         fs::copy(repo_root.join(file), inner.join(file))?;
@@ -276,7 +286,7 @@ fn smoke_test_portable_zip(zip_path: &Path) -> anyhow::Result<()> {
         unpacked
             .join("assets")
             .join("cursors")
-            .join("modern_v2_dark")
+            .join("bibata_modern_classic")
             .join("pack.toml")
             .is_file(),
         "portable.zip missing bundled cursor pack assets"

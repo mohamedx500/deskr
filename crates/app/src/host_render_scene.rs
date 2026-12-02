@@ -132,9 +132,13 @@ fn update_window_geometry(
     let px_h = dip_to_px(snap.expanded_height, dpi).max(36);
     let prev = st.last_px_rects.get(&box_id).copied();
     if prev != Some((px_x, px_y, px_w, px_h, dpi)) {
-        let _ = manager.reposition_px(box_id, px_x, px_y, px_w, px_h);
-        if prev.is_none_or(|(_, _, ow, oh, odpi)| ow != px_w || oh != px_h || odpi != dpi) {
+        let size_or_dpi_changed =
+            prev.is_none_or(|(_, _, ow, oh, odpi)| ow != px_w || oh != px_h || odpi != dpi);
+        if size_or_dpi_changed {
+            let _ = manager.reposition_px(box_id, px_x, px_y, px_w, px_h);
             let _ = renderer.resize_surface(sid, px_w as u32, px_h as u32, dpi as f32);
+        } else {
+            let _ = manager.move_origin_px(box_id, px_x, px_y);
         }
         st.last_px_rects
             .insert(box_id, (px_x, px_y, px_w, px_h, dpi));
@@ -265,11 +269,9 @@ fn submit_scene_for_tab(
     dir: LayoutDirection,
     backdrop: Option<BoxBackdropView>,
 ) -> bool {
-    let (drag_over_box, drop_tile) = {
-        let ds = dnd.shared.borrow();
-        (ds.active_hover_box == Some(dbox.id), ds.active_hover_tile)
-    };
+    let (drag_over_box, drop_tile) = { let ds = dnd.shared.borrow(); (ds.active_hover_box == Some(dbox.id), ds.active_hover_tile) };
     let inter = st.interactions.entry(dbox.id).or_default();
+    let is_dragging = inter.is_dragging_box();
     let pills = build_tab_pills(dbox);
     let item_views = build_item_views(item_refs, bitmaps, inter, &st.anim, dbox.id, drop_tile);
     let scene = st.scenes.entry(dbox.id).or_default();
@@ -302,7 +304,9 @@ fn submit_scene_for_tab(
         drag_over_box,
     };
     let hit_map = build_box_scene(&input, tokens, dir, &st.catalog.locale, scene);
-    sync_focus_and_dnd(manager, dnd, dbox, tab, dpi, item_refs, &hit_map);
+    if !is_dragging {
+        sync_focus_and_dnd(manager, dnd, dbox, tab, dpi, item_refs, &hit_map);
+    }
     st.hit_maps.insert(dbox.id, hit_map);
     renderer.render_frame_deferred(sid, scene).is_ok()
 }

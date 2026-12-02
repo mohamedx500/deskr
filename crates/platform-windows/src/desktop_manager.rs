@@ -39,10 +39,13 @@ impl WindowsDesktopManager {
         }
     }
 
-    /// Attaches an input event sink forwarded to every managed box window.
+    /// Attaches an input event sink forwarded to every managed box window and unboxed overlay.
     pub fn set_input_sink(&mut self, tx: mpsc::Sender<HostInputEvent>) {
         for (&box_id, win) in &self.windows {
             win.set_input_sink(box_id, tx.clone(), self.wakeup.clone());
+        }
+        if let Some(overlay) = &self.unboxed_overlay {
+            overlay.set_overlay_input_sink(tx.clone(), self.wakeup.clone());
         }
         self.input_tx = Some(tx);
     }
@@ -51,6 +54,12 @@ impl WindowsDesktopManager {
     #[must_use]
     pub fn get(&self, box_id: BoxId) -> Option<&DesktopLayerWindow> {
         self.windows.get(&box_id)
+    }
+
+    /// Returns an immutable reference to the unboxed desktop overlay window, if present.
+    #[must_use]
+    pub fn unboxed_overlay(&self) -> Option<&DesktopLayerWindow> {
+        self.unboxed_overlay.as_ref()
     }
 
     /// Returns all currently managed `(BoxId, raw_hwnd)` pairs.
@@ -148,6 +157,14 @@ impl WindowsDesktopManager {
         Ok(())
     }
 
+    /// Moves ONLY a specific box window's origin in physical pixels (`SWP_NOSIZE`).
+    pub fn move_origin_px(&self, box_id: BoxId, x: i32, y: i32) -> Result<(), PlatformError> {
+        if let Some(win) = self.windows.get(&box_id) {
+            win.move_origin_px(x, y)?;
+        }
+        Ok(())
+    }
+
     /// Shows or hides all managed box windows without activating them.
     pub fn set_all_visible(&self, visible: bool) {
         for win in self.windows.values() {
@@ -200,6 +217,9 @@ impl WindowsDesktopManager {
             _ => {
                 let created = self.create_bound_window(None, desktop_root_hwnd, cfg)?;
                 created.set_passthrough_hit_rects(true, hit_rects);
+                if let Some(tx) = &self.input_tx {
+                    created.set_overlay_input_sink(tx.clone(), self.wakeup.clone());
+                }
                 self.unboxed_overlay = Some(created);
                 self.unboxed_overlay
                     .as_ref()

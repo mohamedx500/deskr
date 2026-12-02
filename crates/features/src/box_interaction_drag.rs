@@ -1,9 +1,30 @@
 //! Move and resize drag-state helpers for [`super::box_interaction::BoxInteractionState`].
 
 use deskr_core::{BoxId, RectDip};
-use deskr_ui_kit::{Point, ResizeEdgeKind};
+use deskr_ui_kit::{Point, Rect, ResizeEdgeKind};
 
 use crate::box_interaction::BoxInteractionAction;
+
+/// Active drag-selection rectangle in box-local DIPs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RubberBandState {
+    /// Initial pointer press coordinate.
+    pub origin: Point,
+    /// Current pointer coordinate.
+    pub current: Point,
+}
+
+impl RubberBandState {
+    /// Normalized non-negative rectangle enclosing `origin` and `current`.
+    #[must_use]
+    pub fn rect(self) -> Rect {
+        let x = self.origin.x.min(self.current.x);
+        let y = self.origin.y.min(self.current.y);
+        let w = (self.origin.x - self.current.x).abs();
+        let h = (self.origin.y - self.current.y).abs();
+        Rect::new(x, y, w, h)
+    }
+}
 
 /// Context describing current box geometry for drag-move and drag-resize.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,9 +53,11 @@ pub(crate) enum BoxDragKind {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct BoxDragState {
+    pub(crate) box_id: BoxId,
     pub(crate) kind: BoxDragKind,
     pub(crate) start_cursor_mon_dip: Point,
     pub(crate) start_rect: RectDip,
+    pub(crate) last_rect: RectDip,
     pub(crate) rtl: bool,
     pub(crate) min_width_dip: f32,
     pub(crate) min_height_dip: f32,
@@ -48,21 +71,27 @@ pub(crate) fn step_box_drag(
 ) -> BoxInteractionAction {
     let dx = cur.x - drag.start_cursor_mon_dip.x;
     let dy = cur.y - drag.start_cursor_mon_dip.y;
+    if dx == 0.0 && dy == 0.0 {
+        return BoxInteractionAction::None;
+    }
     match drag.kind {
         BoxDragKind::Move => {
-            if !drag.active_moved && (dx * dx + dy * dy) < 4.0 {
-                return BoxInteractionAction::None;
-            }
             drag.active_moved = true;
-            BoxInteractionAction::MoveBox {
-                box_id,
-                new_origin: (drag.start_rect.x + dx, drag.start_rect.y + dy),
-            }
+            let new_origin = (drag.start_rect.x + dx, drag.start_rect.y + dy);
+            drag.last_rect = RectDip {
+                x: new_origin.0,
+                y: new_origin.1,
+                width: drag.start_rect.width,
+                height: drag.start_rect.height,
+            };
+            BoxInteractionAction::MoveBox { box_id, new_origin }
         }
-        BoxDragKind::Resize(edge) => BoxInteractionAction::ResizeBox {
-            box_id,
-            new_rect: compute_resized_rect(drag, edge, dx, dy),
-        },
+        BoxDragKind::Resize(edge) => {
+            drag.active_moved = true;
+            let new_rect = compute_resized_rect(drag, edge, dx, dy);
+            drag.last_rect = new_rect;
+            BoxInteractionAction::ResizeBox { box_id, new_rect }
+        }
     }
 }
 

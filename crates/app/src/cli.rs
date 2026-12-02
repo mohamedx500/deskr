@@ -22,6 +22,8 @@ pub enum Command {
     Guard {
         /// Optional host process ID to monitor.
         pid: Option<u32>,
+        /// Optional `--host` session identifier for journal replay fencing.
+        session_id: Option<u64>,
         /// Optional explicit path to `journal.json`.
         journal: Option<String>,
         /// Optional clean-shutdown Win32 event name shared with `--host`.
@@ -114,10 +116,18 @@ where
                 };
                 if !matches!(
                     val.as_str(),
-                    "boxes" | "wallpapers" | "themes" | "widgets" | "cursors" | "settings"
+                    "boxes"
+                        | "wallpapers"
+                        | "themes"
+                        | "widgets"
+                        | "cursors"
+                        | "snapshots"
+                        | "settings"
+                        | "diagnostics"
+                        | "about"
                 ) {
                     bail!(
-                        "invalid --center --tab '{val}'; expected 'boxes', 'wallpapers', 'themes', 'widgets', 'cursors', or 'settings'"
+                        "invalid --center --tab '{val}'; expected 'boxes', 'wallpapers', 'themes', 'widgets', 'cursors', 'snapshots', 'settings', 'diagnostics', or 'about'"
                     );
                 }
                 tab = Some(val);
@@ -149,6 +159,7 @@ where
     I: Iterator<Item = String>,
 {
     let mut pid = None;
+    let mut session_id = None;
     let mut journal = None;
     let mut clean_event = None;
     let mut crash_history = None;
@@ -159,6 +170,12 @@ where
                     bail!("--guard --pid requires a numeric process id");
                 };
                 pid = Some(val.parse::<u32>()?);
+            }
+            "--session" if session_id.is_none() => {
+                let Some(val) = iter.next() else {
+                    bail!("--guard --session requires a numeric session id");
+                };
+                session_id = Some(val.parse::<u64>()?);
             }
             "--journal" if journal.is_none() => {
                 let Some(val) = iter.next() else {
@@ -183,6 +200,7 @@ where
     }
     Ok(Command::Guard {
         pid,
+        session_id,
         journal,
         clean_event,
         crash_history,

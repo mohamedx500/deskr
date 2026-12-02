@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "category": "cursors",
+  "catalog_version": 1,
+  "published_at_epoch": 1764547200,
+  "entries": [
+    {
+      "id": "bibata_modern_classic",
+      "name": "Bibata Modern Classic",
+      "dir": "bibata_modern_classic",
+      "preview": "bibata_modern_classic/preview.webp",
+      "source_url": "https://github.com/ful1e5/Bibata_Cursor/releases/download/v2.0.7/Bibata-Modern-Classic-Windows.zip",
+      "author": "Abdulkaiz Khatri (ful1e5)",
+      "license": "GPL-3.0",
+      "license_url": "https://www.gnu.org/licenses/gpl-3.0.en.html",
+      "attribution": "Bibata Cursor v2.0.7 by ful1e5 (GPL-3.0 external data pack, mere aggregation; source: https://github.com/ful1e5/Bibata_Cursor/releases/tag/v2.0.7)",
+      "sha256": "2d8822eb1e8378b95fd8c5e1b4a4b023eb68f453ed5f637bfe323c4f539ee468",
+      "preview_sha256": "586a2acfc48f6b92d6aa5fa8622229013a27288a5115264f87119a38a99097c0",
+      "role_count": 17
+    },
+    {
+      "id": "bibata_modern_ice",
+      "name": "Bibata Modern Ice",
+      "dir": "bibata_modern_ice",
+      "preview": "bibata_modern_ice/preview.webp",
+      "source_url": "https://github.com/ful1e5/Bibata_Cursor/releases/download/v2.0.7/Bibata-Modern-Ice-Windows.zip",
+      "author": "Abdulkaiz Khatri (ful1e5)",
+      "license": "GPL-3.0",
+      "license_url": "https://www.gnu.org/licenses/gpl-3.0.en.html",
+      "attribution": "Bibata Cursor v2.0.7 by ful1e5 (GPL-3.0 external data pack, mere aggregation; source: https://github.com/ful1e5/Bibata_Cursor/releases/tag/v2.0.7)",
+      "sha256": "689b31f78e39538a40b81a8ce7c2e6f50187ab63e06a5efe788a80b3855ed44e",
+      "preview_sha256": "dae705a2b6839600d908cdc12503dc127b4534837994b0967830b1b9910d58ca",
+      "role_count": 17
+    },
+    {
+      "id": "aero_modern_dark",
+      "name": "Aero Modern Dark",
+      "dir": "aero_modern_dark",
+      "preview": "aero_modern_dark/preview.webp",
+      "source_url": "https://github.com/NurudinImsirovic/windows-cursors-modern",
+      "author": "Nurudin Imsirovic",
+      "license": "MIT",
+      "license_url": "https://opensource.org/license/mit",
+      "attribution": "Copyright (c) Nurudin Imsirovic (MIT)",
+      "sha256": "b746d8f34695e467e5a012e87ca46131c9223ce2f3c2f541e7088b15e70418ef",
+      "preview_sha256": "186f61e60e15a69196b837318569e645c3bf44aa342eb96ddf330c9b11bd5db6",
+      "role_count": 17
+    },
+    {
+      "id": "aero_modern_light",
+      "name": "Aero Modern Light",
+      "dir": "aero_modern_light",
+      "preview": "aero_modern_light/preview.webp",
+      "source_url": "https://github.com/NurudinImsirovic/windows-cursors-modern",
+      "author": "Nurudin Imsirovic",
+      "license": "MIT",
+      "license_url": "https://opensource.org/license/mit",
+      "attribution": "Copyright (c) Nurudin Imsirovic (MIT)",
+      "sha256": "ea5de1d05c81b6fcbed172c9c0ce0e0278048942e3f13ff89346138254e76c2e",
+      "preview_sha256": "b87ed38f4b150630acc7a9018fc52a0be852c4a26bc3014ad67275357ff769db",
+      "role_count": 17
+    },
+    {
+      "id": "modern_inverted",
+      "name": "Modern Inverted",
+      "dir": "modern_inverted",
+      "preview": "modern_inverted/preview.webp",
+      "source_url": "https://github.com/emvaized/modern_inverted_mouse_cursors",
+      "author": "Max Tsyba (emvaized)",
+      "license": "MIT",
+      "license_url": "https://opensource.org/license/mit",
+      "attribution": "Copyright (c) 2024 emvaized / Max Tsyba (MIT)",
+      "sha256": "c2beb5b4b36d103c49c64b077c21aafd0c4cfd3b18a73009c70831dc773dad01",
+      "preview_sha256": "7d33d95aa42682d1c0a23e3b7ea3076d0bace8d75f5fafd2aa49d90254cf6c32",
+      "role_count": 17
+    },
+    {
+      "id": "mini_compact",
+      "name": "Mini Compact",
+      "dir": "mini_compact",
+      "preview": "mini_compact/preview.webp",
+      "source_url": "https://github.com/rghv234/mini.cur",
+      "author": "Raghav Govindarajan",
+      "license": "MIT",
+      "license_url": "https://opensource.org/license/mit",
+      "attribution": "Copyright (c) 2024 Raghav Govindarajan (MIT)",
+      "sha256": "41de1b65704730e6e8b65091beaba555d39888a51890f54692024d755614024c",
+      "preview_sha256": "1bfbbbd2172560a4f1742d8e923323e395b87dc2e44c2044faf0122f4c686a9e",
+      "role_count": 17
+    }
+  ]
+}

@@ -177,11 +177,13 @@ fn verify_curated_oss_assets(client: &mut WindowsIpcClient) -> anyhow::Result<()
         bail!("expected CursorStatus");
     };
     assert!(
-        cs.available_packs.len() >= 9,
-        "expected >= 9 cursor packs, got {:?}",
+        cs.available_packs.len() >= 6,
+        "expected >= 6 real cursor packs, got {:?}",
         cs.available_packs
     );
-    assert!(cs.available_packs.iter().any(|p| p == "modern_v2_dark"));
+    assert!(cs.available_packs.iter().any(|p| p == "bibata_modern_classic"));
+    assert!(cs.available_packs.iter().any(|p| p == "aero_modern_dark"));
+    assert!(cs.available_packs.iter().all(|p| p != "deskr_vector"));
 
     let IpcResponse::ThemeStatus(ts) = client.request(IpcRequest::GetThemeStatus)? else {
         bail!("expected ThemeStatus");
@@ -190,16 +192,16 @@ fn verify_curated_oss_assets(client: &mut WindowsIpcClient) -> anyhow::Result<()
     assert!(
         ts.available_themes
             .iter()
-            .any(|(id, _)| id == "rose_pine_moon")
+            .any(|(id, _)| id == "abyfjorden_night")
     );
 
     let IpcResponse::ThemeStatus(applied) = client.request(IpcRequest::ApplyTheme {
-        theme_id: "rose_pine_moon".into(),
+        theme_id: "abyfjorden_night".into(),
     })?
     else {
         bail!("expected ThemeStatus after ApplyTheme");
     };
-    assert_eq!(applied.active_theme_id.as_deref(), Some("rose_pine_moon"));
+    assert_eq!(applied.active_theme_id.as_deref(), Some("abyfjorden_night"));
     let _ = wait_idle_pumping_messages(Duration::from_millis(80));
     let _ = client.request(IpcRequest::RestoreDefaultCursors)?;
     let _ = client.request(IpcRequest::RevertTheme)?;

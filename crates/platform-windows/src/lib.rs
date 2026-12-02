@@ -58,6 +58,8 @@ pub mod ipc_server;
 #[cfg(windows)]
 mod ipc_slot;
 #[cfg(windows)]
+pub mod journal_lock;
+#[cfg(windows)]
 pub mod journal_store;
 #[cfg(windows)]
 pub mod layered_dib;
@@ -90,6 +92,8 @@ pub(crate) mod reg_hkcu;
 #[cfg(windows)]
 pub mod security;
 #[cfg(windows)]
+pub mod shell_desktop_view;
+#[cfg(windows)]
 pub mod shell_dialogs;
 #[cfg(windows)]
 pub mod shell_ops;
@@ -113,6 +117,8 @@ pub mod wallpaper_manager;
 pub mod wallpaper_pause_probe;
 #[cfg(windows)]
 pub mod wallpaper_query;
+#[cfg(windows)]
+pub mod webview2_probe;
 #[cfg(windows)]
 pub mod wic_preblur;
 #[cfg(windows)]

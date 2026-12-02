@@ -219,6 +219,12 @@ pub(crate) fn handle_apply_first_run_preset(
     next_cfg.general.first_run_completed = true;
     next_cfg.appearance.theme_mode = theme_mode;
     let will_populate = ctx.doc.state().boxes.is_empty();
+    if will_populate {
+        // Enable clean desktop deduplication by default once replacement Boxes + rendered
+        // UnboxedDesktopOverlay are verified healthy (automatically falls back on render failure).
+        next_cfg.general.hide_desktop_icons = true;
+        next_cfg.general.unboxed_icons_stay_visible = true;
+    }
     if will_populate && auto_organize {
         let inbox_title = if locale.eq_ignore_ascii_case("ar") {
             "الوارد"

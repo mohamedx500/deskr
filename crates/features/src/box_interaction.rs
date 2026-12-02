@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use deskr_core::{BoxId, InstantFilter, ItemId, RectDip};
 use deskr_platform::{KeyModifiers, MouseButton};
-use deskr_ui_kit::{BoxHitMap, BoxHitTarget, Point, Rect};
+use deskr_ui_kit::{BoxHitMap, BoxHitTarget, Point};
 
-pub use crate::box_interaction_drag::BoxDragContext;
+pub use crate::box_interaction_drag::{BoxDragContext, RubberBandState};
 use crate::box_interaction_drag::{BoxDragKind, BoxDragState, step_box_drag};
 
 /// Inline item rename buffer state (`F2` or Shell `"rename"` intercept).
@@ -16,27 +16,6 @@ pub struct InlineRenameState {
     pub item_id: ItemId,
     /// Current editable UTF-8 name buffer.
     pub buffer: String,
-}
-
-/// Active drag-selection rectangle in box-local DIPs.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RubberBandState {
-    /// Initial pointer press coordinate.
-    pub origin: Point,
-    /// Current pointer coordinate.
-    pub current: Point,
-}
-
-impl RubberBandState {
-    /// Normalized non-negative rectangle enclosing `origin` and `current`.
-    #[must_use]
-    pub fn rect(self) -> Rect {
-        let x = self.origin.x.min(self.current.x);
-        let y = self.origin.y.min(self.current.y);
-        let w = (self.origin.x - self.current.x).abs();
-        let h = (self.origin.y - self.current.y).abs();
-        Rect::new(x, y, w, h)
-    }
 }
 
 /// High-level interaction action returned to `--host` after processing pointer/keyboard input.
@@ -81,6 +60,15 @@ pub enum BoxInteractionAction {
         box_id: BoxId,
         /// Proposed monitor-relative rectangle in DIPs.
         new_rect: RectDip,
+    },
+    /// Commit final geometry, optional snapping, and persistence once on pointer release (`WM_LBUTTONUP`).
+    FinishBoxDrag {
+        /// Target box.
+        box_id: BoxId,
+        /// Final unconstrained monitor-relative rectangle in DIPs prior to release snap.
+        final_rect: RectDip,
+        /// `true` when finishing a title-bar move, `false` when finishing an edge/corner resize.
+        is_move: bool,
     },
     /// Commit inline rename on disk and in `DesktopDocument`.
     CommitRename {
@@ -224,12 +212,12 @@ impl BoxInteractionState {
                 BoxInteractionAction::None
             }
             BoxHitTarget::TitleBar => {
-                self.arm_box_drag(BoxDragKind::Move, drag_ctx, false);
+                self.arm_box_drag(box_id, BoxDragKind::Move, drag_ctx);
                 BoxInteractionAction::None
             }
             BoxHitTarget::ResizeEdge(edge) => {
                 if drag_ctx.is_some_and(|c| !c.rolled_up) {
-                    self.arm_box_drag(BoxDragKind::Resize(edge), drag_ctx, true);
+                    self.arm_box_drag(box_id, BoxDragKind::Resize(edge), drag_ctx);
                 }
                 BoxInteractionAction::None
             }
@@ -255,12 +243,7 @@ impl BoxInteractionState {
         }
     }
 
-    fn arm_box_drag(
-        &mut self,
-        kind: BoxDragKind,
-        drag_ctx: Option<BoxDragContext>,
-        active_moved: bool,
-    ) {
+    fn arm_box_drag(&mut self, box_id: BoxId, kind: BoxDragKind, drag_ctx: Option<BoxDragContext>) {
         let Some(ctx) = drag_ctx else {
             return;
         };
@@ -268,13 +251,15 @@ impl BoxInteractionState {
             return;
         }
         self.box_drag = Some(BoxDragState {
+            box_id,
             kind,
             start_cursor_mon_dip: ctx.cursor_mon_dip,
             start_rect: ctx.rect_dip,
+            last_rect: ctx.rect_dip,
             rtl: ctx.rtl,
             min_width_dip: ctx.min_width_dip,
             min_height_dip: ctx.min_height_dip,
-            active_moved,
+            active_moved: false,
         });
     }
 
@@ -325,8 +310,17 @@ impl BoxInteractionState {
             return BoxInteractionAction::None;
         }
         self.drag_candidate = None;
-        self.box_drag = None;
+        let finished_drag = self.box_drag.take();
         self.scrollbar_drag = false;
+        if let Some(drag) = finished_drag
+            && drag.active_moved
+        {
+            return BoxInteractionAction::FinishBoxDrag {
+                box_id: drag.box_id,
+                final_rect: drag.last_rect,
+                is_move: matches!(drag.kind, BoxDragKind::Move),
+            };
+        }
         if let Some((box_id, ax, ay)) = self.pending_menu_press.take() {
             return BoxInteractionAction::OpenBoxMenu {
                 box_id,

@@ -13,6 +13,8 @@ pub struct GuardSpawnSpec<'a> {
     pub exe_path: &'a Path,
     /// Current `--host` OS PID.
     pub host_pid: u32,
+    /// Optional `--host` session identifier for journal replay fencing.
+    pub session_id: Option<u64>,
     /// Path to `journal.json`.
     pub journal_path: &'a Path,
     /// Path to `crash_history.json`.
@@ -24,7 +26,7 @@ pub struct GuardSpawnSpec<'a> {
 /// Builds the CLI argument vector for spawning `--guard`.
 #[must_use]
 pub fn build_guard_args(spec: &GuardSpawnSpec<'_>) -> Vec<String> {
-    vec![
+    let mut args = vec![
         "--guard".to_owned(),
         "--pid".to_owned(),
         spec.host_pid.to_string(),
@@ -34,7 +36,12 @@ pub fn build_guard_args(spec: &GuardSpawnSpec<'_>) -> Vec<String> {
         spec.clean_event_name.to_owned(),
         "--crash-history".to_owned(),
         spec.crash_history_path.to_string_lossy().to_string(),
-    ]
+    ];
+    if let Some(sid) = spec.session_id {
+        args.push("--session".to_owned());
+        args.push(sid.to_string());
+    }
+    args
 }
 
 /// Spawns `--guard` as a detached headless child process.

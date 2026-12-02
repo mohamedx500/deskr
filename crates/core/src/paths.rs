@@ -26,10 +26,20 @@ pub struct StoragePaths {
     pub icon_cache_dir: PathBuf,
     /// Bounded on-disk wallpaper pre-blur cache directory (`preblur_cache`).
     pub preblur_cache_dir: PathBuf,
-    /// Installed and rasterized cursor packs directory (`cursors`).
+    /// Installed and rasterized cursor packs directory (`cursors`, legacy compatible).
     pub cursors_dir: PathBuf,
-    /// Installed and exported `.deskrtheme` bundles directory (`themes`).
+    /// Installed and exported `.deskrtheme` bundles directory (`themes`, legacy compatible).
     pub themes_dir: PathBuf,
+    /// Writable user and downloaded assets root (`assets` under `root_dir`).
+    pub assets_dir: PathBuf,
+    /// Writable user wallpapers directory (`assets/wallpapers`).
+    pub user_wallpapers_dir: PathBuf,
+    /// Writable user cursor packs directory (`assets/cursors`).
+    pub user_cursors_dir: PathBuf,
+    /// Writable user `.deskrtheme` bundles directory (`assets/themes`).
+    pub user_themes_dir: PathBuf,
+    /// Persisted anti-downgrade catalog trust state (`assets/trust_state.json`).
+    pub asset_trust_state_json: PathBuf,
     /// Rotating log and diagnostic dump directory (`logs`).
     pub logs_dir: PathBuf,
     /// Whether `portable.flag` activated portable mode.
@@ -47,6 +57,7 @@ impl StoragePaths {
     /// Builds canonical child paths under an explicit `root_dir`.
     #[must_use]
     pub fn from_root(root_dir: PathBuf, is_portable: bool) -> Self {
+        let assets_dir = root_dir.join("assets");
         Self {
             config_toml: root_dir.join("config.toml"),
             motion_toml: root_dir.join("motion.toml"),
@@ -57,6 +68,11 @@ impl StoragePaths {
             preblur_cache_dir: root_dir.join("preblur_cache"),
             cursors_dir: root_dir.join("cursors"),
             themes_dir: root_dir.join("themes"),
+            user_wallpapers_dir: assets_dir.join("wallpapers"),
+            user_cursors_dir: assets_dir.join("cursors"),
+            user_themes_dir: assets_dir.join("themes"),
+            asset_trust_state_json: assets_dir.join("trust_state.json"),
+            assets_dir,
             logs_dir: root_dir.join("logs"),
             root_dir,
             is_portable,
@@ -92,11 +108,17 @@ pub fn resolve_bundled_assets_dir() -> Option<PathBuf> {
         if beside_exe.is_dir() {
             return Some(beside_exe);
         }
+        if let Some(found) = find_verified_assets_in_ancestors(exe_dir) {
+            return Some(found);
+        }
     }
     if let Ok(cwd) = std::env::current_dir() {
         let cwd_assets = cwd.join("assets");
         if cwd_assets.is_dir() {
             return Some(cwd_assets);
+        }
+        if let Some(found) = find_verified_assets_in_ancestors(&cwd) {
+            return Some(found);
         }
     }
     #[cfg(debug_assertions)]
@@ -109,6 +131,18 @@ pub fn resolve_bundled_assets_dir() -> Option<PathBuf> {
             && p.is_dir()
         {
             return Some(p);
+        }
+    }
+    None
+}
+
+/// Walks up to 6 ancestor directories looking for a verified Deskr `assets/` directory.
+#[must_use]
+pub(crate) fn find_verified_assets_in_ancestors(start: &Path) -> Option<PathBuf> {
+    for ancestor in start.ancestors().skip(1).take(6) {
+        let cand = ancestor.join("assets");
+        if cand.join("wallpapers").join("manifest.json").is_file() {
+            return Some(cand);
         }
     }
     None

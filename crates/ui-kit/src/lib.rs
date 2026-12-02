@@ -13,6 +13,7 @@ pub mod text;
 pub mod tokens;
 pub mod tokens_contrast;
 pub mod tokens_resolve;
+pub mod unboxed_scene;
 pub mod widget_scene;
 mod widget_scene_cards;
 mod widget_scene_clock;
@@ -40,6 +41,7 @@ pub use text::{
 pub use tokens::{Color, DesignTokens, ElevationLevel, RadiusScale};
 pub use tokens_contrast::{blend_over, rendered_contrast, resolve_contrast_safe_tokens};
 pub use tokens_resolve::{OsVisualSnapshot, contrast_ratio, select_system_font};
+pub use unboxed_scene::{UnboxedTileView, build_unboxed_overlay_scene};
 pub use widget_scene::{
     WidgetHitAction, WidgetHitRegion, WidgetLabels, WidgetSceneInput, build_widget_scene,
     render_widget_into_rect,

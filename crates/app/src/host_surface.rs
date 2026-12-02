@@ -27,10 +27,11 @@ use deskr_platform_windows::tray_icon::WindowsTrayIcon;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::RendererBackend;
 
-use crate::host_adapter::{build_window_specs, sync_unboxed_overlay};
+use crate::host_adapter::build_window_specs;
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_input::{HostInputContext, drain_host_inputs};
 use crate::host_render::HostRenderState;
+use crate::host_unboxed::HostUnboxedState;
 use crate::host_widgets::HostWidgetSurfaces;
 
 pub(crate) struct WindowsSurfaceAdapter {
@@ -43,6 +44,7 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) unboxed_enabled: bool,
     pub(crate) backdrop_enabled: bool,
     pub(crate) desktop_folders: Option<DesktopFolders>,
+    pub(crate) unboxed: HostUnboxedState,
     pub(crate) render: HostRenderState,
     pub(crate) dnd: HostDndCoordinator,
     pub(crate) input_tx: mpsc::Sender<HostInputEvent>,
@@ -70,6 +72,9 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
     }
 
     fn set_desktop_icons_visible(&mut self, visible: bool) -> Result<(), PlatformError> {
+        if crate::host_adapter::is_headless_test_desktop() {
+            return Ok(());
+        }
         self.host.set_desktop_icons_visible(visible)
     }
 
@@ -92,17 +97,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
             }
             self.ensure_d2d_surface(box_id, &specs);
         }
-        self.dnd.sync_box_targets(&self.manager.hwnd_entries());
-        self.sync_backdrop(desktop_root_hwnd, monitors);
-        sync_unboxed_overlay(
-            &mut self.manager,
-            self.unboxed_enabled,
-            self.desktop_folders.as_ref(),
-            desktop_root_hwnd,
-            workspace,
-            monitors,
-        );
-        self.restack_all_surfaces(workspace);
+        self.sync_auxiliary_surfaces(desktop_root_hwnd, workspace, monitors);
         self.render.mark_all_dirty();
         Ok(())
     }
@@ -220,17 +215,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         for box_id in created {
             self.ensure_d2d_surface(box_id, &specs);
         }
-        self.dnd.sync_box_targets(&self.manager.hwnd_entries());
-        self.sync_backdrop(desktop_root_hwnd, monitors);
-        sync_unboxed_overlay(
-            &mut self.manager,
-            self.unboxed_enabled,
-            self.desktop_folders.as_ref(),
-            desktop_root_hwnd,
-            workspace,
-            monitors,
-        );
-        self.restack_all_surfaces(workspace);
+        self.sync_auxiliary_surfaces(desktop_root_hwnd, workspace, monitors);
         self.render.mark_all_dirty();
         Ok(())
     }
@@ -273,16 +258,9 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         now_epoch_secs: u64,
     ) {
         self.widgets.step_and_render(
-            config,
-            widget_host,
-            desktop_root_hwnd,
-            monitors,
-            boxes_visible,
-            &self.render.catalog,
-            &self.render.visual_prefs,
-            &self.render.os_build,
-            &mut self.renderer,
-            now_epoch_secs,
+            config, widget_host, desktop_root_hwnd, monitors, boxes_visible,
+            &self.render.catalog, &self.render.visual_prefs, &self.render.os_build,
+            &mut self.renderer, now_epoch_secs,
         );
     }
 
@@ -318,10 +296,12 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
                 shutdown_requested,
                 restore_defaults_requested: &mut restore_defaults_requested,
                 monitors,
+                cached_placements: &mut self.cached_placements,
                 manager: &self.manager,
                 backdrop_hwnd,
                 renderer: &mut self.renderer,
                 render: &mut self.render,
+                unboxed: &mut self.unboxed,
                 dnd: &mut self.dnd,
                 tray: self.tray.as_mut().map(|t| t as &mut dyn TrayHost),
                 now_mono,
@@ -332,6 +312,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         let (doc_changed, _tab_switched) = self.dnd.drain_and_apply(doc, now_epoch_secs);
         if doc_changed {
             persistence.mark_dirty(now_mono);
+            *layout_dirty = true;
             self.render.mark_all_dirty();
         }
         restore_defaults_requested
@@ -351,30 +332,22 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         } else {
             &self.cached_placements
         };
+        let eff_unboxed = self.unboxed_enabled && !crate::host_adapter::is_headless_test_desktop();
         self.render.step_and_render(
-            &self.manager,
-            &mut self.renderer,
-            &self.surface_ids,
-            placements,
-            &self.cached_monitors,
-            doc,
-            config,
-            motion,
-            boxes_visible,
-            &self.dnd,
-            now_mono,
+            &self.manager, &mut self.renderer, &self.surface_ids, placements,
+            &self.cached_monitors, doc, config, motion, boxes_visible,
+            &self.dnd, &mut self.unboxed, eff_unboxed, now_mono,
         )
     }
 
     fn sync_icon_index(&self, store: &RedbStore, now_epoch_secs: u64) {
-        let cap = self.last_perf_cfg.icon_cache_max_entries;
-        self.render.sync_icon_index(store, now_epoch_secs, cap);
+        self.render.sync_icon_index(store, now_epoch_secs, self.last_perf_cfg.icon_cache_max_entries);
     }
 
     fn invalidate_icons(&mut self, report: &deskr_features::portal_inbox::ReconcileReport) {
-        let icons = &mut self.render.icons;
-        if icons.invalidate_stale(report, &mut self.renderer) > 0 {
+        if self.render.icons.invalidate_stale(report, &mut self.renderer) > 0 {
             self.render.mark_all_dirty();
+            self.unboxed.mark_dirty();
         }
     }
 
@@ -386,9 +359,31 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         self.render.last_render_ok
             && !self.surface_ids.is_empty()
             && self.surface_ids.keys().all(|&id| {
-                self.manager
-                    .get(id)
-                    .is_some_and(|w| w.is_valid_and_visible())
+                self.manager.get(id).is_some_and(|w| w.is_valid_and_visible())
             })
+    }
+
+    fn has_healthy_unboxed_overlay(&self) -> bool {
+        !self.unboxed_enabled
+            || crate::host_adapter::is_headless_test_desktop()
+            || self.unboxed.is_healthy(&self.manager)
+    }
+
+    fn is_box_drag_active(&self) -> bool {
+        self.render.interactions.values().any(|i| i.is_dragging_box())
+    }
+
+    fn desktop_icon_state(&self) -> Result<deskr_platform::DesktopIconState, PlatformError> {
+        if crate::host_adapter::is_headless_test_desktop() {
+            Err(PlatformError::Unsupported("headless"))
+        } else {
+            self.host.desktop_icon_state()
+        }
+    }
+
+    fn current_explorer_pid(&self) -> Option<u32> {
+        (!crate::host_adapter::is_headless_test_desktop())
+            .then(deskr_platform_windows::icon_visibility::current_explorer_pid)
+            .flatten()
     }
 }

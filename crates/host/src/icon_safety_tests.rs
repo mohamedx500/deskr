@@ -7,12 +7,23 @@ use super::*;
 
 struct SurfaceProbeAdapter {
     displayed: bool,
+    overlay_healthy: bool,
+    dragging: bool,
     icons_visible: bool,
+    live_state: Option<deskr_platform::DesktopIconState>,
+    explorer_pid: Option<u32>,
 }
 
 impl LifecycleSurfaceAdapter for SurfaceProbeAdapter {
     fn detect_hierarchy(&self) -> Result<deskr_platform::DesktopHierarchyInfo, PlatformError> {
-        Err(PlatformError::Unsupported("mock"))
+        Ok(deskr_platform::DesktopHierarchyInfo {
+            topology: deskr_platform::DesktopTopology::Win11RaisedProgman,
+            progman_hwnd: 1,
+            defview_hwnd: Some(2),
+            listview_hwnd: Some(3),
+            workerw_hwnd: Some(4),
+            desktop_root_hwnd: 1,
+        })
     }
     fn enumerate_monitors(&self) -> Result<Vec<deskr_core::MonitorDescriptor>, PlatformError> {
         Ok(vec![])
@@ -54,6 +65,31 @@ impl LifecycleSurfaceAdapter for SurfaceProbeAdapter {
     fn has_displayed_box_surfaces(&self) -> bool {
         self.displayed
     }
+    fn has_healthy_unboxed_overlay(&self) -> bool {
+        self.overlay_healthy
+    }
+    fn is_box_drag_active(&self) -> bool {
+        self.dragging
+    }
+    fn desktop_icon_state(&self) -> Result<deskr_platform::DesktopIconState, PlatformError> {
+        self.live_state
+            .clone()
+            .ok_or(PlatformError::Unsupported("mock"))
+    }
+    fn current_explorer_pid(&self) -> Option<u32> {
+        self.explorer_pid
+    }
+}
+
+fn sample_probe_adapter(displayed: bool, overlay_healthy: bool) -> SurfaceProbeAdapter {
+    SurfaceProbeAdapter {
+        displayed,
+        overlay_healthy,
+        dragging: false,
+        icons_visible: true,
+        live_state: None,
+        explorer_pid: Some(777),
+    }
 }
 
 #[test]
@@ -61,55 +97,131 @@ fn desktop_icons_never_hide_without_displayed_surfaces_and_restore_on_render_fai
     let mut ctx = sample_host_ctx();
     ctx.safe_mode = false;
     ctx.config.general.hide_desktop_icons = true;
-    let mut jh = MockHost {
-        defview_visible: true,
-    };
-    let jstore = MockJournalStore {
-        host: RefCell::new(&mut jh),
-        saved: RefCell::new(None),
-        corrupt: false,
-    };
+    ctx.config.general.unboxed_icons_stay_visible = true;
+    let mut jh = MockHost { defview_visible: true };
+    let jstore = MockJournalStore { host: RefCell::new(&mut jh), saved: RefCell::new(None), corrupt: false };
     let mut journal = StateJournal::new(1, 1, 1);
-    let mut adapter = SurfaceProbeAdapter {
-        displayed: true,
-        icons_visible: true,
-    };
+    let mut adapter = sample_probe_adapter(true, true);
 
-    crate::event_loop_sync::reconcile_desktop_icon_safety(
-        &mut ctx,
-        &mut adapter,
-        &jstore,
-        &mut journal,
-    );
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
 
-    let _ = ctx
-        .doc
-        .create_box("Work", "Main", deskr_core::BoxPlacement::default());
+    let _ = ctx.doc.create_box("Work", "Main", deskr_core::BoxPlacement::default());
     adapter.displayed = false;
-    crate::event_loop_sync::reconcile_desktop_icon_safety(
-        &mut ctx,
-        &mut adapter,
-        &jstore,
-        &mut journal,
-    );
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
 
     adapter.displayed = true;
-    crate::event_loop_sync::reconcile_desktop_icon_safety(
-        &mut ctx,
-        &mut adapter,
-        &jstore,
-        &mut journal,
-    );
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
+    assert_eq!(journal.observed_explorer_pid, Some(777));
 
     adapter.displayed = false;
-    crate::event_loop_sync::reconcile_desktop_icon_safety(
-        &mut ctx,
-        &mut adapter,
-        &jstore,
-        &mut journal,
-    );
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
+}
+
+#[test]
+fn unhealthy_unboxed_overlay_forces_visible_native_icons_fallback() {
+    let mut ctx = sample_host_ctx();
+    ctx.safe_mode = false;
+    ctx.config.general.hide_desktop_icons = true;
+    ctx.config.general.unboxed_icons_stay_visible = true;
+    let _ = ctx.doc.create_box("Work", "Main", deskr_core::BoxPlacement::default());
+    let mut jh = MockHost { defview_visible: true };
+    let jstore = MockJournalStore { host: RefCell::new(&mut jh), saved: RefCell::new(None), corrupt: false };
+    let mut journal = StateJournal::new(1, 1, 1);
+    let mut adapter = sample_probe_adapter(true, false);
+
+    // Unhealthy unboxed overlay prevents hiding even when Boxes are displayed.
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
+
+    // Once overlay renders cleanly, hiding succeeds; if it fails later, native icons auto-restore.
+    adapter.overlay_healthy = true;
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
+
+    adapter.overlay_healthy = false;
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
+}
+
+#[test]
+fn restore_and_explorer_restart_never_overwrite_manual_user_hide_setting() {
+    let mut ctx = sample_host_ctx();
+    ctx.safe_mode = false;
+    ctx.config.general.hide_desktop_icons = true;
+    ctx.config.general.unboxed_icons_stay_visible = false;
+    let _ = ctx.doc.create_box("Work", "Main", deskr_core::BoxPlacement::default());
+    let mut jh = MockHost { defview_visible: true };
+    let jstore = MockJournalStore { host: RefCell::new(&mut jh), saved: RefCell::new(None), corrupt: false };
+    let mut journal = StateJournal::new(1, 1, 1);
+    journal.desktop_icons = Some(deskr_core::DesktopIconSnapshot {
+        original_registry_hide_icons: Some(0),
+        original_f_hide_icons: false,
+        original_defview_visible: true,
+        original_listview_visible: true,
+        mechanism: deskr_core::IconHideMechanism::WindowVisibility,
+        modified_by_deskr: true,
+    });
+    ctx.desktop_icons_hidden = true;
+
+    let mut adapter = sample_probe_adapter(false, true);
+    adapter.icons_visible = false;
+    adapter.live_state = Some(deskr_platform::DesktopIconState {
+        registry_hide_icons: Some(1),
+        shell_hide_icons: true,
+        defview_visible: false,
+        listview_visible: false,
+    });
+
+    // User manually set Explorer HideIcons = 1 -> restore must NOT flip icons back on.
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert!(!adapter.icons_visible && !ctx.desktop_icons_hidden);
+
+    // Explorer restart (`TaskbarCreated`) also respects manual HideIcons = 1 without fighting Explorer.
+    let mut lc = HostLifecycleState::default();
+    let res = handle_lifecycle_event(
+        &mut lc,
+        deskr_platform::DesktopLifecycleEvent::TaskbarCreated,
+        &mut adapter,
+        ctx.doc.state(),
+        &deskr_core::SnapConfig::default(),
+        true,
+        false,
+    );
+    assert!(res.is_ok());
+    assert_eq!(lc.taskbar_recoveries, 1);
+}
+
+#[test]
+fn dual_crash_self_heal_is_idempotent_across_repeated_replays() {
+    let mut jh = MockHost {
+        defview_visible: false,
+    };
+    let mut dirty = StateJournal::new(55, 4242, 1_700_000_000);
+    dirty.desktop_icons = Some(deskr_core::DesktopIconSnapshot {
+        original_registry_hide_icons: Some(0),
+        original_f_hide_icons: false,
+        original_defview_visible: true,
+        original_listview_visible: true,
+        mechanism: deskr_core::IconHideMechanism::WindowVisibility,
+        modified_by_deskr: true,
+    });
+    let jstore = MockJournalStore {
+        host: RefCell::new(&mut jh),
+        saved: RefCell::new(Some(dirty)),
+        corrupt: false,
+    };
+    let crashes = MockCrashStore(RefCell::new(deskr_core::CrashHistory::new()));
+
+    // First startup after dual crash (--host + --guard both killed) heals cleanly.
+    let r1 = startup_self_heal_with_crashes(&jstore, &crashes, 1_700_000_100, 300, 3);
+    assert!(matches!(r1, Ok(ref rep) if rep.healed && rep.recent_crash_count == 1));
+    assert!(jstore.host.borrow().defview_visible);
+
+    // Second replay on the now-clean journal is a strict idempotent no-op.
+    let r2 = startup_self_heal_with_crashes(&jstore, &crashes, 1_700_000_110, 300, 3);
+    assert!(matches!(r2, Ok(ref rep) if !rep.healed && rep.recent_crash_count == 1));
 }

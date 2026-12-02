@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Platform abstraction traits implemented by OS-specific backends.
 
+pub mod catalog_trust;
 pub mod cursors;
 pub mod desktop;
 pub mod drag_drop;
@@ -15,6 +16,9 @@ pub mod updater;
 pub mod visual;
 pub mod wallpaper;
 
+pub use catalog_trust::{
+    CatalogSignatureVerifier, PinnedCatalogKey, verify_signed_catalog_manifest,
+};
 pub use cursors::CursorManager;
 pub use desktop::{
     DesktopHierarchyInfo, DesktopHost, DesktopIconState, DesktopLifecycleEvent,
@@ -48,7 +52,7 @@ pub use wallpaper::{
     WallpaperPosition, WallpaperQuery,
 };
 
-use deskr_core::{JournalRecovery, StateJournal};
+use deskr_core::{JournalRecovery, RecoveryActor, StateJournal};
 use thiserror::Error;
 
 /// Errors returned by platform backend implementations.
@@ -158,6 +162,23 @@ pub trait JournalStore {
     /// Restores desktop icons if hidden while `HideIcons == 0` and no valid journal exists.
     fn recover_orphaned_icons(&self) -> Result<(), PlatformError> {
         Ok(())
+    }
+
+    /// Acquires an exclusive cross-process journal lock (handling `WAIT_ABANDONED` cleanly).
+    fn acquire_lock(&self) -> Result<Box<dyn SingleInstanceGuard>, PlatformError> {
+        struct NoopJournalLock;
+        impl SingleInstanceGuard for NoopJournalLock {}
+        Ok(Box::new(NoopJournalLock))
+    }
+
+    /// Replays journal restoration for `actor`, returning `Ok(false)` if fenced out or already clean.
+    fn restore_for_actor(
+        &self,
+        _actor: RecoveryActor,
+        _expected_pid: Option<u32>,
+        _expected_session_id: Option<u64>,
+    ) -> Result<bool, PlatformError> {
+        self.restore_defaults().map(|()| true)
     }
 }
 

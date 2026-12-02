@@ -1,5 +1,6 @@
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 static DIR_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -171,6 +172,9 @@ fn load_with_recovery_recovers_from_bak_and_quarantines_corrupt_files() {
 
 #[test]
 fn deserializes_legacy_journal_without_recovered_by_guard_field() {
+    let dir = scratch_dir("legacy_v1");
+    assert!(fs::create_dir_all(&dir).is_ok());
+    let path = dir.join("journal.json");
     let legacy = r#"{
         "schema_version": 1,
         "session_id": 42,
@@ -179,7 +183,68 @@ fn deserializes_legacy_journal_without_recovered_by_guard_field() {
         "clean_exit": false,
         "desktop_icons": null
     }"#;
-    let parsed: StateJournal = serde_json::from_str(legacy).expect("legacy journal parses");
-    assert!(!parsed.recovered_by_guard);
-    assert_eq!(parsed.session_id, 42);
+    assert!(fs::write(&path, legacy).is_ok());
+    let loaded = StateJournal::load(&path);
+    assert!(matches!(loaded, Ok(Some(_))));
+    if let Ok(Some(parsed)) = loaded {
+        assert_eq!(parsed.schema_version, StateJournal::SCHEMA_VERSION);
+        assert_eq!(parsed.generation, 1);
+        assert_eq!(parsed.phase, JournalPhase::Active);
+        assert!(!parsed.recovered_by_guard);
+        assert_eq!(parsed.session_id, 42);
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn generation_monotonic_and_recovery_actor_tracking() {
+    let mut journal = sample_dirty_journal();
+    assert_eq!(journal.generation, 1);
+    journal.bump_generation(1_700_000_010);
+    assert_eq!(journal.generation, 2);
+    assert_eq!(journal.updated_at_epoch_secs, 1_700_000_010);
+
+    journal.mark_recovered(RecoveryActor::StartupSelfHeal, 1_700_000_020);
+    assert_eq!(journal.generation, 3);
+    assert!(journal.clean_exit);
+    assert_eq!(journal.phase, JournalPhase::CleanExit);
+    assert_eq!(journal.recovery_actor, Some(RecoveryActor::StartupSelfHeal));
+    assert!(!journal.recovered_by_guard);
+
+    journal.mark_recovered(RecoveryActor::Guard, 1_700_000_030);
+    assert_eq!(journal.generation, 4);
+    assert!(journal.recovered_by_guard);
+    assert_eq!(journal.recovery_actor, Some(RecoveryActor::Guard));
+}
+
+#[test]
+fn should_restore_desktop_icons_respects_manual_user_hide_change() {
+    let snap = DesktopIconSnapshot {
+        original_registry_hide_icons: Some(0),
+        original_f_hide_icons: false,
+        original_defview_visible: true,
+        original_listview_visible: true,
+        mechanism: IconHideMechanism::WindowVisibility,
+        modified_by_deskr: true,
+    };
+    assert!(should_restore_desktop_icons(&snap, Some(0), false));
+    // User manually toggled "Show desktop icons" OFF in Explorer -> must NOT overwrite!
+    assert!(!should_restore_desktop_icons(&snap, Some(1), false));
+    assert!(!should_restore_desktop_icons(&snap, Some(0), true));
+    // If Deskr never modified visibility, restore is a no-op.
+    let unmodified = DesktopIconSnapshot {
+        modified_by_deskr: false,
+        ..snap
+    };
+    assert!(!should_restore_desktop_icons(&unmodified, Some(0), false));
+}
+
+#[test]
+fn should_guard_replay_fences_by_pid_session_and_clean_state() {
+    let mut journal = sample_dirty_journal();
+    assert!(should_guard_replay(&journal, Some(4242), Some(99)));
+    assert!(!should_guard_replay(&journal, Some(9999), Some(99)));
+    assert!(!should_guard_replay(&journal, Some(4242), Some(100)));
+    journal.mark_recovered(RecoveryActor::Guard, 1_700_000_050);
+    assert!(!should_guard_replay(&journal, Some(4242), Some(99)));
 }

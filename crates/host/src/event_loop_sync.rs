@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use deskr_core::{
     IconHideMechanism, SnapConfig, StateJournal, WorkspaceState, resolve_topology_placements,
+    should_restore_desktop_icons,
 };
 use deskr_features::portal_inbox::PortalInboxCoordinator;
 use deskr_platform::{JournalStore, PlatformError};
@@ -139,7 +140,8 @@ fn flush_persistence_and_icons(
         } else {
             false
         }
-    } else if ctx.persistence.is_dirty()
+    } else if !adapter.is_box_drag_active()
+        && ctx.persistence.is_dirty()
         && let Some(ref store) = ctx.store
     {
         ctx.persistence
@@ -237,59 +239,108 @@ fn try_complete_taskbar_recovery(
         if hierarchy.defview_hwnd.is_none() {
             return false;
         }
+        // Respect newer manual Explorer "Show desktop icons" OFF changes after restart.
+        if let Ok(live) = adapter.desktop_icon_state()
+            && (live.registry_hide_icons.unwrap_or(0) != 0 || live.shell_hide_icons)
+        {
+            return true;
+        }
         return adapter.set_desktop_icons_visible(false).is_ok();
     }
     true
 }
 
-/// Ensures native desktop icons are hidden ONLY after replacement Box surfaces are live and rendered,
-/// and immediately restores original desktop icon visibility if surfaces fail or no Boxes are shown.
+/// Ensures native desktop icons are hidden ONLY after replacement Box & unboxed overlay surfaces
+/// are live and rendered, and immediately restores original visibility if rendering fails.
 pub(crate) fn reconcile_desktop_icon_safety(
     ctx: &mut HostRuntimeContext,
     adapter: &mut dyn LifecycleSurfaceAdapter,
     journal_store: &dyn JournalStore,
     journal: &mut StateJournal,
 ) {
+    let overlay_ok =
+        !ctx.config.general.unboxed_icons_stay_visible || adapter.has_healthy_unboxed_overlay();
     let allow_hide = !ctx.safe_mode
         && ctx.config.general.hide_desktop_icons
         && ctx.boxes_visible
         && !ctx.doc.state().boxes.is_empty()
-        && adapter.has_displayed_box_surfaces();
+        && adapter.has_displayed_box_surfaces()
+        && overlay_ok;
 
     if allow_hide && !ctx.desktop_icons_hidden {
-        let orig_vis = journal
-            .desktop_icons
-            .as_ref()
-            .is_none_or(|d| d.original_defview_visible);
-        if orig_vis {
-            if let Some(ref mut d) = journal.desktop_icons {
-                d.modified_by_deskr = true;
-                d.mechanism = IconHideMechanism::WindowVisibility;
-            }
-            let _ = journal_store.save(journal);
-            if adapter.set_desktop_icons_visible(false).is_ok() {
-                ctx.desktop_icons_hidden = true;
-            } else {
-                if let Some(ref mut d) = journal.desktop_icons {
-                    d.modified_by_deskr = false;
-                    d.mechanism = IconHideMechanism::None;
-                }
-                let _ = journal_store.save(journal);
-            }
-        }
+        try_hide_native_icons_write_ahead(ctx, adapter, journal_store, journal);
     } else if !allow_hide && ctx.desktop_icons_hidden {
-        let orig_vis = journal
-            .desktop_icons
-            .as_ref()
-            .is_none_or(|d| d.original_defview_visible);
-        if orig_vis {
-            let _ = adapter.set_desktop_icons_visible(true);
-        }
+        restore_native_icons_if_unmodified(ctx, adapter, journal_store, journal);
+    }
+}
+
+fn try_hide_native_icons_write_ahead(
+    ctx: &mut HostRuntimeContext,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    journal_store: &dyn JournalStore,
+    journal: &mut StateJournal,
+) {
+    let orig_vis = journal
+        .desktop_icons
+        .as_ref()
+        .is_none_or(|d| d.original_defview_visible);
+    if !orig_vis {
+        return;
+    }
+    if let Ok(live) = adapter.desktop_icon_state()
+        && (live.registry_hide_icons.unwrap_or(0) != 0 || live.shell_hide_icons)
+    {
+        return;
+    }
+    let _lock = journal_store.acquire_lock();
+    let now_secs = current_epoch_secs();
+    journal.observed_explorer_pid = adapter.current_explorer_pid();
+    if let Some(ref mut d) = journal.desktop_icons {
+        d.modified_by_deskr = true;
+        d.mechanism = IconHideMechanism::WindowVisibility;
+    }
+    journal.bump_generation(now_secs);
+    let _ = journal_store.save(journal);
+    if adapter.set_desktop_icons_visible(false).is_ok() {
+        ctx.desktop_icons_hidden = true;
+    } else {
         if let Some(ref mut d) = journal.desktop_icons {
             d.modified_by_deskr = false;
             d.mechanism = IconHideMechanism::None;
         }
+        journal.bump_generation(now_secs);
         let _ = journal_store.save(journal);
-        ctx.desktop_icons_hidden = false;
     }
+}
+
+fn restore_native_icons_if_unmodified(
+    ctx: &mut HostRuntimeContext,
+    adapter: &mut dyn LifecycleSurfaceAdapter,
+    journal_store: &dyn JournalStore,
+    journal: &mut StateJournal,
+) {
+    let _lock = journal_store.acquire_lock();
+    let allow_restore = match (journal.desktop_icons.as_ref(), adapter.desktop_icon_state()) {
+        (Some(snap), Ok(live)) => {
+            should_restore_desktop_icons(snap, live.registry_hide_icons, live.shell_hide_icons)
+        }
+        (Some(snap), Err(_)) => snap.original_defview_visible,
+        (None, _) => true,
+    };
+    if allow_restore {
+        let _ = adapter.set_desktop_icons_visible(true);
+    }
+    if let Some(ref mut d) = journal.desktop_icons {
+        d.modified_by_deskr = false;
+        d.mechanism = IconHideMechanism::None;
+    }
+    journal.bump_generation(current_epoch_secs());
+    let _ = journal_store.save(journal);
+    ctx.desktop_icons_hidden = false;
+}
+
+fn current_epoch_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_secs().max(1))
 }
