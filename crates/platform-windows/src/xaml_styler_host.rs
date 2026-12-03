@@ -1,84 +1,143 @@
-//! Resident `--host` coordinator for real Windows 11 XAML Taskbar & Start Menu styling
-//! via isolated `deskr_xaml_styler.dll`, external `profiles.json`, and 30s 2-crash kill-switch.
+//! Non-blocking latest-wins `--host` coordinator for real Windows 11 XAML Taskbar & Start Menu
+//! styling via isolated `deskr_xaml_styler.dll`, external `profiles.json`, and 30s 2-crash kill-switch.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
-use deskr_core::{
-    PersonalizationConfig, ShellStyleProfiles, ShellTemplateParams, XamlCrashCircuitBreaker,
-    expand_shell_preset_rules, load_shell_style_profiles, parse_windows_build_number,
-    resolve_bundled_assets_dir, select_shell_profile,
-};
+use deskr_core::{PersonalizationConfig, parse_windows_build_number};
 use deskr_ipc::XamlStylerStatusInfo;
-use serde_json::Value;
 
-use crate::xaml_styler_pipe::{
-    XamlPipeServer, attach_xaml_session, find_session_pids_by_name, foreground_window_pid,
-    is_pid_alive, locate_xaml_styler_dll, send_xaml_json, stage_xaml_styler_dll,
-};
+use crate::xaml_styler_worker::run_xaml_worker_loop;
 
-const REAPPLY_DEBOUNCE: Duration = Duration::from_millis(160);
-const ATTACH_RETRY_BACKOFF: Duration = Duration::from_secs(3);
-
-struct AttachedShell {
-    pid: u32,
-    pipe: XamlPipeServer,
-    applied_sig: String,
-    active_preset: String,
+/// Latest desired shell styling state submitted non-blockingly from `--host`'s main loop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingXamlTarget {
+    pub generation: u64,
+    pub safe_mode: bool,
+    pub enabled: bool,
+    pub safe_disabled: bool,
+    pub want_tb: bool,
+    pub tb_preset: String,
+    pub want_sm: bool,
+    pub sm_preset: String,
+    pub accent_rgb: u32,
+    pub custom_tint_rgb: Option<u32>,
+    pub opacity_pct: u8,
+    pub data_dir: PathBuf,
+    pub now_mono: Duration,
 }
 
-impl AttachedShell {
-    fn detach_cleanly(self) {
-        let _ = send_xaml_json(&self.pipe, &serde_json::json!({ "cmd": "detach" }));
+#[derive(Default)]
+pub(crate) struct XamlWorkerMailbox {
+    pub target: Option<PendingXamlTarget>,
+    pub shell_reapply: bool,
+    pub taskbar_created: bool,
+    pub reset_breaker: bool,
+    pub shutdown: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct XamlWorkerSnapshot {
+    pub status: XamlStylerStatusInfo,
+    pub trip_reason: Option<String>,
+}
+
+pub(crate) struct XamlWorkerShared {
+    pub os_build_num: u32,
+    pub latest_gen: AtomicU64,
+    pub mailbox: Mutex<XamlWorkerMailbox>,
+    pub wake: Condvar,
+    pub snapshot: Mutex<XamlWorkerSnapshot>,
+}
+
+pub(crate) fn wait_for_next_batch(shared: &XamlWorkerShared) -> XamlWorkerMailbox {
+    let Ok(mut guard) = shared.mailbox.lock() else {
+        return XamlWorkerMailbox { shutdown: true, ..Default::default() };
+    };
+    while !guard.shutdown
+        && guard.target.is_none()
+        && !guard.shell_reapply
+        && !guard.taskbar_created
+        && !guard.reset_breaker
+    {
+        match shared.wake.wait(guard) {
+            Ok(g) => guard = g,
+            Err(_) => return XamlWorkerMailbox { shutdown: true, ..Default::default() },
+        }
     }
+    std::mem::take(&mut *guard)
 }
 
-/// Manages live XAML Diagnostics sessions for `explorer.exe` (Taskbar) and
-/// `StartMenuExperienceHost.exe` (Start Menu) with automatic crash-loop protection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TargetDedupKey {
+    safe_mode: bool,
+    enabled: bool,
+    safe_disabled: bool,
+    want_tb: bool,
+    tb_preset: String,
+    want_sm: bool,
+    sm_preset: String,
+    accent_rgb: u32,
+    custom_tint_rgb: Option<u32>,
+    opacity_pct: u8,
+}
+
+/// Non-blocking latest-wins manager delegating Named Pipe / XAML COM calls to a lazy 0%-idle worker.
 pub struct WindowsXamlStylerHost {
-    os_build_num: u32,
-    staged_dll: Option<PathBuf>,
-    profiles: Option<ShellStyleProfiles>,
-    taskbar: Option<AttachedShell>,
-    start_menu: Option<AttachedShell>,
-    crash_breaker: XamlCrashCircuitBreaker,
-    last_warnings: Vec<String>,
-    last_reapply_at: Option<Instant>,
-    last_tb_retry_mono: Duration,
-    last_sm_retry_mono: Duration,
-    disabled_note: Option<String>,
+    shared: Arc<XamlWorkerShared>,
+    worker: Option<JoinHandle<()>>,
+    last_key: Option<TargetDedupKey>,
+    last_health_poke_mono: Duration,
 }
 
 impl WindowsXamlStylerHost {
-    /// Creates an idle XAML styler host (`0` attachments until a non-default preset is selected).
+    /// Creates an idle XAML styler handle (`0` worker threads until a non-default preset is requested).
     #[must_use]
     pub fn new(os_build_str: &str) -> Self {
+        let os_build_num = parse_windows_build_number(os_build_str);
+        let init_status = XamlStylerStatusInfo {
+            active_taskbar_preset: "initial_setting".to_owned(),
+            active_start_preset: "initial_setting".to_owned(),
+            os_build_number: os_build_num,
+            ..Default::default()
+        };
         Self {
-            os_build_num: parse_windows_build_number(os_build_str),
-            staged_dll: None,
-            profiles: None,
-            taskbar: None,
-            start_menu: None,
-            crash_breaker: XamlCrashCircuitBreaker::default(),
-            last_warnings: Vec::new(),
-            last_reapply_at: None,
-            last_tb_retry_mono: Duration::ZERO,
-            last_sm_retry_mono: Duration::ZERO,
-            disabled_note: None,
+            shared: Arc::new(XamlWorkerShared {
+                os_build_num,
+                latest_gen: AtomicU64::new(0),
+                mailbox: Mutex::new(XamlWorkerMailbox::default()),
+                wake: Condvar::new(),
+                snapshot: Mutex::new(XamlWorkerSnapshot {
+                    status: init_status,
+                    trip_reason: None,
+                }),
+            }),
+            worker: None,
+            last_key: None,
+            last_health_poke_mono: Duration::ZERO,
         }
     }
 
     /// Resets the 30s 2-crash kill-switch after explicit user re-enable.
     pub fn reset_circuit_breaker(&mut self) {
-        self.crash_breaker.reset();
-        self.disabled_note = None;
-        self.last_warnings.clear();
-        self.last_tb_retry_mono = Duration::ZERO;
-        self.last_sm_retry_mono = Duration::ZERO;
+        self.last_key = None;
+        if let Ok(mut snap) = self.shared.snapshot.lock() {
+            snap.trip_reason = None;
+            snap.status.safe_disabled = false;
+            snap.status.disable_reason = None;
+            snap.status.warnings.clear();
+        }
+        if let Ok(mut mb) = self.shared.mailbox.lock() {
+            mb.reset_breaker = true;
+            self.shared.wake.notify_one();
+        }
     }
 
-    /// Synchronizes Taskbar & Start Menu XAML styles against `cfg`; returns `Some(reason)` when
-    /// the 30-second 2-crash Explorer/Start kill-switch trips so `--host` can persist safe-disable.
+    /// Submits the latest desired XAML state without blocking `--host`'s IPC loop; returns
+    /// `Some(reason)` when the 30-second 2-crash Explorer/Start kill-switch trips.
     pub fn sync(
         &mut self,
         cfg: &PersonalizationConfig,
@@ -87,308 +146,130 @@ impl WindowsXamlStylerHost {
         data_dir: &Path,
         now_mono: Duration,
     ) -> Option<String> {
-        if let Some(trip_reason) = self.check_attached_process_health(now_mono) {
-            self.detach_all();
-            self.disabled_note = Some(trip_reason.clone());
-            return Some(trip_reason);
+        if let Ok(mut snap) = self.shared.snapshot.lock()
+            && let Some(reason) = snap.trip_reason.take()
+        {
+            return Some(reason);
         }
-        if safe_mode || !cfg.enabled || cfg.xaml_styler_safe_disabled {
-            self.detach_all();
+
+        let key = build_dedup_key(cfg, accent_rgb, safe_mode);
+        // Keep zero background threads while user remains on native Initial Setting.
+        if self.worker.is_none() && !key.want_tb && !key.want_sm {
             return None;
         }
-        let want_tb = cfg.wants_deskr_taskbar_surface();
-        let want_sm = cfg.wants_deskr_start_menu();
-        if !want_tb {
-            self.detach_taskbar();
-        }
-        if !want_sm {
-            self.detach_start_menu();
-        }
-        if !want_tb && !want_sm {
+        self.ensure_worker_spawned();
+
+        let needs_periodic_check = (key.want_tb || key.want_sm)
+            && now_mono.saturating_sub(self.last_health_poke_mono) >= Duration::from_secs(3);
+        if self.last_key.as_ref() == Some(&key) && !needs_periodic_check {
             return None;
         }
-        if !self.ensure_ready(data_dir) {
-            return None;
-        }
-        let params = ShellTemplateParams {
-            accent_rgb: cfg.os_accent_rgb.unwrap_or(accent_rgb),
-            custom_tint_rgb: cfg.taskbar_tint_rgb,
-            opacity_pct: cfg.taskbar_opacity_pct,
-        };
-        if want_tb {
-            self.sync_taskbar(cfg.taskbar_style.as_str(), params, now_mono);
-        }
-        if want_sm {
-            self.sync_start_menu(cfg.start_menu_style.as_str(), params, now_mono);
-        }
+        self.last_key = Some(key.clone());
+        self.last_health_poke_mono = now_mono;
+        self.enqueue_target(key, data_dir, now_mono);
         None
     }
 
-    /// Event-driven hook invoked on foreground/maximize, theme, display, or `TaskbarCreated` events.
-    pub fn on_shell_event(&mut self, is_taskbar_created: bool) {
-        if is_taskbar_created {
-            self.last_tb_retry_mono = Duration::ZERO;
-            self.last_sm_retry_mono = Duration::ZERO;
-            if let Some(ref tb) = self.taskbar
-                && !is_pid_alive(tb.pid)
-            {
-                self.taskbar = None;
-            }
-            return;
-        }
-        let now = Instant::now();
-        if self.last_reapply_at.is_some_and(|t| now.duration_since(t) < REAPPLY_DEBOUNCE) {
-            return;
-        }
-        self.last_reapply_at = Some(now);
-        if let Some(ref tb) = self.taskbar
-            && send_xaml_json(&tb.pipe, &serde_json::json!({ "cmd": "reapply_active" })).is_err()
-        {
-            self.taskbar = None;
-        }
-        if let Some(fg_pid) = foreground_window_pid() {
-            if let Some(ref sm) = self.start_menu {
-                if sm.pid == fg_pid
-                    && send_xaml_json(&sm.pipe, &serde_json::json!({ "cmd": "reapply_active" })).is_err()
-                {
-                    self.start_menu = None;
-                }
-            } else if find_session_pids_by_name("StartMenuExperienceHost.exe").contains(&fg_pid) {
-                self.last_sm_retry_mono = Duration::ZERO;
-            }
+    fn enqueue_target(&self, key: TargetDedupKey, data_dir: &Path, now_mono: Duration) {
+        let generation = self.shared.latest_gen.fetch_add(1, Ordering::AcqRel) + 1;
+        let target = PendingXamlTarget {
+            generation,
+            safe_mode: key.safe_mode,
+            enabled: key.enabled,
+            safe_disabled: key.safe_disabled,
+            want_tb: key.want_tb,
+            tb_preset: key.tb_preset,
+            want_sm: key.want_sm,
+            sm_preset: key.sm_preset,
+            accent_rgb: key.accent_rgb,
+            custom_tint_rgb: key.custom_tint_rgb,
+            opacity_pct: key.opacity_pct,
+            data_dir: data_dir.to_path_buf(),
+            now_mono,
+        };
+        if let Ok(mut mb) = self.shared.mailbox.lock() {
+            mb.target = Some(target);
+            self.shared.wake.notify_one();
         }
     }
 
-    /// Returns live XAML styler diagnostics for `GetDiagnostics` and Control Center UI.
+    /// Event-driven non-blocking shell state signal (`TaskbarCreated`, maximize/restore, theme/display).
+    pub fn on_shell_event(&mut self, is_taskbar_created: bool) {
+        if self.worker.is_none() {
+            return;
+        }
+        if let Ok(mut mb) = self.shared.mailbox.lock() {
+            if is_taskbar_created {
+                mb.taskbar_created = true;
+                self.last_key = None;
+            } else {
+                mb.shell_reapply = true;
+            }
+            self.shared.wake.notify_one();
+        }
+    }
+
+    /// Returns latest live XAML styler diagnostics without blocking on IPC/COM.
     #[must_use]
     pub fn status(&self, cfg: &PersonalizationConfig) -> XamlStylerStatusInfo {
-        XamlStylerStatusInfo {
-            attached_taskbar: self.taskbar.is_some(),
-            attached_start_menu: self.start_menu.is_some(),
-            active_taskbar_preset: self
-                .taskbar
-                .as_ref()
-                .map_or_else(|| "initial_setting".to_owned(), |s| s.active_preset.clone()),
-            active_start_preset: self
-                .start_menu
-                .as_ref()
-                .map_or_else(|| "initial_setting".to_owned(), |s| s.active_preset.clone()),
-            safe_disabled: cfg.xaml_styler_safe_disabled,
-            disable_reason: cfg
-                .xaml_styler_disable_reason
-                .clone()
-                .or_else(|| self.disabled_note.clone()),
-            os_build_number: self.os_build_num,
-            warnings: self.last_warnings.clone(),
+        let mut out = self
+            .shared
+            .snapshot
+            .lock()
+            .map(|s| s.status.clone())
+            .unwrap_or_default();
+        out.os_build_number = self.shared.os_build_num;
+        out.safe_disabled = cfg.xaml_styler_safe_disabled || out.safe_disabled;
+        if let Some(ref reason) = cfg.xaml_styler_disable_reason {
+            out.disable_reason = Some(reason.clone());
         }
+        out
     }
 
-    /// Cleanly detaches all active XAML styler sessions (instant lossless revert).
+    /// Cleanly signals the worker to detach all active XAML styler sessions and waits for exit.
     pub fn detach_all(&mut self) {
-        self.detach_taskbar();
-        self.detach_start_menu();
-    }
-
-    fn detach_taskbar(&mut self) {
-        if let Some(tb) = self.taskbar.take() {
-            tb.detach_cleanly();
-        }
-    }
-
-    fn detach_start_menu(&mut self) {
-        if let Some(sm) = self.start_menu.take() {
-            sm.detach_cleanly();
-        }
-    }
-
-    fn ensure_ready(&mut self, data_dir: &Path) -> bool {
-        if self.profiles.is_none() {
-            let bundled = resolve_bundled_assets_dir();
-            self.profiles = load_shell_style_profiles(Some(data_dir), bundled.as_deref());
-            if self.profiles.is_none() {
-                self.disabled_note = Some("missing assets/shell_styles/profiles.json".to_owned());
-                return false;
+        self.last_key = None;
+        if let Some(handle) = self.worker.take() {
+            if let Ok(mut mb) = self.shared.mailbox.lock() {
+                mb.shutdown = true;
+                self.shared.wake.notify_one();
             }
+            let _ = handle.join();
         }
-        if self.staged_dll.is_none() {
-            let Some(src) = locate_xaml_styler_dll() else {
-                self.disabled_note = Some("deskr_xaml_styler.dll not found alongside deskr.exe".to_owned());
-                return false;
-            };
-            match stage_xaml_styler_dll(&src, data_dir) {
-                Ok(p) => self.staged_dll = Some(p),
-                Err(e) => {
-                    self.disabled_note = Some(format!("stage deskr_xaml_styler.dll: {e}"));
-                    return false;
-                }
-            }
-        }
-        true
     }
 
-    fn check_attached_process_health(&mut self, now_mono: Duration) -> Option<String> {
-        if let Some(ref tb) = self.taskbar
-            && !is_pid_alive(tb.pid)
+    fn ensure_worker_spawned(&mut self) {
+        if self.worker.is_some() {
+            return;
+        }
+        let shared = Arc::clone(&self.shared);
+        if let Ok(handle) = std::thread::Builder::new()
+            .name("deskr-xaml-worker".to_owned())
+            .spawn(move || run_xaml_worker_loop(shared))
         {
-            self.taskbar = None;
-            if let Some(reason) = self.crash_breaker.record_restart("explorer.exe", now_mono) {
-                return Some(reason);
-            }
+            self.worker = Some(handle);
         }
-        if let Some(ref sm) = self.start_menu
-            && !is_pid_alive(sm.pid)
-        {
-            self.start_menu = None;
-            if let Some(reason) = self
-                .crash_breaker
-                .record_restart("StartMenuExperienceHost.exe", now_mono)
-            {
-                return Some(reason);
-            }
-        }
-        None
-    }
-
-    fn sync_taskbar(&mut self, preset_id: &str, params: ShellTemplateParams, now_mono: Duration) {
-        let sig = format!("{preset_id}:{:06x}:{:?}:{}", params.accent_rgb, params.custom_tint_rgb, params.opacity_pct);
-        if self.taskbar.as_ref().is_some_and(|s| s.applied_sig == sig) {
-            return;
-        }
-        let Some(rules) = self.build_rules(true, preset_id, params) else {
-            return;
-        };
-        if self.taskbar.is_none() {
-            if now_mono.saturating_sub(self.last_tb_retry_mono) < ATTACH_RETRY_BACKOFF
-                && self.last_tb_retry_mono != Duration::ZERO
-            {
-                return;
-            }
-            self.last_tb_retry_mono = now_mono;
-            let Some(dll) = self.staged_dll.clone() else { return };
-            let Some(&pid) = find_session_pids_by_name("explorer.exe").first() else { return };
-            match attach_xaml_session(pid, "taskbar", &dll) {
-                Ok(pipe) => {
-                    let _ = send_xaml_json(&pipe, &serde_json::json!({ "cmd": "dump_tree" }));
-                    self.crash_breaker.mark_active_mutation(now_mono);
-                    self.taskbar = Some(AttachedShell {
-                        pid,
-                        pipe,
-                        applied_sig: String::new(),
-                        active_preset: String::new(),
-                    });
-                }
-                Err(e) => {
-                    self.record_warning(e);
-                    return;
-                }
-            }
-        }
-        let Some(ref mut sess) = self.taskbar else { return };
-        let cmd = serde_json::json!({ "cmd": "apply_rules", "preset_id": preset_id, "rules": rules });
-        match send_xaml_json(&sess.pipe, &cmd) {
-            Ok(resp) => {
-                sess.applied_sig = sig;
-                sess.active_preset = preset_id.to_owned();
-                self.crash_breaker.mark_active_mutation(now_mono);
-                self.capture_warnings(&resp);
-            }
-            Err(e) => {
-                self.record_warning(format!("taskbar apply failed: {e}"));
-                self.taskbar = None;
-            }
-        }
-    }
-
-    fn sync_start_menu(&mut self, preset_id: &str, params: ShellTemplateParams, now_mono: Duration) {
-        let sig = format!("{preset_id}:{:06x}", params.accent_rgb);
-        if self.start_menu.as_ref().is_some_and(|s| s.applied_sig == sig) {
-            return;
-        }
-        let Some(rules) = self.build_rules(false, preset_id, params) else {
-            return;
-        };
-        if self.start_menu.is_none() {
-            if now_mono.saturating_sub(self.last_sm_retry_mono) < ATTACH_RETRY_BACKOFF
-                && self.last_sm_retry_mono != Duration::ZERO
-            {
-                return;
-            }
-            self.last_sm_retry_mono = now_mono;
-            let Some(dll) = self.staged_dll.clone() else { return };
-            let Some(&pid) = find_session_pids_by_name("StartMenuExperienceHost.exe").first() else {
-                return;
-            };
-            match attach_xaml_session(pid, "start_menu", &dll) {
-                Ok(pipe) => {
-                    let _ = send_xaml_json(&pipe, &serde_json::json!({ "cmd": "dump_tree" }));
-                    self.crash_breaker.mark_active_mutation(now_mono);
-                    self.start_menu = Some(AttachedShell {
-                        pid,
-                        pipe,
-                        applied_sig: String::new(),
-                        active_preset: String::new(),
-                    });
-                }
-                Err(e) => {
-                    self.record_warning(e);
-                    return;
-                }
-            }
-        }
-        let Some(ref mut sess) = self.start_menu else { return };
-        let cmd = serde_json::json!({ "cmd": "apply_rules", "preset_id": preset_id, "rules": rules });
-        match send_xaml_json(&sess.pipe, &cmd) {
-            Ok(resp) => {
-                sess.applied_sig = sig;
-                sess.active_preset = preset_id.to_owned();
-                self.crash_breaker.mark_active_mutation(now_mono);
-                self.capture_warnings(&resp);
-            }
-            Err(e) => {
-                self.record_warning(format!("start_menu apply failed: {e}"));
-                self.start_menu = None;
-            }
-        }
-    }
-
-    fn build_rules(
-        &self,
-        is_taskbar: bool,
-        preset_id: &str,
-        params: ShellTemplateParams,
-    ) -> Option<Value> {
-        let profiles = self.profiles.as_ref()?;
-        let list = if is_taskbar {
-            &profiles.taskbar_profiles
-        } else {
-            &profiles.start_menu_profiles
-        };
-        let prof = select_shell_profile(list, self.os_build_num)?;
-        let preset = prof.presets.iter().find(|p| p.id == preset_id)?;
-        let expanded = expand_shell_preset_rules(preset, params);
-        serde_json::to_value(expanded).ok()
-    }
-
-    fn capture_warnings(&mut self, resp: &Value) {
-        self.last_warnings.clear();
-        if let Some(arr) = resp.get("warnings").and_then(Value::as_array) {
-            for w in arr.iter().filter_map(Value::as_str).take(12) {
-                self.last_warnings.push(w.to_owned());
-            }
-        }
-    }
-
-    fn record_warning(&mut self, msg: String) {
-        tracing::warn!(warning = %msg, "xaml styler warning");
-        if self.last_warnings.len() >= 12 {
-            self.last_warnings.remove(0);
-        }
-        self.last_warnings.push(msg);
     }
 }
 
 impl Drop for WindowsXamlStylerHost {
     fn drop(&mut self) {
         self.detach_all();
+    }
+}
+
+fn build_dedup_key(cfg: &PersonalizationConfig, accent_rgb: u32, safe_mode: bool) -> TargetDedupKey {
+    let active = cfg.enabled && !safe_mode && !cfg.xaml_styler_safe_disabled;
+    TargetDedupKey {
+        safe_mode,
+        enabled: cfg.enabled,
+        safe_disabled: cfg.xaml_styler_safe_disabled,
+        want_tb: active && cfg.wants_deskr_taskbar_surface(),
+        tb_preset: cfg.taskbar_style.as_str().to_owned(),
+        want_sm: active && cfg.wants_deskr_start_menu(),
+        sm_preset: cfg.start_menu_style.as_str().to_owned(),
+        accent_rgb: cfg.os_accent_rgb.unwrap_or(accent_rgb),
+        custom_tint_rgb: cfg.taskbar_tint_rgb,
+        opacity_pct: cfg.taskbar_opacity_pct,
     }
 }

@@ -39,20 +39,57 @@ pub(crate) fn handle_set_autostart(
     }
 }
 
+struct ConfigChangeFlags {
+    autostart: bool,
+    locale: bool,
+    wallpaper: bool,
+    cursors: bool,
+    widgets: bool,
+    themes: bool,
+    appearance: bool,
+    icons_style: bool,
+    structural: bool,
+}
+
+fn diff_config_changes(old: &Config, new: &Config) -> ConfigChangeFlags {
+    let autostart = new.general.autostart != old.general.autostart;
+    let locale = new.general.locale != old.general.locale;
+    let structural = autostart
+        || locale
+        || new.general != old.general
+        || new.boxes != old.boxes
+        || new.layout != old.layout
+        || new.hotkeys != old.hotkeys
+        || new.performance != old.performance
+        || new.logging != old.logging;
+    ConfigChangeFlags {
+        autostart,
+        locale,
+        wallpaper: new.wallpaper != old.wallpaper,
+        cursors: new.cursors != old.cursors,
+        widgets: new.widgets != old.widgets,
+        themes: new.themes != old.themes,
+        appearance: new.appearance != old.appearance,
+        icons_style: new.themes.personalization.desktop_icon_style
+            != old.themes.personalization.desktop_icon_style,
+        structural,
+    }
+}
+
 pub(crate) fn handle_update_config(
     ctx: &mut HostRuntimeContext,
     new_cfg: Config,
     journal_store: &dyn JournalStore,
     journal: &mut StateJournal,
+    now_mono: Duration,
 ) -> IpcResponse {
     if let Err(e) = new_cfg.validate() {
         return err_resp(IpcErrorCode::Validation, &e.to_string());
     }
-    let autostart_changed = new_cfg.general.autostart != ctx.config.general.autostart;
-    let locale_changed = new_cfg.general.locale != ctx.config.general.locale;
+    let ch = diff_config_changes(&ctx.config, &new_cfg);
     let autostart_target = new_cfg.general.autostart;
     ctx.config = new_cfg;
-    if autostart_changed
+    if ch.autostart
         && let Err(e) = apply_autostart_setting(
             autostart_target,
             ctx.autostart_mgr.as_deref(),
@@ -66,21 +103,30 @@ pub(crate) fn handle_update_config(
     {
         return err_resp(IpcErrorCode::Internal, &e);
     }
-    if let Err(e) = persist_config_atomic(&ctx.config, &ctx.paths.config_toml) {
-        return err_resp(IpcErrorCode::Internal, &e);
+    let only_theme_tweak =
+        !ch.structural && !ch.wallpaper && !ch.cursors && !ch.widgets && ch.themes;
+    if only_theme_tweak {
+        ctx.themes.config_flush_deadline_mono = Some(now_mono + Duration::from_millis(300));
+    } else {
+        ctx.themes.config_flush_deadline_mono = None;
+        if let Err(e) = persist_config_atomic(&ctx.config, &ctx.paths.config_toml) {
+            return err_resp(IpcErrorCode::Internal, &e);
+        }
     }
     if let Some(ref handle) = ctx.log_level_handle {
         handle.set_level(ctx.config.logging.level);
     }
     ctx.last_config_error = None;
-    ctx.layout_dirty = true;
-    ctx.rescan_requested = true;
-    ctx.wallpaper.dirty = true;
-    ctx.cursors.dirty = true;
-    ctx.themes.dirty = true;
-    ctx.widgets.dirty = true;
-    ctx.pending_events
-        .push(IpcEvent::ConfigReloaded { locale_changed });
+    ctx.layout_dirty |= ch.structural || ch.appearance || ch.icons_style;
+    ctx.rescan_requested |= ch.structural;
+    ctx.wallpaper.dirty |= ch.wallpaper;
+    ctx.cursors.dirty |= ch.cursors;
+    ctx.themes.dirty |= ch.themes;
+    ctx.widgets.dirty |= ch.widgets || ch.appearance;
+    if !only_theme_tweak {
+        ctx.pending_events
+            .push(IpcEvent::ConfigReloaded { locale_changed: ch.locale });
+    }
     IpcResponse::Ack
 }
 

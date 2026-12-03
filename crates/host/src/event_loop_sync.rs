@@ -79,6 +79,12 @@ pub(crate) fn flush_and_sync_state(
     now_epoch_secs: u64,
 ) {
     flush_persistence_and_icons(ctx, lifecycle, adapter, now_mono, now_epoch_secs);
+    if let Some(dl) = ctx.themes.config_flush_deadline_mono
+        && now_mono >= dl
+    {
+        ctx.themes.config_flush_deadline_mono = None;
+        let _ = crate::autostart_sync::persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
+    }
 
     if lifecycle.rescan_requested || ctx.rescan_requested {
         lifecycle.rescan_requested = false;

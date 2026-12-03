@@ -127,3 +127,34 @@ fn personalization_journal_and_per_box_revert_roundtrip() {
     assert_eq!(doc.state().boxes[0].color_rgb, Some(0x112233));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn xaml_only_taskbar_and_start_tweaks_do_not_trigger_os_registry_broadcasts() {
+    let mut eng = ThemeEngine::new();
+    let mut pmgr = FakePersMgr::default();
+    let jstore = MemJournal(RefCell::new(None));
+    let mut journal = StateJournal::new(1, 99, 200);
+    let mut pcfg = PersonalizationConfig {
+        enabled: true,
+        taskbar_style: deskr_core::TaskbarStylePreset::AcrylicBlack,
+        taskbar_opacity_pct: 80,
+        taskbar_tint_rgb: Some(0x1D4ED8),
+        ..PersonalizationConfig::default()
+    };
+    assert!(!eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal).expect("t1"));
+    assert_eq!(pmgr.applied, 0);
+
+    pcfg.taskbar_style = deskr_core::TaskbarStylePreset::Bubbles;
+    pcfg.taskbar_opacity_pct = 62;
+    assert!(!eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal).expect("t2"));
+    assert_eq!(pmgr.applied, 0);
+
+    // Changing an actual OS registry field (`taskbar_alignment`) applies ONCE and skips subsequent XAML tweaks.
+    pcfg.taskbar_alignment = Some(TaskbarAlignment::Left);
+    assert!(eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal).expect("t3"));
+    assert_eq!(pmgr.applied, 1);
+
+    pcfg.taskbar_style = deskr_core::TaskbarStylePreset::Squircle;
+    assert!(!eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal).expect("t4"));
+    assert_eq!(pmgr.applied, 1);
+}

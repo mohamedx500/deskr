@@ -29,6 +29,10 @@ pub const IID_IXAMLDIAGNOSTICS: GUID = GUID::from_u128(0x18c9e2b6_3f43_4116_9f2b
 pub const IID_IVISUALTREESERVICE2: GUID = GUID::from_u128(0x130f5136_ec43_4f61_89c7_9801a36d2e95);
 /// `IVisualTreeService3` IID (`xamlOM.h`).
 pub const IID_IVISUALTREESERVICE3: GUID = GUID::from_u128(0x0e79c6e0_85a0_4be8_b41a_655cf1fd19bd);
+/// `Windows.UI.Xaml.IUIElement` IID (`windows.ui.xaml.h`).
+pub const IID_IUIELEMENT: GUID = GUID::from_u128(0x676d0be9_b65c_41c6_ba40_58cf87f201c1);
+/// `Windows.UI.Xaml.IUIElement10` IID (`windows.ui.xaml.h`).
+pub const IID_IUIELEMENT10: GUID = GUID::from_u128(0xd531c629_ad2c_5f6b_adcf_fb87287d18d7);
 
 /// Deskr XAML Diagnostics TAP CLSID (`{D5E4C91A-7B2F-4F4E-9A1D-8E3B5C7F2041}`).
 pub const CLSID_DESKR_XAML_TAP: GUID = GUID::from_u128(0xd5e4c91a_7b2f_4f4e_9a1d_8e3b5c7f2041);
@@ -132,6 +136,50 @@ pub struct IUnknownVtbl {
         unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
     pub AddRef: unsafe extern "system" fn(*mut c_void) -> u32,
     pub Release: unsafe extern "system" fn(*mut c_void) -> u32,
+}
+
+/// `Windows.Foundation.Numerics.Vector2` (8 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WinRtVector2 {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// `Windows.Foundation.Numerics.Vector3` (12 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WinRtVector3 {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+/// `Windows.UI.Xaml.IUIElement10` vtable (`windows.ui.xaml.h` 10.0.26100.0).
+#[repr(C)]
+pub struct IUIElement10Vtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    pub get_ActualOffset:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtVector3) -> HRESULT,
+    pub get_ActualSize:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtVector2) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.IUIElement` vtable (`windows.ui.xaml.h` 10.0.26100.0: 102 slots total).
+#[repr(C)]
+pub struct IUIElementVtbl {
+    pub base: IUnknownVtbl,
+    /// Slots 3..=98 (`IInspectable` + `IUIElement` methods through `TransformToVisual`).
+    pub _pad: [*const c_void; 96],
+    /// Slot 99: `InvalidateMeasure()`.
+    pub InvalidateMeasure: unsafe extern "system" fn(this: *mut c_void) -> HRESULT,
+    /// Slot 100: `InvalidateArrange()`.
+    pub InvalidateArrange: unsafe extern "system" fn(this: *mut c_void) -> HRESULT,
+    /// Slot 101: `UpdateLayout()`.
+    pub UpdateLayout: unsafe extern "system" fn(this: *mut c_void) -> HRESULT,
 }
 
 /// `IClassFactory` vtable.
@@ -501,5 +549,11 @@ mod tests {
         assert_eq!(std::mem::size_of::<VisualElement>(), 64);
         assert_eq!(std::mem::size_of::<PropertyChainSource>(), 64);
         assert_eq!(std::mem::size_of::<PropertyChainValue>(), 80);
+        assert_eq!(std::mem::size_of::<WinRtVector2>(), 8);
+        assert_eq!(std::mem::size_of::<WinRtVector3>(), 12);
+        assert_eq!(
+            std::mem::size_of::<IUIElementVtbl>(),
+            102 * std::mem::size_of::<*const c_void>()
+        );
     }
 }

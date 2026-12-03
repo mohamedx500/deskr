@@ -117,38 +117,43 @@ pub(crate) fn restore_os_theme_and_accent(
     Ok(())
 }
 
-/// Broadcasts `ImmersiveColorSet`, `TraySettings`, and optional DWM colorization update.
+/// Broadcasts `ImmersiveColorSet`, `TraySettings`, and optional DWM colorization asynchronously
+/// off `--host`'s UI/IPC thread so slow top-level windows never stall preset switching.
 pub(crate) fn broadcast_theme_and_shell_changes(accent_rgb: Option<u32>) {
-    let mut res = 0usize;
-    for topic in [w!("ImmersiveColorSet"), w!("TraySettings")] {
-        // SAFETY: Non-blocking `SMTO_ABORTIFHUNG` broadcast notifies top-level apps & Shell.
-        let _ = unsafe {
-            SendMessageTimeoutW(
-                HWND_BROADCAST,
-                WM_SETTINGCHANGE,
-                WPARAM(0),
-                LPARAM(topic.as_ptr() as isize),
-                SMTO_ABORTIFHUNG,
-                250,
-                Some(&raw mut res),
-            )
-        };
-    }
-    if let Some(rgb) = accent_rgb {
-        let argb = 0xFF00_0000 | (rgb & 0x00FF_FFFF);
-        // SAFETY: Broadcasts documented `WM_DWMCOLORIZATIONCOLORCHANGED` with ARGB color.
-        let _ = unsafe {
-            SendMessageTimeoutW(
-                HWND_BROADCAST,
-                WM_DWMCOLORIZATIONCOLORCHANGED,
-                WPARAM(argb as usize),
-                LPARAM(1),
-                SMTO_ABORTIFHUNG,
-                250,
-                Some(&raw mut res),
-            )
-        };
-    }
+    let _ = std::thread::Builder::new()
+        .name("deskr-shell-bcast".to_owned())
+        .spawn(move || {
+            let mut res = 0usize;
+            for topic in [w!("ImmersiveColorSet"), w!("TraySettings")] {
+                // SAFETY: Non-blocking `SMTO_ABORTIFHUNG` broadcast notifies top-level apps & Shell.
+                let _ = unsafe {
+                    SendMessageTimeoutW(
+                        HWND_BROADCAST,
+                        WM_SETTINGCHANGE,
+                        WPARAM(0),
+                        LPARAM(topic.as_ptr() as isize),
+                        SMTO_ABORTIFHUNG,
+                        250,
+                        Some(&raw mut res),
+                    )
+                };
+            }
+            if let Some(rgb) = accent_rgb {
+                let argb = 0xFF00_0000 | (rgb & 0x00FF_FFFF);
+                // SAFETY: Broadcasts documented `WM_DWMCOLORIZATIONCOLORCHANGED` with ARGB color.
+                let _ = unsafe {
+                    SendMessageTimeoutW(
+                        HWND_BROADCAST,
+                        WM_DWMCOLORIZATIONCOLORCHANGED,
+                        WPARAM(argb as usize),
+                        LPARAM(1),
+                        SMTO_ABORTIFHUNG,
+                        250,
+                        Some(&raw mut res),
+                    )
+                };
+            }
+        });
 }
 
 /// Ensures Windows' native `Shell_TrayWnd` and `Shell_SecondaryTrayWnd` handles are visible.

@@ -1,53 +1,73 @@
-//! Live XAML Visual Tree index, selector matcher, IInspectable-pinned original-value snapshot cache,
-//! and 100% lossless instant revert (zero Explorer restart required).
+//! Live XAML Visual Tree index, strict flyout-safe selector matcher, first-touch lossless baseline
+//! cache, dynamic WinRT `IUIElement10` pill measurement, and monotonic generation coalescing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Threading::SetEvent;
 use windows::Win32::System::WinRT::RoActivateInstance;
-use windows::core::{HRESULT, HSTRING};
+use windows::core::{GUID, HRESULT, HSTRING};
 
 use crate::protocol::{
     ElementSelector, PropertyInfoDto, PropertyValueSpec, VisualNodeDto, XamlStyleRule,
 };
 use crate::xaml_om::{
-    BaseValueSource, ComPtr, IUnknownVtbl, IVisualTreeService3Vtbl, IXamlDiagnosticsVtbl,
-    InstanceHandle, OwnedBstr, PropertyChainSource, PropertyChainValue, bstr_to_string,
+    BaseValueSource, ComPtr, IID_IUIELEMENT, IID_IUIELEMENT10, IUIElement10Vtbl, IUIElementVtbl,
+    IUnknownVtbl, IVisualTreeService3Vtbl, IXamlDiagnosticsVtbl, InstanceHandle, OwnedBstr,
+    PropertyChainSource, PropertyChainValue, WinRtVector2, WinRtVector3, bstr_to_string,
     free_property_chain, to_wide,
 };
 
-/// Cached pre-mutation property state for 100% lossless instant revert without restarting Explorer.
+/// Hard global flyout/thumbnail exclusion guard: style rules NEVER mutate elements inside hover
+/// window-preview thumbnails, tooltips, popups, flyouts, or jump lists.
+const GLOBAL_EXCLUDED_ANCESTORS: &[&str] = &[
+    "TaskListThumbnailView",
+    "TaskItemThumbnailView",
+    "Thumbnail",
+    "PopupRoot",
+    "Popup",
+    "ToolTip",
+    "FlyoutPresenter",
+    "MenuFlyoutPresenter",
+    "JumpList",
+];
+
+/// Cached pre-mutation property state captured ONCE before mutation #1 for 100% lossless revert.
 enum OriginalPropValue {
-    /// Property originally had a local WinRT object/boxed value pinned by strong COM ref.
-    /// On revert, re-registered via `IXamlDiagnostics::RegisterInstance` and restored via `SetProperty`.
+    /// Property originally had a local WinRT object pinned by strong COM ref.
     LocalInspectable(ComPtr<IUnknownVtbl>),
     /// Fallback for local value types serialized as `(value_type, value_str)`.
     LocalValueString { value_type: String, value: String },
-    /// Property originally came from a Style / ThemeResource / Template; restore via `ClearProperty`.
-    ClearLocalOverride,
+    /// Property originally came from a Style / ThemeResource / Default; restore via `ClearProperty`.
+    ClearLocalOverride { prop_name: String },
+    /// Guard when `BackgroundFill.Fill` was already pre-polluted with alpha=0 before attach.
+    NativeTaskbarFallback { is_light: bool },
 }
 
 /// Thread-safe visual tree snapshot + mutation state owned by one attached TAP session.
 #[derive(Default)]
 pub struct StylerState {
     pub nodes: HashMap<InstanceHandle, VisualNodeDto>,
+    /// Permanent first-touch baseline map (`entry().or_insert(...)`, NEVER drained on preset switch).
     originals: HashMap<(InstanceHandle, u32), OriginalPropValue>,
+    /// Properties actively styled by the current preset (maps `(handle, prop_idx) -> applied_val`).
     applied_handles: HashMap<(InstanceHandle, u32), InstanceHandle>,
     pub active_preset: Option<String>,
     pub active_rules: Vec<XamlStyleRule>,
     pub dirty_new_handles: Vec<InstanceHandle>,
+    pub dynamic_pill_dirty: bool,
 }
 
-/// Shared mutex-guarded state accessed by `OnVisualTreeChange` (fast non-blocking insert/remove)
-/// and the UI-thread dispatched command handlers.
+/// Shared mutex-guarded state accessed by `OnVisualTreeChange` and XAML UI-thread command handlers.
 pub struct SharedStyler {
     pub inner: Mutex<StylerState>,
     /// Optional Win32 auto-reset Event signaled by `OnVisualTreeChange` when new nodes need styling.
     wake_event_raw: AtomicUsize,
+    /// Monotonic command generation for latest-wins coalescing (`0` = unversioned probe command).
+    latest_generation: AtomicU64,
 }
 
 impl Default for SharedStyler {
@@ -55,12 +75,13 @@ impl Default for SharedStyler {
         Self {
             inner: Mutex::new(StylerState::default()),
             wake_event_raw: AtomicUsize::new(0),
+            latest_generation: AtomicU64::new(0),
         }
     }
 }
 
 impl SharedStyler {
-    /// Registers or clears the Win32 auto-reset event woken on visual-tree additions (zero polling).
+    /// Registers or clears the Win32 auto-reset event woken on visual-tree changes (zero polling).
     pub fn set_wake_event(&self, raw: usize) {
         self.wake_event_raw.store(raw, Ordering::Release);
     }
@@ -68,6 +89,18 @@ impl SharedStyler {
     /// Signals the worker event to wake immediately on `SetSite(null)` shutdown.
     pub fn wake_for_shutdown(&self) {
         self.signal_wake();
+    }
+
+    /// Records the newest monotonic generation received on the pipe (latest-wins coalescing).
+    pub fn advance_generation(&self, generation: u64) {
+        if generation > 0 {
+            self.latest_generation.fetch_max(generation, Ordering::AcqRel);
+        }
+    }
+
+    /// Returns `true` when `generation` has already been superseded by a newer queued command.
+    pub fn is_stale_generation(&self, generation: u64) -> bool {
+        generation > 0 && generation < self.latest_generation.load(Ordering::Acquire)
     }
 
     fn signal_wake(&self) {
@@ -92,7 +125,15 @@ impl SharedStyler {
     ) {
         let mut should_wake = false;
         if let Ok(mut st) = self.inner.lock() {
+            let has_dynamic_pill = st.active_rules.iter().any(|r| {
+                matches!(r.value, PropertyValueSpec::CenterIconsPillMargin { .. })
+            });
             if is_add {
+                let is_repeater_child = has_dynamic_pill
+                    && st
+                        .nodes
+                        .get(&parent)
+                        .is_some_and(|p| p.name == "TaskbarFrameRepeater");
                 st.nodes.insert(
                     handle,
                     VisualNodeDto {
@@ -106,12 +147,24 @@ impl SharedStyler {
                 );
                 if !st.active_rules.is_empty() {
                     st.dirty_new_handles.push(handle);
+                    if is_repeater_child {
+                        st.dynamic_pill_dirty = true;
+                    }
                     should_wake = true;
                 }
             } else {
+                let was_repeater_child = has_dynamic_pill
+                    && st
+                        .nodes
+                        .get(&parent)
+                        .is_some_and(|p| p.name == "TaskbarFrameRepeater");
                 st.nodes.remove(&handle);
                 st.originals.retain(|&(h, _), _| h != handle);
                 st.applied_handles.retain(|&(h, _), _| h != handle);
+                if was_repeater_child {
+                    st.dynamic_pill_dirty = true;
+                    should_wake = true;
+                }
             }
         }
         if should_wake {
@@ -195,30 +248,43 @@ impl SharedStyler {
         Ok(out)
     }
 
-    /// Reverts any prior rules, stores the new rule set, and applies all matching rules safely.
+    /// Atomically transitions to `rules` in ONE UI-thread pass while keeping `originals` intact
+    /// (NEVER overwriting first-touch baselines across preset switches).
     pub fn apply_rules(
         &self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         vts: &ComPtr<IVisualTreeService3Vtbl>,
+        generation: u64,
         preset_id: String,
         rules: Vec<XamlStyleRule>,
     ) -> (usize, usize, Vec<String>) {
-        let (_, mut warnings) = self.revert_all(diag, vts);
+        if self.is_stale_generation(generation) {
+            return (0, 0, Vec::new());
+        }
 
-        let snapshot_nodes: HashMap<InstanceHandle, VisualNodeDto> = match self.inner.lock() {
+        let (snapshot_nodes, prev_applied_keys) = match self.inner.lock() {
             Ok(mut st) => {
                 st.active_preset = Some(preset_id);
                 st.active_rules = rules.clone();
                 st.dirty_new_handles.clear();
-                st.nodes.clone()
+                st.dynamic_pill_dirty = false;
+                let prev_keys: HashSet<(InstanceHandle, u32)> =
+                    st.applied_handles.keys().copied().collect();
+                (st.nodes.clone(), prev_keys)
             }
             Err(_) => return (0, 0, vec!["styler mutex poisoned".to_owned()]),
         };
 
+        let mut warnings = Vec::new();
         let mut matched_elements = 0usize;
         let mut applied_mutations = 0usize;
+        let mut next_keys: HashSet<(InstanceHandle, u32)> = HashSet::new();
 
+        // 1. Apply all new preset rules in-place (preserving untouched first-touch `originals`).
         for rule in &rules {
+            if self.is_stale_generation(generation) {
+                return (matched_elements, applied_mutations, warnings);
+            }
             let matches: Vec<InstanceHandle> = snapshot_nodes
                 .values()
                 .filter(|node| selector_matches(&rule.selector, node, &snapshot_nodes))
@@ -234,31 +300,52 @@ impl SharedStyler {
             }
             matched_elements += matches.len();
             for handle in matches {
-                match self.apply_single_rule(diag, vts, handle, rule, &mut warnings) {
-                    Ok(()) => applied_mutations += 1,
+                match self.apply_single_rule(
+                    diag,
+                    vts,
+                    handle,
+                    rule,
+                    &snapshot_nodes,
+                    &mut warnings,
+                ) {
+                    Ok(prop_idx) => {
+                        next_keys.insert((handle, prop_idx));
+                        applied_mutations += 1;
+                    }
                     Err(msg) => warnings.push(format!("rule '{}' on 0x{handle:x}: {msg}", rule.id)),
                 }
             }
         }
 
+        // 2. Revert ONLY obsolete properties from the previous preset that the new preset doesn't touch.
+        let obsolete: Vec<(InstanceHandle, u32)> = prev_applied_keys
+            .into_iter()
+            .filter(|k| !next_keys.contains(k))
+            .collect();
+        if !obsolete.is_empty() {
+            self.restore_specific_keys(diag, vts, &obsolete, false, &mut warnings);
+        }
+
+        self.refresh_taskbar_layout(diag, &snapshot_nodes);
         (matched_elements, applied_mutations, warnings)
     }
 
-    /// Applies active rules to newly added XAML elements (e.g. secondary taskbar or reopened Start).
+    /// Applies active rules to newly added XAML elements and updates dynamic pill margins on app add/remove.
     pub fn apply_pending_new_nodes(
         &self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         vts: &ComPtr<IVisualTreeService3Vtbl>,
     ) {
-        let (pending, rules, snapshot_nodes) = {
+        let (pending, pill_dirty, rules, snapshot_nodes) = {
             let Ok(mut st) = self.inner.lock() else {
                 return;
             };
-            if st.dirty_new_handles.is_empty() || st.active_rules.is_empty() {
+            if (st.dirty_new_handles.is_empty() && !st.dynamic_pill_dirty) || st.active_rules.is_empty() {
                 return;
             }
             let pending = std::mem::take(&mut st.dirty_new_handles);
-            (pending, st.active_rules.clone(), st.nodes.clone())
+            let pill_dirty = std::mem::take(&mut st.dynamic_pill_dirty);
+            (pending, pill_dirty, st.active_rules.clone(), st.nodes.clone())
         };
         let mut warnings = Vec::new();
         for handle in pending {
@@ -267,14 +354,38 @@ impl SharedStyler {
             };
             for rule in &rules {
                 if selector_matches(&rule.selector, node, &snapshot_nodes) {
-                    let _ = self.apply_single_rule(diag, vts, handle, rule, &mut warnings);
+                    let _ = self.apply_single_rule(
+                        diag,
+                        vts,
+                        handle,
+                        rule,
+                        &snapshot_nodes,
+                        &mut warnings,
+                    );
+                }
+            }
+        }
+        if pill_dirty {
+            for rule in &rules {
+                if matches!(rule.value, PropertyValueSpec::CenterIconsPillMargin { .. }) {
+                    for node in snapshot_nodes.values() {
+                        if selector_matches(&rule.selector, node, &snapshot_nodes) {
+                            let _ = self.apply_single_rule(
+                                diag,
+                                vts,
+                                node.handle,
+                                rule,
+                                &snapshot_nodes,
+                                &mut warnings,
+                            );
+                        }
+                    }
                 }
             }
         }
     }
 
-    /// Re-applies active rules to any matching elements whose properties were overwritten by
-    /// `Taskbar.View.dll` (e.g., on maximize/restore or system theme changes), preserving `originals`.
+    /// Re-applies active rules if `Taskbar.View.dll` overwrote a brush or dynamic pill geometry shifted.
     pub fn reapply_active(
         &self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
@@ -305,30 +416,46 @@ impl SharedStyler {
                     rule.value,
                     PropertyValueSpec::SolidColorBrush { .. } | PropertyValueSpec::AcrylicBrush { .. }
                 );
-                let needs_reapply = match self.resolve_property_info(vts, node.handle, &rule.property) {
-                    Some(info) => match applied_snap.get(&(node.handle, info.index)) {
-                        Some(&expected_val) if is_brush => {
-                            let mut cur_val: InstanceHandle = 0;
-                            // SAFETY: Queries current live brush handle on XAML UI thread.
-                            let hr = unsafe {
-                                (vts.vtbl().GetProperty)(
-                                    vts.as_raw(),
-                                    node.handle,
-                                    info.index,
-                                    &raw mut cur_val,
-                                )
-                            };
-                            !hr.is_ok() || cur_val != expected_val
-                        }
-                        Some(_) => false,
-                        None => true,
-                    },
-                    None => false,
+                let is_dynamic_pill =
+                    matches!(rule.value, PropertyValueSpec::CenterIconsPillMargin { .. });
+                let needs_reapply = if is_dynamic_pill {
+                    true
+                } else {
+                    match self.resolve_property_info(vts, node.handle, &rule.property) {
+                        Some(info) => match applied_snap.get(&(node.handle, info.index)) {
+                            Some(&expected_val) if is_brush => {
+                                let mut cur_val: InstanceHandle = 0;
+                                // SAFETY: Queries current live brush handle on XAML UI thread.
+                                let hr = unsafe {
+                                    (vts.vtbl().GetProperty)(
+                                        vts.as_raw(),
+                                        node.handle,
+                                        info.index,
+                                        &raw mut cur_val,
+                                    )
+                                };
+                                !hr.is_ok() || cur_val != expected_val
+                            }
+                            Some(_) => false,
+                            None => true,
+                        },
+                        None => false,
+                    }
                 };
                 if needs_reapply {
-                    match self.apply_single_rule(diag, vts, node.handle, rule, &mut warnings) {
-                        Ok(()) => reapplied += 1,
-                        Err(e) => warnings.push(format!("reapply '{}' on 0x{:x}: {e}", rule.id, node.handle)),
+                    match self.apply_single_rule(
+                        diag,
+                        vts,
+                        node.handle,
+                        rule,
+                        &snapshot_nodes,
+                        &mut warnings,
+                    ) {
+                        Ok(_) => reapplied += 1,
+                        Err(e) => warnings.push(format!(
+                            "reapply '{}' on 0x{:x}: {e}",
+                            rule.id, node.handle
+                        )),
                     }
                 }
             }
@@ -336,27 +463,57 @@ impl SharedStyler {
         (preset_id, matched, reapplied, warnings)
     }
 
-    /// Restores EVERY cached original XAML property instantaneously without restarting Explorer.
+    /// Restores EVERY first-touch cached original XAML property instantaneously without restarting Explorer
+    /// and forces a clean `UpdateLayout` visual refresh on `TaskbarFrame` / `SystemTrayFrame`.
     pub fn revert_all(
         &self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         vts: &ComPtr<IVisualTreeService3Vtbl>,
     ) -> (usize, Vec<String>) {
-        let entries: Vec<((InstanceHandle, u32), OriginalPropValue)> = match self.inner.lock() {
+        let (all_keys, snapshot_nodes) = match self.inner.lock() {
             Ok(mut st) => {
                 st.active_preset = None;
                 st.active_rules.clear();
                 st.dirty_new_handles.clear();
+                st.dynamic_pill_dirty = false;
                 st.applied_handles.clear();
-                st.originals.drain().collect()
+                let keys: Vec<(InstanceHandle, u32)> = st.originals.keys().copied().collect();
+                (keys, st.nodes.clone())
             }
             Err(_) => return (0, vec!["styler mutex poisoned".to_owned()]),
         };
 
-        let mut restored = 0usize;
         let mut warnings = Vec::new();
+        let restored = self.restore_specific_keys(diag, vts, &all_keys, true, &mut warnings);
+        self.refresh_taskbar_layout(diag, &snapshot_nodes);
+        (restored, warnings)
+    }
 
-        for ((handle, prop_idx), orig) in entries {
+    fn restore_specific_keys(
+        &self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        vts: &ComPtr<IVisualTreeService3Vtbl>,
+        keys: &[(InstanceHandle, u32)],
+        remove_from_originals: bool,
+        warnings: &mut Vec<String>,
+    ) -> usize {
+        // Extract/clone original values without holding mutex across COM calls.
+        let mut to_restore: Vec<((InstanceHandle, u32), OriginalPropValue)> = Vec::new();
+        if let Ok(mut st) = self.inner.lock() {
+            for &key in keys {
+                st.applied_handles.remove(&key);
+                if remove_from_originals {
+                    if let Some(orig) = st.originals.remove(&key) {
+                        to_restore.push((key, orig));
+                    }
+                } else if let Some(orig) = st.originals.get(&key) {
+                    to_restore.push((key, clone_original_value(orig)));
+                }
+            }
+        }
+
+        let mut restored = 0usize;
+        for ((handle, prop_idx), orig) in to_restore {
             let res: Result<(), String> = match orig {
                 OriginalPropValue::LocalInspectable(insp) => {
                     match register_or_get_handle(diag, insp.as_raw()) {
@@ -393,13 +550,45 @@ impl SharedStyler {
                         )),
                     }
                 }
-                OriginalPropValue::ClearLocalOverride => {
+                OriginalPropValue::ClearLocalOverride { prop_name } => {
                     // SAFETY: Clears local override so native Style/ThemeResource takes effect immediately.
                     let hr = unsafe { (vts.vtbl().ClearProperty)(vts.as_raw(), handle, prop_idx) };
                     if hr.is_ok() {
                         Ok(())
+                    } else if let Some((ty, def_val)) = default_fallback_for_property(&prop_name)
+                        && let Ok(val_h) = create_instance(vts, ty, Some(def_val))
+                    {
+                        // SAFETY: Fallback restores canonical XAML default when ClearProperty rejects.
+                        let shr = unsafe {
+                            (vts.vtbl().SetProperty)(vts.as_raw(), handle, val_h, prop_idx)
+                        };
+                        if shr.is_ok() {
+                            Ok(())
+                        } else {
+                            Err(format!(
+                                "ClearProperty(0x{:08X}) + fallback SetProperty(0x{:08X})",
+                                hr.0 as u32, shr.0 as u32
+                            ))
+                        }
                     } else {
-                        Err(format!("ClearProperty hr=0x{:08X}", hr.0 as u32))
+                        Err(format!("ClearProperty({prop_name}) hr=0x{:08X}", hr.0 as u32))
+                    }
+                }
+                OriginalPropValue::NativeTaskbarFallback { is_light } => {
+                    let spec = native_taskbar_fallback_brush(is_light);
+                    match self.create_value_handle(diag, vts, handle, &spec, &HashMap::new(), warnings) {
+                        Ok(val_h) => {
+                            // SAFETY: Restores native Windows 11 Acrylic fallback when baseline was pre-polluted.
+                            let hr = unsafe {
+                                (vts.vtbl().SetProperty)(vts.as_raw(), handle, val_h, prop_idx)
+                            };
+                            if hr.is_ok() {
+                                Ok(())
+                            } else {
+                                Err(format!("SetProperty(fallback) hr=0x{:08X}", hr.0 as u32))
+                            }
+                        }
+                        Err(e) => Err(e),
                     }
                 }
             };
@@ -408,7 +597,7 @@ impl SharedStyler {
                 Err(msg) => warnings.push(format!("revert handle=0x{handle:x} prop={prop_idx}: {msg}")),
             }
         }
-        (restored, warnings)
+        restored
     }
 
     fn apply_single_rule(
@@ -417,14 +606,15 @@ impl SharedStyler {
         vts: &ComPtr<IVisualTreeService3Vtbl>,
         handle: InstanceHandle,
         rule: &XamlStyleRule,
+        snapshot_nodes: &HashMap<InstanceHandle, VisualNodeDto>,
         warnings: &mut Vec<String>,
-    ) -> Result<(), String> {
+    ) -> Result<u32, String> {
         let prop_info = self
             .resolve_property_info(vts, handle, &rule.property)
             .ok_or_else(|| format!("property '{}' not found on element", rule.property))?;
         let prop_idx = prop_info.index;
 
-        // Snapshot original property state ONCE before our first mutation on `(handle, prop_idx)`.
+        // STRICT FIRST-TOUCH BASELINE CACHE: capture ONCE before mutation #1 (`entry().or_insert(...)`).
         let already_cached = self
             .inner
             .lock()
@@ -432,7 +622,11 @@ impl SharedStyler {
             .unwrap_or(true);
 
         if !already_cached {
-            let orig = capture_original_property(diag, vts, handle, &prop_info);
+            let node_name = snapshot_nodes
+                .get(&handle)
+                .map(|n| n.name.as_str())
+                .unwrap_or("");
+            let orig = self.capture_original_property(diag, vts, handle, node_name, &prop_info);
             if let Ok(mut st) = self.inner.lock() {
                 st.originals.entry((handle, prop_idx)).or_insert(orig);
             }
@@ -443,25 +637,117 @@ impl SharedStyler {
                 // SAFETY: Clears property override on live element handle.
                 let hr = unsafe { (vts.vtbl().ClearProperty)(vts.as_raw(), handle, prop_idx) };
                 if hr.is_ok() {
-                    Ok(())
+                    if let Ok(mut st) = self.inner.lock() {
+                        st.applied_handles.insert((handle, prop_idx), 0);
+                    }
+                    Ok(prop_idx)
                 } else {
                     Err(format!("ClearProperty hr=0x{:08X}", hr.0 as u32))
                 }
             }
             spec => {
-                let val_handle = self.create_value_handle(diag, vts, spec, warnings)?;
+                let val_handle =
+                    self.create_value_handle(diag, vts, handle, spec, snapshot_nodes, warnings)?;
                 // SAFETY: Applies newly constructed XAML value handle to `prop_idx`.
-                let hr = unsafe { (vts.vtbl().SetProperty)(vts.as_raw(), handle, val_handle, prop_idx) };
+                let hr = unsafe {
+                    (vts.vtbl().SetProperty)(vts.as_raw(), handle, val_handle, prop_idx)
+                };
                 if hr.is_ok() {
                     if let Ok(mut st) = self.inner.lock() {
                         st.applied_handles.insert((handle, prop_idx), val_handle);
                     }
-                    Ok(())
+                    Ok(prop_idx)
                 } else {
                     Err(format!("SetProperty({}) hr=0x{:08X}", rule.property, hr.0 as u32))
                 }
             }
         }
+    }
+
+    fn capture_original_property(
+        &self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        vts: &ComPtr<IVisualTreeService3Vtbl>,
+        handle: InstanceHandle,
+        node_name: &str,
+        prop_info: &PropertyInfoDto,
+    ) -> OriginalPropValue {
+        // Guard against a previously-polluted `BackgroundStroke.Visibility == Collapsed` from an external crash.
+        if node_name == "BackgroundStroke"
+            && prop_info.property_name == "Visibility"
+            && prop_info.value == "1"
+        {
+            return OriginalPropValue::ClearLocalOverride {
+                prop_name: prop_info.property_name.clone(),
+            };
+        }
+
+        if prop_info.base_source == BaseValueSource::Local as i32 {
+            // Guard against a pre-polluted pure-transparent (`#00...` / `Transparent`) `BackgroundFill.Fill`.
+            if node_name == "BackgroundFill"
+                && prop_info.property_name == "Fill"
+                && self.is_brush_fully_transparent(vts, &prop_info.value)
+            {
+                let is_light = self
+                    .resolve_property_info(vts, handle, "ActualTheme")
+                    .is_some_and(|p| p.value == "1");
+                return OriginalPropValue::NativeTaskbarFallback { is_light };
+            }
+
+            let mut orig_val: InstanceHandle = 0;
+            // SAFETY: Queries current local property value handle before mutation.
+            let hr = unsafe {
+                (vts.vtbl().GetProperty)(vts.as_raw(), handle, prop_info.index, &raw mut orig_val)
+            };
+            if hr.is_ok() && orig_val != 0 {
+                let mut raw_insp: *mut c_void = std::ptr::null_mut();
+                // SAFETY: Obtains strong `IInspectable` COM ref so XAML Diagnostics keeps the original object alive.
+                let ihr = unsafe {
+                    (diag.vtbl().GetIInspectableFromHandle)(
+                        diag.as_raw(),
+                        orig_val,
+                        &raw mut raw_insp,
+                    )
+                };
+                if ihr.is_ok()
+                    && let Some(pinned) = unsafe { ComPtr::<IUnknownVtbl>::from_raw(raw_insp) }
+                {
+                    return OriginalPropValue::LocalInspectable(pinned);
+                }
+            }
+            if !prop_info.value_type.is_empty() && !prop_info.value.is_empty() {
+                return OriginalPropValue::LocalValueString {
+                    value_type: prop_info.value_type.clone(),
+                    value: prop_info.value.clone(),
+                };
+            }
+        }
+        OriginalPropValue::ClearLocalOverride {
+            prop_name: prop_info.property_name.clone(),
+        }
+    }
+
+    fn is_brush_fully_transparent(
+        &self,
+        vts: &ComPtr<IVisualTreeService3Vtbl>,
+        brush_handle_str: &str,
+    ) -> bool {
+        let Ok(bh) = brush_handle_str.parse::<u64>() else {
+            return false;
+        };
+        if bh == 0 {
+            return true;
+        }
+        let Ok(props) = self.inspect_element(vts, bh) else {
+            return false;
+        };
+        if let Some(color) = props.iter().find(|p| !p.overridden && p.property_name == "Color") {
+            let v = color.value.trim();
+            return v.eq_ignore_ascii_case("Transparent")
+                || v.starts_with("#00")
+                || v.eq_ignore_ascii_case("#00000000");
+        }
+        false
     }
 
     fn resolve_property_info(
@@ -527,7 +813,9 @@ impl SharedStyler {
         &self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         vts: &ComPtr<IVisualTreeService3Vtbl>,
+        target_handle: InstanceHandle,
         spec: &PropertyValueSpec,
+        snapshot_nodes: &HashMap<InstanceHandle, VisualNodeDto>,
         warnings: &mut Vec<String>,
     ) -> Result<InstanceHandle, String> {
         match spec {
@@ -622,6 +910,40 @@ impl SharedStyler {
                 create_instance(vts, "Windows.Foundation.Double", Some(&format!("{value}")))
                     .map_err(|hr| format!("CreateInstance(Double, {value}) hr=0x{:08X}", hr.0 as u32))
             }
+            PropertyValueSpec::ElementTheme { value } => {
+                create_instance(vts, "Windows.UI.Xaml.ElementTheme", Some(value)).map_err(|hr| {
+                    format!(
+                        "CreateInstance(ElementTheme, {value}) hr=0x{:08X}",
+                        hr.0 as u32
+                    )
+                })
+            }
+            PropertyValueSpec::CenterIconsPillMargin {
+                container_name,
+                exclude_child_type,
+                pad_x,
+                top,
+                bottom,
+                min_left,
+                min_right,
+            } => {
+                let thickness = self.compute_center_icons_pill_margin(
+                    diag,
+                    vts,
+                    target_handle,
+                    snapshot_nodes,
+                    container_name,
+                    exclude_child_type,
+                    *pad_x,
+                    *top,
+                    *bottom,
+                    *min_left,
+                    *min_right,
+                );
+                create_instance(vts, "Windows.UI.Xaml.Thickness", Some(&thickness)).map_err(|hr| {
+                    format!("CreateInstance(Thickness, {thickness}) hr=0x{:08X}", hr.0 as u32)
+                })
+            }
             PropertyValueSpec::Raw { type_name, value } => {
                 let val_opt = (!value.is_empty()).then_some(value.as_str());
                 create_instance(vts, type_name, val_opt).map_err(|hr| {
@@ -631,40 +953,237 @@ impl SharedStyler {
             PropertyValueSpec::Clear => Err("Clear handled directly".to_owned()),
         }
     }
-}
 
-fn capture_original_property(
-    diag: &ComPtr<IXamlDiagnosticsVtbl>,
-    vts: &ComPtr<IVisualTreeService3Vtbl>,
-    handle: InstanceHandle,
-    prop_info: &PropertyInfoDto,
-) -> OriginalPropValue {
-    if prop_info.base_source == BaseValueSource::Local as i32 {
-        let mut orig_val: InstanceHandle = 0;
-        // SAFETY: Queries current local property value handle before mutation.
-        let hr = unsafe {
-            (vts.vtbl().GetProperty)(vts.as_raw(), handle, prop_info.index, &raw mut orig_val)
+    #[allow(clippy::too_many_arguments)]
+    fn compute_center_icons_pill_margin(
+        &self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        vts: &ComPtr<IVisualTreeService3Vtbl>,
+        target_handle: InstanceHandle,
+        snapshot_nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+        container_name: &str,
+        exclude_child_type: &str,
+        pad_x: f64,
+        top: f64,
+        bottom: f64,
+        min_left: f64,
+        min_right: f64,
+    ) -> String {
+        let Some(frame_handle) = find_ancestor_by_type(target_handle, "TaskbarFrame", snapshot_nodes)
+        else {
+            return format!("{min_left:.1},{top:.1},{min_right:.1},{bottom:.1}");
         };
-        if hr.is_ok() && orig_val != 0 {
-            let mut raw_insp: *mut c_void = std::ptr::null_mut();
-            // SAFETY: Obtains strong `IInspectable` COM ref so XAML Diagnostics keeps the original object alive.
-            let ihr = unsafe {
-                (diag.vtbl().GetIInspectableFromHandle)(diag.as_raw(), orig_val, &raw mut raw_insp)
-            };
-            if ihr.is_ok()
-                && let Some(pinned) = unsafe { ComPtr::<IUnknownVtbl>::from_raw(raw_insp) }
-            {
-                return OriginalPropValue::LocalInspectable(pinned);
+        let Some(container) = snapshot_nodes.values().find(|n| {
+            n.name == container_name
+                && has_ancestor_handle(n.handle, frame_handle, snapshot_nodes)
+        }) else {
+            return format!("{min_left:.1},{top:.1},{min_right:.1},{bottom:.1}");
+        };
+        let frame_w = query_element_offset_and_size(diag, frame_handle)
+            .map(|(_, sz)| f64::from(sz.x))
+            .or_else(|| {
+                self.resolve_property_info(vts, frame_handle, "ActualWidth")
+                    .and_then(|p| p.value.parse::<f64>().ok())
+            })
+            .unwrap_or(0.0);
+        if frame_w < 120.0 {
+            return format!("{min_left:.1},{top:.1},{min_right:.1},{bottom:.1}");
+        }
+
+        let mut spans: Vec<(f64, f64)> = Vec::new();
+        for child in snapshot_nodes.values().filter(|n| n.parent == container.handle) {
+            if !exclude_child_type.is_empty() && type_matches(exclude_child_type, &child.type_name) {
+                continue;
+            }
+            if let Some((off, sz)) = query_element_offset_and_size(diag, child.handle) {
+                let w = f64::from(sz.x);
+                let x = f64::from(off.x);
+                if w > 1.0 && x >= -2.0 && x < frame_w {
+                    spans.push((x, x + w));
+                }
             }
         }
-        if !prop_info.value_type.is_empty() && !prop_info.value.is_empty() {
-            return OriginalPropValue::LocalValueString {
-                value_type: prop_info.value_type.clone(),
-                value: prop_info.value.clone(),
-            };
+        let (left, right) =
+            calculate_pill_horizontal_margins(frame_w, &spans, pad_x, min_left, min_right);
+        format!("{left:.1},{top:.1},{right:.1},{bottom:.1}")
+    }
+
+    fn refresh_taskbar_layout(
+        &self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        snapshot_nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+    ) {
+        for node in snapshot_nodes.values() {
+            if type_matches("TaskbarFrame", &node.type_name)
+                || type_matches("SystemTrayFrame", &node.type_name)
+                || (node.name == "RootGrid"
+                    && snapshot_nodes
+                        .get(&node.parent)
+                        .is_some_and(|p| type_matches("TaskbarFrame", &p.type_name)))
+            {
+                invalidate_and_update_layout(diag, node.handle);
+            }
         }
     }
-    OriginalPropValue::ClearLocalOverride
+}
+
+fn calculate_pill_horizontal_margins(
+    frame_width: f64,
+    child_spans: &[(f64, f64)],
+    pad_x: f64,
+    min_left: f64,
+    min_right: f64,
+) -> (f64, f64) {
+    if child_spans.is_empty() || frame_width <= 80.0 {
+        return (min_left, min_right);
+    }
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    for &(x0, x1) in child_spans {
+        if x1 > x0 {
+            min_x = min_x.min(x0);
+            max_x = max_x.max(x1);
+        }
+    }
+    if !min_x.is_finite() || !max_x.is_finite() || max_x <= min_x {
+        return (min_left, min_right);
+    }
+    let left = (min_x - pad_x).max(min_left);
+    let right = (frame_width - max_x - pad_x).max(min_right);
+    if left + right >= frame_width - 40.0 {
+        return (min_left, min_right);
+    }
+    (left, right)
+}
+
+fn query_element_offset_and_size(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    handle: InstanceHandle,
+) -> Option<(WinRtVector3, WinRtVector2)> {
+    let mut raw_insp: *mut c_void = std::ptr::null_mut();
+    // SAFETY: Queries `IInspectable` for live element handle on XAML UI thread.
+    let hr = unsafe {
+        (diag.vtbl().GetIInspectableFromHandle)(diag.as_raw(), handle, &raw mut raw_insp)
+    };
+    if !hr.is_ok() || raw_insp.is_null() {
+        return None;
+    }
+    // SAFETY: Takes ownership of returned COM reference.
+    let insp = unsafe { ComPtr::<IUnknownVtbl>::from_raw(raw_insp) }?;
+    let mut raw_el10: *mut c_void = std::ptr::null_mut();
+    let iid: GUID = IID_IUIELEMENT10;
+    // SAFETY: Standard COM `QueryInterface` for `Windows.UI.Xaml.IUIElement10`.
+    let qhr = unsafe {
+        (insp.vtbl().QueryInterface)(insp.as_raw(), &raw const iid, &raw mut raw_el10)
+    };
+    if !qhr.is_ok() || raw_el10.is_null() {
+        return None;
+    }
+    // SAFETY: Takes ownership of `IUIElement10` COM reference.
+    let el10 = unsafe { ComPtr::<IUIElement10Vtbl>::from_raw(raw_el10) }?;
+    let mut offset = WinRtVector3::default();
+    let mut size = WinRtVector2::default();
+    // SAFETY: Invokes `get_ActualOffset` (slot 6) and `get_ActualSize` (slot 7) on XAML UI thread.
+    let ok_off = unsafe { (el10.vtbl().get_ActualOffset)(el10.as_raw(), &raw mut offset) }.is_ok();
+    let ok_sz = unsafe { (el10.vtbl().get_ActualSize)(el10.as_raw(), &raw mut size) }.is_ok();
+    if ok_off && ok_sz {
+        Some((offset, size))
+    } else {
+        None
+    }
+}
+
+fn invalidate_and_update_layout(diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) {
+    let mut raw_insp: *mut c_void = std::ptr::null_mut();
+    // SAFETY: Queries `IInspectable` for live element handle on XAML UI thread.
+    let hr = unsafe {
+        (diag.vtbl().GetIInspectableFromHandle)(diag.as_raw(), handle, &raw mut raw_insp)
+    };
+    if !hr.is_ok() || raw_insp.is_null() {
+        return;
+    }
+    // SAFETY: Takes ownership of COM reference.
+    let Some(insp) = (unsafe { ComPtr::<IUnknownVtbl>::from_raw(raw_insp) }) else {
+        return;
+    };
+    let mut raw_ui: *mut c_void = std::ptr::null_mut();
+    let iid: GUID = IID_IUIELEMENT;
+    // SAFETY: Standard COM `QueryInterface` for `Windows.UI.Xaml.IUIElement`.
+    let qhr = unsafe {
+        (insp.vtbl().QueryInterface)(insp.as_raw(), &raw const iid, &raw mut raw_ui)
+    };
+    if !qhr.is_ok() || raw_ui.is_null() {
+        return;
+    }
+    // SAFETY: Takes ownership of `IUIElement` COM reference and calls layout refresh methods on UI thread.
+    if let Some(ui) = unsafe { ComPtr::<IUIElementVtbl>::from_raw(raw_ui) } {
+        let _ = unsafe { (ui.vtbl().InvalidateMeasure)(ui.as_raw()) };
+        let _ = unsafe { (ui.vtbl().InvalidateArrange)(ui.as_raw()) };
+        let _ = unsafe { (ui.vtbl().UpdateLayout)(ui.as_raw()) };
+    }
+}
+
+fn clone_original_value(orig: &OriginalPropValue) -> OriginalPropValue {
+    match orig {
+        OriginalPropValue::LocalInspectable(com) => {
+            // SAFETY: Adds a COM ref to share the pinned WinRT object safely.
+            unsafe { (com.vtbl().AddRef)(com.as_raw()) };
+            // SAFETY: Wraps newly AddRef'd COM pointer into an owned `ComPtr`.
+            match unsafe { ComPtr::<IUnknownVtbl>::from_raw(com.as_raw()) } {
+                Some(cloned) => OriginalPropValue::LocalInspectable(cloned),
+                None => OriginalPropValue::ClearLocalOverride {
+                    prop_name: String::new(),
+                },
+            }
+        }
+        OriginalPropValue::LocalValueString { value_type, value } => {
+            OriginalPropValue::LocalValueString {
+                value_type: value_type.clone(),
+                value: value.clone(),
+            }
+        }
+        OriginalPropValue::ClearLocalOverride { prop_name } => {
+            OriginalPropValue::ClearLocalOverride {
+                prop_name: prop_name.clone(),
+            }
+        }
+        OriginalPropValue::NativeTaskbarFallback { is_light } => {
+            OriginalPropValue::NativeTaskbarFallback { is_light: *is_light }
+        }
+    }
+}
+
+fn default_fallback_for_property(prop_name: &str) -> Option<(&'static str, &'static str)> {
+    match prop_name {
+        "Visibility" => Some(("Windows.UI.Xaml.Visibility", "Visible")),
+        "Margin" | "Padding" | "BorderThickness" => {
+            Some(("Windows.UI.Xaml.Thickness", "0,0,0,0"))
+        }
+        "CornerRadius" => Some(("Windows.UI.Xaml.CornerRadius", "0,0,0,0")),
+        "RadiusX" | "RadiusY" => Some(("Windows.Foundation.Double", "0")),
+        "RequestedTheme" => Some(("Windows.UI.Xaml.ElementTheme", "Default")),
+        _ => None,
+    }
+}
+
+fn native_taskbar_fallback_brush(is_light: bool) -> PropertyValueSpec {
+    if is_light {
+        PropertyValueSpec::AcrylicBrush {
+            background_source: "HostBackdrop".to_owned(),
+            tint_color: "#FFF3F3F3".to_owned(),
+            tint_opacity: 0.80,
+            tint_luminosity_opacity: Some(0.90),
+            fallback_color: "#FFF3F3F3".to_owned(),
+        }
+    } else {
+        PropertyValueSpec::AcrylicBrush {
+            background_source: "HostBackdrop".to_owned(),
+            tint_color: "#FF202020".to_owned(),
+            tint_opacity: 0.78,
+            tint_luminosity_opacity: Some(0.85),
+            fallback_color: "#FF202020".to_owned(),
+        }
+    }
 }
 
 fn register_or_get_handle(
@@ -696,7 +1215,6 @@ fn create_default_object(
     if let Ok(h) = create_instance(vts, class_name, None) {
         return Ok(h);
     }
-    // Fallback: WinRT `RoActivateInstance` + `IXamlDiagnostics::RegisterInstance` (works for AcrylicBrush!).
     let hs = HSTRING::from(class_name);
     // SAFETY: Activates documented WinRT runtime class on the XAML UI thread.
     let insp = unsafe { RoActivateInstance(&hs) }
@@ -746,7 +1264,94 @@ fn type_matches(expected: &str, actual: &str) -> bool {
             .is_some_and(|(_, short)| short == expected)
 }
 
-fn selector_matches(
+fn token_matches_node(token: &str, node: &VisualNodeDto) -> bool {
+    node.name == token
+        || type_matches(token, &node.type_name)
+        || node.type_name.contains(token)
+        || node.name.contains(token)
+}
+
+fn find_ancestor_by_type(
+    start: InstanceHandle,
+    expected_type: &str,
+    all: &HashMap<InstanceHandle, VisualNodeDto>,
+) -> Option<InstanceHandle> {
+    let mut cur = all.get(&start)?.parent;
+    for _ in 0..64 {
+        let p = all.get(&cur)?;
+        if type_matches(expected_type, &p.type_name) {
+            return Some(p.handle);
+        }
+        if p.parent == 0 || p.parent == cur {
+            break;
+        }
+        cur = p.parent;
+    }
+    None
+}
+
+fn has_ancestor_handle(
+    start: InstanceHandle,
+    target_ancestor: InstanceHandle,
+    all: &HashMap<InstanceHandle, VisualNodeDto>,
+) -> bool {
+    let mut cur = start;
+    for _ in 0..64 {
+        let Some(n) = all.get(&cur) else { break };
+        if n.parent == target_ancestor {
+            return true;
+        }
+        if n.parent == 0 || n.parent == cur {
+            break;
+        }
+        cur = n.parent;
+    }
+    false
+}
+
+fn has_matching_ancestor(
+    node: &VisualNodeDto,
+    expected: &str,
+    all: &HashMap<InstanceHandle, VisualNodeDto>,
+) -> bool {
+    let mut cur = node.parent;
+    for _ in 0..64 {
+        let Some(p) = all.get(&cur) else { break };
+        if p.name == expected || type_matches(expected, &p.type_name) {
+            return true;
+        }
+        if p.parent == 0 || p.parent == cur {
+            break;
+        }
+        cur = p.parent;
+    }
+    false
+}
+
+fn has_forbidden_self_or_ancestor(
+    node: &VisualNodeDto,
+    extra_excluded: &[String],
+    all: &HashMap<InstanceHandle, VisualNodeDto>,
+) -> bool {
+    let mut cur = Some(node);
+    for _ in 0..64 {
+        let Some(n) = cur else { break };
+        if GLOBAL_EXCLUDED_ANCESTORS
+            .iter()
+            .any(|tok| token_matches_node(tok, n))
+            || extra_excluded.iter().any(|tok| token_matches_node(tok, n))
+        {
+            return true;
+        }
+        if n.parent == 0 || n.parent == n.handle {
+            break;
+        }
+        cur = all.get(&n.parent);
+    }
+    false
+}
+
+pub(crate) fn selector_matches(
     sel: &ElementSelector,
     node: &VisualNodeDto,
     all: &HashMap<InstanceHandle, VisualNodeDto>,
@@ -766,6 +1371,10 @@ fn selector_matches(
     {
         return false;
     }
+    // Hard global + per-rule flyout/thumbnail exclusion guard (Bug 4).
+    if has_forbidden_self_or_ancestor(node, &sel.excluded_ancestors, all) {
+        return false;
+    }
     if sel.parent_type.is_some() || sel.parent_name.is_some() {
         let Some(parent) = all.get(&node.parent) else {
             return false;
@@ -781,23 +1390,95 @@ fn selector_matches(
             return false;
         }
     }
-    if let Some(ref anc) = sel.ancestor {
-        let mut cur = node.parent;
-        let mut found = false;
-        for _ in 0..64 {
-            let Some(p) = all.get(&cur) else { break };
-            if p.name == *anc || type_matches(anc, &p.type_name) {
-                found = true;
-                break;
-            }
-            if p.parent == 0 || p.parent == cur {
-                break;
-            }
-            cur = p.parent;
-        }
-        if !found {
+    if let Some(ref anc) = sel.ancestor
+        && !has_matching_ancestor(node, anc, all)
+    {
+        return false;
+    }
+    for req_anc in &sel.ancestor_types {
+        if !has_matching_ancestor(node, req_anc, all) {
             return false;
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk(handle: u64, parent: u64, type_name: &str, name: &str) -> VisualNodeDto {
+        VisualNodeDto {
+            handle,
+            parent,
+            child_index: 0,
+            type_name: type_name.to_owned(),
+            name: name.to_owned(),
+            num_children: 0,
+        }
+    }
+
+    #[test]
+    fn flyout_and_thumbnail_popups_are_strictly_excluded() {
+        let mut all = HashMap::new();
+        // Real taskbar BackgroundFill under TaskbarFrame -> TaskbarBackground -> Grid
+        all.insert(1, mk(1, 0, "Windows.UI.Xaml.Hosting.DesktopWindowXamlSource", ""));
+        all.insert(2, mk(2, 1, "Taskbar.TaskbarFrame", "TaskbarFrame"));
+        all.insert(3, mk(3, 2, "Windows.UI.Xaml.Controls.Grid", "RootGrid"));
+        all.insert(4, mk(4, 3, "Taskbar.TaskbarBackground", "BackgroundControl"));
+        all.insert(5, mk(5, 4, "Windows.UI.Xaml.Controls.Grid", ""));
+        all.insert(6, mk(6, 5, "Windows.UI.Xaml.Shapes.Rectangle", "BackgroundFill"));
+
+        // Hover thumbnail preview popup BackgroundFill under PopupRoot -> TaskListThumbnailView
+        all.insert(10, mk(10, 1, "Windows.UI.Xaml.PopupRoot", ""));
+        all.insert(11, mk(11, 10, "Taskbar.TaskListThumbnailView", "ThumbnailView"));
+        all.insert(12, mk(12, 11, "Windows.UI.Xaml.Shapes.Rectangle", "BackgroundFill"));
+
+        // Even an unscoped BackgroundFill selector MUST reject the thumbnail popup!
+        let unscoped = ElementSelector {
+            type_name: Some("Rectangle".to_owned()),
+            name: Some("BackgroundFill".to_owned()),
+            ..Default::default()
+        };
+        assert!(selector_matches(&unscoped, &all[&6], &all));
+        assert!(!selector_matches(&unscoped, &all[&12], &all));
+
+        // Scoped selector with ancestor_types matches ONLY the real taskbar BackgroundFill.
+        let scoped = ElementSelector {
+            type_name: Some("Rectangle".to_owned()),
+            name: Some("BackgroundFill".to_owned()),
+            ancestor_types: vec![
+                "Taskbar.TaskbarFrame".to_owned(),
+                "Taskbar.TaskbarBackground".to_owned(),
+            ],
+            ..Default::default()
+        };
+        assert!(selector_matches(&scoped, &all[&6], &all));
+        assert!(!selector_matches(&scoped, &all[&12], &all));
+    }
+
+    #[test]
+    fn center_pill_margin_math_hugs_icons_centered_and_left_aligned() {
+        // Centered icons on 1920px taskbar (Start..last app = 560..1360)
+        let spans = vec![(560.0, 605.0), (605.0, 829.0), (829.0, 1360.0)];
+        let (l, r) = calculate_pill_horizontal_margins(1920.0, &spans, 8.0, 6.0, 6.0);
+        assert!((l - 552.0).abs() < 0.01);
+        assert!((r - 552.0).abs() < 0.01);
+
+        // Left-aligned icons (Start..last app = 4..620)
+        let left_spans = vec![(4.0, 48.0), (48.0, 620.0)];
+        let (ll, lr) = calculate_pill_horizontal_margins(1920.0, &left_spans, 8.0, 6.0, 6.0);
+        assert!((ll - 6.0).abs() < 0.01);
+        assert!((lr - 1292.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn generation_staleness_skips_superseded_commands() {
+        let s = SharedStyler::default();
+        assert!(!s.is_stale_generation(0));
+        s.advance_generation(5);
+        assert!(s.is_stale_generation(4));
+        assert!(!s.is_stale_generation(5));
+        assert!(!s.is_stale_generation(6));
+    }
 }

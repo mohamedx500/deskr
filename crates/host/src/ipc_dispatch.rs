@@ -237,7 +237,9 @@ fn handle_center_and_settings_ipc(
             handle_set_autostart(ctx, enabled, journal_store, journal)
         }
         IpcRequest::GetConfig => IpcResponse::Config(Box::new(ctx.config.clone())),
-        IpcRequest::UpdateConfig(cfg) => handle_update_config(ctx, *cfg, journal_store, journal),
+        IpcRequest::UpdateConfig(cfg) => {
+            handle_update_config(ctx, *cfg, journal_store, journal, now_mono)
+        }
         IpcRequest::GetBoxDetails(box_id) => handle_get_box_details(ctx, box_id),
         IpcRequest::SetBoxesVisible { visible } => {
             ctx.boxes_visible = visible;

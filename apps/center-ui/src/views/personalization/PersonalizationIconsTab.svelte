@@ -182,9 +182,13 @@
         value={styleCfg.corner_curvature_pct}
         oninput={(e) => {
           const v = Number((e.currentTarget as HTMLInputElement).value);
-          void store.updatePersonalization((p) => {
-            p.desktop_icon_style.corner_curvature_pct = v;
-          });
+          void store.updatePersonalization(
+            (p) => {
+              p.desktop_icon_style.corner_curvature_pct = v;
+            },
+            undefined,
+            { debounceMs: 70 },
+          );
         }}
       />
     </div>
@@ -201,9 +205,13 @@
         value={styleCfg.backing_opacity_pct}
         oninput={(e) => {
           const v = Number((e.currentTarget as HTMLInputElement).value);
-          void store.updatePersonalization((p) => {
-            p.desktop_icon_style.backing_opacity_pct = v;
-          });
+          void store.updatePersonalization(
+            (p) => {
+              p.desktop_icon_style.backing_opacity_pct = v;
+            },
+            undefined,
+            { debounceMs: 70 },
+          );
         }}
       />
     </div>
@@ -220,9 +228,13 @@
         value={styleCfg.inner_icon_scale_pct}
         oninput={(e) => {
           const v = Number((e.currentTarget as HTMLInputElement).value);
-          void store.updatePersonalization((p) => {
-            p.desktop_icon_style.inner_icon_scale_pct = v;
-          });
+          void store.updatePersonalization(
+            (p) => {
+              p.desktop_icon_style.inner_icon_scale_pct = v;
+            },
+            undefined,
+            { debounceMs: 70 },
+          );
         }}
       />
     </div>

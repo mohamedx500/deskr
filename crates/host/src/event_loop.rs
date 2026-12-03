@@ -332,6 +332,9 @@ pub fn run_host_event_loop(
         driver.wait_for_events(timeout)?;
     }
 
+    if ctx.themes.config_flush_deadline_mono.take().is_some() {
+        let _ = crate::autostart_sync::persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
+    }
     if ctx.persistence.is_dirty()
         && let Some(ref store) = ctx.store
     {
@@ -365,6 +368,7 @@ pub(crate) fn next_wait_timeout_ms(
     [
         ctx.frame_wait_hint.next_deadline_ms.map(|d| d.max(1)),
         dirty_ms,
+        ctx.themes.config_flush_deadline_mono.map(|_| 300),
         ctx.wallpaper.next_deadline_ms.map(|d| d.max(50)),
         ctx.widgets.next_deadline_ms.map(|d| d.max(50)),
     ]

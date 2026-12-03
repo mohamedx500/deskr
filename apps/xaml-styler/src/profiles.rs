@@ -127,9 +127,33 @@ fn expand_json_value(v: &serde_json::Value, p: StyleTemplateParams) -> serde_jso
     }
 }
 
+fn relative_luminance_rgb(rgb: u32) -> f64 {
+    let r = f64::from((rgb >> 16) & 0xFF) / 255.0;
+    let g = f64::from((rgb >> 8) & 0xFF) / 255.0;
+    let b = f64::from(rgb & 0xFF) / 255.0;
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn theme_for_rgb(rgb: u32) -> &'static str {
+    if relative_luminance_rgb(rgb) > 0.55 {
+        "Light"
+    } else {
+        "Dark"
+    }
+}
+
+fn stroke_for_rgb(rgb: u32) -> &'static str {
+    if relative_luminance_rgb(rgb) > 0.55 {
+        "#38101828"
+    } else {
+        "#3CFFFFFF"
+    }
+}
+
 fn expand_str_tokens(s: &str, p: StyleTemplateParams) -> String {
+    let eff_accent = p.custom_tint_rgb.unwrap_or(p.accent_rgb) & 0x00FF_FFFF;
     let accent_hex = format!("{:06X}", p.accent_rgb & 0x00FF_FFFF);
-    let tint_hex = format!("{:06X}", p.custom_tint_rgb.unwrap_or(p.accent_rgb) & 0x00FF_FFFF);
+    let tint_hex = format!("{eff_accent:06X}");
     let op_byte = ((u32::from(p.opacity_pct.clamp(15, 100)) * 255) / 100).min(255) as u8;
     let op_soft_byte = ((u32::from(p.opacity_pct.clamp(15, 100)) * 180) / 100).min(220) as u8;
 
@@ -137,7 +161,9 @@ fn expand_str_tokens(s: &str, p: StyleTemplateParams) -> String {
         .replace("{{ACCENT_RGB}}", &accent_hex)
         .replace("{{TINT_RGB}}", &tint_hex)
         .replace("{{OPACITY_HEX}}", &format!("{op_byte:02X}"))
-        .replace("{{OPACITY_HEX_SOFT}}", &format!("{op_soft_byte:02X}"));
+        .replace("{{OPACITY_HEX_SOFT}}", &format!("{op_soft_byte:02X}"))
+        .replace("{{THEME_ACCENT}}", theme_for_rgb(eff_accent))
+        .replace("{{STROKE_ACCENT}}", stroke_for_rgb(eff_accent));
 
     while let Some(start) = out.find("{{TINT_OR_") {
         let rest = &out[start + 10..];
@@ -150,6 +176,24 @@ fn expand_str_tokens(s: &str, p: StyleTemplateParams) -> String {
             .map(|rgb| format!("{:06X}", rgb & 0x00FF_FFFF))
             .unwrap_or_else(|| fallback.to_owned());
         out.replace_range(start..start + 10 + end + 2, &replacement);
+    }
+    while let Some(start) = out.find("{{THEME_OR_") {
+        let rest = &out[start + 11..];
+        let Some(end) = rest.find("}}") else {
+            break;
+        };
+        let fallback_rgb = u32::from_str_radix(&rest[..end], 16).unwrap_or(0x181C26);
+        let eff = p.custom_tint_rgb.unwrap_or(fallback_rgb) & 0x00FF_FFFF;
+        out.replace_range(start..start + 11 + end + 2, theme_for_rgb(eff));
+    }
+    while let Some(start) = out.find("{{STROKE_OR_") {
+        let rest = &out[start + 12..];
+        let Some(end) = rest.find("}}") else {
+            break;
+        };
+        let fallback_rgb = u32::from_str_radix(&rest[..end], 16).unwrap_or(0x181C26);
+        let eff = p.custom_tint_rgb.unwrap_or(fallback_rgb) & 0x00FF_FFFF;
+        out.replace_range(start..start + 12 + end + 2, stroke_for_rgb(eff));
     }
     out
 }

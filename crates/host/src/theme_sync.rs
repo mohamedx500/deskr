@@ -30,6 +30,8 @@ pub struct HostThemeRuntime {
     pub xaml_status: deskr_ipc::XamlStylerStatusInfo,
     /// Set when the user explicitly requests clearing the 30s 2-crash kill-switch.
     pub reenable_xaml_requested: bool,
+    /// Optional 300 ms debounced `config.toml` flush deadline for rapid preset/slider tweaks.
+    pub config_flush_deadline_mono: Option<Duration>,
 }
 
 /// Synchronizes `[themes.personalization]` and optional auto-adaptive OKLab wallpaper accent.

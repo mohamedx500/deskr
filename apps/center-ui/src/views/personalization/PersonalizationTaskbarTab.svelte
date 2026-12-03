@@ -47,6 +47,7 @@
     { rgb: 0x0f766e, label: 'Teal', color: '#0f766e' },
     { rgb: 0x7c3aed, label: 'Violet', color: '#7c3aed' },
     { rgb: 0xbe123c, label: 'Crimson', color: '#be123c' },
+    { rgb: 0xe2e8f0, label: 'Ice', color: '#e2e8f0' },
   ];
 
   let pers = $derived(store.data?.config.themes.personalization ?? null);
@@ -169,9 +170,13 @@
         aria-label={store.l('Taskbar opacity', 'شفافية شريط المهام')}
         oninput={(e) => {
           const v = Number((e.currentTarget as HTMLInputElement).value);
-          void store.updatePersonalization((p) => {
-            p.taskbar_opacity_pct = v;
-          });
+          void store.updatePersonalization(
+            (p) => {
+              p.taskbar_opacity_pct = v;
+            },
+            undefined,
+            { debounceMs: 70 },
+          );
         }}
       />
     </div>

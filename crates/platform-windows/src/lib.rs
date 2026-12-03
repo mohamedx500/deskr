@@ -145,6 +145,8 @@ mod wic_preblur_io;
 pub mod xaml_styler_host;
 #[cfg(windows)]
 mod xaml_styler_pipe;
+#[cfg(windows)]
+mod xaml_styler_worker;
 #[cfg(all(windows, test))]
 mod wic_preblur_tests;
 #[cfg(windows)]

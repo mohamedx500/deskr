@@ -28,21 +28,51 @@
           "rules": [
             {
               "id": "tb_clear_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#00000000" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#00000000"
+              }
             },
             {
               "id": "tb_clear_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#00000000" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#00000000"
+              }
             },
             {
               "id": "tb_clear_edge",
-              "selector": { "type_name": "Rectangle", "name": "ScreenEdgeStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "ScreenEdgeStroke",
+                "parent_name": "RootGrid",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             }
           ]
         },
@@ -57,15 +87,73 @@
           "rules": [
             {
               "id": "tb_trans_acc_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#{{OPACITY_HEX_SOFT}}{{TINT_RGB}}" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#{{OPACITY_HEX_SOFT}}{{TINT_RGB}}"
+              }
             },
             {
               "id": "tb_trans_acc_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#38FFFFFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_ACCENT}}"
+              }
+            },
+            {
+              "id": "tb_trans_acc_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_ACCENT}}"
+              }
+            },
+            {
+              "id": "tb_trans_acc_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_ACCENT}}"
+              }
+            },
+            {
+              "id": "tb_trans_acc_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_ACCENT}}"
+              }
             }
           ]
         },
@@ -75,20 +163,78 @@
           "name_ar": "شفاف · أسود",
           "desc_en": "Smoked dark obsidian translucent taskbar",
           "desc_ar": "شريط داكن شفاف عالي التباين",
-          "supports_custom_tint": false,
+          "supports_custom_tint": true,
           "supports_custom_opacity": true,
           "rules": [
             {
               "id": "tb_trans_blk_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#{{OPACITY_HEX_SOFT}}0A0D13" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#{{OPACITY_HEX_SOFT}}{{TINT_OR_0A0D13}}"
+              }
             },
             {
               "id": "tb_trans_blk_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#24FFFFFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_0A0D13}}"
+              }
+            },
+            {
+              "id": "tb_trans_blk_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_0A0D13}}"
+              }
+            },
+            {
+              "id": "tb_trans_blk_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_0A0D13}}"
+              }
+            },
+            {
+              "id": "tb_trans_blk_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_0A0D13}}"
+              }
             }
           ]
         },
@@ -96,22 +242,80 @@
           "id": "transparent_white",
           "name_en": "Transparent · White",
           "name_ar": "شفاف · أبيض",
-          "desc_en": "Airy frosted white translucent taskbar",
-          "desc_ar": "شريط أبيض ثلجي شفاف",
-          "supports_custom_tint": false,
+          "desc_en": "Airy frosted white translucent taskbar with crisp dark ink",
+          "desc_ar": "شريط أبيض ثلجي شفاف مع أيقونات داكنة واضحة",
+          "supports_custom_tint": true,
           "supports_custom_opacity": true,
           "rules": [
             {
               "id": "tb_trans_wht_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#{{OPACITY_HEX_SOFT}}F2F5FB" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#{{OPACITY_HEX_SOFT}}{{TINT_OR_F2F5FB}}"
+              }
             },
             {
               "id": "tb_trans_wht_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#30101828" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_F2F5FB}}"
+              }
+            },
+            {
+              "id": "tb_trans_wht_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_F2F5FB}}"
+              }
+            },
+            {
+              "id": "tb_trans_wht_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_F2F5FB}}"
+              }
+            },
+            {
+              "id": "tb_trans_wht_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_F2F5FB}}"
+              }
             }
           ]
         },
@@ -126,7 +330,14 @@
           "rules": [
             {
               "id": "tb_acr_clear_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
               "value": {
                 "kind": "acrylic_brush",
@@ -134,14 +345,62 @@
                 "tint_color": "#FF{{TINT_OR_141822}}",
                 "tint_opacity": "{{OPACITY_FLOAT_SOFT}}",
                 "tint_luminosity_opacity": 0.48,
-                "fallback_color": "#B0{{TINT_OR_141822}}"
+                "fallback_color": "#D4{{TINT_OR_141822}}"
               }
             },
             {
               "id": "tb_acr_clear_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#2CFFFFFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_141822}}"
+              }
+            },
+            {
+              "id": "tb_acr_clear_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_141822}}"
+              }
+            },
+            {
+              "id": "tb_acr_clear_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_141822}}"
+              }
+            },
+            {
+              "id": "tb_acr_clear_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_141822}}"
+              }
             }
           ]
         },
@@ -156,7 +415,14 @@
           "rules": [
             {
               "id": "tb_acr_acc_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
               "value": {
                 "kind": "acrylic_brush",
@@ -164,14 +430,62 @@
                 "tint_color": "#FF{{TINT_RGB}}",
                 "tint_opacity": "{{OPACITY_FLOAT}}",
                 "tint_luminosity_opacity": 0.72,
-                "fallback_color": "#CC{{TINT_RGB}}"
+                "fallback_color": "#D4{{TINT_RGB}}"
               }
             },
             {
               "id": "tb_acr_acc_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#42FFFFFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_ACCENT}}"
+              }
+            },
+            {
+              "id": "tb_acr_acc_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_ACCENT}}"
+              }
+            },
+            {
+              "id": "tb_acr_acc_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_ACCENT}}"
+              }
+            },
+            {
+              "id": "tb_acr_acc_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_ACCENT}}"
+              }
             }
           ]
         },
@@ -181,27 +495,82 @@
           "name_ar": "أكريليك · أسود",
           "desc_en": "Deep obsidian velvet HostBackdrop acrylic",
           "desc_ar": "أكريليك أسود عميق ومصقول",
-          "supports_custom_tint": false,
+          "supports_custom_tint": true,
           "supports_custom_opacity": true,
           "rules": [
             {
               "id": "tb_acr_blk_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
               "value": {
                 "kind": "acrylic_brush",
                 "background_source": "HostBackdrop",
-                "tint_color": "#FF0B0E14",
+                "tint_color": "#FF{{TINT_OR_0B0E14}}",
                 "tint_opacity": "{{OPACITY_FLOAT}}",
                 "tint_luminosity_opacity": 0.82,
-                "fallback_color": "#DC0B0E14"
+                "fallback_color": "#D4{{TINT_OR_0B0E14}}"
               }
             },
             {
               "id": "tb_acr_blk_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#28FFFFFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_0B0E14}}"
+              }
+            },
+            {
+              "id": "tb_acr_blk_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_0B0E14}}"
+              }
+            },
+            {
+              "id": "tb_acr_blk_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_0B0E14}}"
+              }
+            },
+            {
+              "id": "tb_acr_blk_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_0B0E14}}"
+              }
             }
           ]
         },
@@ -209,29 +578,84 @@
           "id": "acrylic_white",
           "name_en": "Acrylic · White",
           "name_ar": "أكريليك · أبيض",
-          "desc_en": "Bright porcelain frosted acrylic surface",
-          "desc_ar": "أكريليك أبيض مشرق ومصقول",
-          "supports_custom_tint": false,
+          "desc_en": "Bright porcelain frosted acrylic surface with crisp dark ink",
+          "desc_ar": "أكريليك أبيض مشرق ومصقول مع أيقونات داكنة واضحة",
+          "supports_custom_tint": true,
           "supports_custom_opacity": true,
           "rules": [
             {
               "id": "tb_acr_wht_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
               "value": {
                 "kind": "acrylic_brush",
                 "background_source": "HostBackdrop",
-                "tint_color": "#FFF6F8FC",
+                "tint_color": "#FF{{TINT_OR_F6F8FC}}",
                 "tint_opacity": "{{OPACITY_FLOAT}}",
                 "tint_luminosity_opacity": 0.84,
-                "fallback_color": "#E0F6F8FC"
+                "fallback_color": "#D4{{TINT_OR_F6F8FC}}"
               }
             },
             {
               "id": "tb_acr_wht_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#2A0F172A" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_F6F8FC}}"
+              }
+            },
+            {
+              "id": "tb_acr_wht_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_F6F8FC}}"
+              }
+            },
+            {
+              "id": "tb_acr_wht_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_F6F8FC}}"
+              }
+            },
+            {
+              "id": "tb_acr_wht_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_F6F8FC}}"
+              }
             }
           ]
         },
@@ -246,7 +670,14 @@
           "rules": [
             {
               "id": "tb_glass_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
               "value": {
                 "kind": "acrylic_brush",
@@ -254,26 +685,94 @@
                 "tint_color": "#FF{{TINT_OR_2B649E}}",
                 "tint_opacity": "{{OPACITY_FLOAT_SOFT}}",
                 "tint_luminosity_opacity": 0.62,
-                "fallback_color": "#BB{{TINT_OR_2B649E}}"
+                "fallback_color": "#D4{{TINT_OR_2B649E}}"
               }
             },
             {
               "id": "tb_glass_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#9ED8F0FF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#9ED8F0FF"
+              }
             },
             {
               "id": "tb_glass_edge",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Stroke",
-              "value": { "kind": "solid_color_brush", "color": "#55C8E8FF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#55C8E8FF"
+              }
             },
             {
               "id": "tb_glass_edge_th",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "StrokeThickness",
-              "value": { "kind": "double", "value": 1.0 }
+              "value": {
+                "kind": "double",
+                "value": 1.0
+              }
+            },
+            {
+              "id": "tb_glass_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_2B649E}}"
+              }
+            },
+            {
+              "id": "tb_glass_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_2B649E}}"
+              }
+            },
+            {
+              "id": "tb_glass_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_2B649E}}"
+              }
             }
           ]
         },
@@ -281,32 +780,240 @@
           "id": "bubbles",
           "name_en": "Bubbles",
           "name_ar": "فقاعات عائمة",
-          "desc_en": "Clear taskbar bar with rounded floating System Tray & button pills",
-          "desc_ar": "شريط شفاف مع كبسولات عائمة للأيقونات وصينية النظام",
+          "desc_en": "Unified floating pill for Start & Apps with matching Weather and System Tray pills",
+          "desc_ar": "كبسولة عائمة موحدة للتطبيقات مع كبسولات متناسقة للطقس وصينية النظام",
           "supports_custom_tint": true,
           "supports_custom_opacity": true,
           "rules": [
             {
-              "id": "tb_bub_clear_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "id": "tb_bub_center_fill",
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#00000000" }
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF{{TINT_OR_141925}}",
+                "tint_opacity": "{{OPACITY_FLOAT}}",
+                "tint_luminosity_opacity": 0.78,
+                "fallback_color": "#D4{{TINT_OR_141925}}"
+              }
+            },
+            {
+              "id": "tb_bub_center_margin",
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
+              "property": "Margin",
+              "value": {
+                "kind": "center_icons_pill_margin",
+                "container_name": "TaskbarFrameRepeater",
+                "exclude_child_type": "AugmentedEntryPointButton",
+                "pad_x": 8.0,
+                "top": 3.0,
+                "bottom": 3.0,
+                "min_left": 6.0,
+                "min_right": 6.0
+              }
+            },
+            {
+              "id": "tb_bub_center_rx",
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
+              "property": "RadiusX",
+              "value": {
+                "kind": "double",
+                "value": 16.0
+              }
+            },
+            {
+              "id": "tb_bub_center_ry",
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
+              "property": "RadiusY",
+              "value": {
+                "kind": "double",
+                "value": 16.0
+              }
+            },
+            {
+              "id": "tb_bub_center_rim",
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
+              "property": "Stroke",
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_141925}}"
+              }
+            },
+            {
+              "id": "tb_bub_center_rim_th",
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
+              "property": "StrokeThickness",
+              "value": {
+                "kind": "double",
+                "value": 1.0
+              }
             },
             {
               "id": "tb_bub_clear_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "tb_bub_clear_edge",
-              "selector": { "type_name": "Rectangle", "name": "ScreenEdgeStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "ScreenEdgeStroke",
+                "parent_name": "RootGrid",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
+            },
+            {
+              "id": "tb_bub_wx_bg",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.AugmentedEntryPointButton"
+                ]
+              },
+              "property": "Background",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF{{TINT_OR_141925}}",
+                "tint_opacity": "{{OPACITY_FLOAT}}",
+                "tint_luminosity_opacity": 0.78,
+                "fallback_color": "#D4{{TINT_OR_141925}}"
+              }
+            },
+            {
+              "id": "tb_bub_wx_radius",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.AugmentedEntryPointButton"
+                ]
+              },
+              "property": "CornerRadius",
+              "value": {
+                "kind": "corner_radius",
+                "value": "16,16,16,16"
+              }
+            },
+            {
+              "id": "tb_bub_wx_margin",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.AugmentedEntryPointButton"
+                ]
+              },
+              "property": "Margin",
+              "value": {
+                "kind": "thickness",
+                "value": "4,3,4,3"
+              }
+            },
+            {
+              "id": "tb_bub_wx_border",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.AugmentedEntryPointButton"
+                ]
+              },
+              "property": "BorderBrush",
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_141925}}"
+              }
+            },
+            {
+              "id": "tb_bub_wx_bth",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.AugmentedEntryPointButton"
+                ]
+              },
+              "property": "BorderThickness",
+              "value": {
+                "kind": "thickness",
+                "value": "1,1,1,1"
+              }
             },
             {
               "id": "tb_bub_tray_bg",
-              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
               "property": "Background",
               "value": {
                 "kind": "acrylic_brush",
@@ -319,57 +1026,106 @@
             },
             {
               "id": "tb_bub_tray_radius",
-              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
               "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "14,14,14,14" }
+              "value": {
+                "kind": "corner_radius",
+                "value": "16,16,16,16"
+              }
             },
             {
               "id": "tb_bub_tray_margin",
-              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
               "property": "Margin",
-              "value": { "kind": "thickness", "value": "0,3,8,3" }
+              "value": {
+                "kind": "thickness",
+                "value": "0,3,8,3"
+              }
             },
             {
               "id": "tb_bub_tray_padding",
-              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
               "property": "Padding",
-              "value": { "kind": "thickness", "value": "6,0,6,0" }
+              "value": {
+                "kind": "thickness",
+                "value": "6,0,6,0"
+              }
             },
             {
               "id": "tb_bub_tray_border",
-              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
               "property": "BorderBrush",
-              "value": { "kind": "solid_color_brush", "color": "#38FFFFFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_141925}}"
+              }
             },
             {
               "id": "tb_bub_tray_bth",
-              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
               "property": "BorderThickness",
-              "value": { "kind": "thickness", "value": "1,1,1,1" }
+              "value": {
+                "kind": "thickness",
+                "value": "1,1,1,1"
+              }
             },
             {
-              "id": "tb_bub_apps_bg",
-              "selector": { "type_name": "Border", "name": "BackgroundElement", "ancestor": "TaskbarFrameRepeater" },
-              "property": "Background",
-              "value": { "kind": "solid_color_brush", "color": "#CC{{TINT_OR_151A26}}" }
+              "id": "tb_bub_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_141925}}"
+              }
             },
             {
-              "id": "tb_bub_apps_radius",
-              "selector": { "type_name": "Border", "name": "BackgroundElement", "ancestor": "TaskbarFrameRepeater" },
-              "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "12,12,12,12" }
+              "id": "tb_bub_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_141925}}"
+              }
             },
             {
-              "id": "tb_bub_apps_border",
-              "selector": { "type_name": "Border", "name": "BackgroundElement", "ancestor": "TaskbarFrameRepeater" },
-              "property": "BorderBrush",
-              "value": { "kind": "solid_color_brush", "color": "#2EFFFFFF" }
-            },
-            {
-              "id": "tb_bub_apps_bth",
-              "selector": { "type_name": "Border", "name": "BackgroundElement", "ancestor": "TaskbarFrameRepeater" },
-              "property": "BorderThickness",
-              "value": { "kind": "thickness", "value": "1,1,1,1" }
+              "id": "tb_bub_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_141925}}"
+              }
             }
           ]
         },
@@ -384,7 +1140,14 @@
           "rules": [
             {
               "id": "tb_dock_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
               "value": {
                 "kind": "acrylic_brush",
@@ -392,56 +1155,171 @@
                 "tint_color": "#FF{{TINT_OR_141824}}",
                 "tint_opacity": "{{OPACITY_FLOAT}}",
                 "tint_luminosity_opacity": 0.78,
-                "fallback_color": "#D8{{TINT_OR_141824}}"
+                "fallback_color": "#D4{{TINT_OR_141824}}"
               }
             },
             {
               "id": "tb_dock_margin",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Margin",
-              "value": { "kind": "thickness", "value": "10,2,10,3" }
+              "value": {
+                "kind": "thickness",
+                "value": "10,2,10,3"
+              }
             },
             {
               "id": "tb_dock_rx",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "RadiusX",
-              "value": { "kind": "double", "value": 14.0 }
+              "value": {
+                "kind": "double",
+                "value": 14.0
+              }
             },
             {
               "id": "tb_dock_ry",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "RadiusY",
-              "value": { "kind": "double", "value": 14.0 }
+              "value": {
+                "kind": "double",
+                "value": 14.0
+              }
             },
             {
               "id": "tb_dock_rim",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Stroke",
-              "value": { "kind": "solid_color_brush", "color": "#3CFFFFFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_141824}}"
+              }
             },
             {
               "id": "tb_dock_rim_th",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "StrokeThickness",
-              "value": { "kind": "double", "value": 1.0 }
+              "value": {
+                "kind": "double",
+                "value": 1.0
+              }
             },
             {
               "id": "tb_dock_hide_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "tb_dock_hide_edge",
-              "selector": { "type_name": "Rectangle", "name": "ScreenEdgeStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "ScreenEdgeStroke",
+                "parent_name": "RootGrid",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "tb_dock_tray_inset",
-              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
               "property": "Margin",
-              "value": { "kind": "thickness", "value": "0,0,12,0" }
+              "value": {
+                "kind": "thickness",
+                "value": "0,0,12,0"
+              }
+            },
+            {
+              "id": "tb_dock_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_141824}}"
+              }
+            },
+            {
+              "id": "tb_dock_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_141824}}"
+              }
+            },
+            {
+              "id": "tb_dock_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_141824}}"
+              }
             }
           ]
         },
@@ -456,57 +1334,182 @@
           "rules": [
             {
               "id": "tb_mat_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
-              "value": { "kind": "solid_color_brush", "color": "#{{OPACITY_HEX}}{{TINT_OR_181C26}}" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#{{OPACITY_HEX}}{{TINT_OR_181C26}}"
+              }
             },
             {
               "id": "tb_mat_margin",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Margin",
-              "value": { "kind": "thickness", "value": "8,2,8,3" }
+              "value": {
+                "kind": "thickness",
+                "value": "8,2,8,3"
+              }
             },
             {
               "id": "tb_mat_rx",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "RadiusX",
-              "value": { "kind": "double", "value": 10.0 }
+              "value": {
+                "kind": "double",
+                "value": 10.0
+              }
             },
             {
               "id": "tb_mat_ry",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "RadiusY",
-              "value": { "kind": "double", "value": 10.0 }
+              "value": {
+                "kind": "double",
+                "value": 10.0
+              }
             },
             {
               "id": "tb_mat_rim",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Stroke",
-              "value": { "kind": "solid_color_brush", "color": "#34FFFFFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_181C26}}"
+              }
             },
             {
               "id": "tb_mat_rim_th",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "StrokeThickness",
-              "value": { "kind": "double", "value": 1.0 }
+              "value": {
+                "kind": "double",
+                "value": 1.0
+              }
             },
             {
               "id": "tb_mat_hide_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "tb_mat_hide_edge",
-              "selector": { "type_name": "Rectangle", "name": "ScreenEdgeStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "ScreenEdgeStroke",
+                "parent_name": "RootGrid",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "tb_mat_tray_inset",
-              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
               "property": "Margin",
-              "value": { "kind": "thickness", "value": "0,0,10,0" }
+              "value": {
+                "kind": "thickness",
+                "value": "0,0,10,0"
+              }
+            },
+            {
+              "id": "tb_mat_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_181C26}}"
+              }
+            },
+            {
+              "id": "tb_mat_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_181C26}}"
+              }
+            },
+            {
+              "id": "tb_mat_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_181C26}}"
+              }
             }
           ]
         },
@@ -521,70 +1524,202 @@
           "rules": [
             {
               "id": "tb_sq_fill",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Fill",
               "value": {
                 "kind": "acrylic_brush",
                 "background_source": "HostBackdrop",
                 "tint_color": "#FF{{TINT_OR_121722}}",
                 "tint_opacity": "{{OPACITY_FLOAT}}",
-                "tint_luminosity_opacity": 0.80,
-                "fallback_color": "#D8{{TINT_OR_121722}}"
+                "tint_luminosity_opacity": 0.8,
+                "fallback_color": "#D4{{TINT_OR_121722}}"
               }
             },
             {
               "id": "tb_sq_margin",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Margin",
-              "value": { "kind": "thickness", "value": "10,2,10,2" }
+              "value": {
+                "kind": "thickness",
+                "value": "10,2,10,2"
+              }
             },
             {
               "id": "tb_sq_rx",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "RadiusX",
-              "value": { "kind": "double", "value": 18.0 }
+              "value": {
+                "kind": "double",
+                "value": 18.0
+              }
             },
             {
               "id": "tb_sq_ry",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "RadiusY",
-              "value": { "kind": "double", "value": 18.0 }
+              "value": {
+                "kind": "double",
+                "value": 18.0
+              }
             },
             {
               "id": "tb_sq_rim",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Stroke",
-              "value": { "kind": "solid_color_brush", "color": "#42FFFFFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_121722}}"
+              }
             },
             {
               "id": "tb_sq_rim_th",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundFill",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "StrokeThickness",
-              "value": { "kind": "double", "value": 1.0 }
+              "value": {
+                "kind": "double",
+                "value": 1.0
+              }
             },
             {
               "id": "tb_sq_hide_stroke",
-              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "BackgroundStroke",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskbarBackground"
+                ]
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "tb_sq_hide_edge",
-              "selector": { "type_name": "Rectangle", "name": "ScreenEdgeStroke" },
+              "selector": {
+                "type_name": "Rectangle",
+                "name": "ScreenEdgeStroke",
+                "parent_name": "RootGrid",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "tb_sq_btn_radius",
-              "selector": { "type_name": "Border", "name": "BackgroundElement", "ancestor": "TaskbarFrameRepeater" },
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
               "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "10,10,10,10" }
+              "value": {
+                "kind": "corner_radius",
+                "value": "10,10,10,10"
+              }
             },
             {
               "id": "tb_sq_tray_inset",
-              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
               "property": "Margin",
-              "value": { "kind": "thickness", "value": "0,0,12,0" }
+              "value": {
+                "kind": "thickness",
+                "value": "0,0,12,0"
+              }
+            },
+            {
+              "id": "tb_sq_theme_tb",
+              "selector": {
+                "type_name": "Taskbar.TaskbarFrame",
+                "name": "TaskbarFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_121722}}"
+              }
+            },
+            {
+              "id": "tb_sq_theme_tray",
+              "selector": {
+                "type_name": "SystemTray.SystemTrayFrame"
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_121722}}"
+              }
+            },
+            {
+              "id": "tb_sq_theme_wx",
+              "selector": {
+                "type_name": "Taskbar.AugmentedEntryPointButton",
+                "name": "AugmentedEntryPointButton",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame"
+                ]
+              },
+              "property": "RequestedTheme",
+              "value": {
+                "kind": "element_theme",
+                "value": "{{THEME_OR_121722}}"
+              }
             }
           ]
         }
@@ -614,7 +1749,10 @@
           "rules": [
             {
               "id": "sm_trans_border_bg",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "Background",
               "value": {
                 "kind": "acrylic_brush",
@@ -627,27 +1765,51 @@
             },
             {
               "id": "sm_trans_border_radius",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "16,16,16,16" }
+              "value": {
+                "kind": "corner_radius",
+                "value": "16,16,16,16"
+              }
             },
             {
               "id": "sm_trans_border_rim",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "BorderBrush",
-              "value": { "kind": "solid_color_brush", "color": "#3AFFFFFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#3AFFFFFF"
+              }
             },
             {
               "id": "sm_trans_overlay_clear",
-              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicOverlay"
+              },
               "property": "Background",
-              "value": { "kind": "solid_color_brush", "color": "#00000000" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#00000000"
+              }
             },
             {
               "id": "sm_trans_overlay_rim",
-              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicOverlay"
+              },
               "property": "BorderThickness",
-              "value": { "kind": "thickness", "value": "0,0,0,0" }
+              "value": {
+                "kind": "thickness",
+                "value": "0,0,0,0"
+              }
             }
           ]
         },
@@ -660,15 +1822,27 @@
           "rules": [
             {
               "id": "sm_norec_top_sug",
-              "selector": { "type_name": "Grid", "name": "TopLevelSuggestionsRoot" },
+              "selector": {
+                "type_name": "Grid",
+                "name": "TopLevelSuggestionsRoot"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "sm_norec_more_sug",
-              "selector": { "type_name": "Grid", "name": "MoreSuggestionsRoot" },
+              "selector": {
+                "type_name": "Grid",
+                "name": "MoreSuggestionsRoot"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             }
           ]
         },
@@ -681,7 +1855,10 @@
           "rules": [
             {
               "id": "sm_aero_bg",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "Background",
               "value": {
                 "kind": "acrylic_brush",
@@ -694,27 +1871,52 @@
             },
             {
               "id": "sm_aero_rim",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "BorderBrush",
-              "value": { "kind": "solid_color_brush", "color": "#AAC4E6FF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#AAC4E6FF"
+              }
             },
             {
               "id": "sm_aero_radius",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "8,8,8,8" }
+              "value": {
+                "kind": "corner_radius",
+                "value": "8,8,8,8"
+              }
             },
             {
               "id": "sm_aero_overlay",
-              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicOverlay"
+              },
               "property": "Background",
-              "value": { "kind": "solid_color_brush", "color": "#1CA4DCFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#1CA4DCFF"
+              }
             },
             {
               "id": "sm_aero_search_rim",
-              "selector": { "type_name": "Border", "name": "BorderElement", "ancestor": "SearchBoxToggleButton" },
+              "selector": {
+                "type_name": "Border",
+                "name": "BorderElement",
+                "ancestor": "SearchBoxToggleButton"
+              },
               "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "6,6,6,6" }
+              "value": {
+                "kind": "corner_radius",
+                "value": "6,6,6,6"
+              }
             }
           ]
         },
@@ -727,45 +1929,89 @@
           "rules": [
             {
               "id": "sm_eb_bg",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "Background",
-              "value": { "kind": "solid_color_brush", "color": "#F2141B1E" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#F2141B1E"
+              }
             },
             {
               "id": "sm_eb_rim",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "BorderBrush",
-              "value": { "kind": "solid_color_brush", "color": "#6E8CCF7E" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#6E8CCF7E"
+              }
             },
             {
               "id": "sm_eb_radius",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "14,14,14,14" }
+              "value": {
+                "kind": "corner_radius",
+                "value": "14,14,14,14"
+              }
             },
             {
               "id": "sm_eb_overlay",
-              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicOverlay"
+              },
               "property": "Background",
-              "value": { "kind": "solid_color_brush", "color": "#00000000" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#00000000"
+              }
             },
             {
               "id": "sm_eb_overlay_rim",
-              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicOverlay"
+              },
               "property": "BorderBrush",
-              "value": { "kind": "solid_color_brush", "color": "#2667B0E8" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#2667B0E8"
+              }
             },
             {
               "id": "sm_eb_search_bg",
-              "selector": { "type_name": "Border", "name": "BorderElement", "ancestor": "SearchBoxToggleButton" },
+              "selector": {
+                "type_name": "Border",
+                "name": "BorderElement",
+                "ancestor": "SearchBoxToggleButton"
+              },
               "property": "Background",
-              "value": { "kind": "solid_color_brush", "color": "#FF1D262B" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#FF1D262B"
+              }
             },
             {
               "id": "sm_eb_search_radius",
-              "selector": { "type_name": "Border", "name": "BorderElement", "ancestor": "SearchBoxToggleButton" },
+              "selector": {
+                "type_name": "Border",
+                "name": "BorderElement",
+                "ancestor": "SearchBoxToggleButton"
+              },
               "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "12,12,12,12" }
+              "value": {
+                "kind": "corner_radius",
+                "value": "12,12,12,12"
+              }
             }
           ]
         },
@@ -778,7 +2024,10 @@
           "rules": [
             {
               "id": "sm_f2_bg",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "Background",
               "value": {
                 "kind": "acrylic_brush",
@@ -791,33 +2040,64 @@
             },
             {
               "id": "sm_f2_rim",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "BorderBrush",
-              "value": { "kind": "solid_color_brush", "color": "#66{{ACCENT_RGB}}" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#66{{ACCENT_RGB}}"
+              }
             },
             {
               "id": "sm_f2_radius",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "16,16,16,16" }
+              "value": {
+                "kind": "corner_radius",
+                "value": "16,16,16,16"
+              }
             },
             {
               "id": "sm_f2_overlay",
-              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicOverlay"
+              },
               "property": "Background",
-              "value": { "kind": "solid_color_brush", "color": "#10FFFFFF" }
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#10FFFFFF"
+              }
             },
             {
               "id": "sm_f2_overlay_th",
-              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicOverlay"
+              },
               "property": "BorderThickness",
-              "value": { "kind": "thickness", "value": "0,0,0,0" }
+              "value": {
+                "kind": "thickness",
+                "value": "0,0,0,0"
+              }
             },
             {
               "id": "sm_f2_search_radius",
-              "selector": { "type_name": "Border", "name": "BorderElement", "ancestor": "SearchBoxToggleButton" },
+              "selector": {
+                "type_name": "Border",
+                "name": "BorderElement",
+                "ancestor": "SearchBoxToggleButton"
+              },
               "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "18,18,18,18" }
+              "value": {
+                "kind": "corner_radius",
+                "value": "18,18,18,18"
+              }
             }
           ]
         },
@@ -830,31 +2110,58 @@
           "rules": [
             {
               "id": "sm_min_norec",
-              "selector": { "type_name": "Grid", "name": "TopLevelSuggestionsRoot" },
+              "selector": {
+                "type_name": "Grid",
+                "name": "TopLevelSuggestionsRoot"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "sm_min_more_sug",
-              "selector": { "type_name": "Grid", "name": "MoreSuggestionsRoot" },
+              "selector": {
+                "type_name": "Grid",
+                "name": "MoreSuggestionsRoot"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "sm_min_comp",
-              "selector": { "type_name": "ToggleButton", "name": "ShowHideCompanion" },
+              "selector": {
+                "type_name": "ToggleButton",
+                "name": "ShowHideCompanion"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "sm_min_width",
-              "selector": { "type_name": "Grid", "name": "MainMenu" },
+              "selector": {
+                "type_name": "Grid",
+                "name": "MainMenu"
+              },
               "property": "Width",
-              "value": { "kind": "double", "value": 660.0 }
+              "value": {
+                "kind": "double",
+                "value": 660.0
+              }
             },
             {
               "id": "sm_min_bg",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "Background",
               "value": {
                 "kind": "acrylic_brush",
@@ -867,15 +2174,27 @@
             },
             {
               "id": "sm_min_radius",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "16,16,16,16" }
+              "value": {
+                "kind": "corner_radius",
+                "value": "16,16,16,16"
+              }
             },
             {
               "id": "sm_min_overlay",
-              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicOverlay"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             }
           ]
         },
@@ -888,52 +2207,91 @@
           "rules": [
             {
               "id": "sm_pin_norec",
-              "selector": { "type_name": "Grid", "name": "TopLevelSuggestionsRoot" },
+              "selector": {
+                "type_name": "Grid",
+                "name": "TopLevelSuggestionsRoot"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "sm_pin_more_sug",
-              "selector": { "type_name": "Grid", "name": "MoreSuggestionsRoot" },
+              "selector": {
+                "type_name": "Grid",
+                "name": "MoreSuggestionsRoot"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "sm_pin_all_head",
-              "selector": { "type_name": "Grid", "name": "AllListHeading" },
+              "selector": {
+                "type_name": "Grid",
+                "name": "AllListHeading"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "sm_pin_comp",
-              "selector": { "type_name": "ToggleButton", "name": "ShowHideCompanion" },
+              "selector": {
+                "type_name": "ToggleButton",
+                "name": "ShowHideCompanion"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "sm_pin_bg",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "Background",
               "value": {
                 "kind": "acrylic_brush",
                 "background_source": "HostBackdrop",
                 "tint_color": "#FF141822",
                 "tint_opacity": 0.74,
-                "tint_luminosity_opacity": 0.80,
+                "tint_luminosity_opacity": 0.8,
                 "fallback_color": "#E0141822"
               }
             },
             {
               "id": "sm_pin_radius",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "CornerRadius",
-              "value": { "kind": "corner_radius", "value": "16,16,16,16" }
+              "value": {
+                "kind": "corner_radius",
+                "value": "16,16,16,16"
+              }
             },
             {
               "id": "sm_pin_overlay",
-              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicOverlay"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             }
           ]
         }
@@ -961,7 +2319,10 @@
           "rules": [
             {
               "id": "sm24_trans_bg",
-              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicBorder"
+              },
               "property": "Background",
               "value": {
                 "kind": "acrylic_brush",
@@ -974,9 +2335,15 @@
             },
             {
               "id": "sm24_trans_overlay",
-              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "selector": {
+                "type_name": "Border",
+                "name": "AcrylicOverlay"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             }
           ]
         },
@@ -989,15 +2356,27 @@
           "rules": [
             {
               "id": "sm24_norec_head",
-              "selector": { "type_name": "Grid", "name": "TopLevelSuggestionsListHeader" },
+              "selector": {
+                "type_name": "Grid",
+                "name": "TopLevelSuggestionsListHeader"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             },
             {
               "id": "sm24_norec_list",
-              "selector": { "type_name": "Grid", "name": "TopLevelSuggestionsContainerParent" },
+              "selector": {
+                "type_name": "Grid",
+                "name": "TopLevelSuggestionsContainerParent"
+              },
               "property": "Visibility",
-              "value": { "kind": "visibility", "value": "Collapsed" }
+              "value": {
+                "kind": "visibility",
+                "value": "Collapsed"
+              }
             }
           ]
         },
@@ -1010,9 +2389,15 @@
           "rules": [
             {
               "id": "sm24_sbs_width",
-              "selector": { "type_name": "StartSizingFrame", "name": "StartSizingFrame" },
+              "selector": {
+                "type_name": "StartSizingFrame",
+                "name": "StartSizingFrame"
+              },
               "property": "Width",
-              "value": { "kind": "double", "value": 920.0 }
+              "value": {
+                "kind": "double",
+                "value": 920.0
+              }
             }
           ]
         }

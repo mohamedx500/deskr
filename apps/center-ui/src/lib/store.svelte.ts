@@ -56,6 +56,12 @@ class CenterStore {
 
   private unsubEvents: (() => void) | null = null;
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  private configInFlight = false;
+  private configDrainPromise: Promise<boolean> | null = null;
+  private configGen = 0;
+  private pendingConfig: { cfg: DeskrConfig; skipRefresh: boolean } | null = null;
+  private configDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private refreshDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   connected = $derived(this.data?.connected ?? false);
   locale = $derived(this.data?.locale_bundle.locale ?? 'en');
@@ -194,7 +200,7 @@ class CenterStore {
           }
         },
         onHostEvent: () => {
-          void this.refresh();
+          this.scheduleRefresh(140);
         },
         onNavigate: (target) => {
           this.applyLaunchTarget(target);
@@ -224,10 +230,21 @@ class CenterStore {
     }
   }
 
+  scheduleRefresh(delayMs = 120): void {
+    if (this.refreshDebounceTimer) clearTimeout(this.refreshDebounceTimer);
+    this.refreshDebounceTimer = setTimeout(() => {
+      this.refreshDebounceTimer = null;
+      if (!this.configInFlight && this.pendingConfig === null) {
+        void this.refresh();
+      }
+    }, delayMs);
+  }
+
   async refresh(): Promise<void> {
     try {
       const prev = this.data;
       const prevBox = this.activeBoxId;
+      const startGen = this.configGen;
       const next = await getBootstrapState();
       if (prev?.catalogs_ready && !next.catalogs_ready) {
         next.catalogs = prev.catalogs;
@@ -243,6 +260,14 @@ class CenterStore {
       ) {
         // Keep stable object identity across status refreshes so MediaImage cards never re-evaluate.
         next.catalogs = prev.catalogs;
+      }
+      // Never let a stale refresh overwrite newer optimistic local preset/slider changes.
+      if (
+        this.data &&
+        (this.configInFlight || this.pendingConfig !== null || this.configGen !== startGen)
+      ) {
+        next.config = this.data.config;
+        next.locale_bundle = this.data.locale_bundle;
       }
       this.data = next;
       if (prevBox !== null && next.boxes.some((b) => b.id === prevBox)) {
@@ -292,27 +317,82 @@ class CenterStore {
     }
   }
 
-  async updateConfig(mutator: (cfg: DeskrConfig) => void, successNotice?: string): Promise<boolean> {
+  async updateConfig(
+    mutator: (cfg: DeskrConfig) => void,
+    successNotice?: string,
+    opts?: { debounceMs?: number; skipRefresh?: boolean },
+  ): Promise<boolean> {
     if (!this.data) return false;
     const next = JSON.parse(JSON.stringify(this.data.config)) as DeskrConfig;
     mutator(next);
+    this.configGen += 1;
     try {
       const prevLocale = this.data.config.general.locale;
       const nextLocale = next.general.locale;
       const localeBundle =
         nextLocale !== prevLocale ? await getLocaleCatalog(nextLocale) : this.data.locale_bundle;
+      // Optimistic immediate UI update (0 ms perceived latency).
       this.data = { ...this.data, config: next, locale_bundle: localeBundle };
       this.syncDocumentAttributes();
-      await saveConfig(next);
       if (successNotice) this.notify(successNotice);
-      if (this.connected) {
-        void this.refresh();
+
+      // Single-flight latest-wins slot: overwrites any superseded pending edit (never FIFO queued!).
+      const skipRefresh = opts?.skipRefresh ?? false;
+      this.pendingConfig = { cfg: next, skipRefresh };
+
+      const debounceMs = opts?.debounceMs ?? 0;
+      if (debounceMs > 0) {
+        if (this.configDebounceTimer) clearTimeout(this.configDebounceTimer);
+        this.configDebounceTimer = setTimeout(() => {
+          this.configDebounceTimer = null;
+          void this.drainConfigCoalesced();
+        }, debounceMs);
+        return true;
       }
-      return true;
+      if (this.configDebounceTimer) {
+        clearTimeout(this.configDebounceTimer);
+        this.configDebounceTimer = null;
+      }
+      return await this.drainConfigCoalesced();
     } catch (err) {
       this.notify(err instanceof Error ? err.message : String(err));
       return false;
     }
+  }
+
+  private drainConfigCoalesced(): Promise<boolean> {
+    if (this.configDrainPromise) {
+      return this.configDrainPromise;
+    }
+    this.configInFlight = true;
+    this.configDrainPromise = (async () => {
+      let ok = true;
+      let shouldRefresh = false;
+      try {
+        while (this.pendingConfig !== null) {
+          const latest = this.pendingConfig;
+          this.pendingConfig = null;
+          await saveConfig(latest.cfg);
+          if (!latest.skipRefresh) {
+            shouldRefresh = true;
+          }
+        }
+      } catch (err) {
+        ok = false;
+        this.notify(err instanceof Error ? err.message : String(err));
+      } finally {
+        this.configInFlight = false;
+        this.configDrainPromise = null;
+      }
+      if (this.pendingConfig !== null) {
+        return this.drainConfigCoalesced();
+      }
+      if (ok && shouldRefresh && this.connected) {
+        this.scheduleRefresh(100);
+      }
+      return ok;
+    })();
+    return this.configDrainPromise;
   }
 
   async reloadCatalogs(): Promise<void> {
@@ -438,11 +518,16 @@ class CenterStore {
   async updatePersonalization(
     mutator: (p: PersonalizationConfig, cfg: DeskrConfig) => void,
     successNotice?: string,
+    opts?: { debounceMs?: number },
   ): Promise<boolean> {
-    return this.updateConfig((cfg) => {
-      cfg.themes.personalization.enabled = true;
-      mutator(cfg.themes.personalization, cfg);
-    }, successNotice);
+    return this.updateConfig(
+      (cfg) => {
+        cfg.themes.personalization.enabled = true;
+        mutator(cfg.themes.personalization, cfg);
+      },
+      successNotice,
+      { skipRefresh: true, debounceMs: opts?.debounceMs },
+    );
   }
 
   selectTab(tab: NavTabId, boxId?: number): void {
@@ -491,6 +576,8 @@ class CenterStore {
 
   destroy(): void {
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    if (this.configDebounceTimer) clearTimeout(this.configDebounceTimer);
+    if (this.refreshDebounceTimer) clearTimeout(this.refreshDebounceTimer);
     this.unsubEvents?.();
     this.unsubEvents = null;
   }

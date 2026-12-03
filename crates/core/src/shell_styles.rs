@@ -73,6 +73,12 @@ pub struct ShellElementSelector {
     pub parent_name: Option<String>,
     /// Optional match requiring an ancestor with this `Name` or `Type` suffix.
     pub ancestor: Option<String>,
+    /// Optional list of required ancestor `Type` suffixes or `Name`s (ALL must match).
+    #[serde(default)]
+    pub ancestor_types: Vec<String>,
+    /// Optional list of forbidden self/ancestor `Type` suffixes or `Name`s (ANY rejects).
+    #[serde(default)]
+    pub excluded_ancestors: Vec<String>,
     /// Optional 0-based `ChildIndex` match.
     pub child_index: Option<u32>,
 }
@@ -178,9 +184,33 @@ fn expand_json_value(v: &Value, p: ShellTemplateParams) -> Value {
     }
 }
 
+fn relative_luminance_rgb(rgb: u32) -> f64 {
+    let r = f64::from((rgb >> 16) & 0xFF) / 255.0;
+    let g = f64::from((rgb >> 8) & 0xFF) / 255.0;
+    let b = f64::from(rgb & 0xFF) / 255.0;
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn theme_for_rgb(rgb: u32) -> &'static str {
+    if relative_luminance_rgb(rgb) > 0.55 {
+        "Light"
+    } else {
+        "Dark"
+    }
+}
+
+fn stroke_for_rgb(rgb: u32) -> &'static str {
+    if relative_luminance_rgb(rgb) > 0.55 {
+        "#38101828"
+    } else {
+        "#3CFFFFFF"
+    }
+}
+
 fn expand_str_tokens(s: &str, p: ShellTemplateParams) -> String {
+    let eff_accent = p.custom_tint_rgb.unwrap_or(p.accent_rgb) & 0x00FF_FFFF;
     let accent_hex = format!("{:06X}", p.accent_rgb & 0x00FF_FFFF);
-    let tint_hex = format!("{:06X}", p.custom_tint_rgb.unwrap_or(p.accent_rgb) & 0x00FF_FFFF);
+    let tint_hex = format!("{eff_accent:06X}");
     let op_byte = ((u32::from(p.opacity_pct.clamp(15, 100)) * 255) / 100).min(255) as u8;
     let op_soft = ((u32::from(p.opacity_pct.clamp(15, 100)) * 180) / 100).min(220) as u8;
 
@@ -188,19 +218,39 @@ fn expand_str_tokens(s: &str, p: ShellTemplateParams) -> String {
         .replace("{{ACCENT_RGB}}", &accent_hex)
         .replace("{{TINT_RGB}}", &tint_hex)
         .replace("{{OPACITY_HEX}}", &format!("{op_byte:02X}"))
-        .replace("{{OPACITY_HEX_SOFT}}", &format!("{op_soft:02X}"));
+        .replace("{{OPACITY_HEX_SOFT}}", &format!("{op_soft:02X}"))
+        .replace("{{THEME_ACCENT}}", theme_for_rgb(eff_accent))
+        .replace("{{STROKE_ACCENT}}", stroke_for_rgb(eff_accent));
 
-    while let Some(start) = out.find("{{TINT_OR_") {
-        let rest = &out[start + 10..];
-        let Some(end) = rest.find("}}") else { break };
-        let fallback = &rest[..end];
-        let repl = p
-            .custom_tint_rgb
+    replace_hex_token(&mut out, "{{TINT_OR_", |fb| {
+        p.custom_tint_rgb
             .map(|rgb| format!("{:06X}", rgb & 0x00FF_FFFF))
-            .unwrap_or_else(|| fallback.to_owned());
-        out.replace_range(start..start + 10 + end + 2, &repl);
-    }
+            .unwrap_or_else(|| fb.to_owned())
+    });
+    replace_hex_token(&mut out, "{{THEME_OR_", |fb| {
+        let rgb = p
+            .custom_tint_rgb
+            .unwrap_or_else(|| u32::from_str_radix(fb, 16).unwrap_or(0x181C26))
+            & 0x00FF_FFFF;
+        theme_for_rgb(rgb).to_owned()
+    });
+    replace_hex_token(&mut out, "{{STROKE_OR_", |fb| {
+        let rgb = p
+            .custom_tint_rgb
+            .unwrap_or_else(|| u32::from_str_radix(fb, 16).unwrap_or(0x181C26))
+            & 0x00FF_FFFF;
+        stroke_for_rgb(rgb).to_owned()
+    });
     out
+}
+
+fn replace_hex_token(out: &mut String, prefix: &str, f: impl Fn(&str) -> String) {
+    while let Some(start) = out.find(prefix) {
+        let rest = &out[start + prefix.len()..];
+        let Some(end) = rest.find("}}") else { break };
+        let repl = f(&rest[..end]);
+        out.replace_range(start..start + prefix.len() + end + 2, &repl);
+    }
 }
 
 /// Parses a Windows build string such as `"10.0.26300.9711"` or `"26300"` into `26300`.

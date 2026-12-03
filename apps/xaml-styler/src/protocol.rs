@@ -38,6 +38,10 @@ pub struct ElementSelector {
     pub parent_name: Option<String>,
     /// Optional match requiring an ancestor with this `Name` or `Type` suffix.
     pub ancestor: Option<String>,
+    /// Optional list of required ancestor `Type` suffixes or `Name`s (ALL must be present).
+    pub ancestor_types: Vec<String>,
+    /// Optional list of forbidden ancestor/self `Type` suffixes or `Name`s (ANY rejects match).
+    pub excluded_ancestors: Vec<String>,
     /// Optional 0-based `ChildIndex` match.
     pub child_index: Option<u32>,
 }
@@ -64,6 +68,19 @@ pub enum PropertyValueSpec {
     Visibility { value: String },
     /// `Double` (e.g., `"0.85"`, `"48"`).
     Double { value: f64 },
+    /// `Windows.UI.Xaml.ElementTheme` (`"Default"`, `"Light"`, `"Dark"`).
+    ElementTheme { value: String },
+    /// Dynamically measured `Thickness` margin hugging the centered icons group inside `container_name`
+    /// (excluding `exclude_child_type`, e.g. left Weather widget) for unified floating pill styles.
+    CenterIconsPillMargin {
+        container_name: String,
+        exclude_child_type: String,
+        pad_x: f64,
+        top: f64,
+        bottom: f64,
+        min_left: f64,
+        min_right: f64,
+    },
     /// Generic `CreateInstance(type_name, value)` escape hatch for any WinRT XAML value type.
     Raw { type_name: String, value: String },
     /// Clears any local value back to style/default via `ClearProperty`.
@@ -87,6 +104,8 @@ pub enum XamlCommand {
     DumpTree,
     InspectElement { handle: u64 },
     ApplyRules {
+        #[serde(default)]
+        generation: u64,
         preset_id: String,
         rules: Vec<XamlStyleRule>,
     },

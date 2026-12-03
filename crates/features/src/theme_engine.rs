@@ -316,6 +316,13 @@ impl ThemeEngine {
         if self.applied_pers.as_ref() == Some(cfg) {
             return Ok(false);
         }
+        let prev_os = self.applied_pers.as_ref().map(os_registry_fields);
+        let next_os = os_registry_fields(cfg);
+        if prev_os == Some(next_os) || (prev_os.is_none() && next_os == EMPTY_OS_FIELDS) {
+            self.applied_pers = Some(cfg.clone());
+            self.state = FeatureState::Enabled;
+            return Ok(false);
+        }
         if !journal
             .personalization
             .as_ref()
@@ -350,29 +357,31 @@ impl ThemeEngine {
     }
 }
 
+type OsRegistryTuple = (
+    Option<deskr_core::TaskbarAlignment>,
+    Option<bool>,
+    Option<bool>,
+    Option<u16>,
+    Option<i16>,
+    Option<deskr_core::ThemeMode>,
+    Option<u32>,
+);
+const EMPTY_OS_FIELDS: OsRegistryTuple = (None, None, None, None, None, None, None);
+
+fn os_registry_fields(c: &PersonalizationConfig) -> OsRegistryTuple {
+    (
+        c.taskbar_alignment, c.taskbar_auto_hide, c.taskbar_transparency,
+        c.desktop_icon_size_px, c.desktop_icon_spacing_px, c.os_theme_mode, c.os_accent_rgb,
+    )
+}
+
 impl Feature for ThemeEngine {
-    fn manifest(&self) -> &FeatureManifest {
-        &self.manifest
-    }
-    fn init(&mut self) -> Result<(), FeatureError> {
-        Ok(())
-    }
-    fn enable(&mut self) -> Result<(), FeatureError> {
-        self.state = FeatureState::Enabled;
-        Ok(())
-    }
-    fn disable(&mut self) -> Result<(), FeatureError> {
-        self.reset_applied();
-        Ok(())
-    }
-    fn suspend(&mut self) -> Result<(), FeatureError> {
-        self.state = FeatureState::Suspended;
-        Ok(())
-    }
-    fn resume(&mut self) -> Result<(), FeatureError> {
-        self.state = FeatureState::Enabled;
-        Ok(())
-    }
+    fn manifest(&self) -> &FeatureManifest { &self.manifest }
+    fn init(&mut self) -> Result<(), FeatureError> { Ok(()) }
+    fn enable(&mut self) -> Result<(), FeatureError> { self.state = FeatureState::Enabled; Ok(()) }
+    fn disable(&mut self) -> Result<(), FeatureError> { self.reset_applied(); Ok(()) }
+    fn suspend(&mut self) -> Result<(), FeatureError> { self.state = FeatureState::Suspended; Ok(()) }
+    fn resume(&mut self) -> Result<(), FeatureError> { self.state = FeatureState::Enabled; Ok(()) }
 }
 
 #[cfg(test)]

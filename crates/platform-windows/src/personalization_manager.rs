@@ -140,6 +140,7 @@ impl PersonalizationManager for WindowsPersonalizationManager {
     }
 
     fn apply_personalization(&mut self, cfg: &PersonalizationConfig) -> Result<(), PlatformError> {
+        let mut any_written = false;
         if let Some(align) = cfg.taskbar_alignment {
             let k = create_key_write(self.key_for(ADV_SUBKEY))?;
             let v = match align {
@@ -147,31 +148,38 @@ impl PersonalizationManager for WindowsPersonalizationManager {
                 TaskbarAlignment::Center => 1,
             };
             write_dword_val(k.0, "TaskbarAl", v)?;
+            any_written = true;
         }
         if let Some(auto_hide) = cfg.taskbar_auto_hide {
             self.write_auto_hide(auto_hide)?;
+            any_written = true;
         }
         if let Some(transp) = cfg.taskbar_transparency {
             let k = create_key_write(self.key_for(PERS_SUBKEY))?;
             write_dword_val(k.0, "EnableTransparency", u32::from(transp))?;
+            any_written = true;
         }
         if let Some(icon_sz) = cfg.desktop_icon_size_px {
             let k = create_key_write(self.key_for(DESK_BAG_SUBKEY))?;
             write_dword_val(k.0, "IconSize", u32::from(icon_sz.clamp(16, 128)))?;
+            any_written = true;
         }
         if let Some(spacing_px) = cfg.desktop_icon_spacing_px {
             let twips = (-15 * i32::from(spacing_px.clamp(48, 150))).to_string();
             let k = create_key_write(self.key_for(METRICS_SUBKEY))?;
             write_string_val(k.0, "IconSpacing", &twips, false)?;
             write_string_val(k.0, "IconVerticalSpacing", &twips, false)?;
+            any_written = true;
         }
         if let Some(mode) = cfg.os_theme_mode {
             apply_os_theme_mode(self.test_subkey.as_deref(), mode)?;
+            any_written = true;
         }
         if let Some(rgb) = cfg.os_accent_rgb {
             apply_os_accent_rgb(self.test_subkey.as_deref(), rgb)?;
+            any_written = true;
         }
-        if self.test_subkey.is_none() {
+        if any_written && self.test_subkey.is_none() {
             broadcast_theme_and_shell_changes(cfg.os_accent_rgb);
         }
         Ok(())

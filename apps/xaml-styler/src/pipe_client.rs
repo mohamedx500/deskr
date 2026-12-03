@@ -394,12 +394,30 @@ fn dispatch_command(
                 Ok(Err(message)) | Err(message) => (XamlResponse::Error { message }, false),
             }
         }
-        XamlCommand::ApplyRules { preset_id, rules } => {
+        XamlCommand::ApplyRules {
+            generation,
+            preset_id,
+            rules,
+        } => {
+            styler.advance_generation(generation);
+            if styler.is_stale_generation(generation) {
+                return (
+                    XamlResponse::ApplyResult {
+                        preset_id,
+                        matched_elements: 0,
+                        applied_mutations: 0,
+                        warnings: Vec::new(),
+                    },
+                    false,
+                );
+            }
             let d = Arc::clone(diag);
             let v = Arc::clone(vts);
             let s = Arc::clone(styler);
             let pid_clone = preset_id.clone();
-            match dispatcher.run_on_ui_thread(move || s.apply_rules(&d, &v, pid_clone, rules)) {
+            match dispatcher
+                .run_on_ui_thread(move || s.apply_rules(&d, &v, generation, pid_clone, rules))
+            {
                 Ok((matched_elements, applied_mutations, warnings)) => (
                     XamlResponse::ApplyResult {
                         preset_id,

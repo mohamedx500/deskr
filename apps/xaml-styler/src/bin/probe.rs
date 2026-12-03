@@ -49,6 +49,7 @@ fn main() {
         "prove-taskbar" => prove_taskbar_apply_revert(&staged_dll),
         "prove-start" => prove_start_apply_revert(&staged_dll),
         "prove-stage2" => prove_stage2_profiles_and_disconnect(&staged_dll),
+        "prove-5bugs" => prove_five_bugs(&staged_dll),
         other => {
             eprintln!("unknown mode '{other}'; expected inspect | inspect-taskbar | inspect-start | prove-taskbar | prove-start | prove-stage2");
             std::process::exit(2);
@@ -390,6 +391,7 @@ fn prove_taskbar_apply_revert(staged_dll: &Path) {
     let r1 = send_command(
         &pipe,
         &XamlCommand::ApplyRules {
+            generation: 0,
             preset_id: "transparent_clear".to_owned(),
             rules: transparent_rules,
         },
@@ -432,6 +434,7 @@ fn prove_taskbar_apply_revert(staged_dll: &Path) {
     let r2 = send_command(
         &pipe,
         &XamlCommand::ApplyRules {
+            generation: 0,
             preset_id: "acrylic_black".to_owned(),
             rules: acrylic_rules,
         },
@@ -604,6 +607,7 @@ fn prove_start_apply_revert(staged_dll: &Path) {
     let r1 = send_command(
         &pipe,
         &XamlCommand::ApplyRules {
+            generation: 0,
             preset_id: "translucent".to_owned(),
             rules,
         },
@@ -703,6 +707,7 @@ fn prove_stage2_profiles_and_disconnect(staged_dll: &Path) {
         let resp = send_command(
             &pipe,
             &XamlCommand::ApplyRules {
+                generation: 0,
                 preset_id: preset_id.to_owned(),
                 rules,
             },
@@ -772,6 +777,7 @@ fn prove_stage2_profiles_and_disconnect(staged_dll: &Path) {
         let resp = send_command(
             &spipe,
             &XamlCommand::ApplyRules {
+                generation: 0,
                 preset_id: preset.id.clone(),
                 rules,
             },
@@ -808,6 +814,7 @@ fn prove_stage2_profiles_and_disconnect(staged_dll: &Path) {
         let applied = send_command(
             &p_kill,
             &XamlCommand::ApplyRules {
+                generation: 0,
                 preset_id: "acrylic_black".to_owned(),
                 rules,
             },
@@ -844,4 +851,181 @@ fn prove_stage2_profiles_and_disconnect(staged_dll: &Path) {
         post_tb_pids.contains(&tb_pid),
         post_sm_pids.contains(&sm_pid)
     );
+}
+
+fn prove_five_bugs(staged_dll: &Path) {
+    let profiles_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .map(|r| r.join("assets").join("shell_styles").join("profiles.json"))
+        .unwrap_or_else(|| PathBuf::from("assets/shell_styles/profiles.json"));
+    let file = match load_profiles_file(&profiles_path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("load profiles failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    let Some(tb_profile) = select_profile_for_build(&file.taskbar_profiles, 26300) else {
+        eprintln!("no taskbar profile for 26300");
+        std::process::exit(1);
+    };
+    let Some(&pid) = find_session_pids("explorer.exe").first() else {
+        eprintln!("no explorer.exe");
+        std::process::exit(1);
+    };
+    let (pipe, _, ep) = match attach_and_connect(pid, "taskbar", staged_dll) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("attach failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    let nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
+        Ok(XamlResponse::TreeDump { nodes }) => nodes,
+        other => {
+            eprintln!("DumpTree failed: {other:?}");
+            std::process::exit(1);
+        }
+    };
+    let read_prop = |h: u64, prop: &str| -> String {
+        match send_command(&pipe, &XamlCommand::InspectElement { handle: h }) {
+            Ok(XamlResponse::ElementProperties { properties, .. }) => properties
+                .into_iter()
+                .find(|p| !p.overridden && p.property_name == prop)
+                .map(|p| format!("{} (src={}, {})", p.value, p.base_source, p.value_type))
+                .unwrap_or_else(|| "<not-found>".to_owned()),
+            other => format!("<err:{other:?}>"),
+        }
+    };
+    let by_name = |name: &str| nodes.iter().find(|n| n.name == name).map(|n| n.handle);
+    let bg_fill = by_name("BackgroundFill");
+    let bg_stroke = by_name("BackgroundStroke");
+    let tb_frame = by_name("TaskbarFrame");
+    let tray_grid = by_name("SystemTrayFrameGrid");
+    let wx_btn = by_name("AugmentedEntryPointButton");
+    let search_btn = nodes
+        .iter()
+        .find(|n| n.type_name.contains("SearchBoxButton"))
+        .map(|n| n.handle);
+
+    let base_fill = bg_fill.map(|h| read_prop(h, "Fill")).unwrap_or_default();
+    let base_margin = bg_fill.map(|h| read_prop(h, "Margin")).unwrap_or_default();
+    println!("=== LIVE 5-BUG PROOF on explorer.exe PID={pid} ({ep}) ===");
+    println!("[Baseline] BackgroundFill.Fill={base_fill} Margin={base_margin}");
+
+    // Bug 2: Light presets (acrylic_white & transparent_white) + bright custom tint flip ActualTheme=1 (Light)!
+    let default_params = StyleTemplateParams {
+        accent_rgb: 0x0078D4,
+        custom_tint_rgb: None,
+        opacity_pct: 82,
+    };
+    for light_preset in ["acrylic_white", "transparent_white"] {
+        let rules = resolve_preset_rules(tb_profile, light_preset, default_params)
+            .unwrap_or_default();
+        let resp = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: 1,
+                preset_id: light_preset.to_owned(),
+                rules,
+            },
+        );
+        std::thread::sleep(Duration::from_millis(80));
+        let tb_th = tb_frame.map(|h| read_prop(h, "ActualTheme")).unwrap_or_default();
+        let tr_th = tray_grid.map(|h| read_prop(h, "ActualTheme")).unwrap_or_default();
+        let wx_th = wx_btn.map(|h| read_prop(h, "ActualTheme")).unwrap_or_default();
+        let sb_th = search_btn.map(|h| read_prop(h, "ActualTheme")).unwrap_or_default();
+        println!("[Bug 2: {light_preset}] {resp:?}");
+        println!("  ActualTheme: TaskbarFrame={tb_th} Tray={tr_th} Weather={wx_th} Search={sb_th}");
+    }
+    // Bright custom tint on dock_like (0xE2E8F0, luminance > 0.55) -> ActualTheme must be 1 (Light)!
+    let bright_params = StyleTemplateParams {
+        accent_rgb: 0x0078D4,
+        custom_tint_rgb: Some(0xE2E8F0),
+        opacity_pct: 84,
+    };
+    let bright_rules = resolve_preset_rules(tb_profile, "dock_like", bright_params).unwrap_or_default();
+    let bright_resp = send_command(
+        &pipe,
+        &XamlCommand::ApplyRules {
+            generation: 2,
+            preset_id: "dock_like".to_owned(),
+            rules: bright_rules,
+        },
+    );
+    std::thread::sleep(Duration::from_millis(60));
+    println!(
+        "[Bug 2: dock_like + Ice #E2E8F0] {bright_resp:?} TaskbarFrame.ActualTheme={}",
+        tb_frame.map(|h| read_prop(h, "ActualTheme")).unwrap_or_default()
+    );
+
+    // Bug 3: Bubbles unified center icons pill (dynamic IUIElement10 measurement -> BackgroundFill.Margin!)
+    let bub_rules = resolve_preset_rules(tb_profile, "bubbles", default_params).unwrap_or_default();
+    let bub_resp = send_command(
+        &pipe,
+        &XamlCommand::ApplyRules {
+            generation: 3,
+            preset_id: "bubbles".to_owned(),
+            rules: bub_rules,
+        },
+    );
+    std::thread::sleep(Duration::from_millis(80));
+    println!(
+        "[Bug 3: bubbles] {bub_resp:?} BackgroundFill.Margin={} RadiusX={}",
+        bg_fill.map(|h| read_prop(h, "Margin")).unwrap_or_default(),
+        bg_fill.map(|h| read_prop(h, "RadiusX")).unwrap_or_default()
+    );
+
+    // Bug 4 + Bug 5: Rapid 10-preset burst (including dock_like, matter, squircle, transparent_clear) + generation check
+    let burst = [
+        "transparent_clear",
+        "dock_like",
+        "matter",
+        "squircle",
+        "window_glass",
+        "acrylic_accented",
+        "acrylic_white",
+        "bubbles",
+        "matter",
+        "squircle",
+    ];
+    let t0 = std::time::Instant::now();
+    for (i, pid_name) in burst.iter().enumerate() {
+        let rules = resolve_preset_rules(tb_profile, pid_name, default_params).unwrap_or_default();
+        let resp = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: 10 + i as u64,
+                preset_id: (*pid_name).to_owned(),
+                rules,
+            },
+        );
+        if let Ok(XamlResponse::ApplyResult { warnings, .. }) = &resp
+            && !warnings.is_empty()
+        {
+            eprintln!("WARNING in burst[{i}] {pid_name}: {warnings:?}");
+        }
+    }
+    println!(
+        "[Bug 5: 10-preset burst] completed in {} ms (final active=squircle)",
+        t0.elapsed().as_millis()
+    );
+
+    // Bug 1: RevertAll after switching across 13 presets must restore EXACT first-touch baseline!
+    let rev = send_command(&pipe, &XamlCommand::RevertAll);
+    std::thread::sleep(Duration::from_millis(80));
+    let after_fill = bg_fill.map(|h| read_prop(h, "Fill")).unwrap_or_default();
+    let after_margin = bg_fill.map(|h| read_prop(h, "Margin")).unwrap_or_default();
+    let after_stroke_vis = bg_stroke.map(|h| read_prop(h, "Visibility")).unwrap_or_default();
+    let after_theme = tb_frame.map(|h| read_prop(h, "ActualTheme")).unwrap_or_default();
+    println!("[Bug 1: RevertAll] {rev:?}");
+    println!("  BackgroundFill.Fill={after_fill} (exact_match={})", after_fill == base_fill);
+    println!("  BackgroundFill.Margin={after_margin} (exact_match={})", after_margin == base_margin);
+    println!("  BackgroundStroke.Visibility={after_stroke_vis}");
+    println!("  TaskbarFrame.ActualTheme={after_theme}");
+
+    let _ = send_command(&pipe, &XamlCommand::Detach);
+    let post_pids = find_session_pids("explorer.exe");
+    println!("[Stability] explorer.exe PID unchanged={} ({pid})", post_pids.contains(&pid));
 }
