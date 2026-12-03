@@ -33,6 +33,18 @@ pub const IID_IVISUALTREESERVICE3: GUID = GUID::from_u128(0x0e79c6e0_85a0_4be8_b
 pub const IID_IUIELEMENT: GUID = GUID::from_u128(0x676d0be9_b65c_41c6_ba40_58cf87f201c1);
 /// `Windows.UI.Xaml.IUIElement10` IID (`windows.ui.xaml.h`).
 pub const IID_IUIELEMENT10: GUID = GUID::from_u128(0xd531c629_ad2c_5f6b_adcf_fb87287d18d7);
+/// `Windows.UI.Xaml.IFrameworkElement` IID (`windows.ui.xaml.h`).
+pub const IID_IFRAMEWORKELEMENT: GUID = GUID::from_u128(0xa391d09b_4a99_4b7c_9d8d_6fa5d01f6fbf);
+/// `Windows.UI.Xaml.Media.IGeneralTransform` IID (`windows.ui.xaml.media.h`).
+pub const IID_IGENERALTRANSFORM: GUID = GUID::from_u128(0xa06798b7_a2ec_415f_ade2_eade9333f2c7);
+/// `Windows.UI.Xaml.ISizeChangedEventHandler` IID (`windows.ui.xaml.h`).
+pub const IID_ISIZECHANGEDEVENTHANDLER: GUID =
+    GUID::from_u128(0x1115b13c_25d2_480b_89dc_eb3dcbd6b7fa);
+/// `Windows.Foundation.IEventHandler<IInspectable*>` IID (`windows.ui.xaml.h`).
+pub const IID_IEVENTHANDLER_INSPECTABLE: GUID =
+    GUID::from_u128(0xc50898f6_c536_5f47_8583_8b2c2438a13b);
+/// `IAgileObject` IID (`objidlbase.h`).
+pub const IID_IAGILEOBJECT: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90);
 
 /// Deskr XAML Diagnostics TAP CLSID (`{D5E4C91A-7B2F-4F4E-9A1D-8E3B5C7F2041}`).
 pub const CLSID_DESKR_XAML_TAP: GUID = GUID::from_u128(0xd5e4c91a_7b2f_4f4e_9a1d_8e3b5c7f2041);
@@ -155,6 +167,55 @@ pub struct WinRtVector3 {
     pub z: f32,
 }
 
+/// `Windows.Foundation.Point` (8 bytes: `{ float X; float Y; }`).
+pub type WinRtPoint = windows::Foundation::Point;
+
+/// `Windows.UI.Xaml.Thickness` (32 bytes: 4 `f64`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WinRtThickness {
+    pub left: f64,
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+}
+
+/// WinRT `EventRegistrationToken` (8 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EventRegistrationToken {
+    pub value: i64,
+}
+
+/// Generic WinRT 2-arg event delegate vtable (`ISizeChangedEventHandler` and
+/// `IEventHandler<IInspectable*>` share identical `IUnknown` + `Invoke(sender, args)` ABI).
+#[repr(C)]
+pub struct WinRtDelegateVtbl {
+    pub base: IUnknownVtbl,
+    pub Invoke: unsafe extern "system" fn(
+        this: *mut c_void,
+        sender: *mut c_void,
+        args: *mut c_void,
+    ) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Media.IGeneralTransform` vtable (`windows.ui.xaml.media.h` 10.0.26100.0).
+#[repr(C)]
+pub struct IGeneralTransformVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    pub get_Inverse: unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+    pub TransformPoint: unsafe extern "system" fn(
+        this: *mut c_void,
+        point: WinRtPoint,
+        result: *mut WinRtPoint,
+    ) -> HRESULT,
+    pub TryTransform: *const c_void,
+    pub TransformBounds: *const c_void,
+}
+
 /// `Windows.UI.Xaml.IUIElement10` vtable (`windows.ui.xaml.h` 10.0.26100.0).
 #[repr(C)]
 pub struct IUIElement10Vtbl {
@@ -172,14 +233,75 @@ pub struct IUIElement10Vtbl {
 #[repr(C)]
 pub struct IUIElementVtbl {
     pub base: IUnknownVtbl,
-    /// Slots 3..=98 (`IInspectable` + `IUIElement` methods through `TransformToVisual`).
-    pub _pad: [*const c_void; 96],
+    /// Slots 3..=8 (`IInspectable` + `get_DesiredSize`..`put_AllowDrop`).
+    pub _pad_0: [*const c_void; 6],
+    /// Slot 9: `get_Opacity(DOUBLE*)`.
+    pub get_Opacity: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slots 10..=20.
+    pub _pad_1: [*const c_void; 11],
+    /// Slot 21: `get_Visibility(Visibility*)` (`0 = Visible`, `1 = Collapsed`).
+    pub get_Visibility: unsafe extern "system" fn(this: *mut c_void, value: *mut i32) -> HRESULT,
+    /// Slots 22..=97.
+    pub _pad_2: [*const c_void; 76],
+    /// Slot 98: `TransformToVisual(IUIElement*, IGeneralTransform**)`.
+    pub TransformToVisual: unsafe extern "system" fn(
+        this: *mut c_void,
+        visual: *mut c_void,
+        result: *mut *mut c_void,
+    ) -> HRESULT,
     /// Slot 99: `InvalidateMeasure()`.
     pub InvalidateMeasure: unsafe extern "system" fn(this: *mut c_void) -> HRESULT,
     /// Slot 100: `InvalidateArrange()`.
     pub InvalidateArrange: unsafe extern "system" fn(this: *mut c_void) -> HRESULT,
     /// Slot 101: `UpdateLayout()`.
     pub UpdateLayout: unsafe extern "system" fn(this: *mut c_void) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.IFrameworkElement` vtable (`windows.ui.xaml.h` 10.0.26100.0: 53 slots total).
+#[repr(C)]
+pub struct IFrameworkElementVtbl {
+    pub base: IUnknownVtbl,
+    /// Slots 3..=12 (`IInspectable` + `get_Triggers`..`put_Language`).
+    pub _pad_0: [*const c_void; 10],
+    /// Slot 13: `get_ActualWidth(DOUBLE*)`.
+    pub get_ActualWidth: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slot 14: `get_ActualHeight(DOUBLE*)`.
+    pub get_ActualHeight: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slot 15: `get_Width(DOUBLE*)`.
+    pub get_Width: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slot 16: `put_Width(DOUBLE)`.
+    pub put_Width: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slots 17..=27 (`get_Height`..`get_HorizontalAlignment`).
+    pub _pad_1: [*const c_void; 11],
+    /// Slot 28: `put_HorizontalAlignment(HorizontalAlignment)`.
+    pub put_HorizontalAlignment:
+        unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
+    /// Slots 29..=31 (`get_VerticalAlignment`, `put_VerticalAlignment`, `get_Margin`).
+    pub _pad_2: [*const c_void; 3],
+    /// Slot 32: `put_Margin(Thickness)`.
+    pub put_Margin: unsafe extern "system" fn(this: *mut c_void, value: WinRtThickness) -> HRESULT,
+    /// Slots 33..=46 (`get_Name`..`remove_Unloaded`).
+    pub _pad_3: [*const c_void; 14],
+    /// Slot 47: `add_SizeChanged(ISizeChangedEventHandler*, EventRegistrationToken*)`.
+    pub add_SizeChanged: unsafe extern "system" fn(
+        this: *mut c_void,
+        handler: *mut c_void,
+        token: *mut EventRegistrationToken,
+    ) -> HRESULT,
+    /// Slot 48: `remove_SizeChanged(EventRegistrationToken)`.
+    pub remove_SizeChanged:
+        unsafe extern "system" fn(this: *mut c_void, token: EventRegistrationToken) -> HRESULT,
+    /// Slot 49: `add_LayoutUpdated(IEventHandler<IInspectable*>*, EventRegistrationToken*)`.
+    pub add_LayoutUpdated: unsafe extern "system" fn(
+        this: *mut c_void,
+        handler: *mut c_void,
+        token: *mut EventRegistrationToken,
+    ) -> HRESULT,
+    /// Slot 50: `remove_LayoutUpdated(EventRegistrationToken)`.
+    pub remove_LayoutUpdated:
+        unsafe extern "system" fn(this: *mut c_void, token: EventRegistrationToken) -> HRESULT,
+    /// Slots 51..=52 (`FindName`, `SetBinding`).
+    pub _pad_4: [*const c_void; 2],
 }
 
 /// `IClassFactory` vtable.
@@ -551,9 +673,20 @@ mod tests {
         assert_eq!(std::mem::size_of::<PropertyChainValue>(), 80);
         assert_eq!(std::mem::size_of::<WinRtVector2>(), 8);
         assert_eq!(std::mem::size_of::<WinRtVector3>(), 12);
+        assert_eq!(std::mem::size_of::<WinRtPoint>(), 8);
+        assert_eq!(std::mem::size_of::<WinRtThickness>(), 32);
+        assert_eq!(std::mem::size_of::<EventRegistrationToken>(), 8);
         assert_eq!(
             std::mem::size_of::<IUIElementVtbl>(),
             102 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IFrameworkElementVtbl>(),
+            53 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IGeneralTransformVtbl>(),
+            10 * std::mem::size_of::<*const c_void>()
         );
     }
 }

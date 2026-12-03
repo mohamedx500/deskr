@@ -205,7 +205,8 @@ fn serve_pipe_loop(
             let d = Arc::clone(diag);
             let v = Arc::clone(vts);
             let s = Arc::clone(styler);
-            let _ = dispatcher.run_on_ui_thread(move || s.apply_pending_new_nodes(&d, &v));
+            let disp = Arc::clone(dispatcher);
+            let _ = dispatcher.run_on_ui_thread(move || s.apply_pending_new_nodes(&d, &v, &disp));
         }) {
             Ok(c) => c,
             Err(_) => break,
@@ -365,6 +366,8 @@ fn dispatch_command(
                 XamlResponse::Pong {
                     node_count,
                     mutated_count,
+                    layout_subscriptions: styler.layout_tracker.active_subscription_count(),
+                    layout_recalc_runs: styler.layout_tracker.recalc_runs(),
                 },
                 false,
             )
@@ -414,9 +417,10 @@ fn dispatch_command(
             let d = Arc::clone(diag);
             let v = Arc::clone(vts);
             let s = Arc::clone(styler);
+            let disp = Arc::clone(dispatcher);
             let pid_clone = preset_id.clone();
             match dispatcher
-                .run_on_ui_thread(move || s.apply_rules(&d, &v, generation, pid_clone, rules))
+                .run_on_ui_thread(move || s.apply_rules(&d, &v, &disp, generation, pid_clone, rules))
             {
                 Ok((matched_elements, applied_mutations, warnings)) => (
                     XamlResponse::ApplyResult {
@@ -448,6 +452,7 @@ fn dispatch_command(
             }
         }
         XamlCommand::RevertAll => {
+            dispatcher.cancel_settle_timer();
             let d = Arc::clone(diag);
             let v = Arc::clone(vts);
             let s = Arc::clone(styler);
@@ -463,6 +468,7 @@ fn dispatch_command(
             }
         }
         XamlCommand::Detach => {
+            dispatcher.cancel_settle_timer();
             let d = Arc::clone(diag);
             let v = Arc::clone(vts);
             let s = Arc::clone(styler);
@@ -482,6 +488,7 @@ fn teardown(
     dispatcher: &Arc<UiDispatcherSlot>,
     advised: bool,
 ) {
+    dispatcher.cancel_settle_timer();
     let d = Arc::clone(diag);
     let v = Arc::clone(vts);
     let s = Arc::clone(styler);

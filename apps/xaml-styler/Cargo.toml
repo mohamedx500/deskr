@@ -23,6 +23,7 @@ expect_used = "deny"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 windows = { version = "0.62", features = [
+    "Foundation",
     "System",
     "UI_Core",
     "Win32_Foundation",

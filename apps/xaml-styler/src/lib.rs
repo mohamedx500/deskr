@@ -5,6 +5,7 @@
 
 pub mod com_site;
 pub mod host_attach;
+pub mod layout_tracker;
 pub mod pipe_client;
 pub mod profiles;
 pub mod protocol;

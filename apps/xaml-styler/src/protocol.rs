@@ -145,6 +145,10 @@ pub enum XamlResponse {
     Pong {
         node_count: usize,
         mutated_count: usize,
+        #[serde(default)]
+        layout_subscriptions: usize,
+        #[serde(default)]
+        layout_recalc_runs: u64,
     },
     TreeDump {
         nodes: Vec<VisualNodeDto>,

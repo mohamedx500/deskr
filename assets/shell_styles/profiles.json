@@ -780,8 +780,8 @@
           "id": "bubbles",
           "name_en": "Bubbles",
           "name_ar": "فقاعات عائمة",
-          "desc_en": "Unified floating pill for Start & Apps with matching Weather and System Tray pills",
-          "desc_ar": "كبسولة عائمة موحدة للتطبيقات مع كبسولات متناسقة للطقس وصينية النظام",
+          "desc_en": "Auto-fitting floating pill for Start & Apps with matching Weather and System Tray pills",
+          "desc_ar": "كبسولة عائمة متكيفة تلقائياً للتطبيقات مع كبسولات متناسقة للطقس وصينية النظام",
           "supports_custom_tint": true,
           "supports_custom_opacity": true,
           "rules": [
@@ -820,7 +820,7 @@
                 "kind": "center_icons_pill_margin",
                 "container_name": "TaskbarFrameRepeater",
                 "exclude_child_type": "AugmentedEntryPointButton",
-                "pad_x": 8.0,
+                "pad_x": 10.0,
                 "top": 3.0,
                 "bottom": 3.0,
                 "min_left": 6.0,
@@ -840,7 +840,7 @@
               "property": "RadiusX",
               "value": {
                 "kind": "double",
-                "value": 16.0
+                "value": 20.0
               }
             },
             {
@@ -856,7 +856,7 @@
               "property": "RadiusY",
               "value": {
                 "kind": "double",
-                "value": 16.0
+                "value": 20.0
               }
             },
             {
@@ -924,6 +924,86 @@
               }
             },
             {
+              "id": "tb_bub_btn_clear_bg",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Background",
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#00000000"
+              }
+            },
+            {
+              "id": "tb_bub_btn_clear_border",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "BorderBrush",
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#00000000"
+              }
+            },
+            {
+              "id": "tb_bub_btn_clear_bth",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "BorderThickness",
+              "value": {
+                "kind": "thickness",
+                "value": "0,0,0,0"
+              }
+            },
+            {
+              "id": "tb_bub_btn_radius",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "CornerRadius",
+              "value": {
+                "kind": "corner_radius",
+                "value": "12,12,12,12"
+              }
+            },
+            {
+              "id": "tb_bub_btn_hide_plate",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Opacity",
+              "value": {
+                "kind": "double",
+                "value": 0.0
+              }
+            },
+            {
               "id": "tb_bub_wx_bg",
               "selector": {
                 "type_name": "Border",
@@ -956,7 +1036,7 @@
               "property": "CornerRadius",
               "value": {
                 "kind": "corner_radius",
-                "value": "16,16,16,16"
+                "value": "20,20,20,20"
               }
             },
             {
@@ -972,7 +1052,7 @@
               "property": "Margin",
               "value": {
                 "kind": "thickness",
-                "value": "4,3,4,3"
+                "value": "-6,-1,4,-1"
               }
             },
             {
@@ -1034,7 +1114,7 @@
               "property": "CornerRadius",
               "value": {
                 "kind": "corner_radius",
-                "value": "16,16,16,16"
+                "value": "20,20,20,20"
               }
             },
             {
@@ -1060,7 +1140,7 @@
               "property": "Padding",
               "value": {
                 "kind": "thickness",
-                "value": "6,0,6,0"
+                "value": "10,0,10,0"
               }
             },
             {
@@ -1133,8 +1213,8 @@
           "id": "dock_like",
           "name_en": "Dock-like",
           "name_ar": "شريط Dock عائم",
-          "desc_en": "Floating rounded acrylic dock capsule inset cleanly from screen edges",
-          "desc_ar": "كبسولة Dock زجاجية عائمة بحواف مستديرة بدون قص الأيقونات",
+          "desc_en": "Auto-fitting floating acrylic dock capsule with matched Weather & Tray capsules",
+          "desc_ar": "كبسولة Dock زجاجية عائمة متكيفة تلقائياً بحواف مستديرة",
           "supports_custom_tint": true,
           "supports_custom_opacity": true,
           "rules": [
@@ -1170,8 +1250,14 @@
               },
               "property": "Margin",
               "value": {
-                "kind": "thickness",
-                "value": "10,2,10,3"
+                "kind": "center_icons_pill_margin",
+                "container_name": "TaskbarFrameRepeater",
+                "exclude_child_type": "AugmentedEntryPointButton",
+                "pad_x": 10.0,
+                "top": 2.0,
+                "bottom": 4.0,
+                "min_left": 6.0,
+                "min_right": 6.0
               }
             },
             {
@@ -1271,7 +1357,201 @@
               }
             },
             {
-              "id": "tb_dock_tray_inset",
+              "id": "tb_dock_btn_clear_bg",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Background",
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#00000000"
+              }
+            },
+            {
+              "id": "tb_dock_btn_clear_border",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "BorderBrush",
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#00000000"
+              }
+            },
+            {
+              "id": "tb_dock_btn_clear_bth",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "BorderThickness",
+              "value": {
+                "kind": "thickness",
+                "value": "0,0,0,0"
+              }
+            },
+            {
+              "id": "tb_dock_btn_radius",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "CornerRadius",
+              "value": {
+                "kind": "corner_radius",
+                "value": "10,10,10,10"
+              }
+            },
+            {
+              "id": "tb_dock_btn_hide_plate",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Opacity",
+              "value": {
+                "kind": "double",
+                "value": 0.0
+              }
+            },
+            {
+              "id": "tb_dock_wx_bg",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.AugmentedEntryPointButton"
+                ]
+              },
+              "property": "Background",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF{{TINT_OR_141824}}",
+                "tint_opacity": "{{OPACITY_FLOAT}}",
+                "tint_luminosity_opacity": 0.78,
+                "fallback_color": "#D4{{TINT_OR_141824}}"
+              }
+            },
+            {
+              "id": "tb_dock_wx_radius",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.AugmentedEntryPointButton"
+                ]
+              },
+              "property": "CornerRadius",
+              "value": {
+                "kind": "corner_radius",
+                "value": "14,14,14,14"
+              }
+            },
+            {
+              "id": "tb_dock_wx_margin",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.AugmentedEntryPointButton"
+                ]
+              },
+              "property": "Margin",
+              "value": {
+                "kind": "thickness",
+                "value": "-6,-2,4,0"
+              }
+            },
+            {
+              "id": "tb_dock_wx_border",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.AugmentedEntryPointButton"
+                ]
+              },
+              "property": "BorderBrush",
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_141824}}"
+              }
+            },
+            {
+              "id": "tb_dock_wx_bth",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.AugmentedEntryPointButton"
+                ]
+              },
+              "property": "BorderThickness",
+              "value": {
+                "kind": "thickness",
+                "value": "1,1,1,1"
+              }
+            },
+            {
+              "id": "tb_dock_tray_bg",
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
+              "property": "Background",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF{{TINT_OR_141824}}",
+                "tint_opacity": "{{OPACITY_FLOAT}}",
+                "tint_luminosity_opacity": 0.78,
+                "fallback_color": "#D4{{TINT_OR_141824}}"
+              }
+            },
+            {
+              "id": "tb_dock_tray_radius",
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
+              "property": "CornerRadius",
+              "value": {
+                "kind": "corner_radius",
+                "value": "14,14,14,14"
+              }
+            },
+            {
+              "id": "tb_dock_tray_margin",
               "selector": {
                 "type_name": "StackPanel",
                 "name": "SystemTrayFrameGrid",
@@ -1280,7 +1560,46 @@
               "property": "Margin",
               "value": {
                 "kind": "thickness",
-                "value": "0,0,12,0"
+                "value": "0,2,8,4"
+              }
+            },
+            {
+              "id": "tb_dock_tray_padding",
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
+              "property": "Padding",
+              "value": {
+                "kind": "thickness",
+                "value": "10,0,10,0"
+              }
+            },
+            {
+              "id": "tb_dock_tray_border",
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
+              "property": "BorderBrush",
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "{{STROKE_OR_141824}}"
+              }
+            },
+            {
+              "id": "tb_dock_tray_bth",
+              "selector": {
+                "type_name": "StackPanel",
+                "name": "SystemTrayFrameGrid",
+                "parent_type": "SystemTray.SystemTrayFrame"
+              },
+              "property": "BorderThickness",
+              "value": {
+                "kind": "thickness",
+                "value": "1,1,1,1"
               }
             },
             {
@@ -1458,6 +1777,38 @@
               "value": {
                 "kind": "visibility",
                 "value": "Collapsed"
+              }
+            },
+            {
+              "id": "tb_mat_btn_clear_border",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "BorderBrush",
+              "value": {
+                "kind": "solid_color_brush",
+                "color": "#00000000"
+              }
+            },
+            {
+              "id": "tb_mat_btn_radius",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "CornerRadius",
+              "value": {
+                "kind": "corner_radius",
+                "value": "8,8,8,8"
               }
             },
             {
