@@ -34,14 +34,11 @@
       count: store.data?.catalogs.wallpapers.length ?? 0,
     },
     {
-      id: 'cursors',
-      label: store.t('center', 'nav_cursors', store.l('Cursors', 'المؤشرات')),
-      count: store.data?.catalogs.cursor_packs.length ?? 0,
-    },
-    {
-      id: 'themes',
-      label: store.t('center', 'nav_themes', store.l('Themes', 'السمات')),
-      count: (store.data?.catalogs.themes ?? []).filter((t) => !t.is_builtin).length,
+      id: 'personalization',
+      label: store.l('Personalization', 'التخصيص'),
+      count:
+        (store.data?.catalogs.themes ?? []).filter((t) => !t.is_builtin).length +
+        (store.data?.catalogs.cursor_packs.length ?? 0),
     },
     {
       id: 'widgets',
@@ -135,6 +132,8 @@
               <LayoutGrid size={16} strokeWidth={1.6} />
             {:else if item.id === 'wallpapers'}
               <ImageIcon size={16} strokeWidth={1.6} />
+            {:else if item.id === 'personalization'}
+              <Palette size={16} strokeWidth={1.6} />
             {:else if item.id === 'cursors'}
               <MousePointer2 size={16} strokeWidth={1.6} />
             {:else if item.id === 'themes'}

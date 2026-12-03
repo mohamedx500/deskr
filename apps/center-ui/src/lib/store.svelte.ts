@@ -21,6 +21,8 @@ import type {
   LaunchTarget,
   NativeDialogKind,
   NavTabId,
+  PersonalizationConfig,
+  PersonalizationSubTab,
   ThemeMode,
   UpdateCheckDto,
 } from './types';
@@ -46,6 +48,7 @@ class CenterStore {
   downloads = $state<Record<string, CatalogDownloadProgress>>({});
 
   activeTab = $state<NavTabId>('boxes');
+  personalizationSubTab = $state<PersonalizationSubTab>('themes');
   activeBoxId = $state<number | null>(null);
   searchQuery = $state('');
   commandPaletteOpen = $state(false);
@@ -105,9 +108,8 @@ class CenterStore {
 
     const sections: Array<{ id: NavTabId; label: string; keywords: string }> = [
       { id: 'boxes', label: this.t('center', 'nav_boxes', 'Boxes'), keywords: 'boxes desktop layout tabs rules opacity freeze' },
-      { id: 'wallpapers', label: this.t('center', 'nav_wallpapers', 'Wallpapers'), keywords: 'wallpapers background slideshow day night cc0 autopause' },
-      { id: 'cursors', label: this.t('center', 'nav_cursors', 'Cursors'), keywords: 'cursors pointer bibata aero mouse size ripple spotlight' },
-      { id: 'themes', label: this.t('center', 'nav_themes', 'Themes'), keywords: 'themes bundle deskrtheme dark light palette taskbar personalization' },
+      { id: 'wallpapers', label: this.t('center', 'nav_wallpapers', 'Wallpapers'), keywords: 'wallpapers background slideshow day night live video 4k cc0 autopause' },
+      { id: 'personalization', label: this.l('Personalization', 'التخصيص'), keywords: 'personalization themes taskbar dock acrylic bubbles squircle start menu everblush desktop icons apple samsung circular mouse cursors accent oklab' },
       { id: 'widgets', label: this.t('center', 'nav_widgets', 'Widgets'), keywords: 'widgets clock calendar notes pomodoro ics' },
       { id: 'snapshots', label: this.t('center', 'snapshots_heading', 'Snapshots'), keywords: 'snapshots backup restore history' },
       { id: 'settings', label: this.t('center', 'nav_settings', 'Settings'), keywords: 'settings general hotkeys autostart language arabic rtl hide icons restore' },
@@ -433,8 +435,26 @@ class CenterStore {
     });
   }
 
+  async updatePersonalization(
+    mutator: (p: PersonalizationConfig, cfg: DeskrConfig) => void,
+    successNotice?: string,
+  ): Promise<boolean> {
+    return this.updateConfig((cfg) => {
+      cfg.themes.personalization.enabled = true;
+      mutator(cfg.themes.personalization, cfg);
+    }, successNotice);
+  }
+
   selectTab(tab: NavTabId, boxId?: number): void {
-    this.activeTab = tab;
+    if (tab === 'themes') {
+      this.activeTab = 'personalization';
+      this.personalizationSubTab = 'themes';
+    } else if (tab === 'cursors') {
+      this.activeTab = 'personalization';
+      this.personalizationSubTab = 'mouse';
+    } else {
+      this.activeTab = tab;
+    }
     this.searchQuery = '';
     this.commandPaletteOpen = false;
     if (boxId !== undefined) {
@@ -453,7 +473,8 @@ class CenterStore {
 
   private applyLaunchTarget(target: LaunchTarget): void {
     if (target.tab) {
-      this.activeTab = target.tab;
+      this.selectTab(target.tab, target.box_id ?? undefined);
+      return;
     }
     if (target.box_id !== null) {
       void this.loadBoxDetails(target.box_id);

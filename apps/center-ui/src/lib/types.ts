@@ -3,6 +3,7 @@
 export type NavTabId =
   | 'boxes'
   | 'wallpapers'
+  | 'personalization'
   | 'cursors'
   | 'themes'
   | 'widgets'
@@ -10,6 +11,51 @@ export type NavTabId =
   | 'settings'
   | 'diagnostics'
   | 'about';
+
+export type PersonalizationSubTab = 'themes' | 'taskbar' | 'start_menu' | 'desktop_icons' | 'mouse';
+
+export type TaskbarStylePreset =
+  | 'initial_setting'
+  | 'transparent_clear'
+  | 'transparent_accented'
+  | 'transparent_black'
+  | 'transparent_white'
+  | 'acrylic_clear'
+  | 'acrylic_accented'
+  | 'acrylic_black'
+  | 'acrylic_white'
+  | 'window_glass'
+  | 'bubbles'
+  | 'dock_like'
+  | 'matter'
+  | 'squircle';
+
+export type StartMenuStylePreset =
+  | 'initial_setting'
+  | 'translucent'
+  | 'no_recommended'
+  | 'down_aero'
+  | 'everblush'
+  | 'fluent2_inspired'
+  | 'side_by_side'
+  | 'side_by_side_reversal'
+  | 'side_by_side_minimal'
+  | 'university_menu';
+
+export type DesktopIconStylePreset =
+  | 'initial_setting'
+  | 'apple_style'
+  | 'samsung_style'
+  | 'circular_style';
+
+export interface DesktopIconStyleConfig {
+  preset: DesktopIconStylePreset;
+  corner_curvature_pct: number;
+  backing_opacity_pct: number;
+  backing_tint_rgb: number | null;
+  inner_icon_scale_pct: number;
+  subtle_border: boolean;
+}
 
 export type ThemeMode = 'system' | 'light' | 'dark' | 'high_contrast';
 export type TitleVisibility = 'Always' | 'Mouseover' | 'Never' | 'InTabMode';
@@ -307,6 +353,16 @@ export interface PersonalizationConfig {
   taskbar_transparency: boolean | null;
   desktop_icon_size_px: number | null;
   desktop_icon_spacing_px: number | null;
+  os_theme_mode: ThemeMode | null;
+  os_accent_rgb: number | null;
+  auto_match_wallpaper_accent: boolean;
+  taskbar_style: TaskbarStylePreset;
+  taskbar_native_explorer_only: boolean;
+  taskbar_opacity_pct: number;
+  taskbar_tint_rgb: number | null;
+  start_menu_style: StartMenuStylePreset;
+  start_menu_hotkey: string;
+  desktop_icon_style: DesktopIconStyleConfig;
 }
 
 export interface WidgetInstance {

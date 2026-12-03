@@ -11,9 +11,10 @@ pub struct LaunchTarget {
     pub box_id: Option<u64>,
 }
 
-const VALID_TABS: [&str; 9] = [
+const VALID_TABS: [&str; 10] = [
     "boxes",
     "wallpapers",
+    "personalization",
     "cursors",
     "themes",
     "widgets",

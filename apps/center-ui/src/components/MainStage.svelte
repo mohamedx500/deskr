@@ -6,12 +6,11 @@
   import { store } from '../lib/store.svelte';
   import AboutView from '../views/AboutView.svelte';
   import BoxesView from '../views/BoxesView.svelte';
-  import CursorsView from '../views/CursorsView.svelte';
   import DiagnosticsView from '../views/DiagnosticsView.svelte';
   import FirstRunWizard from '../views/FirstRunWizard.svelte';
+  import PersonalizationView from '../views/PersonalizationView.svelte';
   import SettingsView from '../views/SettingsView.svelte';
   import SnapshotsView from '../views/SnapshotsView.svelte';
-  import ThemesView from '../views/ThemesView.svelte';
   import WallpapersView from '../views/WallpapersView.svelte';
   import WidgetsView from '../views/WidgetsView.svelte';
 </script>
@@ -64,10 +63,8 @@
           <BoxesView />
         {:else if store.activeTab === 'wallpapers'}
           <WallpapersView />
-        {:else if store.activeTab === 'cursors'}
-          <CursorsView />
-        {:else if store.activeTab === 'themes'}
-          <ThemesView />
+        {:else if store.activeTab === 'personalization' || store.activeTab === 'themes' || store.activeTab === 'cursors'}
+          <PersonalizationView />
         {:else if store.activeTab === 'widgets'}
           <WidgetsView />
         {:else if store.activeTab === 'snapshots'}

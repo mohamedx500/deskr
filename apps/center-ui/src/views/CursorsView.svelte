@@ -14,6 +14,8 @@
   import { store } from '../lib/store.svelte';
   import type { CursorPackDto, OnlineCatalogDto } from '../lib/types';
 
+  let { embedded = false }: { embedded?: boolean } = $props();
+
   const cursorRoles: Array<{ key: string; en: string; ar: string }> = [
     { key: 'arrow', en: 'Normal Select', ar: 'التحديد العادي' },
     { key: 'hand', en: 'Link Select', ar: 'تحديد الرابط' },
@@ -133,15 +135,27 @@
 
 <div class="page">
   <div class="page-head">
-    <div>
-      <h1>{store.l('Cursors', 'المؤشرات')}</h1>
-      <p class="page-sub">
-        {store.l(
-          'Real Windows .cur & .ani packs applied per-user with automatic crash restoration.',
-          'حزم مؤشرات حقيقية تُطبق للمستخدم الحالي مع استعادة تلقائية كاملة.',
-        )}
-      </p>
-    </div>
+    {#if !embedded}
+      <div>
+        <h1>{store.l('Cursors', 'المؤشرات')}</h1>
+        <p class="page-sub">
+          {store.l(
+            'Real Windows .cur & .ani packs applied per-user with automatic crash restoration.',
+            'حزم مؤشرات حقيقية تُطبق للمستخدم الحالي مع استعادة تلقائية كاملة.',
+          )}
+        </p>
+      </div>
+    {:else}
+      <div>
+        <strong class="sub-head-title">{store.l('Mouse Cursors & Pointer Effects', 'مؤشرات الفأرة وتأثيرات المؤشر')}</strong>
+        <p class="page-sub">
+          {store.l(
+            'Real Windows .cur & .ani packs with per-role overrides and automatic crash restoration.',
+            'حزم مؤشرات حقيقية مع تخصيص كل دور واستعادة تلقائية كاملة.',
+          )}
+        </p>
+      </div>
+    {/if}
 
     <div class="head-actions">
       <button type="button" class="btn btn-ghost" onclick={restoreWindowsDefaults}>
@@ -440,6 +454,14 @@
     font-size: var(--text-xl);
     font-weight: 650;
     letter-spacing: -0.025em;
+  }
+
+  .sub-head-title {
+    display: block;
+    font-size: var(--text-md);
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: -0.01em;
   }
 
   .page-sub {
