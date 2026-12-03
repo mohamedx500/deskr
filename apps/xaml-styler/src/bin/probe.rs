@@ -1,0 +1,847 @@
+//! Stage 1 live XAML Visual Tree inspector & Taskbar apply/revert proof tool (`deskr-xaml-probe`).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use deskr_xaml_styler::host_attach::{
+    attach_and_connect, find_session_pids, send_command, stage_dll_for_appcontainer,
+};
+use deskr_xaml_styler::profiles::{
+    StyleTemplateParams, load_profiles_file, resolve_preset_rules, select_profile_for_build,
+};
+use deskr_xaml_styler::protocol::{
+    ElementSelector, PropertyValueSpec, VisualNodeDto, XamlCommand, XamlResponse, XamlStyleRule,
+};
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mode = args.first().map(String::as_str).unwrap_or("inspect");
+
+    let exe_dir = match std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)) {
+        Some(d) => d,
+        None => {
+            eprintln!("failed to resolve current_exe directory");
+            std::process::exit(1);
+        }
+    };
+    let raw_dll = exe_dir.join("deskr_xaml_styler.dll");
+    if !raw_dll.is_file() {
+        eprintln!("missing compiled DLL at {}", raw_dll.display());
+        std::process::exit(1);
+    }
+    let staged_dll = match stage_dll_for_appcontainer(&raw_dll) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("failed to stage DLL: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("Staged TAP DLL: {}", staged_dll.display());
+
+    match mode {
+        "inspect" => {
+            inspect_target("explorer.exe", "taskbar", &staged_dll);
+            inspect_target("StartMenuExperienceHost.exe", "start_menu", &staged_dll);
+        }
+        "inspect-taskbar" => inspect_target("explorer.exe", "taskbar", &staged_dll),
+        "inspect-start" => inspect_start_details(&staged_dll),
+        "prove-taskbar" => prove_taskbar_apply_revert(&staged_dll),
+        "prove-start" => prove_start_apply_revert(&staged_dll),
+        "prove-stage2" => prove_stage2_profiles_and_disconnect(&staged_dll),
+        other => {
+            eprintln!("unknown mode '{other}'; expected inspect | inspect-taskbar | inspect-start | prove-taskbar | prove-start | prove-stage2");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn inspect_target(exe_name: &str, kind: &str, staged_dll: &Path) {
+    println!("\n============================================================");
+    println!("TARGET: {exe_name} ({kind})");
+    println!("============================================================");
+    let pids = find_session_pids(exe_name);
+    if pids.is_empty() {
+        println!("No process named {exe_name} found in current Windows session.");
+        return;
+    }
+    for pid in pids {
+        println!("Attaching to {exe_name} PID={pid} via InitializeXamlDiagnosticsEx...");
+        match attach_and_connect(pid, kind, staged_dll) {
+            Ok((pipe, hello, ep)) => {
+                println!(
+                    "CONNECTED endpoint={ep} pid={} process={} target={}",
+                    hello.pid, hello.process_name, hello.target_kind
+                );
+                if let Ok(XamlResponse::TreeDump { nodes }) =
+                    send_command(&pipe, &XamlCommand::DumpTree)
+                {
+                    println!("Total XAML visual tree nodes: {}", nodes.len());
+                    print_tree_summary(&nodes, 18, 320);
+
+                    if let Some(tl) = nodes.iter().find(|n| n.name == "TopLevelRoot") {
+                        println!("\n--- Subtree of TopLevelRoot (StartHome sections) ---");
+                        print_subtree(&nodes, tl.handle, 12, 160);
+                    }
+                    if let Some(ms) = nodes.iter().find(|n| n.name == "MoreSuggestionsRoot") {
+                        println!("\n--- Subtree of MoreSuggestionsRoot ---");
+                        print_subtree(&nodes, ms.handle, 8, 60);
+                    }
+
+                    // Inspect properties of key structural/background elements automatically.
+                    let interesting: Vec<&VisualNodeDto> = nodes
+                        .iter()
+                        .filter(|n| is_interesting_element(n))
+                        .take(10)
+                        .collect();
+                    println!("\n--- Key Element Property Chains ({} sampled) ---", interesting.len());
+                    for elem in interesting {
+                        println!(
+                            "\n[Element 0x{:x}] type={} name={:?}",
+                            elem.handle, elem.type_name, elem.name
+                        );
+                        match send_command(&pipe, &XamlCommand::InspectElement { handle: elem.handle }) {
+                            Ok(XamlResponse::ElementProperties { properties, .. }) => {
+                                println!("  (total props={})", properties.len());
+                                let filtered: Vec<_> = properties
+                                    .iter()
+                                    .filter(|p| {
+                                        !p.overridden
+                                            && matches!(
+                                                p.property_name.as_str(),
+                                                "Background"
+                                                    | "Fill"
+                                                    | "Stroke"
+                                                    | "BorderBrush"
+                                                    | "BorderThickness"
+                                                    | "CornerRadius"
+                                                    | "Margin"
+                                                    | "Padding"
+                                                    | "Opacity"
+                                                    | "Height"
+                                                    | "Width"
+                                                    | "MinHeight"
+                                                    | "MaxHeight"
+                                                    | "Visibility"
+                                                    | "HorizontalAlignment"
+                                                    | "VerticalAlignment"
+                                                    | "RenderTransform"
+                                                    | "Backdrop"
+                                                    | "SystemBackdrop"
+                                            )
+                                    })
+                                    .collect();
+                                if filtered.is_empty() {
+                                    for p in properties.iter().take(15) {
+                                        println!(
+                                            "  RAW idx={:<4} {:<24} src={:<2} ov={} type={:<36} val={}",
+                                            p.index, p.property_name, p.base_source, p.overridden, p.value_type, p.value
+                                        );
+                                    }
+                                } else {
+                                    for p in filtered {
+                                        println!(
+                                            "  idx={:<4} {:<20} src={:<2} type={:<42} val={}",
+                                            p.index, p.property_name, p.base_source, p.value_type, p.value
+                                        );
+                                    }
+                                }
+                            }
+                            other => println!("  INSPECT RESPONSE: {other:?}"),
+                        }
+                    }
+                }
+                let detach = send_command(&pipe, &XamlCommand::Detach);
+                println!("Detach result: {detach:?}");
+            }
+            Err(e) => {
+                println!("Attach failed for PID={pid}: {e}");
+            }
+        }
+    }
+}
+
+fn is_interesting_element(n: &VisualNodeDto) -> bool {
+    let name_hit = matches!(
+        n.name.as_str(),
+        "BackgroundFill"
+            | "BackgroundStroke"
+            | "TaskbarFrame"
+            | "RootGrid"
+            | "TaskbarFrameRepeater"
+            | "SystemTrayFrameGrid"
+            | "FrameRoot"
+            | "AcrylicBorder"
+            | "AcrylicOverlay"
+            | "MainMenu"
+            | "MainContent"
+            | "BorderElement"
+            | "TopLevelRoot"
+            | "MoreSuggestionsRoot"
+            | "NavPanePlaceholder"
+            | "OverflowFlyoutBackgroundBorder"
+            | "BackgroundControl"
+    );
+    let type_hit = n.type_name.contains("TaskbarFrame")
+        || n.type_name.contains("TaskbarBackground")
+        || n.type_name.contains("SystemTrayFrame")
+        || n.type_name.contains("StartBlendedFlexFrame")
+        || n.type_name.contains("StartSizingFrame")
+        || n.type_name.contains("NavigationPage")
+        || n.type_name.contains("AcrylicBorder");
+    name_hit || type_hit
+}
+
+fn print_tree_summary(nodes: &[VisualNodeDto], max_depth: usize, max_lines: usize) {
+    let mut children: HashMap<u64, Vec<&VisualNodeDto>> = HashMap::new();
+    let id_set: std::collections::HashSet<u64> = nodes.iter().map(|n| n.handle).collect();
+    let mut roots: Vec<&VisualNodeDto> = Vec::new();
+    for n in nodes {
+        if n.parent == 0 || !id_set.contains(&n.parent) {
+            roots.push(n);
+        } else {
+            children.entry(n.parent).or_default().push(n);
+        }
+    }
+    for list in children.values_mut() {
+        list.sort_by_key(|n| (n.child_index, n.handle));
+    }
+    roots.sort_by_key(|n| (n.child_index, n.handle));
+
+    let mut printed = 0usize;
+    fn walk(
+        node: &VisualNodeDto,
+        depth: usize,
+        max_depth: usize,
+        max_lines: usize,
+        children: &HashMap<u64, Vec<&VisualNodeDto>>,
+        printed: &mut usize,
+    ) {
+        if *printed >= max_lines || depth > max_depth {
+            return;
+        }
+        let indent = "  ".repeat(depth);
+        let name_part = if node.name.is_empty() {
+            String::new()
+        } else {
+            format!(" #{:?}", node.name)
+        };
+        println!(
+            "{indent}[0x{:x}] {} (idx={}, ch={}){}",
+            node.handle, node.type_name, node.child_index, node.num_children, name_part
+        );
+        *printed += 1;
+        if let Some(kids) = children.get(&node.handle) {
+            // Collapse huge item repeaters / list panels to first 2 children so full structural tree fits cleanly.
+            let limit = if node.type_name.contains("ItemsRepeater")
+                || node.type_name.contains("ItemsStackPanel")
+                || node.type_name.contains("ItemsWrapGrid")
+                || node.type_name.contains("UniformGridLayout")
+            {
+                2
+            } else {
+                kids.len()
+            };
+            for kid in kids.iter().take(limit) {
+                walk(kid, depth + 1, max_depth, max_lines, children, printed);
+            }
+            if kids.len() > limit && *printed < max_lines {
+                println!("{indent}  ... ({} more sibling items)", kids.len() - limit);
+                *printed += 1;
+            }
+        }
+    }
+
+    for r in roots {
+        walk(r, 0, max_depth, max_lines, &children, &mut printed);
+    }
+}
+
+fn print_subtree(nodes: &[VisualNodeDto], root_handle: u64, max_depth: usize, max_lines: usize) {
+    let mut children: HashMap<u64, Vec<&VisualNodeDto>> = HashMap::new();
+    for n in nodes {
+        children.entry(n.parent).or_default().push(n);
+    }
+    for list in children.values_mut() {
+        list.sort_by_key(|n| (n.child_index, n.handle));
+    }
+    let Some(root) = nodes.iter().find(|n| n.handle == root_handle) else {
+        return;
+    };
+    let mut printed = 0usize;
+    fn walk(
+        node: &VisualNodeDto,
+        depth: usize,
+        max_depth: usize,
+        max_lines: usize,
+        children: &HashMap<u64, Vec<&VisualNodeDto>>,
+        printed: &mut usize,
+    ) {
+        if *printed >= max_lines || depth > max_depth {
+            return;
+        }
+        let indent = "  ".repeat(depth);
+        let name_part = if node.name.is_empty() {
+            String::new()
+        } else {
+            format!(" #{:?}", node.name)
+        };
+        println!(
+            "{indent}[0x{:x}] {} (idx={}, ch={}){}",
+            node.handle, node.type_name, node.child_index, node.num_children, name_part
+        );
+        *printed += 1;
+        if let Some(kids) = children.get(&node.handle) {
+            let limit = if node.type_name.contains("ItemsRepeater")
+                || node.type_name.contains("ItemsStackPanel")
+                || node.type_name.contains("ItemsWrapGrid")
+                || node.type_name.contains("WrapGrid")
+                || node.type_name.contains("UniformGridLayout")
+            {
+                2
+            } else {
+                kids.len()
+            };
+            for kid in kids.iter().take(limit) {
+                walk(kid, depth + 1, max_depth, max_lines, children, printed);
+            }
+            if kids.len() > limit && *printed < max_lines {
+                println!("{indent}  ... ({} more sibling items)", kids.len() - limit);
+                *printed += 1;
+            }
+        }
+    }
+    walk(root, 0, max_depth, max_lines, &children, &mut printed);
+}
+
+fn prove_taskbar_apply_revert(staged_dll: &Path) {
+    let pids = find_session_pids("explorer.exe");
+    let Some(&pid) = pids.first() else {
+        eprintln!("explorer.exe not found");
+        std::process::exit(1);
+    };
+    println!("=== Live Taskbar Proof on explorer.exe PID={pid} ===");
+    let (pipe, hello, ep) = match attach_and_connect(pid, "taskbar", staged_dll) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("attach failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("Connected endpoint={ep} pid={}", hello.pid);
+
+    let nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
+        Ok(XamlResponse::TreeDump { nodes }) => nodes,
+        other => {
+            eprintln!("DumpTree failed: {other:?}");
+            std::process::exit(1);
+        }
+    };
+    let bg_fill = nodes.iter().find(|n| n.name == "BackgroundFill");
+    let bg_stroke = nodes.iter().find(|n| n.name == "BackgroundStroke");
+    println!(
+        "Found BackgroundFill={:?} BackgroundStroke={:?}",
+        bg_fill.map(|n| (n.handle, &n.type_name)),
+        bg_stroke.map(|n| (n.handle, &n.type_name))
+    );
+
+    let read_fill = |handle: u64| -> String {
+        if let Ok(XamlResponse::ElementProperties { properties, .. }) =
+            send_command(&pipe, &XamlCommand::InspectElement { handle })
+        {
+            for p in properties {
+                if !p.overridden && (p.property_name == "Fill" || p.property_name == "Background") {
+                    return format!("{}={} (src={}, type={})", p.property_name, p.value, p.base_source, p.value_type);
+                }
+            }
+        }
+        "<none>".to_owned()
+    };
+
+    if let Some(bf) = bg_fill {
+        println!("[BASELINE]  BackgroundFill: {}", read_fill(bf.handle));
+    }
+
+    // Step 1: Apply Transparent Clear
+    let transparent_rules = vec![
+        XamlStyleRule {
+            id: "tb_transparent_fill".to_owned(),
+            selector: ElementSelector {
+                name: Some("BackgroundFill".to_owned()),
+                ..Default::default()
+            },
+            property: "Fill".to_owned(),
+            value: PropertyValueSpec::SolidColorBrush {
+                color: "#00000000".to_owned(),
+            },
+        },
+        XamlStyleRule {
+            id: "tb_transparent_stroke".to_owned(),
+            selector: ElementSelector {
+                name: Some("BackgroundStroke".to_owned()),
+                ..Default::default()
+            },
+            property: "Fill".to_owned(),
+            value: PropertyValueSpec::SolidColorBrush {
+                color: "#00000000".to_owned(),
+            },
+        },
+    ];
+    let r1 = send_command(
+        &pipe,
+        &XamlCommand::ApplyRules {
+            preset_id: "transparent_clear".to_owned(),
+            rules: transparent_rules,
+        },
+    );
+    println!("[APPLY transparent_clear] {r1:?}");
+    if let Some(bf) = bg_fill {
+        println!("[AFTER transparent_clear] BackgroundFill: {}", read_fill(bf.handle));
+    }
+    std::thread::sleep(Duration::from_millis(600));
+
+    // Step 2: Apply Acrylic Black
+    let acrylic_rules = vec![
+        XamlStyleRule {
+            id: "tb_acrylic_fill".to_owned(),
+            selector: ElementSelector {
+                name: Some("BackgroundFill".to_owned()),
+                ..Default::default()
+            },
+            property: "Fill".to_owned(),
+            value: PropertyValueSpec::AcrylicBrush {
+                background_source: "HostBackdrop".to_owned(),
+                tint_color: "#FF0E121A".to_owned(),
+                tint_opacity: 0.65,
+                tint_luminosity_opacity: Some(0.82),
+                fallback_color: "#CC0E121A".to_owned(),
+            },
+        },
+        XamlStyleRule {
+            id: "tb_acrylic_stroke".to_owned(),
+            selector: ElementSelector {
+                name: Some("BackgroundStroke".to_owned()),
+                ..Default::default()
+            },
+            property: "Fill".to_owned(),
+            value: PropertyValueSpec::SolidColorBrush {
+                color: "#2EFFFFFF".to_owned(),
+            },
+        },
+    ];
+    let r2 = send_command(
+        &pipe,
+        &XamlCommand::ApplyRules {
+            preset_id: "acrylic_black".to_owned(),
+            rules: acrylic_rules,
+        },
+    );
+    println!("[APPLY acrylic_black] {r2:?}");
+    if let Some(bf) = bg_fill {
+        println!("[AFTER acrylic_black] BackgroundFill: {}", read_fill(bf.handle));
+    }
+    std::thread::sleep(Duration::from_millis(600));
+
+    // Step 3: Instant Revert to Initial Setting (zero Explorer restart)
+    let r3 = send_command(&pipe, &XamlCommand::RevertAll);
+    println!("[REVERT initial_setting] {r3:?}");
+    if let Some(bf) = bg_fill {
+        println!("[AFTER REVERT] BackgroundFill: {}", read_fill(bf.handle));
+    }
+
+    let r4 = send_command(&pipe, &XamlCommand::Detach);
+    println!("[DETACH] {r4:?}");
+
+    let post_pids = find_session_pids("explorer.exe");
+    println!(
+        "[STABILITY CHECK] explorer.exe PID unchanged = {} (before={}, after={:?})",
+        post_pids.contains(&pid),
+        pid,
+        post_pids
+    );
+}
+
+fn inspect_start_details(staged_dll: &Path) {
+    let pids = find_session_pids("StartMenuExperienceHost.exe");
+    let Some(&pid) = pids.first() else {
+        println!("StartMenuExperienceHost.exe not found");
+        return;
+    };
+    let Ok((pipe, hello, ep)) = attach_and_connect(pid, "start_menu", staged_dll) else {
+        println!("attach failed");
+        return;
+    };
+    println!("CONNECTED StartMenuExperienceHost PID={} ep={ep}", hello.pid);
+    if let Ok(XamlResponse::TreeDump { nodes }) = send_command(&pipe, &XamlCommand::DumpTree) {
+        if let Some(grid) = nodes.iter().find(|n| n.name == "AllAppsGrid") {
+            println!("\n--- Subtree of AllAppsGrid (inner sections: Pinned / Recommended / All) ---");
+            print_subtree(&nodes, grid.handle, 12, 160);
+        }
+        // Print all distinct StartMenu.* / StartDocked.* custom element types + named containers
+        println!("\n--- Distinct StartMenu/StartDocked Types & Named Nodes ---");
+        let mut seen = std::collections::BTreeSet::new();
+        for n in &nodes {
+            if n.type_name.starts_with("StartMenu.") || n.type_name.starts_with("StartDocked.") {
+                seen.insert(format!("{} #{:?}", n.type_name, n.name));
+            }
+        }
+        for s in seen {
+            println!("  {s}");
+        }
+        let target_names = [
+            "MainMenu",
+            "AcrylicBorder",
+            "AcrylicOverlay",
+            "StartDropShadow",
+            "MainContent",
+            "BorderElement",
+            "MoreSuggestionsRoot",
+            "NavPanePlaceholder",
+            "AllAppsGrid",
+        ];
+        println!("\n--- Start Menu Backdrop & Container Properties ---");
+        for name in target_names {
+            if let Some(elem) = nodes.iter().find(|n| n.name == name) {
+                println!("\n[Element 0x{:x}] type={} name={:?}", elem.handle, elem.type_name, elem.name);
+                if let Ok(XamlResponse::ElementProperties { properties, .. }) =
+                    send_command(&pipe, &XamlCommand::InspectElement { handle: elem.handle })
+                {
+                    for p in properties.iter().filter(|p| {
+                        !p.overridden
+                            && matches!(
+                                p.property_name.as_str(),
+                                "Background"
+                                    | "BorderBrush"
+                                    | "BorderThickness"
+                                    | "CornerRadius"
+                                    | "Margin"
+                                    | "Padding"
+                                    | "Opacity"
+                                    | "Height"
+                                    | "Width"
+                                    | "Visibility"
+                            )
+                    }) {
+                        println!(
+                            "  idx={:<4} {:<18} src={:<2} type={:<40} val={}",
+                            p.index, p.property_name, p.base_source, p.value_type, p.value
+                        );
+                    }
+                }
+            }
+        }
+    }
+    let _ = send_command(&pipe, &XamlCommand::Detach);
+}
+
+fn prove_start_apply_revert(staged_dll: &Path) {
+    let pids = find_session_pids("StartMenuExperienceHost.exe");
+    let Some(&pid) = pids.first() else {
+        eprintln!("StartMenuExperienceHost.exe not found");
+        std::process::exit(1);
+    };
+    println!("=== Live Start Menu Proof on StartMenuExperienceHost.exe PID={pid} ===");
+    let (pipe, hello, ep) = match attach_and_connect(pid, "start_menu", staged_dll) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("attach failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("Connected endpoint={ep} pid={}", hello.pid);
+    let nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
+        Ok(XamlResponse::TreeDump { nodes }) => nodes,
+        other => {
+            eprintln!("DumpTree failed: {other:?}");
+            std::process::exit(1);
+        }
+    };
+    let acrylic_border = nodes.iter().find(|n| n.name == "AcrylicBorder");
+    let read_bg = |handle: u64| -> String {
+        if let Ok(XamlResponse::ElementProperties { properties, .. }) =
+            send_command(&pipe, &XamlCommand::InspectElement { handle })
+        {
+            for p in properties {
+                if !p.overridden && p.property_name == "Background" {
+                    return format!("Background={} (src={}, type={})", p.value, p.base_source, p.value_type);
+                }
+            }
+        }
+        "<none>".to_owned()
+    };
+    if let Some(ab) = acrylic_border {
+        println!("[BASELINE] AcrylicBorder: {}", read_bg(ab.handle));
+    }
+
+    let rules = vec![
+        XamlStyleRule {
+            id: "start_translucent_border".to_owned(),
+            selector: ElementSelector {
+                name: Some("AcrylicBorder".to_owned()),
+                ..Default::default()
+            },
+            property: "Background".to_owned(),
+            value: PropertyValueSpec::AcrylicBrush {
+                background_source: "HostBackdrop".to_owned(),
+                tint_color: "#FF121622".to_owned(),
+                tint_opacity: 0.45,
+                tint_luminosity_opacity: Some(0.55),
+                fallback_color: "#CC121622".to_owned(),
+            },
+        },
+        XamlStyleRule {
+            id: "start_translucent_radius".to_owned(),
+            selector: ElementSelector {
+                name: Some("AcrylicBorder".to_owned()),
+                ..Default::default()
+            },
+            property: "CornerRadius".to_owned(),
+            value: PropertyValueSpec::CornerRadius {
+                value: "16,16,16,16".to_owned(),
+            },
+        },
+    ];
+    let r1 = send_command(
+        &pipe,
+        &XamlCommand::ApplyRules {
+            preset_id: "translucent".to_owned(),
+            rules,
+        },
+    );
+    println!("[APPLY translucent] {r1:?}");
+    if let Some(ab) = acrylic_border {
+        println!("[AFTER translucent] AcrylicBorder: {}", read_bg(ab.handle));
+    }
+    std::thread::sleep(Duration::from_millis(400));
+
+    let r2 = send_command(&pipe, &XamlCommand::RevertAll);
+    println!("[REVERT initial_setting] {r2:?}");
+    if let Some(ab) = acrylic_border {
+        println!("[AFTER REVERT] AcrylicBorder: {}", read_bg(ab.handle));
+    }
+    let r3 = send_command(&pipe, &XamlCommand::Detach);
+    println!("[DETACH] {r3:?}");
+    let post_pids = find_session_pids("StartMenuExperienceHost.exe");
+    println!(
+        "[STABILITY CHECK] StartMenuExperienceHost.exe PID unchanged = {} (before={}, after={:?})",
+        post_pids.contains(&pid),
+        pid,
+        post_pids
+    );
+}
+
+fn prove_stage2_profiles_and_disconnect(staged_dll: &Path) {
+    let profiles_path = Path::new("assets").join("shell_styles").join("profiles.json");
+    let file = match load_profiles_file(&profiles_path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("failed to load {}: {e}", profiles_path.display());
+            std::process::exit(1);
+        }
+    };
+    let build = 26300u32;
+    let params = StyleTemplateParams {
+        accent_rgb: 0x38BDF8,
+        custom_tint_rgb: None,
+        opacity_pct: 82,
+    };
+
+    // 1. Live Taskbar preset verification (Bubbles, Dock-like, Matter, Squircle + ReapplyActive + RevertAll)
+    let tb_profile = match select_profile_for_build(&file.taskbar_profiles, build) {
+        Some(p) => p,
+        None => {
+            eprintln!("no taskbar profile for build {build}");
+            std::process::exit(1);
+        }
+    };
+    let tb_pid = match find_session_pids("explorer.exe").first().copied() {
+        Some(p) => p,
+        None => {
+            eprintln!("explorer.exe not found");
+            std::process::exit(1);
+        }
+    };
+    let (pipe, _, ep) = match attach_and_connect(tb_pid, "taskbar", staged_dll) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("attach taskbar failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("=== Stage 2 Live Taskbar Presets (explorer.exe PID={tb_pid}, {ep}) ===");
+    let nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
+        Ok(XamlResponse::TreeDump { nodes }) => nodes,
+        other => {
+            eprintln!("DumpTree failed: {other:?}");
+            std::process::exit(1);
+        }
+    };
+    let bg_fill = nodes.iter().find(|n| n.name == "BackgroundFill").map(|n| n.handle);
+    let read_prop = |p: &deskr_xaml_styler::host_attach::PipeServerHandle, h: u64, name: &str| -> String {
+        if let Ok(XamlResponse::ElementProperties { properties, .. }) =
+            send_command(p, &XamlCommand::InspectElement { handle: h })
+        {
+            for pr in properties {
+                if !pr.overridden && pr.property_name == name {
+                    return format!("{} ({})", pr.value, pr.value_type);
+                }
+            }
+        }
+        "<none>".to_owned()
+    };
+    let baseline_tb = bg_fill.map(|h| read_prop(&pipe, h, "Fill")).unwrap_or_default();
+    println!("Taskbar Baseline BackgroundFill.Fill = {baseline_tb}");
+
+    for preset_id in ["bubbles", "dock_like", "matter", "squircle", "window_glass", "acrylic_accented"] {
+        let rules = match resolve_preset_rules(tb_profile, preset_id, params) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("resolve {preset_id}: {e}");
+                std::process::exit(1);
+            }
+        };
+        let resp = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                preset_id: preset_id.to_owned(),
+                rules,
+            },
+        );
+        println!("  [Taskbar APPLY {preset_id}] {resp:?}");
+        if let Ok(XamlResponse::ApplyResult { warnings, applied_mutations, .. }) = &resp
+            && (!warnings.is_empty() || *applied_mutations == 0)
+        {
+            eprintln!("WARNING/FAILURE on taskbar preset {preset_id}: {resp:?}");
+        }
+        let reapply = send_command(&pipe, &XamlCommand::ReapplyActive);
+        println!("  [Taskbar REAPPLY {preset_id}] {reapply:?}");
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let rev = send_command(&pipe, &XamlCommand::RevertAll);
+    println!("  [Taskbar REVERT] {rev:?}");
+    let after_tb = bg_fill.map(|h| read_prop(&pipe, h, "Fill")).unwrap_or_default();
+    println!("Taskbar After Revert BackgroundFill.Fill = {after_tb} (exact_match={})", after_tb == baseline_tb);
+    let _ = send_command(&pipe, &XamlCommand::Detach);
+    drop(pipe);
+
+    // 2. Live Start Menu preset verification (all 7 active Build 26300+ presets + RevertAll)
+    let sm_profile = match select_profile_for_build(&file.start_menu_profiles, build) {
+        Some(p) => p,
+        None => {
+            eprintln!("no start profile for build {build}");
+            std::process::exit(1);
+        }
+    };
+    let sm_pid = match find_session_pids("StartMenuExperienceHost.exe").first().copied() {
+        Some(p) => p,
+        None => {
+            eprintln!("StartMenuExperienceHost.exe not found");
+            std::process::exit(1);
+        }
+    };
+    let (spipe, _, sep) = match attach_and_connect(sm_pid, "start_menu", staged_dll) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("attach start failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("\n=== Stage 2 Live Start Menu Presets (StartMenuExperienceHost.exe PID={sm_pid}, {sep}) ===");
+    let snodes = match send_command(&spipe, &XamlCommand::DumpTree) {
+        Ok(XamlResponse::TreeDump { nodes }) => nodes,
+        other => {
+            eprintln!("Start DumpTree failed: {other:?}");
+            std::process::exit(1);
+        }
+    };
+    let ab = snodes.iter().find(|n| n.name == "AcrylicBorder").map(|n| n.handle);
+    let baseline_sm = ab.map(|h| read_prop(&spipe, h, "Background")).unwrap_or_default();
+    println!("Start Baseline AcrylicBorder.Background = {baseline_sm}");
+
+    for preset in &sm_profile.presets {
+        if preset.id == "initial_setting" {
+            continue;
+        }
+        let rules = match resolve_preset_rules(sm_profile, &preset.id, params) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("resolve {}: {e}", preset.id);
+                std::process::exit(1);
+            }
+        };
+        let resp = send_command(
+            &spipe,
+            &XamlCommand::ApplyRules {
+                preset_id: preset.id.clone(),
+                rules,
+            },
+        );
+        println!("  [Start APPLY {}] {resp:?}", preset.id);
+        std::thread::sleep(Duration::from_millis(180));
+    }
+    let srev = send_command(&spipe, &XamlCommand::RevertAll);
+    println!("  [Start REVERT] {srev:?}");
+    let after_sm = ab.map(|h| read_prop(&spipe, h, "Background")).unwrap_or_default();
+    println!("Start After Revert AcrylicBorder.Background = {after_sm} (exact_match={})", after_sm == baseline_sm);
+    let _ = send_command(&spipe, &XamlCommand::Detach);
+    drop(spipe);
+
+    // 3. Live Pipe-Disconnect Auto-Revert Test (simulates TerminateProcess on deskr --host!)
+    println!("\n=== Stage 2 Pipe-Disconnect Auto-Revert Proof (Simulated Host TerminateProcess) ===");
+    let (pre_kill_val, during_kill_val) = {
+        let (p_kill, _, _) = match attach_and_connect(tb_pid, "taskbar", staged_dll) {
+            Ok(x) => x,
+            Err(e) => {
+                eprintln!("attach kill-test failed: {e}");
+                std::process::exit(1);
+            }
+        };
+        let _ = send_command(&p_kill, &XamlCommand::DumpTree);
+        let pre = bg_fill.map(|h| read_prop(&p_kill, h, "Fill")).unwrap_or_default();
+        let rules = match resolve_preset_rules(tb_profile, "acrylic_black", params) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("resolve acrylic_black: {e}");
+                std::process::exit(1);
+            }
+        };
+        let applied = send_command(
+            &p_kill,
+            &XamlCommand::ApplyRules {
+                preset_id: "acrylic_black".to_owned(),
+                rules,
+            },
+        );
+        let during = bg_fill.map(|h| read_prop(&p_kill, h, "Fill")).unwrap_or_default();
+        println!("  [Kill-Test Pre]     BackgroundFill.Fill = {pre}");
+        println!("  [Kill-Test Applied] {applied:?}");
+        println!("  [Kill-Test During]  BackgroundFill.Fill = {during}");
+        // Abruptly close pipe handle WITHOUT sending RevertAll or Detach!
+        drop(p_kill);
+        (pre, during)
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    let (p_verify, _, _) = match attach_and_connect(tb_pid, "taskbar", staged_dll) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("re-attach verify failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    let _ = send_command(&p_verify, &XamlCommand::DumpTree);
+    let post_kill_tb = bg_fill.map(|h| read_prop(&p_verify, h, "Fill")).unwrap_or_default();
+    println!(
+        "  [Kill-Test Auto-Reverted] BackgroundFill.Fill = {post_kill_tb} (reverted_away_from_acrylic={}, matches_pre={})",
+        post_kill_tb != during_kill_val && !post_kill_tb.contains("AcrylicBrush"),
+        post_kill_tb == pre_kill_val
+    );
+    let _ = send_command(&p_verify, &XamlCommand::Detach);
+
+    let post_tb_pids = find_session_pids("explorer.exe");
+    let post_sm_pids = find_session_pids("StartMenuExperienceHost.exe");
+    println!(
+        "=== PID STABILITY: explorer unchanged={} ({tb_pid}), StartMenu unchanged={} ({sm_pid}) ===",
+        post_tb_pids.contains(&tb_pid),
+        post_sm_pids.contains(&sm_pid)
+    );
+}

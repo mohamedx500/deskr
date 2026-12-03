@@ -36,7 +36,8 @@ pub fn execute(args: &[String]) -> anyhow::Result<()> {
     fs::create_dir_all(&out_dir)?;
 
     let release_exe = build_release_deskr()?;
-    let stage_dir = stage_portable_tree(&repo_root, &release_exe)?;
+    let xaml_dll = build_release_xaml_styler(&repo_root)?;
+    let stage_dir = stage_portable_tree(&repo_root, &release_exe, &xaml_dll)?;
 
     let zip_path = out_dir.join(format!("deskr-{VERSION}-windows-x64-portable.zip"));
     create_portable_zip(&stage_dir, &zip_path)?;
@@ -106,6 +107,25 @@ fn build_release_deskr() -> anyhow::Result<PathBuf> {
     Ok(exe)
 }
 
+fn build_release_xaml_styler(repo_root: &Path) -> anyhow::Result<PathBuf> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
+    let manifest = repo_root.join("apps").join("xaml-styler").join("Cargo.toml");
+    let status = Command::new(&cargo)
+        .args(["build", "--release", "--lib", "--manifest-path"])
+        .arg(&manifest)
+        .status()
+        .context("build release deskr_xaml_styler.dll")?;
+    anyhow::ensure!(status.success(), "cargo build --release deskr_xaml_styler failed");
+    let dll = repo_root
+        .join("apps")
+        .join("xaml-styler")
+        .join("target")
+        .join("release")
+        .join("deskr_xaml_styler.dll");
+    anyhow::ensure!(dll.is_file(), "missing release DLL {}", dll.display());
+    Ok(dll)
+}
+
 fn resolve_target_dir() -> anyhow::Result<PathBuf> {
     if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
         return Ok(PathBuf::from(dir));
@@ -123,7 +143,11 @@ fn resolve_target_dir() -> anyhow::Result<PathBuf> {
     Ok(PathBuf::from(dir))
 }
 
-fn stage_portable_tree(repo_root: &Path, release_exe: &Path) -> anyhow::Result<PathBuf> {
+fn stage_portable_tree(
+    repo_root: &Path,
+    release_exe: &Path,
+    xaml_dll: &Path,
+) -> anyhow::Result<PathBuf> {
     let stage_root = std::env::temp_dir().join(format!("deskr-pkg-stage-{}", std::process::id()));
     let _ = fs::remove_dir_all(&stage_root);
     let inner = stage_root.join(format!("deskr-{VERSION}-portable"));
@@ -131,6 +155,7 @@ fn stage_portable_tree(repo_root: &Path, release_exe: &Path) -> anyhow::Result<P
     fs::create_dir_all(&locales_dir)?;
 
     fs::copy(release_exe, inner.join("deskr.exe"))?;
+    fs::copy(xaml_dll, inner.join("deskr_xaml_styler.dll"))?;
     let tauri_center_exe = repo_root
         .join("apps")
         .join("center-ui")
@@ -267,36 +292,18 @@ fn smoke_test_portable_zip(zip_path: &Path) -> anyhow::Result<()> {
         .args(["--host", "--dry-run"])
         .env_remove("DESKR_DATA_DIR")
         .output()?;
-    anyhow::ensure!(
-        dry.status.success(),
-        "portable deskr --host --dry-run failed"
-    );
-    anyhow::ensure!(
-        unpacked.join("data").is_dir(),
-        "portable.flag did not create data/ beside unpacked deskr.exe"
-    );
-    anyhow::ensure!(
-        unpacked
-            .join("assets")
-            .join("THIRD_PARTY_ASSETS.md")
-            .is_file(),
-        "portable.zip missing bundled assets/THIRD_PARTY_ASSETS.md"
-    );
-    anyhow::ensure!(
-        unpacked
-            .join("assets")
-            .join("cursors")
-            .join("bibata_modern_classic")
-            .join("pack.toml")
-            .is_file(),
-        "portable.zip missing bundled cursor pack assets"
-    );
+    anyhow::ensure!(dry.status.success(), "portable deskr --host --dry-run failed");
+    anyhow::ensure!(unpacked.join("data").is_dir(), "portable.flag did not create data/");
+    for rel in [
+        "deskr_xaml_styler.dll",
+        "assets/shell_styles/profiles.json",
+        "assets/THIRD_PARTY_ASSETS.md",
+        "assets/cursors/bibata_modern_classic/pack.toml",
+    ] {
+        anyhow::ensure!(unpacked.join(rel).is_file(), "portable.zip missing {rel}");
+    }
     if !pre_exists && let Some(ref p) = local_app_deskr {
-        anyhow::ensure!(
-            !p.exists(),
-            "portable mode unexpectedly created {}",
-            p.display()
-        );
+        anyhow::ensure!(!p.exists(), "portable mode unexpectedly created {}", p.display());
     }
     let _ = fs::remove_dir_all(&scratch);
     Ok(())
@@ -322,6 +329,10 @@ fn smoke_test_per_user_installer(installer_path: &Path, kind: &str) -> anyhow::R
     anyhow::ensure!(
         prefix.join("deskr.exe").is_file(),
         "missing installed deskr.exe"
+    );
+    anyhow::ensure!(
+        prefix.join("deskr_xaml_styler.dll").is_file(),
+        "missing installed deskr_xaml_styler.dll"
     );
     anyhow::ensure!(
         prefix.join("locales").join("ar.toml").is_file(),

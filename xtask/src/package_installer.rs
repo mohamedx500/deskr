@@ -61,6 +61,11 @@ fn build_wix_msi(repo_root: &Path, stage_dir: &Path, msi_path: &Path) -> anyhow:
     } else {
         "0"
     };
+    let has_xaml = if stage_dir.join("deskr_xaml_styler.dll").is_file() {
+        "1"
+    } else {
+        "0"
+    };
     let status = Command::new("wix")
         .arg("build")
         .arg(&wxs)
@@ -68,6 +73,8 @@ fn build_wix_msi(repo_root: &Path, stage_dir: &Path, msi_path: &Path) -> anyhow:
         .arg(format!("StageDir={}", stage_dir.display()))
         .arg("-d")
         .arg(format!("HasCenterUi={has_center}"))
+        .arg("-d")
+        .arg(format!("HasXamlStyler={has_xaml}"))
         .arg("-o")
         .arg(msi_path)
         .status()
@@ -97,21 +104,11 @@ fn build_iexpress_exe(stage_dir: &Path, out_exe: &Path) -> anyhow::Result<()> {
     for file in ["deskr.exe", "LICENSE-MIT", "LICENSE-APACHE", "README.md"] {
         fs::copy(stage_dir.join(file), payload_dir.join(file))?;
     }
-    let has_center = stage_dir.join("deskr-center.exe").is_file();
-    if has_center {
-        fs::copy(
-            stage_dir.join("deskr-center.exe"),
-            payload_dir.join("deskr-center.exe"),
-        )?;
+    let has_center = copy_optional(stage_dir, &payload_dir, "deskr-center.exe")?;
+    let has_xaml = copy_optional(stage_dir, &payload_dir, "deskr_xaml_styler.dll")?;
+    for lang in ["en.toml", "ar.toml"] {
+        fs::copy(stage_dir.join("locales").join(lang), payload_dir.join(lang))?;
     }
-    fs::copy(
-        stage_dir.join("locales").join("en.toml"),
-        payload_dir.join("en.toml"),
-    )?;
-    fs::copy(
-        stage_dir.join("locales").join("ar.toml"),
-        payload_dir.join("ar.toml"),
-    )?;
     let assets_zip = payload_dir.join("assets.zip");
     let zip_status = Command::new("tar.exe")
         .args(["-a", "-cf"])
@@ -125,11 +122,7 @@ fn build_iexpress_exe(stage_dir: &Path, out_exe: &Path) -> anyhow::Result<()> {
 
     let built_exe = scratch.join("deskr-setup.exe");
     let sed_path = scratch.join("deskr.sed");
-    fs::write(
-        &sed_path,
-        render_iexpress_sed(&payload_dir, &built_exe, has_center),
-    )?;
-
+    fs::write(&sed_path, render_iexpress_sed(&payload_dir, &built_exe, has_center, has_xaml))?;
     let status = Command::new("iexpress.exe")
         .args(["/N", "/Q"])
         .arg(&sed_path)
@@ -137,14 +130,19 @@ fn build_iexpress_exe(stage_dir: &Path, out_exe: &Path) -> anyhow::Result<()> {
         .status()
         .context("invoke iexpress.exe")?;
     anyhow::ensure!(status.success(), "iexpress.exe failed with status {status}");
-    anyhow::ensure!(
-        built_exe.is_file(),
-        "iexpress did not produce {}",
-        built_exe.display()
-    );
+    anyhow::ensure!(built_exe.is_file(), "iexpress did not produce {}", built_exe.display());
     fs::copy(&built_exe, out_exe)?;
     let _ = fs::remove_dir_all(&scratch);
     Ok(())
+}
+
+fn copy_optional(stage_dir: &Path, payload_dir: &Path, name: &str) -> anyhow::Result<bool> {
+    let src = stage_dir.join(name);
+    if src.is_file() {
+        fs::copy(&src, payload_dir.join(name))?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 fn write_installer_scripts(payload_dir: &Path) -> anyhow::Result<()> {
@@ -154,7 +152,12 @@ fn write_installer_scripts(payload_dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn render_iexpress_sed(payload_dir: &Path, target_exe: &Path, has_center: bool) -> String {
+fn render_iexpress_sed(
+    payload_dir: &Path,
+    target_exe: &Path,
+    has_center: bool,
+    has_xaml: bool,
+) -> String {
     let src_dir = format!("{}\\", payload_dir.display());
     let mut files = vec![
         "deskr.exe",
@@ -169,6 +172,9 @@ fn render_iexpress_sed(payload_dir: &Path, target_exe: &Path, has_center: bool) 
     ];
     if has_center {
         files.push("deskr-center.exe");
+    }
+    if has_xaml {
+        files.push("deskr_xaml_styler.dll");
     }
     let file_defs: String = files
         .iter()
@@ -212,6 +218,10 @@ foreach ($f in @("deskr.exe", "LICENSE-MIT", "LICENSE-APACHE", "README.md")) {
 $centerSrc = Join-Path $src "deskr-center.exe"
 if (Test-Path $centerSrc) {
     Copy-Item -Force $centerSrc (Join-Path $installDir "deskr-center.exe")
+}
+$xamlSrc = Join-Path $src "deskr_xaml_styler.dll"
+if (Test-Path $xamlSrc) {
+    Copy-Item -Force $xamlSrc (Join-Path $installDir "deskr_xaml_styler.dll")
 }
 Copy-Item -Force (Join-Path $src "en.toml") (Join-Path $installDir "locales\en.toml")
 Copy-Item -Force (Join-Path $src "ar.toml") (Join-Path $installDir "locales\ar.toml")

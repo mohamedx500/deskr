@@ -1,13 +1,14 @@
 <script lang="ts">
+  import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import Check from '@lucide/svelte/icons/check';
-  import Eye from '@lucide/svelte/icons/eye';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import SegmentedControl from '../../components/ui/SegmentedControl.svelte';
   import Toggle from '../../components/ui/Toggle.svelte';
   import { store } from '../../lib/store.svelte';
-  import type { TaskbarAlignment, TaskbarStylePreset } from '../../lib/types';
+  import type { ShellPresetMetaDto, TaskbarAlignment, TaskbarStylePreset } from '../../lib/types';
 
-  interface TaskbarPresetMeta {
+  interface TaskbarVisualSpec {
     id: TaskbarStylePreset;
     en: string;
     ar: string;
@@ -20,22 +21,24 @@
     gloss?: boolean;
   }
 
-  const PRESETS: TaskbarPresetMeta[] = [
+  const VISUAL_SPECS: TaskbarVisualSpec[] = [
     { id: 'initial_setting', en: 'Initial Setting', ar: 'الإعداد الافتراضي', descEn: 'Native Windows 11 Explorer taskbar untouched', descAr: 'شريط مهام ويندوز 11 الأصلي بدون تغيير', kind: 'initial', barBg: 'rgba(24, 28, 38, 0.9)', barBorder: 'rgba(255,255,255,0.12)' },
-    { id: 'transparent_clear', en: 'Transparent · Clear', ar: 'شفاف · نقي', descEn: 'Crystal-clear full-width glass bar', descAr: 'شريط زجاجي شفاف بالكامل', kind: 'bar', barBg: 'rgba(16, 20, 28, 0.18)', barBorder: 'rgba(255,255,255,0.16)' },
-    { id: 'transparent_accented', en: 'Transparent · Accented', ar: 'شفاف · ملون', descEn: 'Translucent tint matched to accent color', descAr: 'شفافية متناغمة مع لون التمييز', kind: 'bar', barBg: 'rgba(56, 189, 248, 0.34)', barBorder: 'rgba(255,255,255,0.22)' },
-    { id: 'transparent_black', en: 'Transparent · Black', ar: 'شفاف · أسود', descEn: 'Smoked dark obsidian translucent strip', descAr: 'شريط داكن شفاف عالي التباين', kind: 'bar', barBg: 'rgba(8, 10, 14, 0.56)', barBorder: 'rgba(255,255,255,0.14)' },
-    { id: 'transparent_white', en: 'Transparent · White', ar: 'شفاف · أبيض', descEn: 'Airy frost white translucent strip', descAr: 'شريط أبيض ثلجي شفاف', kind: 'bar', barBg: 'rgba(244, 247, 252, 0.62)', barBorder: 'rgba(15,23,42,0.16)', lightText: true },
-    { id: 'acrylic_clear', en: 'Acrylic · Clear', ar: 'أكريليك · نقي', descEn: 'Frosted Direct2D acrylic sheen', descAr: 'ملمس أكريليك ضبابي ناعم', kind: 'bar', barBg: 'rgba(26, 31, 42, 0.64)', barBorder: 'rgba(255,255,255,0.22)', gloss: true },
-    { id: 'acrylic_accented', en: 'Acrylic · Accented', ar: 'أكريليك · ملون', descEn: 'Frosted accent-infused acrylic bar', descAr: 'شريط أكريليك متلون بلون النظام', kind: 'bar', barBg: 'rgba(37, 99, 235, 0.68)', barBorder: 'rgba(255,255,255,0.26)', gloss: true },
+    { id: 'transparent_clear', en: 'Transparent · Clear', ar: 'شفاف · نقي', descEn: 'Crystal-clear full-width native Windows 11 taskbar', descAr: 'شريط مهام ويندوز 11 الأصلي شفاف بالكامل', kind: 'bar', barBg: 'rgba(16, 20, 28, 0.16)', barBorder: 'rgba(255,255,255,0.16)' },
+    { id: 'transparent_accented', en: 'Transparent · Accented', ar: 'شفاف · ملون', descEn: 'Translucent native taskbar tinted with your accent color', descAr: 'شريط مهام شفاف متناغم مع لون التمييز', kind: 'bar', barBg: 'rgba(56, 189, 248, 0.34)', barBorder: 'rgba(255,255,255,0.22)' },
+    { id: 'transparent_black', en: 'Transparent · Black', ar: 'شفاف · أسود', descEn: 'Smoked dark obsidian translucent taskbar', descAr: 'شريط داكن شفاف عالي التباين', kind: 'bar', barBg: 'rgba(8, 10, 14, 0.56)', barBorder: 'rgba(255,255,255,0.14)' },
+    { id: 'transparent_white', en: 'Transparent · White', ar: 'شفاف · أبيض', descEn: 'Airy frosted white translucent taskbar', descAr: 'شريط أبيض ثلجي شفاف', kind: 'bar', barBg: 'rgba(244, 247, 252, 0.62)', barBorder: 'rgba(15,23,42,0.16)', lightText: true },
+    { id: 'acrylic_clear', en: 'Acrylic · Clear', ar: 'أكريليك · نقي', descEn: 'Frosted native WinUI HostBackdrop acrylic taskbar', descAr: 'ملمس أكريليك ضبابي أصلي لشريط المهام', kind: 'bar', barBg: 'rgba(26, 31, 42, 0.64)', barBorder: 'rgba(255,255,255,0.22)', gloss: true },
+    { id: 'acrylic_accented', en: 'Acrylic · Accented', ar: 'أكريليك · ملون', descEn: 'Frosted accent-infused acrylic native taskbar', descAr: 'شريط أكريليك متلون بلون النظام', kind: 'bar', barBg: 'rgba(37, 99, 235, 0.68)', barBorder: 'rgba(255,255,255,0.26)', gloss: true },
     { id: 'acrylic_black', en: 'Acrylic · Black', ar: 'أكريليك · أسود', descEn: 'Deep velvet dark acrylic surface', descAr: 'سطح أكريليك أسود عميق', kind: 'bar', barBg: 'rgba(12, 15, 22, 0.84)', barBorder: 'rgba(255,255,255,0.18)', gloss: true },
-    { id: 'acrylic_white', en: 'Acrylic · White', ar: 'أكريليك · أبيض', descEn: 'Bright porcelain frosted acrylic bar', descAr: 'أكريليك أبيض مشرق ومصقول', kind: 'bar', barBg: 'rgba(246, 248, 252, 0.86)', barBorder: 'rgba(15,23,42,0.18)', lightText: true, gloss: true },
-    { id: 'window_glass', en: 'Window Glass', ar: 'زجاج النوافذ', descEn: 'Luminous Aero glass with top bevel highlight', descAr: 'زجاج لامع مستوحى من Aero مع إضاءة علوية', kind: 'bar', barBg: 'linear-gradient(180deg, rgba(160,215,255,0.42), rgba(26,48,74,0.74))', barBorder: 'rgba(200,234,255,0.52)', gloss: true },
-    { id: 'bubbles', en: 'Bubbles', ar: 'فقاعات عائمة', descEn: 'Separated floating pills for Apps and Tray', descAr: 'كبسولات عائمة منفصلة للتطبيقات والساعة', kind: 'bubbles', barBg: 'rgba(18, 22, 32, 0.82)', barBorder: 'rgba(255,255,255,0.2)' },
-    { id: 'dock_like', en: 'Dock-like', ar: 'شريط Dock عائم', descEn: 'Centered floating dock capsule with running dots', descAr: 'كبسولة Dock متمركزة مع مؤشرات التشغيل', kind: 'dock', barBg: 'rgba(18, 22, 32, 0.82)', barBorder: 'rgba(255,255,255,0.22)' },
-    { id: 'matter', en: 'Matter', ar: 'ماتير المرفوع', descEn: 'Clean elevated Material floating bar', descAr: 'شريط عائم بارتفاع ناعم وتصميم حديث', kind: 'matter', barBg: 'rgba(26, 30, 40, 0.9)', barBorder: 'rgba(255,255,255,0.18)' },
-    { id: 'squircle', en: 'Squircle', ar: 'سكويركل فائق', descEn: 'Continuous super-ellipse bar & icon plates', descAr: 'منحنيات سكويركل ناعمة للشريط والأيقونات', kind: 'squircle', barBg: 'rgba(18, 22, 32, 0.85)', barBorder: 'rgba(255,255,255,0.22)' },
+    { id: 'acrylic_white', en: 'Acrylic · White', ar: 'أكريليك · أبيض', descEn: 'Bright porcelain frosted acrylic taskbar', descAr: 'أكريليك أبيض مشرق ومصقول', kind: 'bar', barBg: 'rgba(246, 248, 252, 0.86)', barBorder: 'rgba(15,23,42,0.18)', lightText: true, gloss: true },
+    { id: 'window_glass', en: 'Window Glass', ar: 'زجاج النوافذ', descEn: 'Luminous Aero glass with top specular bevel', descAr: 'زجاج لامع مستوحى من Aero مع إضاءة علوية', kind: 'bar', barBg: 'linear-gradient(180deg, rgba(160,215,255,0.42), rgba(26,48,74,0.74))', barBorder: 'rgba(200,234,255,0.52)', gloss: true },
+    { id: 'bubbles', en: 'Bubbles', ar: 'فقاعات عائمة', descEn: 'Clear taskbar bar with rounded floating System Tray & button pills', descAr: 'شريط شفاف مع كبسولات عائمة للأيقونات وصينية النظام', kind: 'bubbles', barBg: 'rgba(18, 22, 32, 0.82)', barBorder: 'rgba(255,255,255,0.2)' },
+    { id: 'dock_like', en: 'Dock-like', ar: 'شريط Dock عائم', descEn: 'Floating rounded acrylic dock capsule inset cleanly from screen edges', descAr: 'كبسولة Dock زجاجية عائمة بحواف مستديرة', kind: 'dock', barBg: 'rgba(18, 22, 32, 0.82)', barBorder: 'rgba(255,255,255,0.22)' },
+    { id: 'matter', en: 'Matter', ar: 'ماتير المرفوع', descEn: 'Clean elevated Material-inspired floating taskbar strip', descAr: 'شريط عائم بارتفاع ناعم وتصميم حديث', kind: 'matter', barBg: 'rgba(26, 30, 40, 0.9)', barBorder: 'rgba(255,255,255,0.18)' },
+    { id: 'squircle', en: 'Squircle', ar: 'سكويركل فائق', descEn: 'Continuous squircle floating bar with rounded app button plates', descAr: 'منحنيات سكويركل ناعمة للشريط والأيقونات', kind: 'squircle', barBg: 'rgba(18, 22, 32, 0.85)', barBorder: 'rgba(255,255,255,0.22)' },
   ];
+
+  const SPEC_MAP = new Map<string, TaskbarVisualSpec>(VISUAL_SPECS.map((s) => [s.id, s]));
 
   const TINT_SWATCHES: Array<{ rgb: number | null; label: string; color: string }> = [
     { rgb: null, label: 'Auto', color: 'conic-gradient(#38bdf8, #a855f7, #f43f5e, #38bdf8)' },
@@ -47,10 +50,30 @@
   ];
 
   let pers = $derived(store.data?.config.themes.personalization ?? null);
+  let xaml = $derived(store.data?.diagnostics?.xaml_styler ?? null);
   let activePreset = $derived<TaskbarStylePreset>(pers?.taskbar_style ?? 'initial_setting');
   let opacityPct = $derived(pers?.taskbar_opacity_pct ?? 82);
-  let nativeOnly = $derived(pers?.taskbar_native_explorer_only ?? false);
   let alignment = $derived<TaskbarAlignment>(pers?.taskbar_alignment ?? 'center');
+  let safeDisabled = $derived(Boolean(pers?.xaml_styler_safe_disabled || xaml?.safe_disabled));
+  let disableReason = $derived(xaml?.disable_reason ?? pers?.xaml_styler_disable_reason ?? null);
+
+  let presets = $derived.by(() => {
+    const catalog: ShellPresetMetaDto[] = store.data?.taskbar_presets ?? [];
+    if (catalog.length === 0) return VISUAL_SPECS;
+    return catalog
+      .map((entry) => {
+        const spec = SPEC_MAP.get(entry.id);
+        if (!spec) return null;
+        return {
+          ...spec,
+          en: entry.name_en || spec.en,
+          ar: entry.name_ar || spec.ar,
+          descEn: entry.desc_en || spec.descEn,
+          descAr: entry.desc_ar || spec.descAr,
+        };
+      })
+      .filter((x): x is TaskbarVisualSpec => x !== null);
+  });
 
   let previewBackdrop = $derived.by(() => {
     const activeWp = store.data?.config.wallpaper.default_image;
@@ -58,32 +81,61 @@
     return match?.thumb_url ?? store.data?.catalogs.wallpapers?.[0]?.thumb_url ?? null;
   });
 
-  async function selectPreset(id: TaskbarStylePreset) {
+  async function selectPreset(preset: TaskbarVisualSpec) {
+    if (safeDisabled && preset.id !== 'initial_setting') {
+      store.notify(
+        store.l(
+          'XAML Styler is safe-disabled. Click Re-enable XAML Styler first.',
+          'منسّق XAML متوقف مؤقتاً لحماية النظام. اضغط إعادة التفعيل أولاً.',
+        ),
+      );
+      return;
+    }
     await store.updatePersonalization(
       (p) => {
-        p.taskbar_style = id;
-        if (id === 'initial_setting') {
-          p.taskbar_native_explorer_only = false;
-        }
+        p.taskbar_style = preset.id;
+        p.taskbar_native_explorer_only = false;
       },
-      store.l(
-        `Taskbar style set to ${PRESETS.find((x) => x.id === id)?.en ?? id}`,
-        `تم ضبط نمط شريط المهام`,
-      ),
+      store.l(`Taskbar style set to ${preset.en}`, `تم تطبيق نمط شريط المهام: ${preset.ar}`),
     );
   }
 
-  async function peekNativeTray() {
-    if (!store.connected) {
-      store.notify(store.l('Start Engine to peek native Windows tray', 'شغّل المحرك لإظهار صينية النظام الأصلية'));
-      return;
+  async function reenableXamlStyler() {
+    if (store.connected) {
+      await store.runIpc(
+        'ReenableXamlStyler',
+        store.l('Re-enabled Windows 11 XAML Styler', 'تمت إعادة تفعيل منسّق واجهة ويندوز 11'),
+      );
+    } else {
+      await store.updateConfig((c) => {
+        c.themes.personalization.xaml_styler_safe_disabled = false;
+        c.themes.personalization.xaml_styler_disable_reason = null;
+      });
     }
-    await store.runIpc(
-      'TogglePeekNativeTray',
-      store.l('Toggled Native Windows Tray visibility', 'تم تبديل إظهار صينية النظام الأصلية'),
-    );
   }
 </script>
+
+{#if safeDisabled}
+  <section class="kill-banner">
+    <div class="kill-left">
+      <AlertTriangle size={16} strokeWidth={1.9} />
+      <div>
+        <strong>{store.l('XAML Styler Safe-Disabled', 'تم إيقاف منسّق XAML تلقائياً للحماية')}</strong>
+        <p>
+          {disableReason ??
+            store.l(
+              'Deskr paused Taskbar & Start Menu XAML styling after repeated shell restarts within 30 seconds.',
+              'أوقف Deskr تنسيق شريط المهام وقائمة ابدأ مؤقتاً بعد رصد إعادة تشغيل متكررة خلال 30 ثانية.',
+            )}
+        </p>
+      </div>
+    </div>
+    <button type="button" class="btn btn-cta btn-sm" onclick={reenableXamlStyler}>
+      <RotateCcw size={12.5} strokeWidth={1.8} />
+      <span>{store.l('Re-enable XAML Styler', 'إعادة التفعيل')}</span>
+    </button>
+  </section>
+{/if}
 
 <section class="controls-bar sheet">
   <div class="ctrl-row">
@@ -143,38 +195,16 @@
         {/each}
       </div>
     </div>
-  </div>
 
-  <div class="ctrl-row split">
-    <div class="toggle-group">
-      <div class="toggle-cell">
-        <Toggle
-          checked={pers?.taskbar_auto_hide ?? false}
-          label={store.l('Auto-Hide', 'إخفاء تلقائي')}
-          onchange={(checked) =>
-            store.updatePersonalization((p) => {
-              p.taskbar_auto_hide = checked;
-            })}
-        />
-      </div>
-
-      <div class="toggle-cell">
-        <Toggle
-          checked={nativeOnly}
-          label={store.l('Native Explorer Only', 'شريط ويندوز الأصلي فقط')}
-          onchange={(checked) =>
-            store.updatePersonalization((p) => {
-              p.taskbar_native_explorer_only = checked;
-            })}
-        />
-      </div>
-    </div>
-
-    <div class="tray-actions">
-      <button type="button" class="btn btn-sm" onclick={peekNativeTray}>
-        <Eye size={13} strokeWidth={1.7} />
-        <span>{store.l('Peek Native Tray', 'إظهار صينية النظام')}</span>
-      </button>
+    <div class="toggle-cell">
+      <Toggle
+        checked={pers?.taskbar_auto_hide ?? false}
+        label={store.l('Auto-Hide', 'إخفاء تلقائي')}
+        onchange={(checked) =>
+          store.updatePersonalization((p) => {
+            p.taskbar_auto_hide = checked;
+          })}
+      />
     </div>
   </div>
 
@@ -182,21 +212,21 @@
     <ShieldCheck size={13} strokeWidth={1.7} />
     <span>
       {store.l(
-        'Zero Explorer DLL injection. Active styles include live Clock/Date, ENG/AR language badge, fullscreen auto-yield, 1-click Peek Native Tray, and guaranteed --guard crash restore.',
-        'بدون أي حقن في Explorer. تتضمن الأنماط ساعة حية ومؤشر لغة ENG/AR وإخفاء تلقائي مع الألعاب واستعادة فورية عند أي إغلاق غير متوقع.',
+        'Styles the real Windows 11 Taskbar (primary & secondary monitors) via documented XAML Diagnostics — zero fake bars, native tray & notifications intact, automatic maximize/restore persistence, and instant lossless revert on Initial Setting or host exit.',
+        'ينسّق شريط مهام ويندوز 11 الأصلي على جميع الشاشات عبر واجهة XAML Diagnostics الرسمية — بدون أشرطة بديلة، مع الحفاظ الكامل على صينية النظام والإشعارات واستعادة فورية عند الإغلاق.',
       )}
     </span>
   </div>
 </section>
 
 <section class="tb-grid">
-  {#each PRESETS as preset (preset.id)}
+  {#each presets as preset (preset.id)}
     {@const isActive = activePreset === preset.id}
     <button
       type="button"
       class="tb-card"
       class:active={isActive}
-      onclick={() => selectPreset(preset.id)}
+      onclick={() => selectPreset(preset)}
     >
       <div
         class="tb-stage"
@@ -211,7 +241,7 @@
           </span>
         {/if}
 
-        <!-- Realistic Miniature Taskbar Strip -->
+        <!-- Miniature Preview of Real Windows 11 Taskbar Style -->
         <div
           class="tb-preview"
           class:is-bubbles={preset.kind === 'bubbles'}
@@ -221,7 +251,7 @@
           class:is-left={alignment === 'left'}
           class:light-text={preset.lightText}
         >
-          {#if preset.kind === 'bubbles' || preset.kind === 'dock' || preset.kind === 'squircle'}
+          {#if preset.kind === 'bubbles'}
             <div
               class="tb-island apps-island"
               style:background={preset.barBg}
@@ -275,6 +305,39 @@
 </section>
 
 <style>
+  .kill-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 13px 16px;
+    border-radius: var(--radius-lg);
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.42);
+    color: var(--text-primary);
+  }
+
+  .kill-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    flex: 1;
+    min-width: 240px;
+  }
+
+  .kill-left strong {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: #fca5a5;
+  }
+
+  .kill-left p {
+    margin-top: 2px;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
   .controls-bar {
     display: flex;
     flex-direction: column;
@@ -288,10 +351,6 @@
     align-items: center;
     gap: 20px;
     flex-wrap: wrap;
-  }
-
-  .ctrl-row.split {
-    justify-content: space-between;
   }
 
   .ctrl-item {
@@ -332,15 +391,8 @@
     box-shadow: 0 0 0 2px var(--accent-bright);
   }
 
-  .toggle-group {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    flex-wrap: wrap;
-  }
-
   .toggle-cell {
-    min-width: 175px;
+    margin-inline-start: auto;
   }
 
   .guard-note {
@@ -351,6 +403,7 @@
     color: var(--text-muted);
     padding-top: 8px;
     border-top: 1px solid var(--border-subtle);
+    line-height: 1.45;
   }
 
   .tb-grid {
@@ -428,11 +481,29 @@
     position: relative;
   }
 
+  .tb-preview.is-dock .tb-full {
+    width: calc(100% - 16px);
+    margin: 0 auto 5px;
+    border-radius: 14px;
+    border: 1px solid;
+  }
+
   .tb-preview.is-matter .tb-full {
-    width: calc(100% - 14px);
-    margin: 0 auto 6px;
+    width: calc(100% - 12px);
+    margin: 0 auto 4px;
     border-radius: 9px;
     border: 1px solid;
+  }
+
+  .tb-preview.is-squircle .tb-full {
+    width: calc(100% - 14px);
+    margin: 0 auto 5px;
+    border-radius: 12px;
+    border: 1px solid;
+  }
+
+  .tb-preview.is-squircle .mini-app {
+    border-radius: 4px;
   }
 
   .tb-full.gloss {
@@ -459,9 +530,7 @@
     opacity: 0.9;
   }
 
-  .tb-preview.is-bubbles,
-  .tb-preview.is-dock,
-  .tb-preview.is-squircle {
+  .tb-preview.is-bubbles {
     padding: 0 8px 6px;
     justify-content: space-between;
   }
@@ -476,14 +545,6 @@
     backdrop-filter: blur(8px);
     border-radius: 13px;
     font-size: 9px;
-  }
-
-  .tb-preview.is-dock .tb-island {
-    border-radius: 11px;
-  }
-
-  .tb-preview.is-squircle .tb-island {
-    border-radius: 9px;
   }
 
   .apps-island {

@@ -1,0 +1,1022 @@
+{
+  "schema_version": 1,
+  "description": "External build-aware Windows 11 XAML Diagnostics selector & style profiles for deskr_xaml_styler.dll (zero hardcoded XAML names in Rust).",
+  "taskbar_profiles": [
+    {
+      "id": "win11_taskbar_xaml_22621_plus",
+      "min_build": 22621,
+      "max_build": null,
+      "presets": [
+        {
+          "id": "initial_setting",
+          "name_en": "Initial Setting",
+          "name_ar": "الإعداد الافتراضي",
+          "desc_en": "Native Windows 11 Explorer taskbar untouched",
+          "desc_ar": "شريط مهام ويندوز 11 الأصلي بدون تغيير",
+          "supports_custom_tint": false,
+          "supports_custom_opacity": false,
+          "rules": []
+        },
+        {
+          "id": "transparent_clear",
+          "name_en": "Transparent · Clear",
+          "name_ar": "شفاف · نقي",
+          "desc_en": "Crystal-clear full-width native Windows 11 taskbar",
+          "desc_ar": "شريط مهام ويندوز 11 الأصلي شفاف بالكامل",
+          "supports_custom_tint": false,
+          "supports_custom_opacity": false,
+          "rules": [
+            {
+              "id": "tb_clear_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#00000000" }
+            },
+            {
+              "id": "tb_clear_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#00000000" }
+            },
+            {
+              "id": "tb_clear_edge",
+              "selector": { "type_name": "Rectangle", "name": "ScreenEdgeStroke" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            }
+          ]
+        },
+        {
+          "id": "transparent_accented",
+          "name_en": "Transparent · Accented",
+          "name_ar": "شفاف · ملون",
+          "desc_en": "Translucent native taskbar tinted with your accent color",
+          "desc_ar": "شريط مهام شفاف متناغم مع لون التمييز",
+          "supports_custom_tint": true,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_trans_acc_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#{{OPACITY_HEX_SOFT}}{{TINT_RGB}}" }
+            },
+            {
+              "id": "tb_trans_acc_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#38FFFFFF" }
+            }
+          ]
+        },
+        {
+          "id": "transparent_black",
+          "name_en": "Transparent · Black",
+          "name_ar": "شفاف · أسود",
+          "desc_en": "Smoked dark obsidian translucent taskbar",
+          "desc_ar": "شريط داكن شفاف عالي التباين",
+          "supports_custom_tint": false,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_trans_blk_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#{{OPACITY_HEX_SOFT}}0A0D13" }
+            },
+            {
+              "id": "tb_trans_blk_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#24FFFFFF" }
+            }
+          ]
+        },
+        {
+          "id": "transparent_white",
+          "name_en": "Transparent · White",
+          "name_ar": "شفاف · أبيض",
+          "desc_en": "Airy frosted white translucent taskbar",
+          "desc_ar": "شريط أبيض ثلجي شفاف",
+          "supports_custom_tint": false,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_trans_wht_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#{{OPACITY_HEX_SOFT}}F2F5FB" }
+            },
+            {
+              "id": "tb_trans_wht_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#30101828" }
+            }
+          ]
+        },
+        {
+          "id": "acrylic_clear",
+          "name_en": "Acrylic · Clear",
+          "name_ar": "أكريليك · نقي",
+          "desc_en": "Live Windows HostBackdrop frosted acrylic blur",
+          "desc_ar": "ملمس أكريليك ضبابي حي من ويندوز",
+          "supports_custom_tint": true,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_acr_clear_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF{{TINT_OR_141822}}",
+                "tint_opacity": "{{OPACITY_FLOAT_SOFT}}",
+                "tint_luminosity_opacity": 0.48,
+                "fallback_color": "#B0{{TINT_OR_141822}}"
+              }
+            },
+            {
+              "id": "tb_acr_clear_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#2CFFFFFF" }
+            }
+          ]
+        },
+        {
+          "id": "acrylic_accented",
+          "name_en": "Acrylic · Accented",
+          "name_ar": "أكريليك · ملون",
+          "desc_en": "Frosted acrylic infused with your accent or custom tint",
+          "desc_ar": "أكريليك ضبابي متلون بلون التمييز",
+          "supports_custom_tint": true,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_acr_acc_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF{{TINT_RGB}}",
+                "tint_opacity": "{{OPACITY_FLOAT}}",
+                "tint_luminosity_opacity": 0.72,
+                "fallback_color": "#CC{{TINT_RGB}}"
+              }
+            },
+            {
+              "id": "tb_acr_acc_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#42FFFFFF" }
+            }
+          ]
+        },
+        {
+          "id": "acrylic_black",
+          "name_en": "Acrylic · Black",
+          "name_ar": "أكريليك · أسود",
+          "desc_en": "Deep obsidian velvet HostBackdrop acrylic",
+          "desc_ar": "أكريليك أسود عميق ومصقول",
+          "supports_custom_tint": false,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_acr_blk_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF0B0E14",
+                "tint_opacity": "{{OPACITY_FLOAT}}",
+                "tint_luminosity_opacity": 0.82,
+                "fallback_color": "#DC0B0E14"
+              }
+            },
+            {
+              "id": "tb_acr_blk_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#28FFFFFF" }
+            }
+          ]
+        },
+        {
+          "id": "acrylic_white",
+          "name_en": "Acrylic · White",
+          "name_ar": "أكريليك · أبيض",
+          "desc_en": "Bright porcelain frosted acrylic surface",
+          "desc_ar": "أكريليك أبيض مشرق ومصقول",
+          "supports_custom_tint": false,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_acr_wht_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FFF6F8FC",
+                "tint_opacity": "{{OPACITY_FLOAT}}",
+                "tint_luminosity_opacity": 0.84,
+                "fallback_color": "#E0F6F8FC"
+              }
+            },
+            {
+              "id": "tb_acr_wht_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#2A0F172A" }
+            }
+          ]
+        },
+        {
+          "id": "window_glass",
+          "name_en": "Window Glass",
+          "name_ar": "زجاج النوافذ",
+          "desc_en": "Luminous Aero-inspired glass blur with specular top rim",
+          "desc_ar": "زجاج لامع مستوحى من Aero مع إضاءة علوية",
+          "supports_custom_tint": true,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_glass_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF{{TINT_OR_2B649E}}",
+                "tint_opacity": "{{OPACITY_FLOAT_SOFT}}",
+                "tint_luminosity_opacity": 0.62,
+                "fallback_color": "#BB{{TINT_OR_2B649E}}"
+              }
+            },
+            {
+              "id": "tb_glass_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#9ED8F0FF" }
+            },
+            {
+              "id": "tb_glass_edge",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Stroke",
+              "value": { "kind": "solid_color_brush", "color": "#55C8E8FF" }
+            },
+            {
+              "id": "tb_glass_edge_th",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "StrokeThickness",
+              "value": { "kind": "double", "value": 1.0 }
+            }
+          ]
+        },
+        {
+          "id": "bubbles",
+          "name_en": "Bubbles",
+          "name_ar": "فقاعات عائمة",
+          "desc_en": "Clear taskbar bar with rounded floating System Tray & button pills",
+          "desc_ar": "شريط شفاف مع كبسولات عائمة للأيقونات وصينية النظام",
+          "supports_custom_tint": true,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_bub_clear_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#00000000" }
+            },
+            {
+              "id": "tb_bub_clear_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "tb_bub_clear_edge",
+              "selector": { "type_name": "Rectangle", "name": "ScreenEdgeStroke" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "tb_bub_tray_bg",
+              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "property": "Background",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF{{TINT_OR_141925}}",
+                "tint_opacity": "{{OPACITY_FLOAT}}",
+                "tint_luminosity_opacity": 0.78,
+                "fallback_color": "#D4{{TINT_OR_141925}}"
+              }
+            },
+            {
+              "id": "tb_bub_tray_radius",
+              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "14,14,14,14" }
+            },
+            {
+              "id": "tb_bub_tray_margin",
+              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "property": "Margin",
+              "value": { "kind": "thickness", "value": "0,3,8,3" }
+            },
+            {
+              "id": "tb_bub_tray_padding",
+              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "property": "Padding",
+              "value": { "kind": "thickness", "value": "6,0,6,0" }
+            },
+            {
+              "id": "tb_bub_tray_border",
+              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "property": "BorderBrush",
+              "value": { "kind": "solid_color_brush", "color": "#38FFFFFF" }
+            },
+            {
+              "id": "tb_bub_tray_bth",
+              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "property": "BorderThickness",
+              "value": { "kind": "thickness", "value": "1,1,1,1" }
+            },
+            {
+              "id": "tb_bub_apps_bg",
+              "selector": { "type_name": "Border", "name": "BackgroundElement", "ancestor": "TaskbarFrameRepeater" },
+              "property": "Background",
+              "value": { "kind": "solid_color_brush", "color": "#CC{{TINT_OR_151A26}}" }
+            },
+            {
+              "id": "tb_bub_apps_radius",
+              "selector": { "type_name": "Border", "name": "BackgroundElement", "ancestor": "TaskbarFrameRepeater" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "12,12,12,12" }
+            },
+            {
+              "id": "tb_bub_apps_border",
+              "selector": { "type_name": "Border", "name": "BackgroundElement", "ancestor": "TaskbarFrameRepeater" },
+              "property": "BorderBrush",
+              "value": { "kind": "solid_color_brush", "color": "#2EFFFFFF" }
+            },
+            {
+              "id": "tb_bub_apps_bth",
+              "selector": { "type_name": "Border", "name": "BackgroundElement", "ancestor": "TaskbarFrameRepeater" },
+              "property": "BorderThickness",
+              "value": { "kind": "thickness", "value": "1,1,1,1" }
+            }
+          ]
+        },
+        {
+          "id": "dock_like",
+          "name_en": "Dock-like",
+          "name_ar": "شريط Dock عائم",
+          "desc_en": "Floating rounded acrylic dock capsule inset cleanly from screen edges",
+          "desc_ar": "كبسولة Dock زجاجية عائمة بحواف مستديرة بدون قص الأيقونات",
+          "supports_custom_tint": true,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_dock_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF{{TINT_OR_141824}}",
+                "tint_opacity": "{{OPACITY_FLOAT}}",
+                "tint_luminosity_opacity": 0.78,
+                "fallback_color": "#D8{{TINT_OR_141824}}"
+              }
+            },
+            {
+              "id": "tb_dock_margin",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Margin",
+              "value": { "kind": "thickness", "value": "10,2,10,3" }
+            },
+            {
+              "id": "tb_dock_rx",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "RadiusX",
+              "value": { "kind": "double", "value": 14.0 }
+            },
+            {
+              "id": "tb_dock_ry",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "RadiusY",
+              "value": { "kind": "double", "value": 14.0 }
+            },
+            {
+              "id": "tb_dock_rim",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Stroke",
+              "value": { "kind": "solid_color_brush", "color": "#3CFFFFFF" }
+            },
+            {
+              "id": "tb_dock_rim_th",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "StrokeThickness",
+              "value": { "kind": "double", "value": 1.0 }
+            },
+            {
+              "id": "tb_dock_hide_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "tb_dock_hide_edge",
+              "selector": { "type_name": "Rectangle", "name": "ScreenEdgeStroke" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "tb_dock_tray_inset",
+              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "property": "Margin",
+              "value": { "kind": "thickness", "value": "0,0,12,0" }
+            }
+          ]
+        },
+        {
+          "id": "matter",
+          "name_en": "Matter",
+          "name_ar": "ماتير المرفوع",
+          "desc_en": "Elevated floating Material bar with crisp hairline rim",
+          "desc_ar": "شريط عائم بارتفاع ناعم وإطار واضح",
+          "supports_custom_tint": true,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_mat_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": { "kind": "solid_color_brush", "color": "#{{OPACITY_HEX}}{{TINT_OR_181C26}}" }
+            },
+            {
+              "id": "tb_mat_margin",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Margin",
+              "value": { "kind": "thickness", "value": "8,2,8,3" }
+            },
+            {
+              "id": "tb_mat_rx",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "RadiusX",
+              "value": { "kind": "double", "value": 10.0 }
+            },
+            {
+              "id": "tb_mat_ry",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "RadiusY",
+              "value": { "kind": "double", "value": 10.0 }
+            },
+            {
+              "id": "tb_mat_rim",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Stroke",
+              "value": { "kind": "solid_color_brush", "color": "#34FFFFFF" }
+            },
+            {
+              "id": "tb_mat_rim_th",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "StrokeThickness",
+              "value": { "kind": "double", "value": 1.0 }
+            },
+            {
+              "id": "tb_mat_hide_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "tb_mat_hide_edge",
+              "selector": { "type_name": "Rectangle", "name": "ScreenEdgeStroke" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "tb_mat_tray_inset",
+              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "property": "Margin",
+              "value": { "kind": "thickness", "value": "0,0,10,0" }
+            }
+          ]
+        },
+        {
+          "id": "squircle",
+          "name_en": "Squircle",
+          "name_ar": "سكويركل فائق",
+          "desc_en": "Sculpted high-curvature capsule bar with rounded app icon plates",
+          "desc_ar": "منحنيات ناعمة للشريط ولوحات الأيقونات",
+          "supports_custom_tint": true,
+          "supports_custom_opacity": true,
+          "rules": [
+            {
+              "id": "tb_sq_fill",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Fill",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF{{TINT_OR_121722}}",
+                "tint_opacity": "{{OPACITY_FLOAT}}",
+                "tint_luminosity_opacity": 0.80,
+                "fallback_color": "#D8{{TINT_OR_121722}}"
+              }
+            },
+            {
+              "id": "tb_sq_margin",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Margin",
+              "value": { "kind": "thickness", "value": "10,2,10,2" }
+            },
+            {
+              "id": "tb_sq_rx",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "RadiusX",
+              "value": { "kind": "double", "value": 18.0 }
+            },
+            {
+              "id": "tb_sq_ry",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "RadiusY",
+              "value": { "kind": "double", "value": 18.0 }
+            },
+            {
+              "id": "tb_sq_rim",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "Stroke",
+              "value": { "kind": "solid_color_brush", "color": "#42FFFFFF" }
+            },
+            {
+              "id": "tb_sq_rim_th",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundFill" },
+              "property": "StrokeThickness",
+              "value": { "kind": "double", "value": 1.0 }
+            },
+            {
+              "id": "tb_sq_hide_stroke",
+              "selector": { "type_name": "Rectangle", "name": "BackgroundStroke" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "tb_sq_hide_edge",
+              "selector": { "type_name": "Rectangle", "name": "ScreenEdgeStroke" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "tb_sq_btn_radius",
+              "selector": { "type_name": "Border", "name": "BackgroundElement", "ancestor": "TaskbarFrameRepeater" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "10,10,10,10" }
+            },
+            {
+              "id": "tb_sq_tray_inset",
+              "selector": { "type_name": "StackPanel", "name": "SystemTrayFrameGrid" },
+              "property": "Margin",
+              "value": { "kind": "thickness", "value": "0,0,12,0" }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "start_menu_profiles": [
+    {
+      "id": "win11_start_blended_flex_26300_plus",
+      "min_build": 26200,
+      "max_build": null,
+      "presets": [
+        {
+          "id": "initial_setting",
+          "name_en": "Initial Setting",
+          "name_ar": "الإعداد الافتراضي",
+          "desc_en": "Native Windows 11 Start Menu untouched",
+          "desc_ar": "قائمة ابدأ الأصلية في ويندوز 11 بدون تغيير",
+          "rules": []
+        },
+        {
+          "id": "translucent",
+          "name_en": "Translucent",
+          "name_ar": "شفاف زجاجي",
+          "desc_en": "Airy frosted HostBackdrop glass Start Menu with soft rounded corners",
+          "desc_ar": "قائمة ابدأ زجاجية شفافة بحواف مستديرة ناعمة",
+          "rules": [
+            {
+              "id": "sm_trans_border_bg",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "Background",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF121622",
+                "tint_opacity": 0.42,
+                "tint_luminosity_opacity": 0.54,
+                "fallback_color": "#CC121622"
+              }
+            },
+            {
+              "id": "sm_trans_border_radius",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "16,16,16,16" }
+            },
+            {
+              "id": "sm_trans_border_rim",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "BorderBrush",
+              "value": { "kind": "solid_color_brush", "color": "#3AFFFFFF" }
+            },
+            {
+              "id": "sm_trans_overlay_clear",
+              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "property": "Background",
+              "value": { "kind": "solid_color_brush", "color": "#00000000" }
+            },
+            {
+              "id": "sm_trans_overlay_rim",
+              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "property": "BorderThickness",
+              "value": { "kind": "thickness", "value": "0,0,0,0" }
+            }
+          ]
+        },
+        {
+          "id": "no_recommended",
+          "name_en": "No Recommended Section",
+          "name_ar": "بدون قسم المقترحات",
+          "desc_en": "Cleanly hides the Recommended suggestions block from native Start",
+          "desc_ar": "يُخفي قسم المقترحات بالكامل من قائمة ابدأ الأصلية",
+          "rules": [
+            {
+              "id": "sm_norec_top_sug",
+              "selector": { "type_name": "Grid", "name": "TopLevelSuggestionsRoot" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "sm_norec_more_sug",
+              "selector": { "type_name": "Grid", "name": "MoreSuggestionsRoot" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            }
+          ]
+        },
+        {
+          "id": "down_aero",
+          "name_en": "Down Aero",
+          "name_ar": "أيرو زجاجي",
+          "desc_en": "Luminous Aero blue-tinted glass surface with bright specular frame",
+          "desc_ar": "واجهة زجاجية زرقاء لامعة مستوحاة من Windows Aero",
+          "rules": [
+            {
+              "id": "sm_aero_bg",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "Background",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF205486",
+                "tint_opacity": 0.52,
+                "tint_luminosity_opacity": 0.68,
+                "fallback_color": "#CC1A3F66"
+              }
+            },
+            {
+              "id": "sm_aero_rim",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "BorderBrush",
+              "value": { "kind": "solid_color_brush", "color": "#AAC4E6FF" }
+            },
+            {
+              "id": "sm_aero_radius",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "8,8,8,8" }
+            },
+            {
+              "id": "sm_aero_overlay",
+              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "property": "Background",
+              "value": { "kind": "solid_color_brush", "color": "#1CA4DCFF" }
+            },
+            {
+              "id": "sm_aero_search_rim",
+              "selector": { "type_name": "Border", "name": "BorderElement", "ancestor": "SearchBoxToggleButton" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "6,6,6,6" }
+            }
+          ]
+        },
+        {
+          "id": "everblush",
+          "name_en": "Everblush",
+          "name_ar": "إيفر بلاش",
+          "desc_en": "Deep charcoal Everblush palette (#141B1E) with mint hairline accent",
+          "desc_ar": "ألوان Everblush الداكنة الأنيقة مع إطار نعناعي ناعم",
+          "rules": [
+            {
+              "id": "sm_eb_bg",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "Background",
+              "value": { "kind": "solid_color_brush", "color": "#F2141B1E" }
+            },
+            {
+              "id": "sm_eb_rim",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "BorderBrush",
+              "value": { "kind": "solid_color_brush", "color": "#6E8CCF7E" }
+            },
+            {
+              "id": "sm_eb_radius",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "14,14,14,14" }
+            },
+            {
+              "id": "sm_eb_overlay",
+              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "property": "Background",
+              "value": { "kind": "solid_color_brush", "color": "#00000000" }
+            },
+            {
+              "id": "sm_eb_overlay_rim",
+              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "property": "BorderBrush",
+              "value": { "kind": "solid_color_brush", "color": "#2667B0E8" }
+            },
+            {
+              "id": "sm_eb_search_bg",
+              "selector": { "type_name": "Border", "name": "BorderElement", "ancestor": "SearchBoxToggleButton" },
+              "property": "Background",
+              "value": { "kind": "solid_color_brush", "color": "#FF1D262B" }
+            },
+            {
+              "id": "sm_eb_search_radius",
+              "selector": { "type_name": "Border", "name": "BorderElement", "ancestor": "SearchBoxToggleButton" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "12,12,12,12" }
+            }
+          ]
+        },
+        {
+          "id": "fluent2_inspired",
+          "name_en": "Fluent 2 Inspired",
+          "name_ar": "مستوحى من Fluent 2",
+          "desc_en": "High-luminosity WinUI acrylic surface with accent rim and pill search",
+          "desc_ar": "أكريليك Fluent 2 حديث مع إطار بلون التمييز وبحث مستدير",
+          "rules": [
+            {
+              "id": "sm_f2_bg",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "Background",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF1B202C",
+                "tint_opacity": 0.72,
+                "tint_luminosity_opacity": 0.85,
+                "fallback_color": "#E61B202C"
+              }
+            },
+            {
+              "id": "sm_f2_rim",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "BorderBrush",
+              "value": { "kind": "solid_color_brush", "color": "#66{{ACCENT_RGB}}" }
+            },
+            {
+              "id": "sm_f2_radius",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "16,16,16,16" }
+            },
+            {
+              "id": "sm_f2_overlay",
+              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "property": "Background",
+              "value": { "kind": "solid_color_brush", "color": "#10FFFFFF" }
+            },
+            {
+              "id": "sm_f2_overlay_th",
+              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "property": "BorderThickness",
+              "value": { "kind": "thickness", "value": "0,0,0,0" }
+            },
+            {
+              "id": "sm_f2_search_radius",
+              "selector": { "type_name": "Border", "name": "BorderElement", "ancestor": "SearchBoxToggleButton" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "18,18,18,18" }
+            }
+          ]
+        },
+        {
+          "id": "minimal_compact",
+          "name_en": "Minimal / Compact",
+          "name_ar": "مضغوط وبسيط",
+          "desc_en": "Streamlined compact Start Menu hiding Recommended and companion toggle",
+          "desc_ar": "قائمة ابدأ مدمجة وأنيقة بدون المقترحات أو اللوح الجانبي",
+          "rules": [
+            {
+              "id": "sm_min_norec",
+              "selector": { "type_name": "Grid", "name": "TopLevelSuggestionsRoot" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "sm_min_more_sug",
+              "selector": { "type_name": "Grid", "name": "MoreSuggestionsRoot" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "sm_min_comp",
+              "selector": { "type_name": "ToggleButton", "name": "ShowHideCompanion" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "sm_min_width",
+              "selector": { "type_name": "Grid", "name": "MainMenu" },
+              "property": "Width",
+              "value": { "kind": "double", "value": 660.0 }
+            },
+            {
+              "id": "sm_min_bg",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "Background",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF121620",
+                "tint_opacity": 0.64,
+                "tint_luminosity_opacity": 0.72,
+                "fallback_color": "#D8121620"
+              }
+            },
+            {
+              "id": "sm_min_radius",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "16,16,16,16" }
+            },
+            {
+              "id": "sm_min_overlay",
+              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            }
+          ]
+        },
+        {
+          "id": "clean_pinned_focus",
+          "name_en": "Clean Pinned Focus",
+          "name_ar": "تركيز التطبيقات المثبتة",
+          "desc_en": "Distraction-free launcher showing Pinned apps & search without clutter",
+          "desc_ar": "مظهر نقي يبرز التطبيقات المثبتة والبحث دون تشتيت",
+          "rules": [
+            {
+              "id": "sm_pin_norec",
+              "selector": { "type_name": "Grid", "name": "TopLevelSuggestionsRoot" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "sm_pin_more_sug",
+              "selector": { "type_name": "Grid", "name": "MoreSuggestionsRoot" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "sm_pin_all_head",
+              "selector": { "type_name": "Grid", "name": "AllListHeading" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "sm_pin_comp",
+              "selector": { "type_name": "ToggleButton", "name": "ShowHideCompanion" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "sm_pin_bg",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "Background",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF141822",
+                "tint_opacity": 0.74,
+                "tint_luminosity_opacity": 0.80,
+                "fallback_color": "#E0141822"
+              }
+            },
+            {
+              "id": "sm_pin_radius",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "CornerRadius",
+              "value": { "kind": "corner_radius", "value": "16,16,16,16" }
+            },
+            {
+              "id": "sm_pin_overlay",
+              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "win11_start_legacy_22621_26199",
+      "min_build": 22621,
+      "max_build": 26199,
+      "presets": [
+        {
+          "id": "initial_setting",
+          "name_en": "Initial Setting",
+          "name_ar": "الإعداد الافتراضي",
+          "desc_en": "Native Windows 11 Start Menu untouched",
+          "desc_ar": "قائمة ابدأ الأصلية في ويندوز 11 بدون تغيير",
+          "rules": []
+        },
+        {
+          "id": "translucent",
+          "name_en": "Translucent",
+          "name_ar": "شفاف زجاجي",
+          "desc_en": "Airy frosted glass Start Menu with soft rounded corners",
+          "desc_ar": "قائمة ابدأ زجاجية شفافة بحواف مستديرة ناعمة",
+          "rules": [
+            {
+              "id": "sm24_trans_bg",
+              "selector": { "type_name": "Border", "name": "AcrylicBorder" },
+              "property": "Background",
+              "value": {
+                "kind": "acrylic_brush",
+                "background_source": "HostBackdrop",
+                "tint_color": "#FF121622",
+                "tint_opacity": 0.42,
+                "tint_luminosity_opacity": 0.54,
+                "fallback_color": "#CC121622"
+              }
+            },
+            {
+              "id": "sm24_trans_overlay",
+              "selector": { "type_name": "Border", "name": "AcrylicOverlay" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            }
+          ]
+        },
+        {
+          "id": "no_recommended",
+          "name_en": "No Recommended Section",
+          "name_ar": "بدون قسم المقترحات",
+          "desc_en": "Hides the Recommended section from Start",
+          "desc_ar": "يُخفي قسم المقترحات من قائمة ابدأ",
+          "rules": [
+            {
+              "id": "sm24_norec_head",
+              "selector": { "type_name": "Grid", "name": "TopLevelSuggestionsListHeader" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            },
+            {
+              "id": "sm24_norec_list",
+              "selector": { "type_name": "Grid", "name": "TopLevelSuggestionsContainerParent" },
+              "property": "Visibility",
+              "value": { "kind": "visibility", "value": "Collapsed" }
+            }
+          ]
+        },
+        {
+          "id": "side_by_side",
+          "name_en": "Side by Side",
+          "name_ar": "جنباً إلى جنب",
+          "desc_en": "Classic Windows 11 22H2–24H2 wide split layout",
+          "desc_ar": "تخطيط مقسّم واسع لإصدارات 22H2-24H2",
+          "rules": [
+            {
+              "id": "sm24_sbs_width",
+              "selector": { "type_name": "StartSizingFrame", "name": "StartSizingFrame" },
+              "property": "Width",
+              "value": { "kind": "double", "value": 920.0 }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

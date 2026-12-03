@@ -143,7 +143,7 @@ fn handle_hotkey(action: HotkeyAction, hctx: &mut HostInputContext<'_>) {
             }
         }
         HotkeyAction::QuickCreateBox => create_default_box(hctx),
-        HotkeyAction::OpenStartMenu => hctx.render.toggle_start_menu_request = true,
+        HotkeyAction::OpenStartMenu => {}
     }
 }
 

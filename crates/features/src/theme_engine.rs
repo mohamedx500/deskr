@@ -14,8 +14,8 @@ use deskr_platform::{JournalStore, PersonalizationManager, PlatformError};
 use deskr_ui_kit::LayoutDirection;
 
 use crate::theme_bundle_io::{
-    collect_custom_cursor_pack_entries, collect_theme_dir, install_bundled_cursor_pack,
-    restore_revert_box_appearances, save_revert_box_appearances,
+    apply_curated_theme_personalization, collect_custom_cursor_pack_entries, collect_theme_dir,
+    install_bundled_cursor_pack, restore_revert_box_appearances, save_revert_box_appearances,
     should_clear_unpacked_theme_wallpaper, unpack_bundle_assets,
 };
 use crate::{Feature, FeatureError, FeatureId, FeatureManifest, FeatureState};
@@ -221,8 +221,7 @@ fn apply_manifest_to_config_and_doc(
         cfg.themes.personalization = pers.clone();
         cfg.themes.personalization.enabled = was_enabled;
     } else if cfg.themes.personalization.enabled {
-        cfg.themes.personalization.os_theme_mode = Some(m.theme_mode);
-        cfg.themes.personalization.os_accent_rgb = (!m.use_system_accent).then_some(m.accent_rgb);
+        apply_curated_theme_personalization(m, cfg);
     }
     cfg.themes.active_theme_id = Some(m.id.clone());
 
@@ -336,11 +335,9 @@ impl ThemeEngine {
             snap.modified_icon_spacing |= cfg.desktop_icon_spacing_px.is_some();
             snap.modified_os_theme |= cfg.os_theme_mode.is_some();
             snap.modified_os_accent |= cfg.os_accent_rgb.is_some();
-            snap.modified_taskbar_hidden |= cfg.wants_deskr_taskbar_surface();
             journal_store.save(journal)?;
         }
         mgr.apply_personalization(cfg)?;
-        mgr.set_native_taskbar_hidden(cfg.wants_deskr_taskbar_surface())?;
         self.applied_pers = Some(cfg.clone());
         self.state = FeatureState::Enabled;
         Ok(true)

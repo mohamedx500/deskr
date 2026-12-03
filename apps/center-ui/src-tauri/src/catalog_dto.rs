@@ -2,7 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use deskr_core::{Config, OnlineAssetKind, StoragePaths, ThemeManifest, ThemeMode, builtin_theme_manifests};
+use deskr_core::{
+    Config, OnlineAssetKind, StartMenuStylePreset, StoragePaths, TaskbarStylePreset, ThemeManifest,
+    ThemeMode, builtin_theme_manifests, load_shell_style_profiles, resolve_bundled_assets_dir,
+    select_shell_profile,
+};
 use deskr_features::asset_library::{
     curated_theme_library, discover_cursor_pack_library, discover_wallpaper_library_merged,
     resolve_theme_wallpaper_path,
@@ -141,8 +145,22 @@ pub struct ThemeDto {
     pub wallpaper_path: Option<String>,
     pub thumb_url: Option<String>,
     pub cursor_pack_id: String,
+    pub paired_taskbar_style: Option<String>,
+    pub paired_icon_style: Option<String>,
     pub is_builtin: bool,
     pub is_user_asset: bool,
+}
+
+/// Build-gated Windows 11 XAML Taskbar or Start Menu preset metadata from `profiles.json`.
+#[derive(Debug, Clone, Serialize)]
+pub struct ShellPresetMetaDto {
+    pub id: String,
+    pub name_en: String,
+    pub name_ar: String,
+    pub desc_en: String,
+    pub desc_ar: String,
+    pub supports_custom_tint: bool,
+    pub supports_custom_opacity: bool,
 }
 
 /// Complete verified asset catalogs returned to the Control Center.
@@ -168,6 +186,7 @@ pub struct LocaleBundleDto {
 pub struct BootstrapStateDto {
     pub connected: bool,
     pub os_build: String,
+    pub os_build_number: u32,
     pub is_portable: bool,
     pub config_path: String,
     pub host_status: Option<HostStatusInfo>,
@@ -183,8 +202,84 @@ pub struct BootstrapStateDto {
     pub os_prefs: OsVisualPrefsDto,
     pub catalogs: AssetCatalogsDto,
     pub catalogs_ready: bool,
+    pub taskbar_presets: Vec<ShellPresetMetaDto>,
+    pub start_menu_presets: Vec<ShellPresetMetaDto>,
     pub locale_bundle: LocaleBundleDto,
     pub launch_target: LaunchTarget,
+}
+
+/// Loads build-gated Taskbar and Start Menu preset catalogs from external `profiles.json`.
+#[must_use]
+pub fn build_shell_preset_catalogs(
+    paths: &StoragePaths,
+    os_build_number: u32,
+) -> (Vec<ShellPresetMetaDto>, Vec<ShellPresetMetaDto>) {
+    let bundled = resolve_bundled_assets_dir();
+    if let Some(profiles) = load_shell_style_profiles(Some(&paths.root_dir), bundled.as_deref()) {
+        let tb: Vec<ShellPresetMetaDto> =
+            select_shell_profile(&profiles.taskbar_profiles, os_build_number)
+                .map(|p| {
+                    p.presets
+                        .iter()
+                        .map(|pr| ShellPresetMetaDto {
+                            id: pr.id.clone(),
+                            name_en: pr.name_en.clone(),
+                            name_ar: pr.name_ar.clone(),
+                            desc_en: pr.desc_en.clone(),
+                            desc_ar: pr.desc_ar.clone(),
+                            supports_custom_tint: pr.supports_custom_tint,
+                            supports_custom_opacity: pr.supports_custom_opacity,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+        let sm: Vec<ShellPresetMetaDto> =
+            select_shell_profile(&profiles.start_menu_profiles, os_build_number)
+                .map(|p| {
+                    p.presets
+                        .iter()
+                        .map(|pr| ShellPresetMetaDto {
+                            id: pr.id.clone(),
+                            name_en: pr.name_en.clone(),
+                            name_ar: pr.name_ar.clone(),
+                            desc_en: pr.desc_en.clone(),
+                            desc_ar: pr.desc_ar.clone(),
+                            supports_custom_tint: pr.supports_custom_tint,
+                            supports_custom_opacity: pr.supports_custom_opacity,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+        if !tb.is_empty() && !sm.is_empty() {
+            return (tb, sm);
+        }
+    }
+
+    let tb_fallback = TaskbarStylePreset::ALL
+        .iter()
+        .map(|p| ShellPresetMetaDto {
+            id: p.as_str().to_owned(),
+            name_en: p.as_str().replace('_', " "),
+            name_ar: p.as_str().replace('_', " "),
+            desc_en: String::new(),
+            desc_ar: String::new(),
+            supports_custom_tint: *p != TaskbarStylePreset::InitialSetting,
+            supports_custom_opacity: *p != TaskbarStylePreset::InitialSetting,
+        })
+        .collect();
+    let sm_fallback = StartMenuStylePreset::for_windows_build(os_build_number)
+        .iter()
+        .map(|p| ShellPresetMetaDto {
+            id: p.as_str().to_owned(),
+            name_en: p.as_str().replace('_', " "),
+            name_ar: p.as_str().replace('_', " "),
+            desc_en: String::new(),
+            desc_ar: String::new(),
+            supports_custom_tint: false,
+            supports_custom_opacity: false,
+        })
+        .collect();
+    (tb_fallback, sm_fallback)
 }
 
 /// Builds the single-source-of-truth locale bundle from `deskr_features::i18n`.
@@ -346,6 +441,7 @@ fn theme_dto_from_manifest(
     thumb_url: Option<String>,
     is_builtin: bool,
 ) -> ThemeDto {
+    let (paired_tb, paired_icon) = curated_theme_pairings(&m.id);
     ThemeDto {
         id: m.id.clone(),
         name: m.name.clone(),
@@ -360,7 +456,23 @@ fn theme_dto_from_manifest(
         wallpaper_path,
         thumb_url,
         cursor_pack_id: m.cursor_pack_id.clone(),
+        paired_taskbar_style: paired_tb.map(str::to_owned),
+        paired_icon_style: paired_icon.map(str::to_owned),
         is_builtin,
         is_user_asset: !is_builtin && curated.is_none(),
+    }
+}
+
+fn curated_theme_pairings(theme_id: &str) -> (Option<&'static str>, Option<&'static str>) {
+    match theme_id {
+        "abyfjorden_night" => (Some("acrylic_black"), Some("apple_style")),
+        "kiruna_aurora" => (Some("acrylic_accented"), Some("apple_style")),
+        "ocean_calm" => (Some("window_glass"), Some("samsung_style")),
+        "pastel_horizon" => (Some("acrylic_white"), Some("apple_style")),
+        "midnight_drive" => (Some("dock_like"), Some("apple_style")),
+        "obsidian_monolith" => (Some("matter"), Some("samsung_style")),
+        "nordic_minimal" => (Some("transparent_white"), Some("circular_style")),
+        "desert_amber" => (Some("squircle"), Some("samsung_style")),
+        _ => (None, None),
     }
 }

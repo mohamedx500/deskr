@@ -7,7 +7,7 @@
   import MediaImage from '../../components/ui/MediaImage.svelte';
   import Toggle from '../../components/ui/Toggle.svelte';
   import { store } from '../../lib/store.svelte';
-  import type { ThemeDto } from '../../lib/types';
+  import type { DesktopIconStylePreset, TaskbarStylePreset, ThemeDto } from '../../lib/types';
 
   let allThemes = $derived(store.data?.catalogs.themes ?? []);
   let curatedThemes = $derived(allThemes.filter((t) => !t.is_builtin));
@@ -32,6 +32,13 @@
     return cursorPackNames.get(id) ?? id.replace(/_/g, ' ');
   }
 
+  function taskbarLabel(id: string | null): string | null {
+    if (!id) return null;
+    const match = (store.data?.taskbar_presets ?? []).find((p) => p.id === id);
+    if (match) return store.l(match.name_en, match.name_ar);
+    return id.replace(/_/g, ' ');
+  }
+
   async function applyTheme(th: ThemeDto) {
     if (store.connected) {
       await store.updatePersonalization((p) => {
@@ -52,11 +59,18 @@
           p.os_theme_mode = th.theme_mode;
           p.os_accent_rgb = th.accent_rgb;
           p.auto_match_wallpaper_accent = false;
+          if (th.paired_taskbar_style) {
+            p.taskbar_style = th.paired_taskbar_style as TaskbarStylePreset;
+          }
+          if (th.paired_icon_style) {
+            p.desktop_icon_style.preset = th.paired_icon_style as DesktopIconStylePreset;
+          }
           if (th.wallpaper_path) {
             c.wallpaper.default_image = th.wallpaper_path;
             c.wallpaper.mode = 'static_per_monitor';
           }
           if (th.cursor_pack_id) {
+            c.cursors.enabled = true;
             c.cursors.active_pack = th.cursor_pack_id;
           }
         },
@@ -69,15 +83,19 @@
     if (store.connected) {
       await store.runIpc(
         'ResetPersonalizationInitial',
-        store.l('Restored native Windows theme & accent', 'تمت استعادة سمة ويندوز الأصلية'),
+        store.l('Restored native Windows theme, taskbar & accent', 'تمت استعادة سمة وشريط مهام ويندوز الأصليين'),
       );
     } else {
       await store.updateConfig((c) => {
         c.themes.active_theme_id = null;
         c.appearance.use_system_accent = true;
+        c.themes.personalization.enabled = false;
         c.themes.personalization.os_theme_mode = null;
         c.themes.personalization.os_accent_rgb = null;
         c.themes.personalization.auto_match_wallpaper_accent = false;
+        c.themes.personalization.taskbar_style = 'initial_setting';
+        c.themes.personalization.start_menu_style = 'initial_setting';
+        c.themes.personalization.desktop_icon_style.preset = 'initial_setting';
       });
     }
   }
@@ -258,7 +276,11 @@
         <div class="foot-text">
           <strong>{th.name}</strong>
           <span class="meta">
-            {isLight ? store.l('Light', 'فاتح') : store.l('Dark', 'داكن')} · {cursorLabel(th.cursor_pack_id)}
+            {isLight ? store.l('Light', 'فاتح') : store.l('Dark', 'داكن')}
+            {#if taskbarLabel(th.paired_taskbar_style)}
+              {' · '}{taskbarLabel(th.paired_taskbar_style)}
+            {/if}
+            {' · '}{cursorLabel(th.cursor_pack_id)}
           </span>
         </div>
         <span class="accent-dot" style:background={hex(th.accent_rgb)}></span>

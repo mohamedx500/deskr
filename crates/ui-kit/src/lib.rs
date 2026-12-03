@@ -10,10 +10,6 @@ mod box_scene_items;
 pub mod geometry;
 pub mod icon_style;
 pub mod scene;
-mod start_menu_layouts;
-pub mod start_menu_scene;
-pub mod taskbar_scene;
-mod taskbar_scene_styles;
 pub mod text;
 pub mod tokens;
 pub mod tokens_contrast;
@@ -40,14 +36,6 @@ pub use deskr_anim as anim;
 pub use geometry::{HorizontalAlign, Insets, Point, Rect, Size, mirror_rect};
 pub use icon_style::draw_styled_icon_frame;
 pub use scene::{BitmapId, DrawOp, FrameScene, SceneNode};
-pub use start_menu_scene::{
-    StartAppView, StartFolderKind, StartMenuHitRegion, StartMenuHitTarget, StartMenuSceneInput,
-    StartPowerKind, build_start_menu_scene, start_menu_dimensions_dip,
-};
-pub use taskbar_scene::{
-    TASKBAR_HEIGHT_DIP, TaskbarAppView, TaskbarHitRegion, TaskbarHitTarget, TaskbarSceneInput,
-    TaskbarStatusView, build_taskbar_scene,
-};
 pub use text::{
     FontWeight, TextAlign, TextDirection, TextMeasurer, TextMetrics, TextRequest, TextStyle,
     contains_rtl_script,

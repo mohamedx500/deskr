@@ -236,3 +236,30 @@ pub fn apply_auto_adaptive_wallpaper_theme(
     cfg.themes.personalization.os_theme_mode = Some(target_mode);
     Ok(changed)
 }
+
+/// Applies coordinated real Windows 11 Taskbar & Desktop Icon presets paired with each curated theme.
+pub(crate) fn apply_curated_theme_personalization(
+    m: &ThemeManifest,
+    cfg: &mut Config,
+) {
+    use deskr_core::{DesktopIconStyleConfig, DesktopIconStylePreset, TaskbarStylePreset};
+    let pers = &mut cfg.themes.personalization;
+    pers.os_theme_mode = Some(m.theme_mode);
+    pers.os_accent_rgb = (!m.use_system_accent).then_some(m.accent_rgb);
+    pers.auto_match_wallpaper_accent = false;
+    let paired = match m.id.as_str() {
+        "abyfjorden_night" => Some((TaskbarStylePreset::AcrylicBlack, DesktopIconStylePreset::AppleStyle)),
+        "kiruna_aurora" => Some((TaskbarStylePreset::AcrylicAccented, DesktopIconStylePreset::AppleStyle)),
+        "ocean_calm" => Some((TaskbarStylePreset::WindowGlass, DesktopIconStylePreset::SamsungStyle)),
+        "pastel_horizon" => Some((TaskbarStylePreset::AcrylicWhite, DesktopIconStylePreset::AppleStyle)),
+        "midnight_drive" => Some((TaskbarStylePreset::DockLike, DesktopIconStylePreset::AppleStyle)),
+        "obsidian_monolith" => Some((TaskbarStylePreset::Matter, DesktopIconStylePreset::SamsungStyle)),
+        "nordic_minimal" => Some((TaskbarStylePreset::TransparentWhite, DesktopIconStylePreset::CircularStyle)),
+        "desert_amber" => Some((TaskbarStylePreset::Squircle, DesktopIconStylePreset::SamsungStyle)),
+        _ => None,
+    };
+    if let Some((tb, icon_preset)) = paired {
+        pers.taskbar_style = tb;
+        pers.desktop_icon_style = DesktopIconStyleConfig::defaults_for_preset(icon_preset);
+    }
+}

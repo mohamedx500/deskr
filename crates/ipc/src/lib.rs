@@ -16,7 +16,7 @@ pub use messages::{
     WallpaperStatusInfo,
 };
 pub use messages_summary::{
-    CursorStatusInfo, PomodoroIpcAction, ThemeStatusInfo, WidgetStatusInfo,
+    CursorStatusInfo, PomodoroIpcAction, ThemeStatusInfo, WidgetStatusInfo, XamlStylerStatusInfo,
 };
 
 /// Current IPC wire protocol version.

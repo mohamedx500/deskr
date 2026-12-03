@@ -16,8 +16,6 @@ pub mod center_window;
 #[cfg(windows)]
 mod center_window_drop;
 #[cfg(windows)]
-pub mod chrome_window;
-#[cfg(windows)]
 pub mod clipboard;
 #[cfg(windows)]
 pub mod console;
@@ -118,10 +116,6 @@ pub mod shell_watcher;
 #[cfg(windows)]
 pub mod single_instance;
 #[cfg(windows)]
-pub mod start_menu_data;
-#[cfg(windows)]
-pub mod taskbar_shell_data;
-#[cfg(windows)]
 pub mod tray_icon;
 #[cfg(windows)]
 pub mod uia_provider;
@@ -147,6 +141,10 @@ pub mod webview2_probe;
 pub mod wic_preblur;
 #[cfg(windows)]
 mod wic_preblur_io;
+#[cfg(windows)]
+pub mod xaml_styler_host;
+#[cfg(windows)]
+mod xaml_styler_pipe;
 #[cfg(all(windows, test))]
 mod wic_preblur_tests;
 #[cfg(windows)]

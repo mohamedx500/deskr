@@ -15,7 +15,7 @@ use windows::core::{PCWSTR, w};
 
 use crate::personalization_os_theme::{
     PERS_SUBKEY, apply_os_accent_rgb, apply_os_theme_mode, broadcast_theme_and_shell_changes,
-    capture_os_theme_snapshot, restore_os_theme_and_accent, set_native_taskbar_visibility,
+    capture_os_theme_snapshot, ensure_native_taskbar_visible, restore_os_theme_and_accent,
 };
 use crate::reg_hkcu::{
     create_key_write, delete_test_subkey, open_key_read, read_dword_val, read_string_val,
@@ -212,16 +212,9 @@ impl PersonalizationManager for WindowsPersonalizationManager {
         restore_os_theme_and_accent(self.test_subkey.as_deref(), snapshot)?;
         if self.test_subkey.is_none() {
             if !tracked || snapshot.modified_taskbar_hidden {
-                set_native_taskbar_visibility(true);
+                ensure_native_taskbar_visible();
             }
             broadcast_theme_and_shell_changes(None);
-        }
-        Ok(())
-    }
-
-    fn set_native_taskbar_hidden(&mut self, hidden: bool) -> Result<(), PlatformError> {
-        if self.test_subkey.is_none() {
-            set_native_taskbar_visibility(!hidden);
         }
         Ok(())
     }

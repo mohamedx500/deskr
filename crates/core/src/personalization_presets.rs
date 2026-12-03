@@ -60,10 +60,31 @@ impl TaskbarStylePreset {
         Self::Squircle,
     ];
 
-    /// Returns `true` when this preset requires Deskr's DirectComposition Taskbar/Dock surface.
+    /// Returns `true` when this preset activates Windows 11 XAML Taskbar styling.
     #[must_use]
     pub const fn uses_deskr_surface(self) -> bool {
         !matches!(self, Self::InitialSetting)
+    }
+
+    /// Canonical `snake_case` identifier matching `assets/shell_styles/profiles.json`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::InitialSetting => "initial_setting",
+            Self::TransparentClear => "transparent_clear",
+            Self::TransparentAccented => "transparent_accented",
+            Self::TransparentBlack => "transparent_black",
+            Self::TransparentWhite => "transparent_white",
+            Self::AcrylicClear => "acrylic_clear",
+            Self::AcrylicAccented => "acrylic_accented",
+            Self::AcrylicBlack => "acrylic_black",
+            Self::AcrylicWhite => "acrylic_white",
+            Self::WindowGlass => "window_glass",
+            Self::Bubbles => "bubbles",
+            Self::DockLike => "dock_like",
+            Self::Matter => "matter",
+            Self::Squircle => "squircle",
+        }
     }
 }
 
@@ -74,45 +95,100 @@ pub enum StartMenuStylePreset {
     /// Native Windows Start Menu (`StartMenuExperienceHost.exe`) untouched.
     #[default]
     InitialSetting,
-    /// Airy translucent glass launcher with Pinned grid and compact Recent row.
+    /// Airy frosted HostBackdrop glass Start Menu with soft rounded corners.
     Translucent,
-    /// Focused launcher removing the Recommended/Recent section completely.
+    /// Hides the Recommended suggestions block cleanly from native Start.
     NoRecommended,
-    /// Classic bottom-anchored luminous Aero glass launcher with bottom search.
+    /// Luminous Aero blue-tinted glass surface with bright specular frame.
     DownAero,
-    /// Charcoal-slate Everblush palette (`#141B1E`) with mint & coral accents.
+    /// Charcoal-slate Everblush palette (`#141B1E`) with mint hairline accent.
     Everblush,
     /// Refined Fluent 2 elevation with pill search and subtle accent rim.
     Fluent2Inspired,
-    /// Wide dual-column layout: Pinned apps left, All Apps / Recent right.
+    /// Streamlined compact Start Menu hiding Recommended and companion toggle (`26200+`).
+    MinimalCompact,
+    /// Distraction-free Pinned apps & search focus (`26200+`).
+    CleanPinnedFocus,
+    /// Wide dual-column layout for legacy Windows 11 `22H2–24H2` (`<= 26199`).
     SideBySide,
-    /// Mirrored dual-column layout: All Apps / Recent left, Pinned apps right.
+    /// Mirrored dual-column layout (`<= 26199`).
     SideBySideReversal,
-    /// Ultra-clean borderless split launcher with minimal chrome.
+    /// Borderless split layout (`<= 26199`).
     SideBySideMinimal,
-    /// Structured 3-zone productivity menu with quick-folders rail + documents.
+    /// Structured 3-zone menu (`<= 26199`).
     UniversityMenu,
 }
 
 impl StartMenuStylePreset {
-    /// Ordered list of all 10 Start Menu presets (`InitialSetting` + 9 styled layouts).
-    pub const ALL: [Self; 10] = [
+    /// All verified Start Menu presets supported on Windows 11 Build `26200+` (`StartBlendedFlexFrame`).
+    pub const BUILD_26200_PLUS: [Self; 8] = [
         Self::InitialSetting,
         Self::Translucent,
         Self::NoRecommended,
         Self::DownAero,
         Self::Everblush,
         Self::Fluent2Inspired,
+        Self::MinimalCompact,
+        Self::CleanPinnedFocus,
+    ];
+
+    /// Verified Start Menu presets supported on legacy Windows 11 Builds `22621..=26199`.
+    pub const BUILD_LEGACY: [Self; 4] = [
+        Self::InitialSetting,
+        Self::Translucent,
+        Self::NoRecommended,
+        Self::SideBySide,
+    ];
+
+    /// Ordered list of all defined Start Menu presets.
+    pub const ALL: [Self; 12] = [
+        Self::InitialSetting,
+        Self::Translucent,
+        Self::NoRecommended,
+        Self::DownAero,
+        Self::Everblush,
+        Self::Fluent2Inspired,
+        Self::MinimalCompact,
+        Self::CleanPinnedFocus,
         Self::SideBySide,
         Self::SideBySideReversal,
         Self::SideBySideMinimal,
         Self::UniversityMenu,
     ];
 
-    /// Returns `true` when Deskr's pure-Rust Direct2D Start Launcher is active.
+    /// Returns the build-gated list of genuinely working Start Menu presets for `os_build`.
+    #[must_use]
+    pub const fn for_windows_build(os_build: u32) -> &'static [Self] {
+        if os_build >= 26200 {
+            &Self::BUILD_26200_PLUS
+        } else {
+            &Self::BUILD_LEGACY
+        }
+    }
+
+    /// Returns `true` when this preset activates Windows 11 XAML Start Menu styling.
     #[must_use]
     pub const fn uses_deskr_launcher(self) -> bool {
         !matches!(self, Self::InitialSetting)
+    }
+
+    /// Canonical `snake_case` identifier matching `assets/shell_styles/profiles.json`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::InitialSetting => "initial_setting",
+            Self::Translucent => "translucent",
+            Self::NoRecommended => "no_recommended",
+            Self::DownAero => "down_aero",
+            Self::Everblush => "everblush",
+            Self::Fluent2Inspired => "fluent2_inspired",
+            Self::MinimalCompact => "minimal_compact",
+            Self::CleanPinnedFocus => "clean_pinned_focus",
+            Self::SideBySide => "side_by_side",
+            Self::SideBySideReversal => "side_by_side_reversal",
+            Self::SideBySideMinimal => "side_by_side_minimal",
+            Self::UniversityMenu => "university_menu",
+        }
     }
 }
 

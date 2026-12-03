@@ -24,12 +24,12 @@ pub struct HostThemeRuntime {
     pub manager: Option<Box<dyn PersonalizationManager>>,
     /// Set when personalization config or Safe Mode changes.
     pub dirty: bool,
-    /// Pending 1-click "Peek Native Tray" toggle request from Control Center IPC.
-    pub peek_native_tray_toggle_requested: bool,
-    /// Pending Start Launcher open/toggle request from Control Center IPC.
-    pub toggle_start_menu_requested: bool,
     /// Last wallpaper path analyzed for auto-adaptive OKLab theme matching.
     pub last_auto_accent_wallpaper: Option<String>,
+    /// Live status of the isolated Windows 11 XAML styler (`deskr_xaml_styler.dll`).
+    pub xaml_status: deskr_ipc::XamlStylerStatusInfo,
+    /// Set when the user explicitly requests clearing the 30s 2-crash kill-switch.
+    pub reenable_xaml_requested: bool,
 }
 
 /// Synchronizes `[themes.personalization]` and optional auto-adaptive OKLab wallpaper accent.
@@ -65,6 +65,36 @@ pub fn sync_host_personalization(
         journal,
     ) {
         tracing::warn!(error = %err, "personalization sync failed");
+    }
+}
+
+/// Synchronizes Windows 11 XAML Taskbar/Start styling and trips the 30s 2-crash kill-switch if needed.
+pub fn sync_host_xaml_styler(
+    ctx: &mut HostRuntimeContext,
+    adapter: &mut dyn crate::lifecycle_handlers::LifecycleSurfaceAdapter,
+    now_mono: Duration,
+) {
+    let reenable = std::mem::take(&mut ctx.themes.reenable_xaml_requested);
+    let (trip, status) = adapter.sync_xaml_styler(
+        &ctx.config,
+        ctx.safe_mode,
+        &ctx.paths.root_dir,
+        reenable,
+        now_mono,
+    );
+    ctx.themes.xaml_status = status;
+    if let Some(reason) = trip {
+        tracing::error!(reason = %reason, "XAML styler 30s 2-crash kill-switch tripped");
+        let p = &mut ctx.config.themes.personalization;
+        p.xaml_styler_safe_disabled = true;
+        p.xaml_styler_disable_reason = Some(reason);
+        p.taskbar_style = deskr_core::TaskbarStylePreset::InitialSetting;
+        p.start_menu_style = deskr_core::StartMenuStylePreset::InitialSetting;
+        ctx.themes.xaml_status.safe_disabled = true;
+        ctx.themes.xaml_status.disable_reason = p.xaml_styler_disable_reason.clone();
+        let _ = persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
+        ctx.pending_events
+            .push(IpcEvent::ConfigReloaded { locale_changed: false });
     }
 }
 
@@ -105,18 +135,12 @@ pub(crate) fn try_handle_theme_ipc(
         IpcRequest::RevertTheme => Some(handle_revert_theme(ctx, now_mono)),
         IpcRequest::ImportThemeBundle { path } => Some(handle_import_theme(ctx, path, now_mono)),
         IpcRequest::ExportThemeBundle { out_path } => Some(handle_export_theme(ctx, out_path)),
-        IpcRequest::TogglePeekNativeTray => {
-            ctx.themes.peek_native_tray_toggle_requested = true;
-            Some(IpcResponse::Ack)
-        }
-        IpcRequest::OpenDeskrStartMenu => {
-            ctx.themes.toggle_start_menu_requested = true;
-            Some(IpcResponse::Ack)
-        }
+        IpcRequest::TogglePeekNativeTray | IpcRequest::OpenDeskrStartMenu => Some(IpcResponse::Ack),
         IpcRequest::ExtractWallpaperAccent => Some(handle_extract_wallpaper_accent(ctx, now_mono)),
         IpcRequest::ResetPersonalizationInitial => {
             Some(handle_reset_personalization_initial(ctx, now_mono))
         }
+        IpcRequest::ReenableXamlStyler => Some(handle_reenable_xaml_styler(ctx, now_mono)),
         _ => None,
     }
 }
@@ -142,6 +166,13 @@ fn handle_reset_personalization_initial(
     ctx.config.themes.personalization = PersonalizationConfig::default();
     ctx.config.appearance.use_system_accent = true;
     ctx.themes.last_auto_accent_wallpaper = None;
+    finalize_theme_mutation(ctx, now_mono)
+}
+
+fn handle_reenable_xaml_styler(ctx: &mut HostRuntimeContext, now_mono: Duration) -> IpcResponse {
+    ctx.config.themes.personalization.xaml_styler_safe_disabled = false;
+    ctx.config.themes.personalization.xaml_styler_disable_reason = None;
+    ctx.themes.reenable_xaml_requested = true;
     finalize_theme_mutation(ctx, now_mono)
 }
 

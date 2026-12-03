@@ -1,0 +1,505 @@
+//! Exact Windows SDK `xamlOM.h` (10.0.26100.0) COM bindings for `InitializeXamlDiagnosticsEx`,
+//! `IXamlDiagnostics`, `IVisualTreeService3`, and `IVisualTreeServiceCallback2`.
+#![allow(non_snake_case, dead_code)]
+
+use std::ffi::c_void;
+
+use windows::Win32::Foundation::{RECT, SysAllocString, SysFreeString, SysStringLen};
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::core::{BOOL, GUID, HRESULT, PCWSTR, s, w};
+
+/// `IUnknown` IID.
+pub const IID_IUNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
+/// `IClassFactory` IID.
+pub const IID_ICLASSFACTORY: GUID = GUID::from_u128(0x00000001_0000_0000_c000_000000000046);
+/// `IObjectWithSite` IID.
+pub const IID_IOBJECTWITHSITE: GUID = GUID::from_u128(0xfc4801a3_2ba9_11cf_a229_00aa003d7352);
+/// `IVisualTreeServiceCallback` IID (`xamlOM.h`).
+pub const IID_IVISUALTREESERVICECALLBACK: GUID =
+    GUID::from_u128(0xaa7a8931_80e4_4fec_8f3b_553f87b4966e);
+/// `IVisualTreeServiceCallback2` IID (`xamlOM.h`).
+pub const IID_IVISUALTREESERVICECALLBACK2: GUID =
+    GUID::from_u128(0xbad9eb88_ae77_4397_b948_5fa2db0a19ea);
+/// `IVisualTreeService` IID (`xamlOM.h`).
+pub const IID_IVISUALTREESERVICE: GUID = GUID::from_u128(0xa593b11a_d17f_48bb_8f66_83910731c8a5);
+/// `IXamlDiagnostics` IID (`xamlOM.h`).
+pub const IID_IXAMLDIAGNOSTICS: GUID = GUID::from_u128(0x18c9e2b6_3f43_4116_9f2b_ff935d7770d2);
+/// `IVisualTreeService2` IID (`xamlOM.h`).
+pub const IID_IVISUALTREESERVICE2: GUID = GUID::from_u128(0x130f5136_ec43_4f61_89c7_9801a36d2e95);
+/// `IVisualTreeService3` IID (`xamlOM.h`).
+pub const IID_IVISUALTREESERVICE3: GUID = GUID::from_u128(0x0e79c6e0_85a0_4be8_b41a_655cf1fd19bd);
+
+/// Deskr XAML Diagnostics TAP CLSID (`{D5E4C91A-7B2F-4F4E-9A1D-8E3B5C7F2041}`).
+pub const CLSID_DESKR_XAML_TAP: GUID = GUID::from_u128(0xd5e4c91a_7b2f_4f4e_9a1d_8e3b5c7f2041);
+
+/// `InstanceHandle` (`MIDL_uhyper` = `u64`).
+pub type InstanceHandle = u64;
+/// Raw Win32 `BSTR` pointer.
+pub type RawBstr = *mut u16;
+
+/// `VisualMutationType` from `xamlOM.h`.
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VisualMutationType {
+    Add = 0,
+    Remove = 1,
+}
+
+/// `BaseValueSource` from `xamlOM.h`.
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BaseValueSource {
+    Unknown = 0,
+    Default = 1,
+    BuiltInStyle = 2,
+    Style = 3,
+    Local = 4,
+    Inherited = 5,
+    DefaultStyleTrigger = 6,
+    TemplateTrigger = 7,
+    StyleTrigger = 8,
+    ImplicitStyleReference = 9,
+    ParentTemplate = 10,
+    ParentTemplateTrigger = 11,
+    Animation = 12,
+    Coercion = 13,
+    VisualState = 14,
+}
+
+/// `SourceInfo` from `xamlOM.h` (32 bytes on x64).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SourceInfo {
+    pub FileName: RawBstr,
+    pub LineNumber: u32,
+    pub ColumnNumber: u32,
+    pub CharPosition: u32,
+    pub Hash: RawBstr,
+}
+
+/// `ParentChildRelation` from `xamlOM.h` (24 bytes on x64).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ParentChildRelation {
+    pub Parent: InstanceHandle,
+    pub Child: InstanceHandle,
+    pub ChildIndex: u32,
+}
+
+/// `VisualElement` from `xamlOM.h` (64 bytes on x64).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct VisualElement {
+    pub Handle: InstanceHandle,
+    pub SrcInfo: SourceInfo,
+    pub Type: RawBstr,
+    pub Name: RawBstr,
+    pub NumChildren: u32,
+}
+
+/// `PropertyChainSource` from `xamlOM.h` (64 bytes on x64).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PropertyChainSource {
+    pub Handle: InstanceHandle,
+    pub TargetType: RawBstr,
+    pub Name: RawBstr,
+    pub Source: i32,
+    pub SrcInfo: SourceInfo,
+}
+
+/// `PropertyChainValue` from `xamlOM.h` (80 bytes on x64).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PropertyChainValue {
+    pub Index: u32,
+    pub Type: RawBstr,
+    pub DeclaringType: RawBstr,
+    pub ValueType: RawBstr,
+    pub ItemType: RawBstr,
+    pub Value: RawBstr,
+    pub Overridden: BOOL,
+    pub MetadataBits: i64,
+    pub PropertyName: RawBstr,
+    pub PropertyChainIndex: u32,
+}
+
+/// Generic `IUnknown` vtable header.
+#[repr(C)]
+pub struct IUnknownVtbl {
+    pub QueryInterface:
+        unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
+    pub AddRef: unsafe extern "system" fn(*mut c_void) -> u32,
+    pub Release: unsafe extern "system" fn(*mut c_void) -> u32,
+}
+
+/// `IClassFactory` vtable.
+#[repr(C)]
+pub struct IClassFactoryVtbl {
+    pub base: IUnknownVtbl,
+    pub CreateInstance: unsafe extern "system" fn(
+        *mut c_void,
+        *mut c_void,
+        *const GUID,
+        *mut *mut c_void,
+    ) -> HRESULT,
+    pub LockServer: unsafe extern "system" fn(*mut c_void, BOOL) -> HRESULT,
+}
+
+/// `IObjectWithSite` vtable.
+#[repr(C)]
+pub struct IObjectWithSiteVtbl {
+    pub base: IUnknownVtbl,
+    pub SetSite: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    pub GetSite: unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
+}
+
+/// `IVisualTreeServiceCallback2` vtable (`xamlOM.h`).
+#[repr(C)]
+pub struct IVisualTreeServiceCallback2Vtbl {
+    pub base: IUnknownVtbl,
+    pub OnVisualTreeChange: unsafe extern "system" fn(
+        *mut c_void,
+        ParentChildRelation,
+        VisualElement,
+        i32,
+    ) -> HRESULT,
+    pub OnElementStateChanged:
+        unsafe extern "system" fn(*mut c_void, InstanceHandle, i32, *const u16) -> HRESULT,
+}
+
+/// `IXamlDiagnostics` vtable (`xamlOM.h`).
+#[repr(C)]
+pub struct IXamlDiagnosticsVtbl {
+    pub base: IUnknownVtbl,
+    pub GetDispatcher: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+    pub GetUiLayer: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+    pub GetApplication: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+    pub GetIInspectableFromHandle:
+        unsafe extern "system" fn(*mut c_void, InstanceHandle, *mut *mut c_void) -> HRESULT,
+    pub GetHandleFromIInspectable:
+        unsafe extern "system" fn(*mut c_void, *mut c_void, *mut InstanceHandle) -> HRESULT,
+    pub HitTest:
+        unsafe extern "system" fn(*mut c_void, RECT, *mut u32, *mut *mut InstanceHandle) -> HRESULT,
+    pub RegisterInstance:
+        unsafe extern "system" fn(*mut c_void, *mut c_void, *mut InstanceHandle) -> HRESULT,
+    pub GetInitializationData: unsafe extern "system" fn(*mut c_void, *mut RawBstr) -> HRESULT,
+}
+
+/// `IVisualTreeService3` vtable (`xamlOM.h`).
+#[repr(C)]
+pub struct IVisualTreeService3Vtbl {
+    pub base: IUnknownVtbl,
+    pub AdviseVisualTreeChange: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    pub UnadviseVisualTreeChange: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    pub GetEnums: unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut c_void) -> HRESULT,
+    pub CreateInstance: unsafe extern "system" fn(
+        *mut c_void,
+        RawBstr,
+        RawBstr,
+        *mut InstanceHandle,
+    ) -> HRESULT,
+    pub GetPropertyValuesChain: unsafe extern "system" fn(
+        *mut c_void,
+        InstanceHandle,
+        *mut u32,
+        *mut *mut PropertyChainSource,
+        *mut u32,
+        *mut *mut PropertyChainValue,
+    ) -> HRESULT,
+    pub SetProperty:
+        unsafe extern "system" fn(*mut c_void, InstanceHandle, InstanceHandle, u32) -> HRESULT,
+    pub ClearProperty: unsafe extern "system" fn(*mut c_void, InstanceHandle, u32) -> HRESULT,
+    pub GetCollectionCount:
+        unsafe extern "system" fn(*mut c_void, InstanceHandle, *mut u32) -> HRESULT,
+    pub GetCollectionElements: unsafe extern "system" fn(
+        *mut c_void,
+        InstanceHandle,
+        u32,
+        *mut u32,
+        *mut *mut c_void,
+    ) -> HRESULT,
+    pub AddChild:
+        unsafe extern "system" fn(*mut c_void, InstanceHandle, InstanceHandle, u32) -> HRESULT,
+    pub RemoveChild: unsafe extern "system" fn(*mut c_void, InstanceHandle, u32) -> HRESULT,
+    pub ClearChildren: unsafe extern "system" fn(*mut c_void, InstanceHandle) -> HRESULT,
+    pub GetPropertyIndex:
+        unsafe extern "system" fn(*mut c_void, InstanceHandle, *const u16, *mut u32) -> HRESULT,
+    pub GetProperty:
+        unsafe extern "system" fn(*mut c_void, InstanceHandle, u32, *mut InstanceHandle) -> HRESULT,
+    pub ReplaceResource: unsafe extern "system" fn(
+        *mut c_void,
+        InstanceHandle,
+        InstanceHandle,
+        InstanceHandle,
+    ) -> HRESULT,
+    pub RenderTargetBitmap: unsafe extern "system" fn(
+        *mut c_void,
+        InstanceHandle,
+        i32,
+        u32,
+        u32,
+        *mut *mut c_void,
+    ) -> HRESULT,
+    pub ResolveResource:
+        unsafe extern "system" fn(*mut c_void, InstanceHandle, *const u16, i32, u32) -> HRESULT,
+    pub GetDictionaryItem: unsafe extern "system" fn(
+        *mut c_void,
+        InstanceHandle,
+        *const u16,
+        BOOL,
+        *mut InstanceHandle,
+    ) -> HRESULT,
+    pub AddDictionaryItem: unsafe extern "system" fn(
+        *mut c_void,
+        InstanceHandle,
+        InstanceHandle,
+        InstanceHandle,
+    ) -> HRESULT,
+    pub RemoveDictionaryItem:
+        unsafe extern "system" fn(*mut c_void, InstanceHandle, InstanceHandle) -> HRESULT,
+}
+
+/// Owned raw COM interface pointer that calls `Release()` on drop.
+pub struct ComPtr<V> {
+    ptr: *mut *const V,
+}
+
+// SAFETY: `IXamlDiagnostics` and `IVisualTreeService3` are free-threaded / MTA-marshaled COM proxies.
+unsafe impl<V> Send for ComPtr<V> {}
+// SAFETY: Shared access is synchronized behind our internal mutex.
+unsafe impl<V> Sync for ComPtr<V> {}
+
+impl<V> ComPtr<V> {
+    /// Adopts an already AddRef'd COM pointer.
+    ///
+    /// # Safety
+    /// `ptr` must be a valid non-null COM interface pointer matching vtable `V`.
+    pub unsafe fn from_raw(ptr: *mut c_void) -> Option<Self> {
+        if ptr.is_null() {
+            None
+        } else {
+            Some(Self {
+                ptr: ptr.cast::<*const V>(),
+            })
+        }
+    }
+
+    pub fn as_raw(&self) -> *mut c_void {
+        self.ptr.cast::<c_void>()
+    }
+
+    /// Returns a reference to the COM vtable.
+    ///
+    /// # Safety
+    /// The underlying COM object must still be alive.
+    pub unsafe fn vtbl(&self) -> &V {
+        // SAFETY: Valid COM interface pointer's first word points to its static vtable.
+        unsafe { &**self.ptr }
+    }
+}
+
+impl<V> Drop for ComPtr<V> {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            // SAFETY: Every COM vtable starts with `IUnknownVtbl` (`Release` at slot 2).
+            unsafe {
+                let unk = self.ptr.cast::<*const IUnknownVtbl>();
+                ((**unk).Release)(self.ptr.cast::<c_void>());
+            }
+            self.ptr = std::ptr::null_mut();
+        }
+    }
+}
+
+/// Calls `IUnknown::QueryInterface` on a raw COM pointer and wraps the result in [`ComPtr`].
+///
+/// # Safety
+/// `unk` must be a valid non-null COM interface pointer.
+pub unsafe fn query_interface<V>(unk: *mut c_void, iid: &GUID) -> Result<ComPtr<V>, HRESULT> {
+    if unk.is_null() {
+        return Err(HRESULT(-2147467261)); // E_POINTER
+    }
+    let mut out: *mut c_void = std::ptr::null_mut();
+    // SAFETY: Valid COM interface pointer has `IUnknownVtbl` as its prefix.
+    let hr = unsafe {
+        let vtbl = *(unk.cast::<*const IUnknownVtbl>());
+        ((*vtbl).QueryInterface)(unk, iid, &raw mut out)
+    };
+    if hr.is_ok() {
+        // SAFETY: `QueryInterface` returned `S_OK` and AddRef'd `out`.
+        unsafe { ComPtr::from_raw(out) }.ok_or(HRESULT(-2147467261))
+    } else {
+        Err(hr)
+    }
+}
+
+/// Owned Win32 `BSTR` freed via `SysFreeString` on drop.
+pub struct OwnedBstr(RawBstr);
+
+impl OwnedBstr {
+    pub fn new(s: &str) -> Self {
+        let wide: Vec<u16> = s.encode_utf16().chain(std::iter::once(0)).collect();
+        // SAFETY: `wide` is NUL-terminated UTF-16.
+        let bstr = unsafe { SysAllocString(PCWSTR(wide.as_ptr())) };
+        Self(bstr.into_raw().cast_mut())
+    }
+
+    pub fn as_raw(&self) -> RawBstr {
+        self.0
+    }
+}
+
+impl Drop for OwnedBstr {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` was allocated by `SysAllocString`.
+        unsafe { free_raw_bstr(self.0) };
+        self.0 = std::ptr::null_mut();
+    }
+}
+
+/// Converts a borrowed `BSTR` (WITHOUT freeing it) into a Rust `String`.
+///
+/// # Safety
+/// `bstr` must be null or a valid Win32 `BSTR`.
+pub unsafe fn bstr_to_string(bstr: RawBstr) -> String {
+    if bstr.is_null() {
+        return String::new();
+    }
+    // SAFETY: `bstr` is a valid non-null Win32 BSTR.
+    let len = unsafe {
+        let b = windows::core::BSTR::from_raw(bstr);
+        let l = SysStringLen(&b) as usize;
+        std::mem::forget(b);
+        l
+    };
+    if len == 0 {
+        return String::new();
+    }
+    // SAFETY: `SysStringLen` reports the exact UTF-16 code-unit length of `bstr`.
+    let slice = unsafe { std::slice::from_raw_parts(bstr, len) };
+    String::from_utf16_lossy(slice)
+}
+
+/// Safely frees an owned `BSTR` allocated by COM.
+///
+/// # Safety
+/// `bstr` must be null or a valid COM-owned `BSTR` not previously freed.
+pub unsafe fn free_raw_bstr(bstr: RawBstr) {
+    if !bstr.is_null() {
+        // SAFETY: Transfers ownership to `BSTR` wrapper and calls `SysFreeString`.
+        unsafe {
+            let b = windows::core::BSTR::from_raw(bstr);
+            SysFreeString(&b);
+            std::mem::forget(b);
+        }
+    }
+}
+
+/// Safely frees a `PropertyChainSource` + `PropertyChainValue` pair returned by `GetPropertyValuesChain`.
+///
+/// # Safety
+/// Pointers and counts must come directly from `IVisualTreeService::GetPropertyValuesChain`.
+pub unsafe fn free_property_chain(
+    sources: *mut PropertyChainSource,
+    source_count: u32,
+    values: *mut PropertyChainValue,
+    value_count: u32,
+) {
+    if !sources.is_null() {
+        // SAFETY: Valid array of `source_count` elements allocated by `CoTaskMemAlloc`.
+        let slice = unsafe { std::slice::from_raw_parts(sources, source_count as usize) };
+        for s in slice {
+            // SAFETY: COM-owned BSTR fields returned by `GetPropertyValuesChain`.
+            unsafe {
+                free_raw_bstr(s.TargetType);
+                free_raw_bstr(s.Name);
+                free_raw_bstr(s.SrcInfo.FileName);
+                free_raw_bstr(s.SrcInfo.Hash);
+            }
+        }
+        // SAFETY: Array allocated by COM `CoTaskMemAlloc`.
+        unsafe { CoTaskMemFree(Some(sources.cast::<c_void>())) };
+    }
+    if !values.is_null() {
+        // SAFETY: Valid array of `value_count` elements allocated by `CoTaskMemAlloc`.
+        let slice = unsafe { std::slice::from_raw_parts(values, value_count as usize) };
+        for v in slice {
+            // SAFETY: COM-owned BSTR fields returned by `GetPropertyValuesChain`.
+            unsafe {
+                free_raw_bstr(v.Type);
+                free_raw_bstr(v.DeclaringType);
+                free_raw_bstr(v.ValueType);
+                free_raw_bstr(v.ItemType);
+                free_raw_bstr(v.Value);
+                free_raw_bstr(v.PropertyName);
+            }
+        }
+        // SAFETY: Array allocated by COM `CoTaskMemAlloc`.
+        unsafe { CoTaskMemFree(Some(values.cast::<c_void>())) };
+    }
+}
+
+/// Encodes a UTF-16 NUL-terminated vector for Win32 `LPCWSTR` parameters.
+pub fn to_wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+type FnInitializeXamlDiagnosticsEx = unsafe extern "system" fn(
+    end_point_name: *const u16,
+    pid: u32,
+    dll_xaml_diagnostics: *const u16,
+    tap_dll_name: *const u16,
+    tap_clsid: GUID,
+    initialization_data: *const u16,
+) -> HRESULT;
+
+/// Dynamically loads `Windows.UI.Xaml.dll` and invokes documented `InitializeXamlDiagnosticsEx`.
+pub fn call_initialize_xaml_diagnostics_ex(
+    endpoint_name: &str,
+    pid: u32,
+    tap_dll_path: &str,
+    tap_clsid: GUID,
+    init_data: &str,
+) -> Result<(), HRESULT> {
+    // SAFETY: Loads documented system DLL `Windows.UI.Xaml.dll`.
+    let module = unsafe { LoadLibraryW(w!("Windows.UI.Xaml.dll")) }.map_err(|e| e.code())?;
+    // SAFETY: Resolves documented `InitializeXamlDiagnosticsEx` export.
+    let proc_addr = unsafe { GetProcAddress(module, s!("InitializeXamlDiagnosticsEx")) }
+        .ok_or(HRESULT(-2147024769))?; // ERROR_PROC_NOT_FOUND
+    // SAFETY: Signature matches `xamlOM.h` line 124 (`InitializeXamlDiagnosticsEx`).
+    let func: FnInitializeXamlDiagnosticsEx = unsafe { std::mem::transmute(proc_addr) };
+
+    let ep_w = to_wide(endpoint_name);
+    let empty_w = to_wide("");
+    let dll_w = to_wide(tap_dll_path);
+    let data_w = to_wide(init_data);
+
+    // SAFETY: All wide string pointers are NUL-terminated and live across the synchronous call.
+    let hr = unsafe {
+        func(
+            ep_w.as_ptr(),
+            pid,
+            empty_w.as_ptr(),
+            dll_w.as_ptr(),
+            tap_clsid,
+            data_w.as_ptr(),
+        )
+    };
+    if hr.is_ok() { Ok(()) } else { Err(hr) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn xaml_om_struct_sizes_match_windows_sdk_x64_abi() {
+        assert_eq!(std::mem::size_of::<SourceInfo>(), 32);
+        assert_eq!(std::mem::size_of::<ParentChildRelation>(), 24);
+        assert_eq!(std::mem::size_of::<VisualElement>(), 64);
+        assert_eq!(std::mem::size_of::<PropertyChainSource>(), 64);
+        assert_eq!(std::mem::size_of::<PropertyChainValue>(), 80);
+    }
+}

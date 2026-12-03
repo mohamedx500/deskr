@@ -1,0 +1,205 @@
+//! Per-user SID-ACL Named Pipe protocol shared between `deskr-xaml-styler.dll` and `deskr`.
+
+use serde::{Deserialize, Serialize};
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile};
+
+/// Maximum single IPC frame size (8 MiB, large enough for full XAML tree dumps).
+pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
+
+/// Initialization payload passed via `InitializeXamlDiagnosticsEx(..., wszInitializationData)`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TapInitPayload {
+    pub pipe_name: String,
+    pub session_token: String,
+    pub target_kind: String,
+}
+
+/// First handshake frame sent from `deskr-xaml-styler.dll` to the pipe server.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TapHello {
+    pub session_token: String,
+    pub pid: u32,
+    pub target_kind: String,
+    pub process_name: String,
+}
+
+/// Selector matching one or more live XAML elements in the visual tree.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ElementSelector {
+    /// Exact or suffix match on XAML `Type` (e.g., `"Rectangle"`, `"Windows.UI.Xaml.Shapes.Rectangle"`, `"Taskbar.TaskbarFrame"`).
+    pub type_name: Option<String>,
+    /// Exact match on XAML `x:Name` (`VisualElement.Name`).
+    pub name: Option<String>,
+    /// Optional match on immediate parent element's `Type` (exact or suffix).
+    pub parent_type: Option<String>,
+    /// Optional match on immediate parent element's `Name`.
+    pub parent_name: Option<String>,
+    /// Optional match requiring an ancestor with this `Name` or `Type` suffix.
+    pub ancestor: Option<String>,
+    /// Optional 0-based `ChildIndex` match.
+    pub child_index: Option<u32>,
+}
+
+/// Structured XAML property value specification (created via `IVisualTreeService3::CreateInstance`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PropertyValueSpec {
+    /// `Windows.UI.Xaml.Media.SolidColorBrush` with `#AARRGGBB` color string.
+    SolidColorBrush { color: String },
+    /// `Windows.UI.Xaml.Media.AcrylicBrush` configured via `IVisualTreeService3` sub-properties.
+    AcrylicBrush {
+        background_source: String,
+        tint_color: String,
+        tint_opacity: f64,
+        tint_luminosity_opacity: Option<f64>,
+        fallback_color: String,
+    },
+    /// `Windows.UI.Xaml.CornerRadius` (e.g., `"12,12,12,12"`).
+    CornerRadius { value: String },
+    /// `Windows.UI.Xaml.Thickness` (e.g., `"8,4,8,4"`).
+    Thickness { value: String },
+    /// `Windows.UI.Xaml.Visibility` (`"Visible"` or `"Collapsed"`).
+    Visibility { value: String },
+    /// `Double` (e.g., `"0.85"`, `"48"`).
+    Double { value: f64 },
+    /// Generic `CreateInstance(type_name, value)` escape hatch for any WinRT XAML value type.
+    Raw { type_name: String, value: String },
+    /// Clears any local value back to style/default via `ClearProperty`.
+    Clear,
+}
+
+/// One declarative XAML styling rule targeting matched visual elements.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct XamlStyleRule {
+    pub id: String,
+    pub selector: ElementSelector,
+    pub property: String,
+    pub value: PropertyValueSpec,
+}
+
+/// Command sent from host (`deskr --host` or `deskr-xaml-probe`) to `deskr-xaml-styler.dll`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum XamlCommand {
+    Ping,
+    DumpTree,
+    InspectElement { handle: u64 },
+    ApplyRules {
+        preset_id: String,
+        rules: Vec<XamlStyleRule>,
+    },
+    /// Re-applies active rules if Explorer/VisualStateManager overwrote a tracked property (e.g. maximize/restore).
+    ReapplyActive,
+    RevertAll,
+    Detach,
+}
+
+/// One node in the live XAML visual tree.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VisualNodeDto {
+    pub handle: u64,
+    pub parent: u64,
+    pub child_index: u32,
+    pub type_name: String,
+    pub name: String,
+    pub num_children: u32,
+}
+
+/// One property entry returned by `GetPropertyValuesChain`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PropertyInfoDto {
+    pub index: u32,
+    pub property_name: String,
+    pub declaring_type: String,
+    pub value_type: String,
+    pub value: String,
+    pub base_source: i32,
+    pub overridden: bool,
+}
+
+/// Structured response from `deskr-xaml-styler.dll` back to host.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "resp", rename_all = "snake_case")]
+pub enum XamlResponse {
+    Pong {
+        node_count: usize,
+        mutated_count: usize,
+    },
+    TreeDump {
+        nodes: Vec<VisualNodeDto>,
+    },
+    ElementProperties {
+        handle: u64,
+        properties: Vec<PropertyInfoDto>,
+    },
+    ApplyResult {
+        preset_id: String,
+        matched_elements: usize,
+        applied_mutations: usize,
+        warnings: Vec<String>,
+    },
+    Reverted {
+        restored_count: usize,
+        warnings: Vec<String>,
+    },
+    Detaching {
+        restored_count: usize,
+    },
+    Error {
+        message: String,
+    },
+}
+
+/// Writes a 4-byte little-endian length-prefixed JSON frame to a Win32 pipe handle.
+pub fn write_frame<T: Serialize>(handle: HANDLE, msg: &T) -> Result<(), String> {
+    let payload = serde_json::to_vec(msg).map_err(|e| format!("json encode: {e}"))?;
+    if payload.len() > MAX_FRAME_BYTES {
+        return Err(format!("frame exceeds {MAX_FRAME_BYTES} bytes"));
+    }
+    let len_bytes = (payload.len() as u32).to_le_bytes();
+    write_all(handle, &len_bytes)?;
+    write_all(handle, &payload)
+}
+
+/// Reads a 4-byte little-endian length-prefixed JSON frame from a Win32 pipe handle.
+pub fn read_frame<T: for<'de> Deserialize<'de>>(handle: HANDLE) -> Result<T, String> {
+    let mut len_buf = [0u8; 4];
+    read_exact(handle, &mut len_buf)?;
+    let len = u32::from_le_bytes(len_buf) as usize;
+    if len == 0 || len > MAX_FRAME_BYTES {
+        return Err(format!("invalid frame length {len}"));
+    }
+    let mut payload = vec![0u8; len];
+    read_exact(handle, &mut payload)?;
+    serde_json::from_slice(&payload).map_err(|e| format!("json decode: {e}"))
+}
+
+fn write_all(handle: HANDLE, mut buf: &[u8]) -> Result<(), String> {
+    while !buf.is_empty() {
+        let mut written = 0u32;
+        // SAFETY: `handle` is an open Win32 pipe handle and `buf` is valid for reads.
+        unsafe { WriteFile(handle, Some(buf), Some(&raw mut written), None) }
+            .map_err(|e| format!("WriteFile: {e}"))?;
+        if written == 0 {
+            return Err("WriteFile wrote 0 bytes".to_owned());
+        }
+        buf = &buf[written as usize..];
+    }
+    Ok(())
+}
+
+fn read_exact(handle: HANDLE, mut buf: &mut [u8]) -> Result<(), String> {
+    while !buf.is_empty() {
+        let mut read = 0u32;
+        // SAFETY: `handle` is an open Win32 pipe handle and `buf` is valid for writes.
+        unsafe { ReadFile(handle, Some(buf), Some(&raw mut read), None) }
+            .map_err(|e| format!("ReadFile: {e}"))?;
+        if read == 0 {
+            return Err("pipe closed (EOF)".to_owned());
+        }
+        buf = &mut buf[read as usize..];
+    }
+    Ok(())
+}

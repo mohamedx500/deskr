@@ -339,6 +339,7 @@ fn diagnostics_response(ctx: &HostRuntimeContext) -> IpcResponse {
         logs_dir: ctx.paths.logs_dir.to_string_lossy().to_string(),
         last_config_error: ctx.last_config_error.clone(),
         last_store_notice: ctx.last_store_notice.clone(),
+        xaml_styler: ctx.themes.xaml_status.clone(),
     })
 }
 

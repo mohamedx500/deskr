@@ -117,6 +117,27 @@ pub struct HostStatusInfo {
     pub box_count: usize,
 }
 
+/// Live status of Deskr's isolated Windows 11 XAML Diagnostics styler (`deskr_xaml_styler.dll`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct XamlStylerStatusInfo {
+    /// Whether `deskr_xaml_styler.dll` is attached to `explorer.exe`.
+    pub attached_taskbar: bool,
+    /// Whether `deskr_xaml_styler.dll` is attached to `StartMenuExperienceHost.exe`.
+    pub attached_start_menu: bool,
+    /// Active Taskbar preset ID (`"initial_setting"` when inactive).
+    pub active_taskbar_preset: String,
+    /// Active Start Menu preset ID (`"initial_setting"` when inactive).
+    pub active_start_preset: String,
+    /// Whether the 30-second 2-crash kill-switch (`xaml_styler_safe_disabled`) is tripped.
+    pub safe_disabled: bool,
+    /// Optional human-readable reason if the kill-switch tripped or DLL failed to load.
+    pub disable_reason: Option<String>,
+    /// Detected Windows OS build number (e.g. `26300`).
+    pub os_build_number: u32,
+    /// Recent non-fatal XAML selector/property warnings (gracefully skipped rules).
+    pub warnings: Vec<String>,
+}
+
 /// Diagnostic snapshot returned by `GetDiagnostics`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiagnosticsInfo {
@@ -132,6 +153,9 @@ pub struct DiagnosticsInfo {
     pub last_config_error: Option<String>,
     /// Last embedded store error or recovery notice, if any.
     pub last_store_notice: Option<String>,
+    /// Live Windows 11 XAML styler diagnostics and circuit-breaker state.
+    #[serde(default)]
+    pub xaml_styler: XamlStylerStatusInfo,
 }
 
 /// Live local wallpaper engine status returned by `GetWallpaperStatus`.

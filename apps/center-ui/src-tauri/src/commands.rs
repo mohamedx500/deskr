@@ -28,7 +28,7 @@ use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use crate::args::LaunchTarget;
 use crate::catalog_dto::{
     AssetCatalogsDto, BootstrapStateDto, LocaleBundleDto, OsVisualPrefsDto, build_asset_catalogs,
-    build_locale_bundle,
+    build_locale_bundle, build_shell_preset_catalogs,
 };
 use crate::ipc_bridge::{IpcBridge, read_config_or_default};
 
@@ -87,7 +87,10 @@ pub async fn get_bootstrap_state(state: State<'_, AppState>) -> Result<Bootstrap
             .read_visual_preferences()
             .into();
         let os_build = WindowsSystemMetadata.os_build_string();
+        let os_build_number = deskr_core::parse_windows_build_number(&os_build);
         let paths = bridge.paths();
+        let (taskbar_presets, start_menu_presets) =
+            build_shell_preset_catalogs(paths, os_build_number);
 
         let host_status = match bridge.send(IpcRequest::GetHostStatus) {
             Ok(IpcResponse::HostStatus(s)) => Some(s),
@@ -209,6 +212,7 @@ pub async fn get_bootstrap_state(state: State<'_, AppState>) -> Result<Bootstrap
         BootstrapStateDto {
             connected,
             os_build,
+            os_build_number,
             is_portable: paths.is_portable,
             config_path: paths.config_toml.to_string_lossy().into_owned(),
             host_status,
@@ -224,6 +228,8 @@ pub async fn get_bootstrap_state(state: State<'_, AppState>) -> Result<Bootstrap
             os_prefs,
             catalogs,
             catalogs_ready,
+            taskbar_presets,
+            start_menu_presets,
             locale_bundle,
             launch_target,
         }

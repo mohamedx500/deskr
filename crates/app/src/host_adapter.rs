@@ -47,27 +47,15 @@ pub(crate) fn create_windows_adapter(
     let headless = is_headless_test_desktop();
     let (input_tx, input_rx) = mpsc::channel();
     let wake = Some(wakeup.notifier());
-    let render = HostRenderState::new(
-        &ctx.config,
-        ctx.paths.preblur_cache_dir.clone(),
-        ctx.os_build.clone(),
-        wake.clone(),
-    );
+    let render = HostRenderState::new(&ctx.config, ctx.paths.preblur_cache_dir.clone(), ctx.os_build.clone(), wake.clone());
     let mut manager = WindowsDesktopManager::new(Some(window_events_tx.clone()), wake.clone());
     manager.set_input_sink(input_tx.clone());
     let widgets = HostWidgetSurfaces::new(Some(window_events_tx), wake.clone());
     let (tray, hotkeys) = create_tray_and_hotkeys(headless, &input_tx, wake, &render, &ctx.config);
-    let unboxed_enabled = !headless
-        && ctx.config.general.hide_desktop_icons
-        && ctx.config.general.unboxed_icons_stay_visible
-        && !ctx.safe_mode;
+    let unboxed_enabled = !headless && ctx.config.general.hide_desktop_icons && ctx.config.general.unboxed_icons_stay_visible && !ctx.safe_mode;
     let backdrop_enabled = !headless && ctx.config.general.hide_desktop_icons && !ctx.safe_mode;
     let cursor_overlay = sync_cursor_overlay_instance(None, headless, ctx.safe_mode, &ctx.config);
-    let saved_unboxed = ctx
-        .store
-        .as_ref()
-        .and_then(|s| s.load_unboxed_positions().ok())
-        .unwrap_or_default();
+    let saved_unboxed = ctx.store.as_ref().and_then(|s| s.load_unboxed_positions().ok()).unwrap_or_default();
     WindowsSurfaceAdapter {
         host: WindowsDesktopHost,
         manager,
@@ -95,7 +83,8 @@ pub(crate) fn create_windows_adapter(
         cached_monitors: Vec::new(),
         cached_placements: BTreeMap::new(),
         widgets,
-        personalization: crate::host_personalization::HostPersonalizationSurfaces::default(),
+        last_icon_style: ctx.config.themes.personalization.desktop_icon_style.clone(),
+        xaml_styler: deskr_platform_windows::xaml_styler_host::WindowsXamlStylerHost::new(&ctx.os_build),
     }
 }
 
@@ -272,9 +261,11 @@ impl WindowsSurfaceAdapter {
                 &mut self.renderer,
             );
         }
-        let (icon_style_changed, start_hk_changed) = self.personalization.check_config_deltas(config);
-        if icon_style_changed { self.render.mark_all_dirty(); self.unboxed.mark_dirty(); }
-        if start_hk_changed && let Some(ref mut hk) = self.hotkeys { register_configured_hotkeys(hk, config); }
+        if config.themes.personalization.desktop_icon_style != self.last_icon_style {
+            self.last_icon_style = config.themes.personalization.desktop_icon_style.clone();
+            self.render.mark_all_dirty();
+            self.unboxed.mark_dirty();
+        }
         if config.appearance.frosted_glass_enabled != self.render.last_frosted_glass {
             self.render.last_frosted_glass = config.appearance.frosted_glass_enabled;
             self.render.mark_all_dirty();

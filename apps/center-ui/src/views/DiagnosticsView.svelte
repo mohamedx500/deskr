@@ -5,6 +5,29 @@
 
   let host = $derived(store.data?.host_status ?? null);
   let diag = $derived(store.data?.diagnostics ?? null);
+  let xaml = $derived(diag?.xaml_styler ?? null);
+  let pers = $derived(store.data?.config.themes.personalization ?? null);
+  let xamlDisabled = $derived(Boolean(xaml?.safe_disabled || pers?.xaml_styler_safe_disabled));
+  let xamlDisableReason = $derived(
+    xaml?.disable_reason ?? pers?.xaml_styler_disable_reason ?? null,
+  );
+
+  async function reenableXamlStyler() {
+    if (store.connected) {
+      await store.runIpc(
+        'ReenableXamlStyler',
+        store.l('Re-enabled Windows 11 XAML Styler', 'تمت إعادة تفعيل منسّق واجهة ويندوز 11'),
+      );
+    } else {
+      await store.updateConfig(
+        (c) => {
+          c.themes.personalization.xaml_styler_safe_disabled = false;
+          c.themes.personalization.xaml_styler_disable_reason = null;
+        },
+        store.l('Cleared XAML Styler safe-disable flag', 'تم مسح حالة الإيقاف الآمن'),
+      );
+    }
+  }
 </script>
 
 <div class="page">
@@ -85,6 +108,76 @@
   </section>
 
   <section>
+    <p class="group-label">{store.l('Windows 11 XAML Shell Styler', 'منسّق شريط المهام وقائمة ابدأ (XAML)')}</p>
+    <div class="sheet">
+      <div class="setting-row">
+        <span class="setting-title">{store.l('Circuit Breaker (30s / 2-Crash Guard)', 'حماية الأعطال التلقائية')}</span>
+        <div class="xaml-right">
+          {#if xamlDisabled}
+            <span class="tag tag-danger">{store.l('Safe-Disabled', 'متوقف بأمان')}</span>
+            <button type="button" class="btn btn-accent btn-sm" onclick={reenableXamlStyler}>
+              {store.l('Re-enable XAML Styler', 'إعادة التفعيل')}
+            </button>
+          {:else}
+            <span class="tag tag-live">{store.l('Healthy', 'سليم')}</span>
+          {/if}
+        </div>
+      </div>
+
+      {#if xamlDisableReason}
+        <div class="path-row">
+          <span class="setting-desc">{store.l('Disable Reason', 'سبب الإيقاف الآمن')}</span>
+          <span class="tag tag-warn">{xamlDisableReason}</span>
+        </div>
+      {/if}
+
+      <div class="setting-row">
+        <span class="setting-title">{store.l('Taskbar (explorer.exe)', 'شريط المهام (explorer.exe)')}</span>
+        <span class="mono secondary">
+          <bdi>
+            {xaml?.attached_taskbar ? store.l('Attached', 'متصل') : store.l('Standby', 'في الانتظار')}
+            {' · '}
+            {xaml?.active_taskbar_preset || pers?.taskbar_style || 'initial_setting'}
+          </bdi>
+        </span>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-title">{store.l('Start Menu (StartMenuExperienceHost)', 'قائمة ابدأ الأصلية')}</span>
+        <span class="mono secondary">
+          <bdi>
+            {xaml?.attached_start_menu ? store.l('Attached', 'متصل') : store.l('Standby', 'في الانتظار')}
+            {' · '}
+            {xaml?.active_start_preset || pers?.start_menu_style || 'initial_setting'}
+          </bdi>
+        </span>
+      </div>
+
+      <div class="setting-row">
+        <span class="setting-title">{store.l('Matched Build Profile', 'ملف الإصدار المطابق')}</span>
+        <span class="mono secondary">
+          <bdi>
+            Build {xaml?.os_build_number || store.data?.os_build_number || '—'}
+            {' · '}
+            {store.data?.taskbar_presets.length ?? 0} TB / {store.data?.start_menu_presets.length ?? 0} Start
+          </bdi>
+        </span>
+      </div>
+
+      {#if xaml && xaml.warnings.length > 0}
+        <div class="path-row">
+          <span class="setting-desc">{store.l('Gracefully Skipped Rules', 'القواعد المتخطاة بأمان')}</span>
+          <div class="warn-list">
+            {#each xaml.warnings as w, idx (idx)}
+              <code class="mono">{w}</code>
+            {/each}
+          </div>
+        </div>
+      {/if}
+    </div>
+  </section>
+
+  <section>
     <p class="group-label">{store.l('Resolved Paths', 'المسارات المعتمدة')}</p>
     <div class="sheet">
       <div class="path-row">
@@ -148,6 +241,18 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+
+  .xaml-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .warn-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
 
   .path-row {

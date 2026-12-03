@@ -14,14 +14,9 @@ pub trait PersonalizationManager: Send {
     /// Applies user-mode OS theme/accent, taskbar, and desktop-icon tweaks defined in `cfg`.
     fn apply_personalization(&mut self, cfg: &PersonalizationConfig) -> Result<(), PlatformError>;
 
-    /// Restores a previously captured [`PersonalizationSnapshot`] (including `Shell_TrayWnd` visibility).
+    /// Restores a previously captured [`PersonalizationSnapshot`] cleanly.
     fn restore_snapshot(&mut self, snapshot: &PersonalizationSnapshot)
     -> Result<(), PlatformError>;
-
-    /// Hides or shows native Windows `Shell_TrayWnd` / `Shell_SecondaryTrayWnd` without injecting into Explorer.
-    fn set_native_taskbar_hidden(&mut self, _hidden: bool) -> Result<(), PlatformError> {
-        Ok(())
-    }
 
     /// Extracts perceptual OKLab accent & light/dark theme metadata from an image file on disk.
     fn extract_wallpaper_theme(&self, _image_path: &Path) -> Result<WallpaperThemeExtract, PlatformError> {

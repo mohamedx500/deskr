@@ -116,12 +116,15 @@ pub trait LifecycleSurfaceAdapter {
         _now_epoch_secs: u64,
     ) {}
 
-    /// Synchronizes Deskr's zero-injection Taskbar & Start Menu surfaces and processes their inputs.
-    fn step_and_render_personalization(
-        &mut self, _config: &Config, _monitors: &[MonitorDescriptor],
-        _safe_mode: bool, _peek_tray_toggle: bool, _start_menu_toggle: bool, _now_mono: Duration,
-    ) {}
-
+    /// Synchronizes Windows 11 XAML Taskbar/Start styling; returns `(kill_switch_reason, status)`.
+    fn sync_xaml_styler(
+        &mut self, _config: &Config, _safe_mode: bool, _data_dir: &std::path::Path,
+        _reenable: bool, _now_mono: Duration,
+    ) -> (Option<String>, deskr_ipc::XamlStylerStatusInfo) {
+        (None, deskr_ipc::XamlStylerStatusInfo::default())
+    }
+    /// Event-driven shell state notification (`TaskbarCreated`, maximize/restore, display/theme).
+    fn on_xaml_shell_event(&mut self, _is_taskbar_created: bool) {}
     /// Re-registers the system tray icon after Explorer restarts (`TaskbarCreated`).
     fn on_taskbar_created_tray(&mut self) {}
 
@@ -241,20 +244,17 @@ pub fn handle_lifecycle_event(
     safe_mode: bool,
 ) -> Result<(), PlatformError> {
     match event {
-        DesktopLifecycleEvent::TaskbarCreated => handle_taskbar_created(
-            state,
-            adapter,
-            workspace,
-            snap_cfg,
-            hide_icons_enabled,
-            safe_mode,
-        ),
+        DesktopLifecycleEvent::TaskbarCreated => {
+            adapter.on_xaml_shell_event(true);
+            handle_taskbar_created(state, adapter, workspace, snap_cfg, hide_icons_enabled, safe_mode)
+        }
         DesktopLifecycleEvent::DisplayChanged
         | DesktopLifecycleEvent::SettingChanged(
             SettingChangeKind::WorkArea | SettingChangeKind::DpiOrScale,
         ) => {
             adapter.on_visual_preferences_changed();
             adapter.on_wallpaper_changed();
+            adapter.on_xaml_shell_event(false);
             handle_topology_or_workarea_change(state, adapter, workspace, snap_cfg)
         }
         DesktopLifecycleEvent::SettingChanged(SettingChangeKind::Wallpaper) => {
@@ -263,6 +263,7 @@ pub fn handle_lifecycle_event(
         }
         DesktopLifecycleEvent::SettingChanged(_) => {
             adapter.on_visual_preferences_changed();
+            adapter.on_xaml_shell_event(false);
             Ok(())
         }
         DesktopLifecycleEvent::DpiChanged { hwnd, dpi, rect_px } => {
@@ -285,6 +286,7 @@ pub fn handle_lifecycle_event(
         | DesktopLifecycleEvent::ForegroundOrMinimizeEnded => {
             if !state.in_secure_desktop && !state.suspended && !state.session_locked {
                 verify_z_order_if_ready(state, adapter)?;
+                adapter.on_xaml_shell_event(false);
             }
             Ok(())
         }

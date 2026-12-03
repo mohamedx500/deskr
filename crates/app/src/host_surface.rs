@@ -25,13 +25,13 @@ use deskr_platform_windows::desktop_session::set_efficiency_mode;
 use deskr_platform_windows::hotkeys::WindowsHotkeyHost;
 use deskr_platform_windows::live_wallpaper_engine::WindowsLiveWallpaperEngine;
 use deskr_platform_windows::tray_icon::WindowsTrayIcon;
+use deskr_platform_windows::xaml_styler_host::WindowsXamlStylerHost;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::RendererBackend;
 
 use crate::host_adapter::build_window_specs;
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_input::{HostInputContext, drain_host_inputs};
-use crate::host_personalization::HostPersonalizationSurfaces;
 use crate::host_render::HostRenderState;
 use crate::host_unboxed::HostUnboxedState;
 use crate::host_widgets::HostWidgetSurfaces;
@@ -63,7 +63,8 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) cached_monitors: Vec<MonitorDescriptor>,
     pub(crate) cached_placements: BTreeMap<BoxId, BoxPlacement>,
     pub(crate) widgets: HostWidgetSurfaces,
-    pub(crate) personalization: HostPersonalizationSurfaces,
+    pub(crate) last_icon_style: deskr_core::DesktopIconStyleConfig,
+    pub(crate) xaml_styler: WindowsXamlStylerHost,
 }
 
 impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
@@ -268,17 +269,17 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         }
     }
 
-    fn step_and_render_personalization(
-        &mut self, config: &Config, monitors: &[MonitorDescriptor], safe_mode: bool,
-        peek_tray_toggle: bool, start_menu_toggle: bool, now_mono: Duration,
-    ) {
-        let dir = self.render.catalog.direction();
-        let vis = crate::host_render::to_ui_visual(&self.render.visual_prefs);
-        let tokens = deskr_ui_kit::DesignTokens::resolve(&config.appearance, &vis, &self.render.os_build, dir == deskr_ui_kit::LayoutDirection::Rtl);
-        let st_toggle = start_menu_toggle || std::mem::take(&mut self.render.toggle_start_menu_request);
-        self.personalization.step_and_render(config, monitors, safe_mode, peek_tray_toggle, st_toggle, &tokens, dir, &self.render.catalog.locale, &mut self.renderer, &mut self.render.icons, now_mono);
+    fn sync_xaml_styler(
+        &mut self, config: &Config, safe_mode: bool, data_dir: &std::path::Path, reenable: bool, now_mono: Duration,
+    ) -> (Option<String>, deskr_ipc::XamlStylerStatusInfo) {
+        if crate::host_adapter::is_headless_test_desktop() { return (None, self.xaml_styler.status(&config.themes.personalization)); }
+        if reenable { self.xaml_styler.reset_circuit_breaker(); }
+        let trip = self.xaml_styler.sync(&config.themes.personalization, config.appearance.custom_accent_rgb, safe_mode, data_dir, now_mono);
+        (trip, self.xaml_styler.status(&config.themes.personalization))
     }
-
+    fn on_xaml_shell_event(&mut self, is_taskbar_created: bool) {
+        if !crate::host_adapter::is_headless_test_desktop() { self.xaml_styler.on_shell_event(is_taskbar_created); }
+    }
     fn on_taskbar_created_tray(&mut self) {
         if let Some(ref mut tray) = self.tray { let _ = tray.re_register(); }
     }

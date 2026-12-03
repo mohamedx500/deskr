@@ -67,6 +67,12 @@ pub struct PersonalizationConfig {
     pub start_menu_hotkey: String,
     /// Non-destructive Direct2D icon frame style applied to desktop & Box icons.
     pub desktop_icon_style: DesktopIconStyleConfig,
+    /// Persistent safety circuit breaker tripped if Explorer or Start restarts twice within 30s.
+    #[serde(default)]
+    pub xaml_styler_safe_disabled: bool,
+    /// Optional human-readable reason recorded when `xaml_styler_safe_disabled` tripped.
+    #[serde(default)]
+    pub xaml_styler_disable_reason: Option<String>,
 }
 
 impl Default for PersonalizationConfig {
@@ -88,23 +94,28 @@ impl Default for PersonalizationConfig {
             start_menu_style: StartMenuStylePreset::InitialSetting,
             start_menu_hotkey: default_start_menu_hotkey(),
             desktop_icon_style: DesktopIconStyleConfig::default(),
+            xaml_styler_safe_disabled: false,
+            xaml_styler_disable_reason: None,
         }
     }
 }
 
 impl PersonalizationConfig {
-    /// Returns `true` when Deskr's pure-Rust DirectComposition Taskbar/Dock surface should be active.
+    /// Returns `true` when real Windows 11 XAML Taskbar styling should be active.
     #[must_use]
     pub const fn wants_deskr_taskbar_surface(&self) -> bool {
         self.enabled
+            && !self.xaml_styler_safe_disabled
             && self.taskbar_style.uses_deskr_surface()
             && !self.taskbar_native_explorer_only
     }
 
-    /// Returns `true` when Deskr's pure-Rust Direct2D Start Launcher surface is active.
+    /// Returns `true` when real Windows 11 XAML Start Menu styling should be active.
     #[must_use]
     pub const fn wants_deskr_start_menu(&self) -> bool {
-        self.enabled && self.start_menu_style.uses_deskr_launcher()
+        self.enabled
+            && !self.xaml_styler_safe_disabled
+            && self.start_menu_style.uses_deskr_launcher()
     }
 
     /// Validates bounds for all personalization fields.

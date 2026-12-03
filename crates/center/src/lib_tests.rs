@@ -70,6 +70,7 @@ impl CenterPlatformBridge for MockBridge {
                     logs_dir: ".".into(),
                     last_config_error: None,
                     last_store_notice: None,
+                    xaml_styler: Default::default(),
                 }))
             }
             IpcRequest::GetDiagnosticReport => Ok(IpcResponse::DiagnosticReport {

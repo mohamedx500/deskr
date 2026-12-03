@@ -131,16 +131,7 @@ fn sync_host_features(
         journal,
     );
     sync_host_personalization(ctx, journal_store, journal);
-    let peek_toggle = std::mem::take(&mut ctx.themes.peek_native_tray_toggle_requested);
-    let start_toggle = std::mem::take(&mut ctx.themes.toggle_start_menu_requested);
-    adapter.step_and_render_personalization(
-        &ctx.config,
-        &lifecycle.monitors,
-        ctx.safe_mode,
-        peek_toggle,
-        start_toggle,
-        now_mono,
-    );
+    crate::theme_sync::sync_host_xaml_styler(ctx, adapter, now_mono);
     sync_host_widgets(ctx, lifecycle, adapter, now_mono, now_epoch_secs);
     let root = lifecycle.hierarchy.as_ref().map(|h| h.desktop_root_hwnd);
     adapter.step_and_render_widgets(

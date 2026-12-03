@@ -32,11 +32,6 @@ pub(crate) fn build_global_hotkey_bindings(config: &Config) -> Vec<(HotkeyAction
     {
         bindings.push((HotkeyAction::QuickFilterFocus, chord));
     }
-    if config.themes.personalization.wants_deskr_start_menu()
-        && let Ok(chord) = HotkeyChord::parse(&config.themes.personalization.start_menu_hotkey)
-    {
-        bindings.push((HotkeyAction::OpenStartMenu, chord));
-    }
     bindings
 }
 

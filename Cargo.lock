@@ -321,6 +321,7 @@ dependencies = [
  "deskr-core",
  "deskr-ipc",
  "deskr-platform",
+ "serde_json",
  "tracing",
  "windows",
  "windows-core",

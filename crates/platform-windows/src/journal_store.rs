@@ -173,8 +173,8 @@ impl JournalStore for WindowsJournalStore {
         {
             restore_icons_with_explorer_settle()?;
         }
-        // Guarantee native Explorer taskbar is visible if a previous crash left it hidden without a journal.
-        crate::personalization_os_theme::set_native_taskbar_visibility(true);
+        // Guarantee native Explorer taskbar is visible if a legacy journal/session left it hidden.
+        crate::personalization_os_theme::ensure_native_taskbar_visible();
         Ok(())
     }
 

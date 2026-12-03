@@ -274,6 +274,8 @@ pub enum IpcRequest {
     ExtractWallpaperAccent,
     /// Reset all OS personalization settings (Theme, Accent, Taskbar, Start Menu, Desktop Icons) to `InitialSetting`.
     ResetPersonalizationInitial,
+    /// Clear the 30-second 2-crash XAML styler kill-switch (`xaml_styler_safe_disabled`) and resume styling.
+    ReenableXamlStyler,
     /// Request graceful `--host` shutdown.
     Shutdown,
 }

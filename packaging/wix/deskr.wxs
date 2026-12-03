@@ -33,6 +33,11 @@
         <File Id="DeskrCenterExe" Source="$(var.StageDir)\deskr-center.exe" KeyPath="yes" />
       </Component>
       <?endif?>
+      <?if $(var.HasXamlStyler) = "1" ?>
+      <Component Id="XamlStylerDll" Guid="3F50D84C-6E22-4F58-B34B-0B8662F3F006">
+        <File Id="DeskrXamlStylerDll" Source="$(var.StageDir)\deskr_xaml_styler.dll" KeyPath="yes" />
+      </Component>
+      <?endif?>
       <Component Id="DocsAndLicenses" Guid="3F50D84C-6E22-4F58-B34B-0B8662F3F002">
         <File Id="LicenseMit" Source="$(var.StageDir)\LICENSE-MIT" KeyPath="yes" />
         <File Id="LicenseApache" Source="$(var.StageDir)\LICENSE-APACHE" />

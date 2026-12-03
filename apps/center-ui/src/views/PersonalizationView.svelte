@@ -48,8 +48,8 @@
       <h1>{store.l('Personalization', 'التخصيص')}</h1>
       <p class="hub-sub">
         {store.l(
-          'Reversible Windows themes, Direct2D Taskbar & Start Launcher styles, super-ellipse desktop icons, and cursor packs.',
-          'سمات ويندوز القابلة للاستعادة، أنماط شريط المهام وقائمة ابدأ، أيقونات سطح المكتب، وحزم المؤشرات.',
+          'Reversible Windows themes, real Windows 11 XAML Taskbar & Start Menu styles, super-ellipse desktop icons, and cursor packs.',
+          'سمات ويندوز القابلة للاستعادة، تنسيق شريط المهام وقائمة ابدأ الأصلية في ويندوز 11، أيقونات سطح المكتب، وحزم المؤشرات.',
         )}
       </p>
     </div>

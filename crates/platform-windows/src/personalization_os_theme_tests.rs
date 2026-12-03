@@ -53,12 +53,7 @@ fn isolated_registry_roundtrips_os_theme_dwm_accent_and_32byte_accent_palette() 
 }
 
 #[test]
-fn live_wallpaper_wic_accent_extraction_and_taskbar_status_probe_succeed() {
-    let st = crate::taskbar_shell_data::read_live_taskbar_status();
-    assert!(!st.time_text.is_empty());
-    assert!(!st.date_text.is_empty());
-    assert!(!st.input_lang.is_empty());
-
+fn live_wallpaper_wic_accent_extraction_succeeds() {
     let wp = deskr_core::resolve_bundled_assets_dir()
         .expect("bundled assets")
         .join("wallpapers")

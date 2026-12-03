@@ -46,6 +46,7 @@ mod preblur_blur;
 pub mod rules;
 pub mod sha256;
 pub mod shell_identity;
+pub mod shell_styles;
 pub mod snapshot;
 pub mod sort;
 pub mod tabs;
@@ -161,6 +162,11 @@ pub use rules::{
 pub use shell_identity::{
     FileObjectId, JournaledDesktopItem, ShellIdentityMatch, ShellItemIdentity, extract_clsid,
     reconcile_shell_identity,
+};
+pub use shell_styles::{
+    ShellBuildProfile, ShellElementSelector, ShellPresetDef, ShellStyleProfiles,
+    ShellStyleRuleRaw, ShellTemplateParams, XamlCrashCircuitBreaker, expand_shell_preset_rules,
+    load_shell_style_profiles, parse_windows_build_number, select_shell_profile,
 };
 pub use snapshot::{
     CleanupScope, DesktopBox, DestructiveAction, SnapshotKind, SnapshotRecord, TitleVisibility,

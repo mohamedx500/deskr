@@ -37,6 +37,8 @@ export type StartMenuStylePreset =
   | 'down_aero'
   | 'everblush'
   | 'fluent2_inspired'
+  | 'minimal_compact'
+  | 'clean_pinned_focus'
   | 'side_by_side'
   | 'side_by_side_reversal'
   | 'side_by_side_minimal'
@@ -177,6 +179,17 @@ export interface SnapshotSummary {
   box_count: number;
 }
 
+export interface XamlStylerStatusInfo {
+  attached_taskbar: boolean;
+  attached_start_menu: boolean;
+  active_taskbar_preset: string;
+  active_start_preset: string;
+  safe_disabled: boolean;
+  disable_reason: string | null;
+  os_build_number: number;
+  warnings: string[];
+}
+
 export interface DiagnosticsInfo {
   version: string;
   is_portable: boolean;
@@ -184,6 +197,7 @@ export interface DiagnosticsInfo {
   logs_dir: string;
   last_config_error: string | null;
   last_store_notice: string | null;
+  xaml_styler?: XamlStylerStatusInfo;
 }
 
 export interface WallpaperStatusInfo {
@@ -311,8 +325,20 @@ export interface ThemeDto {
   wallpaper_path: string | null;
   thumb_url: string | null;
   cursor_pack_id: string;
+  paired_taskbar_style: string | null;
+  paired_icon_style: string | null;
   is_builtin: boolean;
   is_user_asset: boolean;
+}
+
+export interface ShellPresetMetaDto {
+  id: string;
+  name_en: string;
+  name_ar: string;
+  desc_en: string;
+  desc_ar: string;
+  supports_custom_tint: boolean;
+  supports_custom_opacity: boolean;
 }
 
 export interface AssetCatalogsDto {
@@ -363,6 +389,8 @@ export interface PersonalizationConfig {
   start_menu_style: StartMenuStylePreset;
   start_menu_hotkey: string;
   desktop_icon_style: DesktopIconStyleConfig;
+  xaml_styler_safe_disabled: boolean;
+  xaml_styler_disable_reason: string | null;
 }
 
 export interface WidgetInstance {
@@ -486,6 +514,7 @@ export type UpdateCheckDto =
 export interface BootstrapStateDto {
   connected: boolean;
   os_build: string;
+  os_build_number: number;
   is_portable: boolean;
   config_path: string;
   host_status: HostStatusInfo | null;
@@ -501,6 +530,8 @@ export interface BootstrapStateDto {
   os_prefs: OsVisualPrefsDto;
   catalogs: AssetCatalogsDto;
   catalogs_ready: boolean;
+  taskbar_presets: ShellPresetMetaDto[];
+  start_menu_presets: ShellPresetMetaDto[];
   locale_bundle: LocaleBundleDto;
   launch_target: LaunchTarget;
 }

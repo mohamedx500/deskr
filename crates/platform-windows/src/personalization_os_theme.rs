@@ -6,7 +6,7 @@ use deskr_core::{
 use deskr_platform::PlatformError;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GetClassNameW, HWND_BROADCAST, SMTO_ABORTIFHUNG, SW_HIDE,
+    EnumWindows, FindWindowW, GetClassNameW, HWND_BROADCAST, SMTO_ABORTIFHUNG,
     SW_SHOWNOACTIVATE, SendMessageTimeoutW, ShowWindowAsync, WM_SETTINGCHANGE,
 };
 use windows::core::{BOOL, PCWSTR, w};
@@ -151,23 +151,25 @@ pub(crate) fn broadcast_theme_and_shell_changes(accent_rgb: Option<u32>) {
     }
 }
 
-/// Shows or hides Windows' native `Shell_TrayWnd` and all `Shell_SecondaryTrayWnd` handles safely.
-pub fn set_native_taskbar_visibility(visible: bool) {
-    let cmd = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
+/// Ensures Windows' native `Shell_TrayWnd` and `Shell_SecondaryTrayWnd` handles are visible.
+///
+/// Deskr NEVER hides native Windows taskbars; this recovery helper only calls `SW_SHOWNOACTIVATE`
+/// to heal legacy journals or interrupted sessions.
+pub fn ensure_native_taskbar_visible() {
     // SAFETY: Queries primary Explorer taskbar window without injecting or hooking Explorer.
     if let Ok(primary) = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }
         && !primary.0.is_null()
     {
-        // SAFETY: Non-blocking asynchronous visibility update on primary taskbar HWND.
-        let _ = unsafe { ShowWindowAsync(primary, cmd) };
+        // SAFETY: Non-blocking asynchronous visibility restore on primary taskbar HWND.
+        let _ = unsafe { ShowWindowAsync(primary, SW_SHOWNOACTIVATE) };
     }
     let mut secondary: Vec<HWND> = Vec::new();
     let ptr = (&raw mut secondary) as isize;
     // SAFETY: Enumerates top-level windows to collect `Shell_SecondaryTrayWnd` handles only.
     let _ = unsafe { EnumWindows(Some(collect_secondary_trays), LPARAM(ptr)) };
     for hwnd in secondary {
-        // SAFETY: Non-blocking asynchronous visibility update on secondary taskbar HWND.
-        let _ = unsafe { ShowWindowAsync(hwnd, cmd) };
+        // SAFETY: Non-blocking asynchronous visibility restore on secondary taskbar HWND.
+        let _ = unsafe { ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE) };
     }
 }
 
