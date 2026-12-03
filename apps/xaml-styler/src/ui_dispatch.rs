@@ -5,8 +5,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
-use windows::Foundation::{TimeSpan, TypedEventHandler};
-use windows::System::{DispatcherQueue, DispatcherQueueHandler, DispatcherQueueTimer};
+use windows::System::{DispatcherQueue, DispatcherQueueHandler};
 use windows::UI::Core::{CoreDispatcher, CoreDispatcherPriority, DispatchedHandler};
 use windows::core::Interface;
 
@@ -24,7 +23,6 @@ pub enum UiDispatcher {
 #[derive(Default)]
 pub struct UiDispatcherSlot {
     inner: Mutex<Option<UiDispatcher>>,
-    settle_timer: Mutex<Option<DispatcherQueueTimer>>,
 }
 
 impl UiDispatcherSlot {
@@ -112,92 +110,5 @@ impl UiDispatcherSlot {
 
         rx.recv_timeout(Duration::from_secs(4))
             .map_err(|e| format!("XAML UI-thread dispatch timeout/closed: {e}"))?
-    }
-
-    /// Posts `f` asynchronously onto the XAML UI thread without blocking the caller (safe to call
-    /// directly inside `SizeChanged` / `LayoutUpdated` event callbacks on the UI thread).
-    pub fn try_enqueue_ui<F>(&self, f: F) -> bool
-    where
-        F: FnOnce() + Send + 'static,
-    {
-        let Some(disp) = self.inner.lock().ok().and_then(|g| g.clone()) else {
-            return false;
-        };
-        let f_cell = Mutex::new(Some(f));
-        let invoke = move || {
-            let task = f_cell.lock().ok().and_then(|mut g| g.take());
-            if let Some(func) = task {
-                let _ = catch_unwind(AssertUnwindSafe(func));
-            }
-        };
-        match disp {
-            UiDispatcher::Queue(dq) => {
-                let handler = DispatcherQueueHandler::new(move || {
-                    invoke();
-                    Ok(())
-                });
-                dq.TryEnqueue(&handler).unwrap_or(false)
-            }
-            UiDispatcher::Core(cd) => {
-                let handler = DispatchedHandler::new(move || {
-                    invoke();
-                    Ok(())
-                });
-                cd.RunAsync(CoreDispatcherPriority::Normal, &handler).is_ok()
-            }
-        }
-    }
-
-    /// Schedules (or resets) a single non-repeating WinRT `DispatcherQueueTimer` firing ONCE after
-    /// `delay` on the XAML UI thread (0% idle CPU; settles after Windows 11 spring animations finish).
-    pub fn schedule_settle_once<F>(&self, delay: Duration, f: F)
-    where
-        F: FnOnce() + Send + 'static,
-    {
-        let Some(UiDispatcher::Queue(dq)) = self.inner.lock().ok().and_then(|g| g.clone()) else {
-            return;
-        };
-        let Ok(timer) = dq.CreateTimer() else {
-            return;
-        };
-        let ticks = (delay.as_nanos() / 100) as i64;
-        if timer.SetInterval(TimeSpan { Duration: ticks }).is_err()
-            || timer.SetIsRepeating(false).is_err()
-        {
-            return;
-        }
-        let f_cell = Mutex::new(Some(f));
-        let handler = TypedEventHandler::<DispatcherQueueTimer, windows::core::IInspectable>::new(
-            move |sender, _| {
-                if let Some(t) = sender.as_ref() {
-                    let _ = t.Stop();
-                }
-                let task = f_cell.lock().ok().and_then(|mut g| g.take());
-                if let Some(func) = task {
-                    let _ = catch_unwind(AssertUnwindSafe(func));
-                }
-                Ok(())
-            },
-        );
-        if timer.Tick(&handler).is_err() {
-            return;
-        }
-        if let Ok(mut slot) = self.settle_timer.lock() {
-            if let Some(prev) = slot.take() {
-                let _ = prev.Stop();
-            }
-            if timer.Start().is_ok() {
-                *slot = Some(timer);
-            }
-        }
-    }
-
-    /// Cancels and drops any pending one-shot settle timer immediately (called on `RevertAll` / unhook).
-    pub fn cancel_settle_timer(&self) {
-        if let Ok(mut slot) = self.settle_timer.lock()
-            && let Some(prev) = slot.take()
-        {
-            let _ = prev.Stop();
-        }
     }
 }

@@ -52,6 +52,7 @@ fn main() {
         "prove-5bugs" => prove_five_bugs(&staged_dll),
         "inspect-pills" => inspect_pills_geometry(&staged_dll),
         "prove-pills" => prove_dynamic_pills(&staged_dll),
+        "diagnose-p1p2" => diagnose_p1_p2(&staged_dll),
         other => {
             eprintln!("unknown mode '{other}'; expected inspect | inspect-taskbar | inspect-start | prove-taskbar | prove-start | prove-stage2");
             std::process::exit(2);
@@ -1313,7 +1314,84 @@ fn prove_dynamic_pills(staged_dll: &Path) {
         opacity_pct: 84,
     };
 
-    // 1. Apply Bubbles and verify all 3 pills match height=42, TLB plate cleared, and WinRT events subscribed.
+    let read_brush_color = |handle: u64, prop: &str| -> String {
+        let raw = read_prop(handle, prop);
+        if let Ok(bh) = raw.parse::<u64>()
+            && bh != 0
+        {
+            return read_prop(bh, "Color");
+        }
+        raw
+    };
+
+    let inspect_all_tlbs = |label: &str| {
+        if let Ok(XamlResponse::TreeDump { nodes: cur }) = send_command(&pipe, &XamlCommand::DumpTree) {
+            let mut active = 0usize;
+            let mut running = 0usize;
+            let mut idle = 0usize;
+            let mut bad_dim = 0usize;
+            let mut bad_op = 0usize;
+            let mut run_colors: Vec<String> = Vec::new();
+            let mut act_colors: Vec<String> = Vec::new();
+            let mut idle_colors: Vec<String> = Vec::new();
+            for n in cur.iter().filter(|n| n.child_index == 1 && n.type_name.ends_with("Border")) {
+                let Some(panel) = cur.iter().find(|p| p.handle == n.parent && p.name == "IconPanel") else {
+                    continue;
+                };
+                let Some(tlb) = cur
+                    .iter()
+                    .find(|gp| gp.handle == panel.parent && gp.type_name.ends_with("TaskListButton"))
+                else {
+                    continue;
+                };
+                // Skip recycled `ItemsRepeater` ghost buttons (Height=32 vs live Height=48).
+                let tlb_h: f64 = read_prop(tlb.handle, "ActualHeight").parse().unwrap_or(0.0);
+                if tlb_h < 42.0 {
+                    continue;
+                }
+                let run_w: f64 = cur
+                    .iter()
+                    .find(|s| s.parent == n.parent && s.name == "RunningIndicator")
+                    .and_then(|s| {
+                        let vis = read_prop(s.handle, "Visibility");
+                        if vis == "0" {
+                            read_prop(s.handle, "ActualWidth").parse::<f64>().ok()
+                        } else {
+                            Some(0.0)
+                        }
+                    })
+                    .unwrap_or(0.0);
+                let w: f64 = read_prop(n.handle, "ActualWidth").parse().unwrap_or(0.0);
+                let h: f64 = read_prop(n.handle, "ActualHeight").parse().unwrap_or(0.0);
+                let op: f64 = read_prop(n.handle, "Opacity").parse().unwrap_or(0.0);
+                let bg = read_brush_color(n.handle, "Background");
+                if (w - 36.0).abs() > 0.6 || (h - 36.0).abs() > 0.6 {
+                    bad_dim += 1;
+                }
+                if op < 0.98 {
+                    bad_op += 1;
+                }
+                if run_w >= 12.0 {
+                    active += 1;
+                    act_colors.push(bg);
+                } else if run_w > 1.0 {
+                    running += 1;
+                    run_colors.push(bg);
+                } else {
+                    idle += 1;
+                    idle_colors.push(bg);
+                }
+            }
+            let run_consistent = run_colors.windows(2).all(|w| w[0] == w[1]);
+            let idle_consistent = idle_colors.iter().all(|c| c == "#00000000");
+            println!(
+                "  [P1 TLB Plates {label}] active={active} ({act_colors:?}) running={running} consistent={run_consistent} sample_run={:?} idle={idle} clear={idle_consistent} bad_dim(not 36x36)={bad_dim} bad_op(<0.98)={bad_op}",
+                run_colors.first()
+            );
+        }
+    };
+
+    // 1. Apply Bubbles and verify all 3 pills match height=42, P1 TLB plates consistent, P2 Weather trimmed!
     let bub_rules = resolve_preset_rules(tb_profile, "bubbles", dark_params).unwrap_or_default();
     let r_bub = send_command(
         &pipe,
@@ -1323,54 +1401,76 @@ fn prove_dynamic_pills(staged_dll: &Path) {
             rules: bub_rules,
         },
     );
-    std::thread::sleep(Duration::from_millis(200));
+    std::thread::sleep(Duration::from_millis(260));
     let pong1 = send_command(&pipe, &XamlCommand::Ping);
     println!("[Bubbles Dark] {r_bub:?}");
     println!("  Pong={pong1:?}");
     println!(
-        "  Heights: Center={} Weather={} Tray={}",
+        "  [P2 Heights] Center={} Weather={} Tray={} (Weather W={} Margin={} CornerRadius={})",
         read_prop(bg_fill, "ActualHeight"),
         read_prop(wx_bg, "ActualHeight"),
-        read_prop(tray_grid, "ActualHeight")
+        read_prop(tray_grid, "ActualHeight"),
+        read_prop(wx_bg, "ActualWidth"),
+        read_prop(wx_bg, "Margin"),
+        read_prop(wx_bg, "CornerRadius"),
     );
     println!(
-        "  Center: HAlign={} W={} Margin={} WX_W={} WX_Margin={}",
+        "  Center: HAlign={} W={} Margin={} RX={} RY={}",
         read_prop(bg_fill, "HorizontalAlignment"),
         read_prop(bg_fill, "ActualWidth"),
         read_prop(bg_fill, "Margin"),
-        read_prop(wx_bg, "ActualWidth"),
-        read_prop(wx_bg, "Margin"),
+        read_prop(bg_fill, "RadiusX"),
+        read_prop(bg_fill, "RadiusY"),
     );
     println!(
-        "  TaskListButton>BackgroundElement: BTh={} Bg={}",
+        "  Sample TLB>BackgroundElement: Margin={} CornerRadius={} BTh={} W={} H={}",
+        read_prop(tlb_bg, "Margin"),
+        read_prop(tlb_bg, "CornerRadius"),
         read_prop(tlb_bg, "BorderThickness"),
-        read_prop(tlb_bg, "Background")
+        read_prop(tlb_bg, "ActualWidth"),
+        read_prop(tlb_bg, "ActualHeight"),
     );
+    inspect_all_tlbs("Bubbles Dark");
 
-    // 2. Check idle stability (zero infinite layout loop!).
-    let runs_before_idle = match send_command(&pipe, &XamlCommand::Ping) {
-        Ok(XamlResponse::Pong { layout_recalc_runs, .. }) => layout_recalc_runs,
-        _ => 0,
+    // 2. Check idle stability (`rendering_active == false` & `delta == 0` -> 0.00% idle CPU!).
+    std::thread::sleep(Duration::from_millis(220));
+    let (runs_before_idle, vsync_before_idle, rend_before_idle) = match send_command(&pipe, &XamlCommand::Ping) {
+        Ok(XamlResponse::Pong {
+            layout_recalc_runs,
+            vsync_frames_rendered,
+            rendering_active,
+            ..
+        }) => (layout_recalc_runs, vsync_frames_rendered, rendering_active),
+        _ => (0, 0, true),
     };
-    std::thread::sleep(Duration::from_millis(1200));
-    let runs_after_idle = match send_command(&pipe, &XamlCommand::Ping) {
-        Ok(XamlResponse::Pong { layout_recalc_runs, .. }) => layout_recalc_runs,
-        _ => 0,
+    std::thread::sleep(Duration::from_millis(1000));
+    let (runs_after_idle, vsync_after_idle, rend_after_idle) = match send_command(&pipe, &XamlCommand::Ping) {
+        Ok(XamlResponse::Pong {
+            layout_recalc_runs,
+            vsync_frames_rendered,
+            rendering_active,
+            ..
+        }) => (layout_recalc_runs, vsync_frames_rendered, rendering_active),
+        _ => (0, 0, true),
     };
     println!(
-        "[Idle Loop Guard] recalc_runs before={runs_before_idle} after_1200ms={runs_after_idle} delta={}",
+        "[P3 Idle 0% CPU Guard] rendering_active=({rend_before_idle} -> {rend_after_idle}) vsync_delta={} recalc_delta={}",
+        vsync_after_idle.saturating_sub(vsync_before_idle),
         runs_after_idle.saturating_sub(runs_before_idle)
     );
 
-    // 3. LIVE Search Box toggle (Box=2 -> Hidden=0 -> IconOnly=1 -> Box=2) on Bubbles WITHOUT calling ApplyRules!
-    println!("[Live Search Toggle on Bubbles (pure WinRT SizeChanged/LayoutUpdated)]");
+    // 3. LIVE Search Box toggle (Box=2 -> Hidden=0 -> IconOnly=1 -> Box=2) — sample early (80ms) & settled (500ms)!
+    println!("[P3 Live Search Toggle on Bubbles (Zero-Delay VSync Spring)]");
     for (label, mode) in [("SearchBox(2)", 2u32), ("Hidden(0)", 0), ("IconOnly(1)", 1), ("SearchBox(2)", 2)] {
         reg_set_search_mode(mode);
-        std::thread::sleep(Duration::from_millis(1200));
+        std::thread::sleep(Duration::from_millis(120));
+        let w_early = read_prop(bg_fill, "ActualWidth");
+        std::thread::sleep(Duration::from_millis(450));
+        let w_set = read_prop(bg_fill, "ActualWidth");
+        let m_set = read_prop(bg_fill, "Margin");
+        let pong_s = send_command(&pipe, &XamlCommand::Ping);
         println!(
-            "  {label:<14} -> Center W={:<6} Margin={}",
-            read_prop(bg_fill, "ActualWidth"),
-            read_prop(bg_fill, "Margin")
+            "  {label:<14} -> @120ms W={w_early:<6} | @570ms W={w_set:<6} Margin={m_set} | {pong_s:?}"
         );
     }
 
@@ -1389,56 +1489,30 @@ fn prove_dynamic_pills(staged_dll: &Path) {
         .args([
             "-NoProfile",
             "-Command",
-            "foreach ($a in 'charmap.exe','mspaint.exe','notepad.exe') { $si = New-Object System.Diagnostics.ProcessStartInfo $a; $si.UseShellExecute = $true; $si.WindowStyle = 'Normal'; [void][System.Diagnostics.Process]::Start($si) }",
+            "$si = New-Object System.Diagnostics.ProcessStartInfo 'charmap.exe'; $si.UseShellExecute = $true; $si.WindowStyle = 'Normal'; [void][System.Diagnostics.Process]::Start($si)",
         ])
         .output();
-    std::thread::sleep(Duration::from_millis(2600));
+    std::thread::sleep(Duration::from_millis(1200));
     let w_with_apps = read_prop(bg_fill, "ActualWidth");
     let m_with_apps = read_prop(bg_fill, "Margin");
     let k_with_apps = count_rep_kids();
-    // Verify active/running TaskListButton > BackgroundElement plates are 100% invisible (`Opacity == 0`)!
-    let mut visible_tlb_plates = 0usize;
-    if let Ok(XamlResponse::TreeDump { nodes: cur }) = send_command(&pipe, &XamlCommand::DumpTree) {
-        let mut rep_kids: Vec<&VisualNodeDto> = cur.iter().filter(|n| n.parent == repeater).collect();
-        rep_kids.sort_by_key(|n| (n.child_index, n.handle));
-        let vis_count = rep_kids
-            .iter()
-            .filter(|k| read_prop(k.handle, "Visibility") == "0" && read_prop(k.handle, "ActualHeight") == "48")
-            .count();
-        println!("  Open3 repeater children total={} active_h48={vis_count}", rep_kids.len());
-        for n in cur.iter().filter(|n| n.name == "BackgroundElement") {
-            let under_tlb = cur
-                .iter()
-                .find(|p| p.handle == n.parent)
-                .and_then(|p| cur.iter().find(|gp| gp.handle == p.parent))
-                .is_some_and(|gp| gp.type_name.ends_with("TaskListButton"));
-            if under_tlb {
-                let op: f64 = read_prop(n.handle, "Opacity").parse().unwrap_or(1.0);
-                if op > 0.01 {
-                    visible_tlb_plates += 1;
-                    println!("    [TLB plate visible] 0x{:x} Opacity={op}", n.handle);
-                }
-            }
-        }
-    }
-    println!("  Active TLB visible square plates={visible_tlb_plates}");
-    for proc_name in ["charmap.exe", "Notepad.exe", "mspaint.exe"] {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/IM", proc_name, "/F"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output();
-    }
-    std::thread::sleep(Duration::from_millis(1600));
+    inspect_all_tlbs("Bubbles + Open charmap");
+    let _ = std::process::Command::new("taskkill")
+        .args(["/IM", "charmap.exe", "/F"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    std::thread::sleep(Duration::from_millis(1200));
     let w_after_apps = read_prop(bg_fill, "ActualWidth");
     let m_after_apps = read_prop(bg_fill, "Margin");
     let k_after_apps = count_rep_kids();
-    println!("[Live 3-App Open/Close on Bubbles]");
+    println!("[P3 Live 3-App Open/Close on Bubbles]");
     println!("  Before: kids={k_before_apps} W={w_before_apps} Margin={m_before_apps}");
     println!("  Open3 : kids={k_with_apps} W={w_with_apps} Margin={m_with_apps}");
     println!("  Closed: kids={k_after_apps} W={w_after_apps} Margin={m_after_apps}");
+    println!("  Settled Pong={:?}", send_command(&pipe, &XamlCommand::Ping));
 
-    // 5. Switch to Dock-like + verify Search toggle AND Light tint contrast (`#E2E8F0`) on Weather/Tray/Taskbar!
+    // 5. Switch to Dock-like + verify Search toggle AND Light tint contrast (`#E2E8F0`) on Weather/Tray/TLB Plates!
     let dock_light = StyleTemplateParams {
         accent_rgb: 0x0078D4,
         custom_tint_rgb: Some(0xE2E8F0),
@@ -1453,8 +1527,8 @@ fn prove_dynamic_pills(staged_dll: &Path) {
             rules: dock_rules,
         },
     );
-    std::thread::sleep(Duration::from_millis(250));
-    println!("[Dock-like Light #E2E8F0] {r_dock:?}");
+    std::thread::sleep(Duration::from_millis(260));
+    println!("[P1+P2 Dock-like Light #E2E8F0] {r_dock:?}");
     println!(
         "  ActualTheme: TaskbarFrame={} Tray={} Weather={}",
         read_prop(tb_frame, "ActualTheme"),
@@ -1462,14 +1536,17 @@ fn prove_dynamic_pills(staged_dll: &Path) {
         read_prop(wx_btn, "ActualTheme"),
     );
     println!(
-        "  Heights: Center={} Weather={} Tray={}",
+        "  Heights: Center={} Weather={} Tray={} (Weather W={} Margin={})",
         read_prop(bg_fill, "ActualHeight"),
         read_prop(wx_bg, "ActualHeight"),
-        read_prop(tray_grid, "ActualHeight")
+        read_prop(tray_grid, "ActualHeight"),
+        read_prop(wx_bg, "ActualWidth"),
+        read_prop(wx_bg, "Margin"),
     );
+    inspect_all_tlbs("Dock-like Light #E2E8F0");
     for (label, mode) in [("Hidden(0)", 0u32), ("RestoreOrig", orig_search)] {
         reg_set_search_mode(mode);
-        std::thread::sleep(Duration::from_millis(1200));
+        std::thread::sleep(Duration::from_millis(600));
         println!(
             "  Dock {label:<12} -> Center W={:<6} Margin={}",
             read_prop(bg_fill, "ActualWidth"),
@@ -1477,7 +1554,72 @@ fn prove_dynamic_pills(staged_dll: &Path) {
         );
     }
 
-    // 6. RevertAll (`Initial Setting`): verify 0 warnings, 0 active WinRT subscriptions, and 100% baseline match!
+    // 6. P4 Performance Benchmark: 10-preset rapid burst + 10-step live opacity/tint slider sweep!
+    let burst_presets = [
+        "bubbles",
+        "dock_like",
+        "matter",
+        "squircle",
+        "acrylic_clear",
+        "acrylic_accented",
+        "acrylic_black",
+        "acrylic_white",
+        "window_glass",
+        "bubbles",
+    ];
+    let t_burst = std::time::Instant::now();
+    for (i, pid_name) in burst_presets.iter().enumerate() {
+        let rules = resolve_preset_rules(tb_profile, pid_name, dark_params).unwrap_or_default();
+        let _ = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: 10 + i as u64,
+                preset_id: (*pid_name).to_owned(),
+                rules,
+            },
+        );
+    }
+    let burst_ms = t_burst.elapsed().as_secs_f64() * 1000.0;
+
+    let t_slider = std::time::Instant::now();
+    for (i, (op, tint)) in [
+        (35u8, 0x1E293Bu32),
+        (42, 0x1E293B),
+        (50, 0x1D4ED8),
+        (58, 0x1D4ED8),
+        (66, 0x0F766E),
+        (74, 0x0F766E),
+        (80, 0x7C3AED),
+        (85, 0x7C3AED),
+        (90, 0x141925),
+        (82, 0x141925),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let p = StyleTemplateParams {
+            accent_rgb: 0x0078D4,
+            custom_tint_rgb: Some(*tint),
+            opacity_pct: *op,
+        };
+        let rules = resolve_preset_rules(tb_profile, "bubbles", p).unwrap_or_default();
+        let _ = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: 30 + i as u64,
+                preset_id: "bubbles".to_owned(),
+                rules,
+            },
+        );
+    }
+    let slider_ms = t_slider.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "[P4 Speed Benchmark] 10-preset burst={burst_ms:.1}ms ({:.1}ms/click) | 10-step live opacity+tint drag={slider_ms:.1}ms ({:.1}ms/tick)",
+        burst_ms / 10.0,
+        slider_ms / 10.0
+    );
+
+    // 7. RevertAll (`Initial Setting`): verify 0 warnings, 0 active WinRT subscriptions, and 100% baseline match!
     let rev = send_command(&pipe, &XamlCommand::RevertAll);
     std::thread::sleep(Duration::from_millis(200));
     let pong_rev = send_command(&pipe, &XamlCommand::Ping);
@@ -1498,12 +1640,180 @@ fn prove_dynamic_pills(staged_dll: &Path) {
         after_margin
     );
     println!(
-        "  WeatherBg     : Margin={} Height={after_wx_h} ActualTheme={after_theme} TLB_Opacity={}",
+        "  WeatherBg     : Margin={} Height={after_wx_h} ActualTheme={after_theme} | TLB: W={} H={} Margin={}",
         after_wx_margin,
-        read_prop(tlb_bg, "Opacity")
+        read_prop(tlb_bg, "ActualWidth"),
+        read_prop(tlb_bg, "ActualHeight"),
+        read_prop(tlb_bg, "Margin")
     );
 
     let _ = send_command(&pipe, &XamlCommand::Detach);
     let post_pids = find_session_pids("explorer.exe");
     println!("[Stability] explorer.exe PID unchanged={} ({pid})", post_pids.contains(&pid));
+}
+
+fn diagnose_p1_p2(staged_dll: &Path) {
+    let Some(&pid) = find_session_pids("explorer.exe").first() else {
+        eprintln!("explorer.exe not found");
+        std::process::exit(1);
+    };
+    let (pipe, _, ep) = attach_and_connect(pid, "taskbar", staged_dll).unwrap_or_else(|e| {
+        eprintln!("attach failed: {e}");
+        std::process::exit(1);
+    });
+    let nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
+        Ok(XamlResponse::TreeDump { nodes }) => nodes,
+        other => {
+            eprintln!("DumpTree failed: {other:?}");
+            std::process::exit(1);
+        }
+    };
+    let read_prop = |handle: u64, name: &str| -> String {
+        if let Ok(XamlResponse::ElementProperties { properties, .. }) =
+            send_command(&pipe, &XamlCommand::InspectElement { handle })
+        {
+            for p in properties {
+                if !p.overridden && p.property_name == name {
+                    return p.value;
+                }
+            }
+        }
+        String::new()
+    };
+    let brush_color = |bh_str: &str| -> String {
+        let Ok(bh) = bh_str.parse::<u64>() else {
+            return bh_str.to_owned();
+        };
+        if bh == 0 {
+            return "null".to_owned();
+        }
+        let col = read_prop(bh, "Color");
+        if !col.is_empty() {
+            return col;
+        }
+        let tint = read_prop(bh, "TintColor");
+        if !tint.is_empty() {
+            return format!("Acrylic({tint})");
+        }
+        format!("Brush({bh})")
+    };
+
+    println!("=== DIAGNOSE P1 & P2 on explorer.exe PID={pid} ({ep}) ===");
+    println!("\n--- ALL TaskListButtons (native state) ---");
+    let mut tlbs: Vec<&VisualNodeDto> = nodes
+        .iter()
+        .filter(|n| n.type_name.ends_with("TaskListButton"))
+        .collect();
+    tlbs.sort_by_key(|n| (n.child_index, n.handle));
+    for (i, tlb) in tlbs.iter().enumerate() {
+        let aw = read_prop(tlb.handle, "ActualWidth");
+        let ah = read_prop(tlb.handle, "ActualHeight");
+        let tvis = read_prop(tlb.handle, "Visibility");
+        let top = read_prop(tlb.handle, "Opacity");
+        let icon_panel = nodes.iter().find(|n| n.parent == tlb.handle && n.name == "IconPanel");
+        let Some(ip) = icon_panel else { continue };
+        let b1 = nodes.iter().find(|n| n.parent == ip.handle && n.child_index == 1);
+        let bg = nodes.iter().find(|n| n.parent == ip.handle && n.name == "BackgroundElement");
+        let ri = nodes.iter().find(|n| n.parent == ip.handle && n.name == "RunningIndicator");
+        let b1_info = b1
+            .map(|n| {
+                format!(
+                    "{}#{}({}x{} v={} op={})",
+                    n.type_name.rsplit('.').next().unwrap_or(""),
+                    n.name,
+                    read_prop(n.handle, "ActualWidth"),
+                    read_prop(n.handle, "ActualHeight"),
+                    read_prop(n.handle, "Visibility"),
+                    read_prop(n.handle, "Opacity")
+                )
+            })
+            .unwrap_or_default();
+        let bg_col = bg.map(|n| brush_color(&read_prop(n.handle, "Background"))).unwrap_or_default();
+        let bg_brd = bg.map(|n| brush_color(&read_prop(n.handle, "BorderBrush"))).unwrap_or_default();
+        let bg_m = bg.map(|n| read_prop(n.handle, "Margin")).unwrap_or_default();
+        let bg_w = bg.map(|n| read_prop(n.handle, "ActualWidth")).unwrap_or_default();
+        let bg_h = bg.map(|n| read_prop(n.handle, "ActualHeight")).unwrap_or_default();
+        let bg_op = bg.map(|n| read_prop(n.handle, "Opacity")).unwrap_or_default();
+        let ri_w = ri.map(|n| read_prop(n.handle, "ActualWidth")).unwrap_or_default();
+        let ri_vis = ri.map(|n| read_prop(n.handle, "Visibility")).unwrap_or_default();
+        let ri_fill = ri.map(|n| brush_color(&read_prop(n.handle, "Fill"))).unwrap_or_default();
+        println!(
+            "  TLB[{i:02}] idx={:<2} {aw}x{ah} vis={tvis} op={top} | B1={b1_info} | Bg({bg_w}x{bg_h} M={bg_m} Op={bg_op}) Fill={bg_col:<10} Brd={bg_brd:<10} | RunInd(vis={ri_vis} w={ri_w} fill={ri_fill})",
+            tlb.child_index
+        );
+        if ri_w == "16"
+            && let Some(bgn) = bg
+            && let Ok(XamlResponse::ElementProperties { properties, .. }) =
+                send_command(&pipe, &XamlCommand::InspectElement { handle: bgn.handle })
+        {
+            println!("    [Active Bg PropertyChain for Background/BorderBrush/Opacity]:");
+            for pr in properties
+                .iter()
+                .filter(|p| matches!(p.property_name.as_str(), "Background" | "BorderBrush" | "Opacity"))
+            {
+                println!(
+                    "      prop={} src={} overridden={} val={} ({})",
+                    pr.property_name, pr.base_source, pr.overridden, pr.value, pr.value_type
+                );
+            }
+            println!("    [Active IconPanel children]:");
+            let mut kids: Vec<&VisualNodeDto> = nodes.iter().filter(|n| n.parent == ip.handle).collect();
+            kids.sort_by_key(|n| (n.child_index, n.handle));
+            for k in kids {
+                println!(
+                    "      idx={} {} #{:?} {}x{} vis={} op={}",
+                    k.child_index,
+                    k.type_name.rsplit('.').next().unwrap_or(&k.type_name),
+                    k.name,
+                    read_prop(k.handle, "ActualWidth"),
+                    read_prop(k.handle, "ActualHeight"),
+                    read_prop(k.handle, "Visibility"),
+                    read_prop(k.handle, "Opacity"),
+                );
+            }
+        }
+    }
+
+    println!("\n--- Start / TaskView ExperienceToggleButtons ---");
+    for etb in nodes.iter().filter(|n| n.type_name.ends_with("ExperienceToggleButton")) {
+        let aw = read_prop(etb.handle, "ActualWidth");
+        let ah = read_prop(etb.handle, "ActualHeight");
+        let panel = nodes.iter().find(|n| n.parent == etb.handle);
+        let bg = panel.and_then(|p| nodes.iter().find(|n| n.parent == p.handle && n.name == "BackgroundElement"));
+        let bg_w = bg.map(|n| read_prop(n.handle, "ActualWidth")).unwrap_or_default();
+        let bg_h = bg.map(|n| read_prop(n.handle, "ActualHeight")).unwrap_or_default();
+        let bg_m = bg.map(|n| read_prop(n.handle, "Margin")).unwrap_or_default();
+        let bg_col = bg.map(|n| brush_color(&read_prop(n.handle, "Background"))).unwrap_or_default();
+        println!("  ETB idx={} {aw}x{ah} | Bg({bg_w}x{bg_h} M={bg_m}) Fill={bg_col}", etb.child_index);
+    }
+
+    println!("\n--- Weather Pill Inner Elements (exact dims/margins/padding) ---");
+    if let Some(wx) = nodes.iter().find(|n| n.type_name.ends_with("AugmentedEntryPointButton")) {
+        let mut stack = vec![(0usize, wx.handle)];
+        while let Some((d, h)) = stack.pop() {
+            let Some(n) = nodes.iter().find(|x| x.handle == h) else { continue };
+            let aw = read_prop(h, "ActualWidth");
+            let ah = read_prop(h, "ActualHeight");
+            let m = read_prop(h, "Margin");
+            let pad = read_prop(h, "Padding");
+            let vis = read_prop(h, "Visibility");
+            let ha = read_prop(h, "HorizontalAlignment");
+            let txt = read_prop(h, "Text");
+            if vis != "1" && (aw != "0" || !txt.is_empty() || !n.name.is_empty()) {
+                let indent = "  ".repeat(d);
+                println!(
+                    "{indent}[0x{h:x}] {} #{:?} {aw}x{ah} M=({m}) P=({pad}) HA={ha} txt={txt:?}",
+                    n.type_name.rsplit('.').next().unwrap_or(&n.type_name),
+                    n.name
+                );
+            }
+            let mut kids: Vec<&VisualNodeDto> = nodes.iter().filter(|x| x.parent == h).collect();
+            kids.sort_by_key(|x| (x.child_index, x.handle));
+            for k in kids.into_iter().rev() {
+                stack.push((d + 1, k.handle));
+            }
+        }
+    }
+
+    let _ = send_command(&pipe, &XamlCommand::Detach);
 }

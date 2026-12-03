@@ -150,6 +150,31 @@ fn stroke_for_rgb(rgb: u32) -> &'static str {
     }
 }
 
+fn plate_color_for_rgb(rgb: u32, slot: u8) -> &'static str {
+    let light = relative_luminance_rgb(rgb) > 0.55;
+    match (light, slot) {
+        (false, 0) => "#28FFFFFF",
+        (false, 1) => "#3DFFFFFF",
+        (false, 2) => "#14FFFFFF",
+        (false, _) => "#1EFFFFFF",
+        (true, 0) => "#240F172A",
+        (true, 1) => "#330F172A",
+        (true, 2) => "#120F172A",
+        (true, _) => "#1A0F172A",
+    }
+}
+
+fn replace_hex_token(out: &mut String, prefix: &str, f: impl Fn(&str) -> String) {
+    while let Some(start) = out.find(prefix) {
+        let rest = &out[start + prefix.len()..];
+        let Some(end) = rest.find("}}") else {
+            break;
+        };
+        let repl = f(&rest[..end]);
+        out.replace_range(start..start + prefix.len() + end + 2, &repl);
+    }
+}
+
 fn expand_str_tokens(s: &str, p: StyleTemplateParams) -> String {
     let eff_accent = p.custom_tint_rgb.unwrap_or(p.accent_rgb) & 0x00FF_FFFF;
     let accent_hex = format!("{:06X}", p.accent_rgb & 0x00FF_FFFF);
@@ -165,35 +190,32 @@ fn expand_str_tokens(s: &str, p: StyleTemplateParams) -> String {
         .replace("{{THEME_ACCENT}}", theme_for_rgb(eff_accent))
         .replace("{{STROKE_ACCENT}}", stroke_for_rgb(eff_accent));
 
-    while let Some(start) = out.find("{{TINT_OR_") {
-        let rest = &out[start + 10..];
-        let Some(end) = rest.find("}}") else {
-            break;
-        };
-        let fallback = &rest[..end];
-        let replacement = p
-            .custom_tint_rgb
+    replace_hex_token(&mut out, "{{TINT_OR_", |fb| {
+        p.custom_tint_rgb
             .map(|rgb| format!("{:06X}", rgb & 0x00FF_FFFF))
-            .unwrap_or_else(|| fallback.to_owned());
-        out.replace_range(start..start + 10 + end + 2, &replacement);
-    }
-    while let Some(start) = out.find("{{THEME_OR_") {
-        let rest = &out[start + 11..];
-        let Some(end) = rest.find("}}") else {
-            break;
-        };
-        let fallback_rgb = u32::from_str_radix(&rest[..end], 16).unwrap_or(0x181C26);
+            .unwrap_or_else(|| fb.to_owned())
+    });
+    replace_hex_token(&mut out, "{{THEME_OR_", |fb| {
+        let fallback_rgb = u32::from_str_radix(fb, 16).unwrap_or(0x181C26);
         let eff = p.custom_tint_rgb.unwrap_or(fallback_rgb) & 0x00FF_FFFF;
-        out.replace_range(start..start + 11 + end + 2, theme_for_rgb(eff));
-    }
-    while let Some(start) = out.find("{{STROKE_OR_") {
-        let rest = &out[start + 12..];
-        let Some(end) = rest.find("}}") else {
-            break;
-        };
-        let fallback_rgb = u32::from_str_radix(&rest[..end], 16).unwrap_or(0x181C26);
+        theme_for_rgb(eff).to_owned()
+    });
+    replace_hex_token(&mut out, "{{STROKE_OR_", |fb| {
+        let fallback_rgb = u32::from_str_radix(fb, 16).unwrap_or(0x181C26);
         let eff = p.custom_tint_rgb.unwrap_or(fallback_rgb) & 0x00FF_FFFF;
-        out.replace_range(start..start + 12 + end + 2, stroke_for_rgb(eff));
+        stroke_for_rgb(eff).to_owned()
+    });
+    for (prefix, slot) in [
+        ("{{PLATE_ACT_BG_OR_", 0u8),
+        ("{{PLATE_ACT_BRD_OR_", 1u8),
+        ("{{PLATE_RUN_BG_OR_", 2u8),
+        ("{{PLATE_RUN_BRD_OR_", 3u8),
+    ] {
+        replace_hex_token(&mut out, prefix, |fb| {
+            let fallback_rgb = u32::from_str_radix(fb, 16).unwrap_or(0x181C26);
+            let eff = p.custom_tint_rgb.unwrap_or(fallback_rgb) & 0x00FF_FFFF;
+            plate_color_for_rgb(eff, slot).to_owned()
+        });
     }
     out
 }

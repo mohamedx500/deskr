@@ -47,7 +47,7 @@ pub struct ElementSelector {
 }
 
 /// Structured XAML property value specification (created via `IVisualTreeService3::CreateInstance`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PropertyValueSpec {
     /// `Windows.UI.Xaml.Media.SolidColorBrush` with `#AARRGGBB` color string.
@@ -70,8 +70,8 @@ pub enum PropertyValueSpec {
     Double { value: f64 },
     /// `Windows.UI.Xaml.ElementTheme` (`"Default"`, `"Light"`, `"Dark"`).
     ElementTheme { value: String },
-    /// Dynamically measured `Thickness` margin hugging the centered icons group inside `container_name`
-    /// (excluding `exclude_child_type`, e.g. left Weather widget) for unified floating pill styles.
+    /// Dynamically measured & VSync-smoothed floating capsule geometry hugging the centered icons
+    /// group inside `container_name` (excluding `exclude_child_type`, e.g. left Weather widget).
     CenterIconsPillMargin {
         container_name: String,
         exclude_child_type: String,
@@ -80,6 +80,26 @@ pub enum PropertyValueSpec {
         bottom: f64,
         min_left: f64,
         min_right: f64,
+    },
+    /// Dynamically measured symmetric `Thickness` margin for the Weather/Widgets capsule
+    /// (`Border#BackgroundElement` under `Taskbar.AugmentedEntryPointButton`), wrapping its live
+    /// icon + text tightly without trailing empty space and aligned to the exact `top`/`bottom`.
+    WeatherPillMargin {
+        pad_left: f64,
+        pad_right: f64,
+        top: f64,
+        bottom: f64,
+        min_left: f64,
+    },
+    /// Consistent state-aware background & border highlight plates for `Taskbar.TaskListButton`:
+    /// distinguishes active/focused apps, running (inactive) apps, and pinned (idle) icons cleanly.
+    TaskButtonStatePlates {
+        active_bg: String,
+        active_border: String,
+        running_bg: String,
+        running_border: String,
+        inactive_bg: String,
+        inactive_border: String,
     },
     /// Generic `CreateInstance(type_name, value)` escape hatch for any WinRT XAML value type.
     Raw { type_name: String, value: String },
@@ -149,6 +169,10 @@ pub enum XamlResponse {
         layout_subscriptions: usize,
         #[serde(default)]
         layout_recalc_runs: u64,
+        #[serde(default)]
+        rendering_active: bool,
+        #[serde(default)]
+        vsync_frames_rendered: u64,
     },
     TreeDump {
         nodes: Vec<VisualNodeDto>,

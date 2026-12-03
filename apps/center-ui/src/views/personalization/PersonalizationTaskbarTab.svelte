@@ -175,7 +175,7 @@
               p.taskbar_opacity_pct = v;
             },
             undefined,
-            { debounceMs: 70 },
+            { debounceMs: 16 },
           );
         }}
       />

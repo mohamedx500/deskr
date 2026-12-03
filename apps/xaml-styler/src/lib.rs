@@ -3,6 +3,7 @@
 //! Uses Microsoft's documented `InitializeXamlDiagnosticsEx` + `IXamlDiagnostics` + `IVisualTreeService3`
 //! (zero hardcoded binary offsets, zero raw assembly hooking, zero file patching).
 
+pub mod brush_ops;
 pub mod com_site;
 pub mod host_attach;
 pub mod layout_tracker;

@@ -207,6 +207,26 @@ fn stroke_for_rgb(rgb: u32) -> &'static str {
     }
 }
 
+fn plate_color_for_rgb(rgb: u32, slot: u8) -> &'static str {
+    let light = relative_luminance_rgb(rgb) > 0.55;
+    match (light, slot) {
+        (false, 0) => "#28FFFFFF",
+        (false, 1) => "#3DFFFFFF",
+        (false, 2) => "#14FFFFFF",
+        (false, _) => "#1EFFFFFF",
+        (true, 0) => "#240F172A",
+        (true, 1) => "#330F172A",
+        (true, 2) => "#120F172A",
+        (true, _) => "#1A0F172A",
+    }
+}
+
+fn eff_rgb(p: ShellTemplateParams, fb: &str) -> u32 {
+    p.custom_tint_rgb
+        .unwrap_or_else(|| u32::from_str_radix(fb, 16).unwrap_or(0x181C26))
+        & 0x00FF_FFFF
+}
+
 fn expand_str_tokens(s: &str, p: ShellTemplateParams) -> String {
     let eff_accent = p.custom_tint_rgb.unwrap_or(p.accent_rgb) & 0x00FF_FFFF;
     let accent_hex = format!("{:06X}", p.accent_rgb & 0x00FF_FFFF);
@@ -228,19 +248,21 @@ fn expand_str_tokens(s: &str, p: ShellTemplateParams) -> String {
             .unwrap_or_else(|| fb.to_owned())
     });
     replace_hex_token(&mut out, "{{THEME_OR_", |fb| {
-        let rgb = p
-            .custom_tint_rgb
-            .unwrap_or_else(|| u32::from_str_radix(fb, 16).unwrap_or(0x181C26))
-            & 0x00FF_FFFF;
-        theme_for_rgb(rgb).to_owned()
+        theme_for_rgb(eff_rgb(p, fb)).to_owned()
     });
     replace_hex_token(&mut out, "{{STROKE_OR_", |fb| {
-        let rgb = p
-            .custom_tint_rgb
-            .unwrap_or_else(|| u32::from_str_radix(fb, 16).unwrap_or(0x181C26))
-            & 0x00FF_FFFF;
-        stroke_for_rgb(rgb).to_owned()
+        stroke_for_rgb(eff_rgb(p, fb)).to_owned()
     });
+    for (prefix, slot) in [
+        ("{{PLATE_ACT_BG_OR_", 0u8),
+        ("{{PLATE_ACT_BRD_OR_", 1u8),
+        ("{{PLATE_RUN_BG_OR_", 2u8),
+        ("{{PLATE_RUN_BRD_OR_", 3u8),
+    ] {
+        replace_hex_token(&mut out, prefix, |fb| {
+            plate_color_for_rgb(eff_rgb(p, fb), slot).to_owned()
+        });
+    }
     out
 }
 

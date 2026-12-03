@@ -7,7 +7,11 @@ use std::ffi::c_void;
 use windows::Win32::Foundation::{RECT, SysAllocString, SysFreeString, SysStringLen};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-use windows::core::{BOOL, GUID, HRESULT, PCWSTR, s, w};
+use windows::Win32::System::WinRT::RoGetActivationFactory;
+use windows::Win32::UI::WindowsAndMessaging::{
+    SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+};
+use windows::core::{BOOL, GUID, HRESULT, HSTRING, PCWSTR, s, w};
 
 /// `IUnknown` IID.
 pub const IID_IUNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
@@ -45,6 +49,18 @@ pub const IID_IEVENTHANDLER_INSPECTABLE: GUID =
     GUID::from_u128(0xc50898f6_c536_5f47_8583_8b2c2438a13b);
 /// `IAgileObject` IID (`objidlbase.h`).
 pub const IID_IAGILEOBJECT: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90);
+/// `Windows.UI.Xaml.Media.ICompositionTargetStatics` IID (`windows.ui.xaml.media.h`).
+pub const IID_ICOMPOSITIONTARGETSTATICS: GUID =
+    GUID::from_u128(0x2b1af03d_1ed2_4b59_bd00_7594ee92832b);
+/// `Windows.UI.Xaml.Media.ISolidColorBrush` IID (`windows.ui.xaml.media.h`).
+pub const IID_ISOLIDCOLORBRUSH: GUID = GUID::from_u128(0x9d850850_66f3_48df_9a8f_824bd5e070af);
+/// `Windows.UI.Xaml.Media.IAcrylicBrush` IID (`windows.ui.xaml.media.h`).
+pub const IID_IACRYLICBRUSH: GUID = GUID::from_u128(0x79bbcf4e_cd66_4f1b_a8b6_cd6d2977c18d);
+/// `Windows.UI.Xaml.Media.IAcrylicBrush2` IID (`windows.ui.xaml.media.h`).
+pub const IID_IACRYLICBRUSH2: GUID = GUID::from_u128(0xc9645383_b19e_5ac0_86ff_3d90506dbcda);
+/// `Windows.UI.Xaml.Media.IXamlCompositionBrushBase` IID (`windows.ui.xaml.media.h`).
+pub const IID_IXAMLCOMPOSITIONBRUSHBASE: GUID =
+    GUID::from_u128(0x03e432d9_b35c_4a79_811c_c5652004da0e);
 
 /// Deskr XAML Diagnostics TAP CLSID (`{D5E4C91A-7B2F-4F4E-9A1D-8E3B5C7F2041}`).
 pub const CLSID_DESKR_XAML_TAP: GUID = GUID::from_u128(0xd5e4c91a_7b2f_4f4e_9a1d_8e3b5c7f2041);
@@ -178,6 +194,162 @@ pub struct WinRtThickness {
     pub top: f64,
     pub right: f64,
     pub bottom: f64,
+}
+
+/// `Windows.UI.Color` (4 bytes: `{ A, R, G, B }`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WinRtColor {
+    pub a: u8,
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+impl WinRtColor {
+    /// Parses `#AARRGGBB` or `#RRGGBB` into a WinRT `Windows.UI.Color`.
+    pub fn parse_hex(s: &str) -> Option<Self> {
+        let hex = s.trim().strip_prefix('#')?;
+        match hex.len() {
+            8 => {
+                let v = u32::from_str_radix(hex, 16).ok()?;
+                Some(Self {
+                    a: ((v >> 24) & 0xFF) as u8,
+                    r: ((v >> 16) & 0xFF) as u8,
+                    g: ((v >> 8) & 0xFF) as u8,
+                    b: (v & 0xFF) as u8,
+                })
+            }
+            6 => {
+                let v = u32::from_str_radix(hex, 16).ok()?;
+                Some(Self {
+                    a: 0xFF,
+                    r: ((v >> 16) & 0xFF) as u8,
+                    g: ((v >> 8) & 0xFF) as u8,
+                    b: (v & 0xFF) as u8,
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// `Windows.UI.Xaml.Media.ICompositionTargetStatics` vtable (`windows.ui.xaml.media.h`: 10 slots).
+#[repr(C)]
+pub struct ICompositionTargetStaticsVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `add_Rendering(__FIEventHandler_1_IInspectable*, EventRegistrationToken*)`.
+    pub add_Rendering: unsafe extern "system" fn(
+        this: *mut c_void,
+        handler: *mut c_void,
+        token: *mut EventRegistrationToken,
+    ) -> HRESULT,
+    /// Slot 7: `remove_Rendering(EventRegistrationToken)`.
+    pub remove_Rendering:
+        unsafe extern "system" fn(this: *mut c_void, token: EventRegistrationToken) -> HRESULT,
+    pub add_SurfaceContentsLost: *const c_void,
+    pub remove_SurfaceContentsLost: *const c_void,
+}
+
+/// `Windows.UI.Xaml.Media.ISolidColorBrush` vtable (`windows.ui.xaml.media.h`: 8 slots).
+#[repr(C)]
+pub struct ISolidColorBrushVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    pub get_Color: unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtColor) -> HRESULT,
+    pub put_Color: unsafe extern "system" fn(this: *mut c_void, value: WinRtColor) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Media.IAcrylicBrush` vtable (`windows.ui.xaml.media.h`: 16 slots).
+#[repr(C)]
+pub struct IAcrylicBrushVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    pub get_BackgroundSource:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut i32) -> HRESULT,
+    pub put_BackgroundSource: unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
+    pub get_TintColor:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtColor) -> HRESULT,
+    pub put_TintColor: unsafe extern "system" fn(this: *mut c_void, value: WinRtColor) -> HRESULT,
+    pub get_TintOpacity: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    pub put_TintOpacity: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    pub get_TintTransitionDuration: *const c_void,
+    pub put_TintTransitionDuration: *const c_void,
+    pub get_AlwaysUseFallback: *const c_void,
+    pub put_AlwaysUseFallback: *const c_void,
+}
+
+/// `Windows.UI.Xaml.Media.IAcrylicBrush2` vtable (`windows.ui.xaml.media.h`: 8 slots).
+#[repr(C)]
+pub struct IAcrylicBrush2Vtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    pub get_TintLuminosityOpacity: *const c_void,
+    /// Slot 7: `put_TintLuminosityOpacity(__FIReference_1_double*)`.
+    pub put_TintLuminosityOpacity:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut c_void) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Media.IXamlCompositionBrushBase` vtable (`windows.ui.xaml.media.h`: 8 slots).
+#[repr(C)]
+pub struct IXamlCompositionBrushBaseVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    pub get_FallbackColor:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtColor) -> HRESULT,
+    pub put_FallbackColor:
+        unsafe extern "system" fn(this: *mut c_void, value: WinRtColor) -> HRESULT,
+}
+
+/// Obtains `Windows.UI.Xaml.Media.ICompositionTargetStatics` via `RoGetActivationFactory`.
+pub fn get_composition_target_statics() -> Option<ComPtr<ICompositionTargetStaticsVtbl>> {
+    let class_name = HSTRING::from("Windows.UI.Xaml.Media.CompositionTarget");
+    let mut raw: *mut c_void = std::ptr::null_mut();
+    // SAFETY: Queries documented WinRT static activation factory for `CompositionTarget`.
+    let res = unsafe {
+        RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok()
+    }?;
+    let insp_raw = windows::core::Interface::as_raw(&res);
+    let iid = IID_ICOMPOSITIONTARGETSTATICS;
+    // SAFETY: Standard COM `QueryInterface` for `ICompositionTargetStatics`.
+    let qhr = unsafe {
+        let vtbl = *(insp_raw.cast::<*const IUnknownVtbl>());
+        ((*vtbl).QueryInterface)(insp_raw, &raw const iid, &raw mut raw)
+    };
+    if qhr.is_ok() && !raw.is_null() {
+        // SAFETY: Adopts AddRef'd `ICompositionTargetStatics` COM pointer.
+        unsafe { ComPtr::from_raw(raw) }
+    } else {
+        None
+    }
+}
+
+/// Returns `true` when OS client-area animations are enabled (`SPI_GETCLIENTAREAANIMATION`),
+/// honoring Windows `prefers-reduced-motion` ("Animation effects" off -> instant snap).
+pub fn os_animations_enabled() -> bool {
+    let mut enabled: i32 = 1;
+    // SAFETY: Standard Win32 `SystemParametersInfoW` query writing a `BOOL` into `enabled`.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut enabled).cast::<c_void>()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .is_ok();
+    !ok || enabled != 0
 }
 
 /// WinRT `EventRegistrationToken` (8 bytes).
@@ -675,6 +847,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<WinRtVector3>(), 12);
         assert_eq!(std::mem::size_of::<WinRtPoint>(), 8);
         assert_eq!(std::mem::size_of::<WinRtThickness>(), 32);
+        assert_eq!(std::mem::size_of::<WinRtColor>(), 4);
         assert_eq!(std::mem::size_of::<EventRegistrationToken>(), 8);
         assert_eq!(
             std::mem::size_of::<IUIElementVtbl>(),
@@ -687,6 +860,30 @@ mod tests {
         assert_eq!(
             std::mem::size_of::<IGeneralTransformVtbl>(),
             10 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<ICompositionTargetStaticsVtbl>(),
+            10 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<ISolidColorBrushVtbl>(),
+            8 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IAcrylicBrushVtbl>(),
+            16 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IAcrylicBrush2Vtbl>(),
+            8 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IXamlCompositionBrushBaseVtbl>(),
+            8 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            WinRtColor::parse_hex("#CC141925"),
+            Some(WinRtColor { a: 0xCC, r: 0x14, g: 0x19, b: 0x25 })
         );
     }
 }

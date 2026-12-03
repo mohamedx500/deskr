@@ -820,7 +820,7 @@
                 "kind": "center_icons_pill_margin",
                 "container_name": "TaskbarFrameRepeater",
                 "exclude_child_type": "AugmentedEntryPointButton",
-                "pad_x": 10.0,
+                "pad_x": 12.0,
                 "top": 3.0,
                 "bottom": 3.0,
                 "min_left": 6.0,
@@ -840,7 +840,7 @@
               "property": "RadiusX",
               "value": {
                 "kind": "double",
-                "value": 20.0
+                "value": 18.0
               }
             },
             {
@@ -856,7 +856,7 @@
               "property": "RadiusY",
               "value": {
                 "kind": "double",
-                "value": 20.0
+                "value": 18.0
               }
             },
             {
@@ -924,7 +924,7 @@
               }
             },
             {
-              "id": "tb_bub_btn_clear_bg",
+              "id": "tb_bub_btn_bg_margin",
               "selector": {
                 "type_name": "Border",
                 "name": "BackgroundElement",
@@ -933,46 +933,14 @@
                   "Taskbar.TaskListButton"
                 ]
               },
-              "property": "Background",
-              "value": {
-                "kind": "solid_color_brush",
-                "color": "#00000000"
-              }
-            },
-            {
-              "id": "tb_bub_btn_clear_border",
-              "selector": {
-                "type_name": "Border",
-                "name": "BackgroundElement",
-                "ancestor_types": [
-                  "Taskbar.TaskbarFrame",
-                  "Taskbar.TaskListButton"
-                ]
-              },
-              "property": "BorderBrush",
-              "value": {
-                "kind": "solid_color_brush",
-                "color": "#00000000"
-              }
-            },
-            {
-              "id": "tb_bub_btn_clear_bth",
-              "selector": {
-                "type_name": "Border",
-                "name": "BackgroundElement",
-                "ancestor_types": [
-                  "Taskbar.TaskbarFrame",
-                  "Taskbar.TaskListButton"
-                ]
-              },
-              "property": "BorderThickness",
+              "property": "Margin",
               "value": {
                 "kind": "thickness",
-                "value": "0,0,0,0"
+                "value": "2,2,2,2"
               }
             },
             {
-              "id": "tb_bub_btn_radius",
+              "id": "tb_bub_btn_bg_radius",
               "selector": {
                 "type_name": "Border",
                 "name": "BackgroundElement",
@@ -984,11 +952,11 @@
               "property": "CornerRadius",
               "value": {
                 "kind": "corner_radius",
-                "value": "12,12,12,12"
+                "value": "10,10,10,10"
               }
             },
             {
-              "id": "tb_bub_btn_hide_plate",
+              "id": "tb_bub_btn_bg_mute",
               "selector": {
                 "type_name": "Border",
                 "name": "BackgroundElement",
@@ -1001,6 +969,79 @@
               "value": {
                 "kind": "double",
                 "value": 0.0
+              }
+            },
+            {
+              "id": "tb_bub_btn_margin",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Margin",
+              "value": {
+                "kind": "thickness",
+                "value": "2,2,2,2"
+              }
+            },
+            {
+              "id": "tb_bub_btn_radius",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "CornerRadius",
+              "value": {
+                "kind": "corner_radius",
+                "value": "10,10,10,10"
+              }
+            },
+            {
+              "id": "tb_bub_btn_bth",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "BorderThickness",
+              "value": {
+                "kind": "thickness",
+                "value": "1,1,1,1"
+              }
+            },
+            {
+              "id": "tb_bub_btn_state_plates",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Background",
+              "value": {
+                "kind": "task_button_state_plates",
+                "active_bg": "{{PLATE_ACT_BG_OR_141925}}",
+                "active_border": "{{PLATE_ACT_BRD_OR_141925}}",
+                "running_bg": "{{PLATE_RUN_BG_OR_141925}}",
+                "running_border": "{{PLATE_RUN_BRD_OR_141925}}",
+                "inactive_bg": "#00000000",
+                "inactive_border": "#00000000"
               }
             },
             {
@@ -1036,7 +1077,7 @@
               "property": "CornerRadius",
               "value": {
                 "kind": "corner_radius",
-                "value": "20,20,20,20"
+                "value": "18,18,18,18"
               }
             },
             {
@@ -1051,8 +1092,12 @@
               },
               "property": "Margin",
               "value": {
-                "kind": "thickness",
-                "value": "-6,-1,4,-1"
+                "kind": "weather_pill_margin",
+                "pad_left": 11.0,
+                "pad_right": 14.0,
+                "top": 3.0,
+                "bottom": 3.0,
+                "min_left": 8.0
               }
             },
             {
@@ -1114,7 +1159,7 @@
               "property": "CornerRadius",
               "value": {
                 "kind": "corner_radius",
-                "value": "20,20,20,20"
+                "value": "18,18,18,18"
               }
             },
             {
@@ -1253,7 +1298,7 @@
                 "kind": "center_icons_pill_margin",
                 "container_name": "TaskbarFrameRepeater",
                 "exclude_child_type": "AugmentedEntryPointButton",
-                "pad_x": 10.0,
+                "pad_x": 12.0,
                 "top": 2.0,
                 "bottom": 4.0,
                 "min_left": 6.0,
@@ -1357,7 +1402,7 @@
               }
             },
             {
-              "id": "tb_dock_btn_clear_bg",
+              "id": "tb_dock_btn_bg_margin",
               "selector": {
                 "type_name": "Border",
                 "name": "BackgroundElement",
@@ -1366,46 +1411,14 @@
                   "Taskbar.TaskListButton"
                 ]
               },
-              "property": "Background",
-              "value": {
-                "kind": "solid_color_brush",
-                "color": "#00000000"
-              }
-            },
-            {
-              "id": "tb_dock_btn_clear_border",
-              "selector": {
-                "type_name": "Border",
-                "name": "BackgroundElement",
-                "ancestor_types": [
-                  "Taskbar.TaskbarFrame",
-                  "Taskbar.TaskListButton"
-                ]
-              },
-              "property": "BorderBrush",
-              "value": {
-                "kind": "solid_color_brush",
-                "color": "#00000000"
-              }
-            },
-            {
-              "id": "tb_dock_btn_clear_bth",
-              "selector": {
-                "type_name": "Border",
-                "name": "BackgroundElement",
-                "ancestor_types": [
-                  "Taskbar.TaskbarFrame",
-                  "Taskbar.TaskListButton"
-                ]
-              },
-              "property": "BorderThickness",
+              "property": "Margin",
               "value": {
                 "kind": "thickness",
-                "value": "0,0,0,0"
+                "value": "2,2,2,2"
               }
             },
             {
-              "id": "tb_dock_btn_radius",
+              "id": "tb_dock_btn_bg_radius",
               "selector": {
                 "type_name": "Border",
                 "name": "BackgroundElement",
@@ -1417,11 +1430,11 @@
               "property": "CornerRadius",
               "value": {
                 "kind": "corner_radius",
-                "value": "10,10,10,10"
+                "value": "9,9,9,9"
               }
             },
             {
-              "id": "tb_dock_btn_hide_plate",
+              "id": "tb_dock_btn_bg_mute",
               "selector": {
                 "type_name": "Border",
                 "name": "BackgroundElement",
@@ -1434,6 +1447,79 @@
               "value": {
                 "kind": "double",
                 "value": 0.0
+              }
+            },
+            {
+              "id": "tb_dock_btn_margin",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Margin",
+              "value": {
+                "kind": "thickness",
+                "value": "2,2,2,2"
+              }
+            },
+            {
+              "id": "tb_dock_btn_radius",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "CornerRadius",
+              "value": {
+                "kind": "corner_radius",
+                "value": "9,9,9,9"
+              }
+            },
+            {
+              "id": "tb_dock_btn_bth",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "BorderThickness",
+              "value": {
+                "kind": "thickness",
+                "value": "1,1,1,1"
+              }
+            },
+            {
+              "id": "tb_dock_btn_state_plates",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Background",
+              "value": {
+                "kind": "task_button_state_plates",
+                "active_bg": "{{PLATE_ACT_BG_OR_141824}}",
+                "active_border": "{{PLATE_ACT_BRD_OR_141824}}",
+                "running_bg": "{{PLATE_RUN_BG_OR_141824}}",
+                "running_border": "{{PLATE_RUN_BRD_OR_141824}}",
+                "inactive_bg": "#00000000",
+                "inactive_border": "#00000000"
               }
             },
             {
@@ -1484,8 +1570,12 @@
               },
               "property": "Margin",
               "value": {
-                "kind": "thickness",
-                "value": "-6,-2,4,0"
+                "kind": "weather_pill_margin",
+                "pad_left": 11.0,
+                "pad_right": 14.0,
+                "top": 2.0,
+                "bottom": 4.0,
+                "min_left": 8.0
               }
             },
             {
@@ -1780,7 +1870,7 @@
               }
             },
             {
-              "id": "tb_mat_btn_clear_border",
+              "id": "tb_mat_btn_bg_margin",
               "selector": {
                 "type_name": "Border",
                 "name": "BackgroundElement",
@@ -1789,14 +1879,14 @@
                   "Taskbar.TaskListButton"
                 ]
               },
-              "property": "BorderBrush",
+              "property": "Margin",
               "value": {
-                "kind": "solid_color_brush",
-                "color": "#00000000"
+                "kind": "thickness",
+                "value": "2,2,2,2"
               }
             },
             {
-              "id": "tb_mat_btn_radius",
+              "id": "tb_mat_btn_bg_radius",
               "selector": {
                 "type_name": "Border",
                 "name": "BackgroundElement",
@@ -1809,6 +1899,95 @@
               "value": {
                 "kind": "corner_radius",
                 "value": "8,8,8,8"
+              }
+            },
+            {
+              "id": "tb_mat_btn_bg_mute",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Opacity",
+              "value": {
+                "kind": "double",
+                "value": 0.0
+              }
+            },
+            {
+              "id": "tb_mat_btn_margin",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Margin",
+              "value": {
+                "kind": "thickness",
+                "value": "2,2,2,2"
+              }
+            },
+            {
+              "id": "tb_mat_btn_radius",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "CornerRadius",
+              "value": {
+                "kind": "corner_radius",
+                "value": "8,8,8,8"
+              }
+            },
+            {
+              "id": "tb_mat_btn_bth",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "BorderThickness",
+              "value": {
+                "kind": "thickness",
+                "value": "1,1,1,1"
+              }
+            },
+            {
+              "id": "tb_mat_btn_state_plates",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Background",
+              "value": {
+                "kind": "task_button_state_plates",
+                "active_bg": "{{PLATE_ACT_BG_OR_181C26}}",
+                "active_border": "{{PLATE_ACT_BRD_OR_181C26}}",
+                "running_bg": "{{PLATE_RUN_BG_OR_181C26}}",
+                "running_border": "{{PLATE_RUN_BRD_OR_181C26}}",
+                "inactive_bg": "#00000000",
+                "inactive_border": "#00000000"
               }
             },
             {
@@ -2006,7 +2185,23 @@
               }
             },
             {
-              "id": "tb_sq_btn_radius",
+              "id": "tb_sq_btn_bg_margin",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Margin",
+              "value": {
+                "kind": "thickness",
+                "value": "2,2,2,2"
+              }
+            },
+            {
+              "id": "tb_sq_btn_bg_radius",
               "selector": {
                 "type_name": "Border",
                 "name": "BackgroundElement",
@@ -2019,6 +2214,95 @@
               "value": {
                 "kind": "corner_radius",
                 "value": "10,10,10,10"
+              }
+            },
+            {
+              "id": "tb_sq_btn_bg_mute",
+              "selector": {
+                "type_name": "Border",
+                "name": "BackgroundElement",
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Opacity",
+              "value": {
+                "kind": "double",
+                "value": 0.0
+              }
+            },
+            {
+              "id": "tb_sq_btn_margin",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Margin",
+              "value": {
+                "kind": "thickness",
+                "value": "2,2,2,2"
+              }
+            },
+            {
+              "id": "tb_sq_btn_radius",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "CornerRadius",
+              "value": {
+                "kind": "corner_radius",
+                "value": "10,10,10,10"
+              }
+            },
+            {
+              "id": "tb_sq_btn_bth",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "BorderThickness",
+              "value": {
+                "kind": "thickness",
+                "value": "1,1,1,1"
+              }
+            },
+            {
+              "id": "tb_sq_btn_state_plates",
+              "selector": {
+                "type_name": "Border",
+                "parent_name": "IconPanel",
+                "child_index": 1,
+                "ancestor_types": [
+                  "Taskbar.TaskbarFrame",
+                  "Taskbar.TaskListButton"
+                ]
+              },
+              "property": "Background",
+              "value": {
+                "kind": "task_button_state_plates",
+                "active_bg": "{{PLATE_ACT_BG_OR_121722}}",
+                "active_border": "{{PLATE_ACT_BRD_OR_121722}}",
+                "running_bg": "{{PLATE_RUN_BG_OR_121722}}",
+                "running_border": "{{PLATE_RUN_BRD_OR_121722}}",
+                "inactive_bg": "#00000000",
+                "inactive_border": "#00000000"
               }
             },
             {
