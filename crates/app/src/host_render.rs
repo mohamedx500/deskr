@@ -43,7 +43,15 @@ impl PreblurJobLauncher for WindowsPreblurLauncher {
             .map_err(|e| PlatformError::OperationFailed(format!("current_exe: {e}")))?;
         let job_arg = format!("preblur:{}", manifest_path.display());
         let child = spawn_on_default_desktop(&exe, &["--worker", "--job", &job_arg])?;
-        let code = child.wait()?;
+        let code = match child.wait_timeout(8_000)? {
+            Some(c) => c,
+            None => {
+                let _ = child.terminate(1);
+                return Err(PlatformError::OperationFailed(
+                    "preblur worker timed out after 8000ms".into(),
+                ));
+            }
+        };
         if code == 0 {
             Ok(())
         } else {

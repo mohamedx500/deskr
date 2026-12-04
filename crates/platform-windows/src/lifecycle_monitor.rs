@@ -7,6 +7,8 @@ use std::sync::{Arc, mpsc};
 
 #[cfg(test)]
 use deskr_platform::SettingChangeKind;
+#[cfg(test)]
+use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
 use deskr_platform::{DesktopLifecycleEvent, PlatformError};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::RemoteDesktop::{
@@ -14,13 +16,14 @@ use windows::Win32::System::RemoteDesktop::{
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED,
-    EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
-    EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_SWITCHEND, GWLP_USERDATA, GetWindowLongPtrW, KillTimer,
-    PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, PostMessageW, RegisterWindowMessageW, SendMessageW,
-    SetTimer, SetWindowLongPtrW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_ENDSESSION, WM_INPUT, WM_NCDESTROY, WM_POWERBROADCAST, WM_QUERYENDSESSION,
-    WM_SETTINGCHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_HIDE,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_DESKTOPSWITCH,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+    EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_SWITCHEND, GWL_STYLE, GWLP_USERDATA, GetWindowLongPtrW,
+    KillTimer, RegisterWindowMessageW, SetTimer, SetWindowLongPtrW, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_INPUT,
+    WM_NCDESTROY, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_SETTINGCHANGE, WM_TIMER,
+    WM_WTSSESSION_CHANGE, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -28,7 +31,7 @@ use crate::desktop_session::{is_input_desktop_default, is_remote_session};
 use crate::desktop_surface::is_window_cloaked;
 use crate::lifecycle_classify::{
     PowerNotifyGuard, SETTING_KINDS, classify_power_broadcast, read_setting_string,
-    setting_kind_bit,
+    send_synthetic_lifecycle_test_messages, setting_kind_bit,
 };
 pub use crate::lifecycle_classify::{
     classify_power_event, classify_setting_change, classify_wts_event,
@@ -38,8 +41,11 @@ use crate::win32_raii::{OwnedHwnd, RegisteredClass};
 static MONITOR_CLASS_COUNTER: AtomicU64 = AtomicU64::new(1);
 const COALESCE_TIMER_ID: usize = 1;
 const COALESCE_DELAY_MS: u32 = 100;
+const COVERAGE_COALESCE_TIMER_ID: usize = 2;
+const COVERAGE_COALESCE_DELAY_MS: u32 = 150;
 
 type HookSink = (
+    HWND,
     mpsc::Sender<DesktopLifecycleEvent>,
     Option<Arc<dyn Fn() + Send + Sync>>,
 );
@@ -114,7 +120,7 @@ impl LifecycleMonitor {
         let power = PowerNotifyGuard::register(hwnd);
         let handle = OwnedHwnd::attach_state(hwnd, class, &state);
         crate::raw_input_coord::set_lifecycle_sink(hwnd, tx.clone(), wakeup.clone());
-        let hooks = install_hooks(tx, wakeup)?;
+        let hooks = install_hooks(hwnd, tx, wakeup)?;
         Ok(Self {
             handle,
             rx,
@@ -142,33 +148,7 @@ impl LifecycleMonitor {
 
     /// Dispatches synthetic `WM_DISPLAYCHANGE`, `WM_SETTINGCHANGE`, and power messages for testing.
     pub fn dispatch_synthetic_events_for_test(&self) {
-        let hwnd = self.handle.hwnd();
-        let theme: Vec<u16> = "ImmersiveColorSet"
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        // SAFETY: Posts/sends synthetic lifecycle messages to own `LifecycleMonitor` `HWND`.
-        unsafe {
-            let _ = PostMessageW(Some(hwnd), WM_DISPLAYCHANGE, WPARAM(32), LPARAM(0));
-            let _ = SendMessageW(
-                hwnd,
-                WM_SETTINGCHANGE,
-                Some(WPARAM(0)),
-                Some(LPARAM(theme.as_ptr() as isize)),
-            );
-            let _ = SendMessageW(
-                hwnd,
-                WM_POWERBROADCAST,
-                Some(WPARAM(PBT_APMSUSPEND as usize)),
-                Some(LPARAM(0)),
-            );
-            let _ = SendMessageW(
-                hwnd,
-                WM_POWERBROADCAST,
-                Some(WPARAM(PBT_APMRESUMEAUTOMATIC as usize)),
-                Some(LPARAM(0)),
-            );
-        }
+        send_synthetic_lifecycle_test_messages(self.handle.hwnd());
     }
 }
 
@@ -176,18 +156,8 @@ fn create_hidden_hwnd(hinstance: HINSTANCE, class_name: PCWSTR) -> Result<HWND, 
     // SAFETY: Unowned hidden top-level `WS_POPUP` survives Explorer restarts cleanly.
     let hwnd = unsafe {
         CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            class_name,
-            w!("deskr_lifecycle_monitor"),
-            WS_POPUP,
-            0,
-            0,
-            0,
-            0,
-            None,
-            None,
-            Some(hinstance),
-            None,
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class_name, w!("deskr_lifecycle_monitor"),
+            WS_POPUP, 0, 0, 0, 0, None, None, Some(hinstance), None,
         )
     };
     match hwnd {
@@ -199,28 +169,23 @@ fn create_hidden_hwnd(hinstance: HINSTANCE, class_name: PCWSTR) -> Result<HWND, 
 }
 
 fn install_hooks(
+    monitor_hwnd: HWND,
     tx: mpsc::Sender<DesktopLifecycleEvent>,
     wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
 ) -> Result<HookGuard, PlatformError> {
-    HOOK_SENDER.with(|cell| *cell.borrow_mut() = Some((tx, wakeup)));
+    HOOK_SENDER.with(|cell| *cell.borrow_mut() = Some((monitor_hwnd, tx, wakeup)));
     let ranges = [
         (EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH),
         (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
         (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND),
+        (EVENT_OBJECT_HIDE, EVENT_OBJECT_HIDE),
+        (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
     ];
     let mut hooks = Vec::with_capacity(ranges.len());
     for (min_ev, max_ev) in ranges {
         // SAFETY: Strictly uses `WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS`; never injects DLLs.
         let hook = unsafe {
-            SetWinEventHook(
-                min_ev,
-                max_ev,
-                None,
-                Some(lifecycle_win_event),
-                0,
-                0,
-                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
-            )
+            SetWinEventHook(min_ev, max_ev, None, Some(lifecycle_win_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
         };
         if hook.is_invalid() {
             return Err(PlatformError::OperationFailed(format!(
@@ -237,11 +202,28 @@ unsafe extern "system" fn lifecycle_win_event(
     _hook: HWINEVENTHOOK,
     event: u32,
     hwnd: HWND,
-    _id_object: i32,
-    _id_child: i32,
+    id_object: i32,
+    id_child: i32,
     _id_event_thread: u32,
     _dwms_event_time: u32,
 ) {
+    if matches!(event, EVENT_OBJECT_HIDE | EVENT_OBJECT_LOCATIONCHANGE) {
+        if id_object != 0 || id_child != 0 || hwnd.0.is_null() {
+            return;
+        }
+        // SAFETY: Reads window style to skip child controls in O(1); only top-level window moves/restores/hides matter.
+        let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
+        if (style & WS_CHILD.0) != 0 {
+            return;
+        }
+        HOOK_SENDER.with(|cell| {
+            if let Some((mon_hwnd, _, _)) = cell.borrow().as_ref() {
+                // SAFETY: Coalesces rapid top-level maximize/restore/hide bursts into one 150ms check (0 idle timers).
+                let _ = unsafe { SetTimer(Some(*mon_hwnd), COVERAGE_COALESCE_TIMER_ID, COVERAGE_COALESCE_DELAY_MS, None) };
+            }
+        });
+        return;
+    }
     let ev = match event {
         EVENT_SYSTEM_DESKTOPSWITCH => {
             let is_default = is_input_desktop_default().unwrap_or(false);
@@ -259,6 +241,7 @@ unsafe extern "system" fn lifecycle_win_event(
         EVENT_SYSTEM_FOREGROUND
         | EVENT_SYSTEM_MOVESIZEEND
         | EVENT_SYSTEM_SWITCHEND
+        | EVENT_SYSTEM_MINIMIZESTART
         | EVENT_SYSTEM_MINIMIZEEND => {
             Some(DesktopLifecycleEvent::ForegroundOrMinimizeEnded)
         }
@@ -266,7 +249,7 @@ unsafe extern "system" fn lifecycle_win_event(
     };
     if let Some(ev) = ev {
         HOOK_SENDER.with(|cell| {
-            if let Some((tx, wake)) = cell.borrow().as_ref()
+            if let Some((_, tx, wake)) = cell.borrow().as_ref()
                 && tx.send(ev).is_ok()
                 && let Some(w) = wake
             {
@@ -318,6 +301,8 @@ fn dispatch_monitor_msg(
         WM_DISPLAYCHANGE => arm_coalesce_display(hwnd, state),
         WM_SETTINGCHANGE => arm_coalesce_setting(hwnd, lparam, state),
         WM_TIMER if wparam.0 == COALESCE_TIMER_ID => flush_coalesced_timer(hwnd, state),
+        WM_TIMER if wparam.0 == COVERAGE_COALESCE_TIMER_ID => flush_coverage_timer(hwnd, state),
+        WM_CLOSE => { state.emit(DesktopLifecycleEvent::SessionEnding); LRESULT(0) }
         WM_POWERBROADCAST => {
             if let Some(ev) = classify_power_broadcast(wparam.0 as u32, lparam) {
                 state.emit(ev);
@@ -372,6 +357,13 @@ fn arm_coalesce_setting(hwnd: HWND, lparam: LPARAM, state: &MonitorState) -> LRE
         .set(state.pending_settings_mask.get() | bit);
     // SAFETY: Coalesces rapid setting-change bursts with a one-shot 100ms timer.
     let _ = unsafe { SetTimer(Some(hwnd), COALESCE_TIMER_ID, COALESCE_DELAY_MS, None) };
+    LRESULT(0)
+}
+
+fn flush_coverage_timer(hwnd: HWND, state: &MonitorState) -> LRESULT {
+    // SAFETY: Disarms one-shot window-coverage coalescing timer so idle stays at 0 timers.
+    let _ = unsafe { KillTimer(Some(hwnd), COVERAGE_COALESCE_TIMER_ID) };
+    state.emit(DesktopLifecycleEvent::ForegroundOrMinimizeEnded);
     LRESULT(0)
 }
 

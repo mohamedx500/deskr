@@ -52,7 +52,9 @@ mod host_widgets;
 mod host_widgets_ops;
 
 use cli::{Command, help_text, parse_args};
-use crash_hook::{init_logging, install_panic_hook, resolve_storage_paths};
+use crash_hook::{
+    init_logging, install_panic_hook, record_last_host_error, resolve_storage_paths,
+};
 use deskr_core::BoxId;
 use deskr_core::brand::PRODUCT_NAME;
 use deskr_core::config::LoggingConfig;
@@ -73,25 +75,28 @@ fn main() -> anyhow::Result<()> {
     };
     if matches!(
         command,
-        Command::Help
-            | Command::Version
-            | Command::RestoreDefaults { .. }
-            | Command::Worker { .. }
-            | Command::Host { dry_run: true }
+        Command::Help | Command::Version | Command::RestoreDefaults { .. }
+            | Command::Worker { .. } | Command::Host { dry_run: true }
     ) {
         attach_cli_console();
     }
-    if !matches!(
-        command,
-        Command::Help | Command::Version | Command::Host { dry_run: true }
-    ) {
+    let is_host_cmd = matches!(command, Command::Host { dry_run: false });
+    let cmd_paths = (!matches!(command, Command::Help | Command::Version | Command::Host { dry_run: true })).then(|| {
         let paths = resolve_command_storage_paths(&command);
         install_panic_hook(&paths.logs_dir);
-        if !matches!(command, Command::Host { dry_run: false }) {
+        if !is_host_cmd {
             let _ = init_logging(&paths, &LoggingConfig::default());
         }
+        paths
+    });
+    let result = dispatch(command);
+    if let Err(ref err) = result {
+        tracing::error!(error = %err, "deskr command failed");
+        if is_host_cmd && let Some(ref paths) = cmd_paths {
+            record_last_host_error(&paths.logs_dir, &format!("Host engine exited with error: {err}"));
+        }
     }
-    dispatch(command)
+    result
 }
 
 fn attach_cli_console() {

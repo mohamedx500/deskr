@@ -10,6 +10,32 @@ use deskr_features::logging::{LogLevelHandle, RotatingFileSubscriber};
 
 const MAX_PANIC_FILES: usize = 5;
 const MAX_PANIC_BYTES: usize = 64 * 1024;
+const LAST_HOST_ERROR_FILE: &str = "last_host_error.txt";
+
+/// Persists a concise PII-scrubbed host startup/runtime error for Diagnostics even when offline.
+pub fn record_last_host_error(logs_dir: &Path, message: &str) {
+    let _ = fs::create_dir_all(logs_dir);
+    let user_profile = std::env::var("USERPROFILE").ok();
+    let username = std::env::var("USERNAME").ok();
+    let local_app_data = std::env::var("LOCALAPPDATA").ok();
+    let mut clean = sanitize_pii(
+        message.trim(),
+        user_profile.as_deref(),
+        username.as_deref(),
+        local_app_data.as_deref(),
+    );
+    if clean.len() > 2048 {
+        clean.truncate(2048);
+    }
+    if !clean.is_empty() {
+        let _ = fs::write(logs_dir.join(LAST_HOST_ERROR_FILE), clean);
+    }
+}
+
+/// Clears any stale persisted host startup/runtime error once `--host` starts cleanly.
+pub fn clear_last_host_error(logs_dir: &Path) {
+    let _ = fs::remove_file(logs_dir.join(LAST_HOST_ERROR_FILE));
+}
 
 /// Resolves canonical [`StoragePaths`] honoring `DESKR_DATA_DIR`, `portable.flag`, and env overrides.
 #[must_use]
@@ -84,7 +110,8 @@ pub fn install_panic_hook(logs_dir: &Path) {
         if clean.len() > MAX_PANIC_BYTES {
             clean.truncate(MAX_PANIC_BYTES);
         }
-        let _ = fs::write(&path, clean);
+        let _ = fs::write(&path, &clean);
+        let _ = fs::write(dir.join(LAST_HOST_ERROR_FILE), clean);
         eprintln!("deskr panic recorded locally");
     }));
 }

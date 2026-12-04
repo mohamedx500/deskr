@@ -1,55 +1,38 @@
-//! Host-side Win32 Named Pipe transport, AppContainer DLL staging, and documented
+//! AppContainer DLL staging, shell process lookup, and documented
 //! `Windows.UI.Xaml.dll!InitializeXamlDiagnosticsEx` attach helper for `deskr_xaml_styler.dll`.
 
-use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
-use windows::Win32::Foundation::{
-    CloseHandle, ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
-    STILL_ACTIVE,
-};
-use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
-    ReadFile, WriteFile,
-};
+use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, STILL_ACTIVE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::IO::OVERLAPPED;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-use windows::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-    PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
-};
+use windows::Win32::System::Pipes::ConnectNamedPipe;
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
     GetCurrentProcessId, GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-use windows::core::{GUID, HRESULT, PCWSTR, s, w};
+use windows::core::{GUID, HRESULT, s, w};
 
-use crate::security::{OwnedSecurityDescriptor, current_user_sid};
+use crate::security::current_user_sid;
+use crate::win32_raii::OwnedEvent;
+pub(crate) use crate::xaml_styler_io::{
+    XAML_CMD_TIMEOUT_MS, XAML_DETACH_TIMEOUT_MS, XamlPipeServer, send_xaml_json,
+};
+use crate::xaml_styler_io::{
+    cancel_overlapped, create_appcontainer_pipe, is_canceled, read_json_frame, to_wide,
+    wait_overlapped,
+};
 
 /// Deskr XAML Diagnostics TAP CLSID matching `apps/xaml-styler/src/xaml_om.rs`.
 const CLSID_DESKR_XAML_TAP: GUID = GUID::from_u128(0xd5e4c91a_7b2f_4f4e_9a1d_8e3b5c7f2041);
-const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
-
-/// Owned Win32 Named Pipe server handle closed automatically on drop.
-pub(crate) struct XamlPipeServer(pub(crate) HANDLE);
-
-// SAFETY: Exclusively owned Win32 pipe handle.
-unsafe impl Send for XamlPipeServer {}
-
-impl Drop for XamlPipeServer {
-    fn drop(&mut self) {
-        if !self.0.is_invalid() && self.0 != INVALID_HANDLE_VALUE {
-            // SAFETY: Closes owned Named Pipe server handle once.
-            let _ = unsafe { CloseHandle(self.0) };
-        }
-    }
-}
+const DEFAULT_CONNECT_TIMEOUT_MS: u32 = 3_000;
 
 /// Locates `deskr_xaml_styler.dll` beside `deskr.exe` (or dev workspace build dirs).
 pub(crate) fn locate_xaml_styler_dll() -> Option<PathBuf> {
@@ -190,6 +173,7 @@ pub(crate) fn attach_xaml_session(
     pid: u32,
     target_kind: &str,
     staged_dll: &Path,
+    cancel: Option<&OwnedEvent>,
 ) -> Result<XamlPipeServer, String> {
     let sid = current_user_sid().map_err(|e| e.to_string())?;
     let token = make_session_token(pid);
@@ -201,73 +185,58 @@ pub(crate) fn attach_xaml_session(
         "target_kind": target_kind,
     })
     .to_string();
-    let pipe_raw = pipe.0.0 as usize;
-    let accept = std::thread::spawn(move || -> Result<(), String> {
-        let h = HANDLE(pipe_raw as *mut c_void);
-        // SAFETY: Waits for TAP DLL to connect to our Named Pipe server.
-        match unsafe { ConnectNamedPipe(h, None) } {
-            Ok(()) => Ok(()),
-            Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => Ok(()),
-            Err(e) => Err(format!("ConnectNamedPipe: {e}")),
+
+    let _ = pipe.io_event.reset();
+    let mut connect_ov = OVERLAPPED { hEvent: pipe.io_event.raw(), ..Default::default() };
+    // SAFETY: Arms non-blocking overlapped `ConnectNamedPipe` before calling `InitializeXamlDiagnosticsEx`.
+    let connect_pending = match unsafe { ConnectNamedPipe(pipe.handle, Some(&raw mut connect_ov)) } {
+        Ok(()) => false,
+        Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => false,
+        Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => true,
+        Err(e) => return Err(format!("ConnectNamedPipe: {e}")),
+    };
+
+    if let Err(err) = attach_first_diag_endpoint(pid, target_kind, staged_dll, &init_json, cancel) {
+        if connect_pending {
+            cancel_overlapped(pipe.handle, &mut connect_ov);
         }
-    });
-    let dll_str = staged_dll.to_string_lossy().into_owned();
-    let mut attached = false;
-    let mut last_hr = HRESULT(0);
-    for i in 1..=16 {
-        let ep = format!("VisualDiagConnection{i}");
-        match call_init_xaml_diag(&ep, pid, &dll_str, &init_json) {
-            Ok(()) => {
-                attached = true;
-                break;
-            }
-            Err(hr) => last_hr = hr,
-        }
+        return Err(err);
     }
-    if !attached {
-        poke_pipe(&pipe_name);
-        let _ = accept.join();
-        return Err(format!(
-            "InitializeXamlDiagnosticsEx({target_kind}, pid={pid}) hr=0x{:08X}",
-            last_hr.0 as u32
-        ));
+    if connect_pending {
+        wait_overlapped(
+            pipe.handle, &pipe.io_event, &mut connect_ov, DEFAULT_CONNECT_TIMEOUT_MS, cancel, "ConnectNamedPipe",
+        )?;
     }
-    accept.join().map_err(|_| "accept thread panic".to_owned())??;
-    let hello = read_json_frame(pipe.0)?;
+    let hello = read_json_frame(&pipe, XAML_CMD_TIMEOUT_MS, cancel)?;
     if hello.get("session_token").and_then(Value::as_str) != Some(token.as_str()) {
         return Err("XAML TAP session token mismatch".to_owned());
     }
     Ok(pipe)
 }
 
-/// Sends a JSON command to `deskr_xaml_styler.dll` and reads its JSON response.
-pub(crate) fn send_xaml_json(pipe: &XamlPipeServer, cmd: &Value) -> Result<Value, String> {
-    write_json_frame(pipe.0, cmd)?;
-    read_json_frame(pipe.0)
-}
-
-fn create_appcontainer_pipe(pipe_name: &str, sid: &str) -> Result<XamlPipeServer, String> {
-    let sddl = format!("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{sid})(A;;GRGW;;;AC)S:(ML;;NW;;;LW)");
-    let sd = OwnedSecurityDescriptor::from_sddl(&sddl).map_err(|e| e.to_string())?;
-    let sa = sd.security_attributes();
-    let wide = to_wide(pipe_name);
-    // SAFETY: `sa` borrows live `sd` and `wide` is NUL-terminated UTF-16.
-    let h = unsafe {
-        CreateNamedPipeW(
-            PCWSTR(wide.as_ptr()),
-            PIPE_ACCESS_DUPLEX,
-            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            PIPE_UNLIMITED_INSTANCES,
-            64 * 1024,
-            64 * 1024,
-            2_000,
-            Some(&raw const sa),
-        )
-    };
-    if h.is_invalid() || h == INVALID_HANDLE_VALUE {
-        return Err(format!("CreateNamedPipeW({pipe_name}) failed"));
+fn attach_first_diag_endpoint(
+    pid: u32,
+    target_kind: &str,
+    staged_dll: &Path,
+    init_json: &str,
+    cancel: Option<&OwnedEvent>,
+) -> Result<(), String> {
+    let dll_str = staged_dll.to_string_lossy().into_owned();
+    let mut last_hr = HRESULT(0);
+    for i in 1..=16 {
+        if is_canceled(cancel) {
+            return Err("XAML attach canceled during shutdown".to_owned());
+        }
+        let ep = format!("VisualDiagConnection{i}");
+        match call_init_xaml_diag(&ep, pid, &dll_str, init_json) {
+            Ok(()) => return Ok(()),
+            Err(hr) => last_hr = hr,
+        }
     }
-    Ok(XamlPipeServer(h))
+    Err(format!(
+        "InitializeXamlDiagnosticsEx({target_kind}, pid={pid}) hr=0x{:08X}",
+        last_hr.0 as u32
+    ))
 }
 
 // SAFETY: Function pointer type matching Windows SDK `xamlOM.h` `InitializeXamlDiagnosticsEx`.
@@ -299,66 +268,8 @@ fn call_init_xaml_diag(ep: &str, pid: u32, dll_path: &str, init_data: &str) -> R
     if hr.is_ok() { Ok(()) } else { Err(hr) }
 }
 
-fn poke_pipe(pipe_name: &str) {
-    let w = to_wide(pipe_name);
-    // SAFETY: Opens own pipe briefly to wake blocked `ConnectNamedPipe`.
-    if let Ok(h) = unsafe {
-        CreateFileW(PCWSTR(w.as_ptr()), GENERIC_READ.0 | GENERIC_WRITE.0, FILE_SHARE_NONE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None)
-    } {
-        // SAFETY: Immediately closes temporary wake handle.
-        let _ = unsafe { CloseHandle(h) };
-    }
-}
-
-fn write_json_frame(h: HANDLE, msg: &Value) -> Result<(), String> {
-    let bytes = serde_json::to_vec(msg).map_err(|e| format!("encode json: {e}"))?;
-    if bytes.len() > MAX_FRAME_BYTES {
-        return Err("frame too large".to_owned());
-    }
-    write_all(h, &(bytes.len() as u32).to_le_bytes())?;
-    write_all(h, &bytes)
-}
-
-fn read_json_frame(h: HANDLE) -> Result<Value, String> {
-    let mut len_buf = [0u8; 4];
-    read_exact(h, &mut len_buf)?;
-    let len = u32::from_le_bytes(len_buf) as usize;
-    if len == 0 || len > MAX_FRAME_BYTES {
-        return Err(format!("invalid frame length {len}"));
-    }
-    let mut buf = vec![0u8; len];
-    read_exact(h, &mut buf)?;
-    serde_json::from_slice(&buf).map_err(|e| format!("decode json: {e}"))
-}
-
-fn write_all(h: HANDLE, mut buf: &[u8]) -> Result<(), String> {
-    while !buf.is_empty() {
-        let mut n = 0u32;
-        // SAFETY: `h` is an open Named Pipe handle and `buf` is valid for reads.
-        unsafe { WriteFile(h, Some(buf), Some(&raw mut n), None) }.map_err(|e| format!("WriteFile: {e}"))?;
-        if n == 0 { return Err("WriteFile 0 bytes".to_owned()); }
-        buf = &buf[n as usize..];
-    }
-    Ok(())
-}
-
-fn read_exact(h: HANDLE, mut buf: &mut [u8]) -> Result<(), String> {
-    while !buf.is_empty() {
-        let mut n = 0u32;
-        // SAFETY: `h` is an open Named Pipe handle and `buf` is valid for writes.
-        unsafe { ReadFile(h, Some(buf), Some(&raw mut n), None) }.map_err(|e| format!("ReadFile: {e}"))?;
-        if n == 0 { return Err("pipe EOF".to_owned()); }
-        buf = &mut buf[n as usize..];
-    }
-    Ok(())
-}
-
 fn make_session_token(pid: u32) -> String {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_nanos());
     let mix = nanos ^ (u128::from(pid).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     format!("{mix:032x}")
-}
-
-fn to_wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
 }

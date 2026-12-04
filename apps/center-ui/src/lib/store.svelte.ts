@@ -62,6 +62,8 @@ class CenterStore {
   private pendingConfig: { cfg: DeskrConfig; skipRefresh: boolean } | null = null;
   private configDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private refreshDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private refreshInFlight: Promise<void> | null = null;
+  private refreshQueued = false;
 
   connected = $derived(this.data?.connected ?? false);
   locale = $derived(this.data?.locale_bundle.locale ?? 'en');
@@ -241,6 +243,23 @@ class CenterStore {
   }
 
   async refresh(): Promise<void> {
+    if (this.refreshInFlight) {
+      this.refreshQueued = true;
+      return this.refreshInFlight;
+    }
+    this.refreshInFlight = this.doRefresh();
+    try {
+      await this.refreshInFlight;
+    } finally {
+      this.refreshInFlight = null;
+      if (this.refreshQueued) {
+        this.refreshQueued = false;
+        void this.refresh();
+      }
+    }
+  }
+
+  private async doRefresh(): Promise<void> {
     try {
       const prev = this.data;
       const prevBox = this.activeBoxId;
@@ -483,14 +502,16 @@ class CenterStore {
       if (ok) {
         await this.refresh();
       } else {
+        await this.refresh();
         this.notify(
           this.l(
-            'Deskr Engine did not respond within 3 seconds',
-            'تعذر الاتصال بالمحرك خلال المهلة المحددة',
+            'Deskr Engine did not respond within 6 seconds — check Diagnostics for details',
+            'تعذر الاتصال بالمحرك خلال المهلة المحددة — تحقق من التشخيص',
           ),
         );
       }
     } catch (err) {
+      await this.refresh();
       this.notify(err instanceof Error ? err.message : String(err));
     } finally {
       this.startingEngine = false;

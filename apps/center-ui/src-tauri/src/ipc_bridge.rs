@@ -57,14 +57,24 @@ impl IpcBridge {
         self.connected.load(Ordering::Acquire)
     }
 
-    /// Signals the background monitor thread to exit cleanly.
+    /// Reads the latest persisted host startup/runtime error from `logs/last_host_error.txt`, if any.
+    #[must_use]
+    pub fn read_last_host_error(&self) -> Option<String> {
+        let p = self.paths.logs_dir.join("last_host_error.txt");
+        fs::read_to_string(p)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    }
+
+    /// Signals the background monitor thread to exit cleanly without blocking the UI thread.
     pub fn request_shutdown(&self) {
         self.shutdown.store(true, Ordering::Release);
         if let Ok(mut guard) = self.wake.0.lock() {
             *guard = true;
             self.wake.1.notify_all();
         }
-        if let Ok(mut guard) = self.client.lock() {
+        if let Ok(mut guard) = self.client.try_lock() {
             *guard = None;
         }
     }
@@ -110,10 +120,10 @@ impl IpcBridge {
         }
         let host_exe = locate_deskr_host_exe()
             .ok_or_else(|| "could not locate deskr.exe beside deskr-center.exe".to_owned())?;
-        spawn_on_default_desktop(&host_exe, &["--host"])
+        let child = spawn_on_default_desktop(&host_exe, &["--host"])
             .map_err(|e| format!("failed to start deskr.exe --host: {e}"))?;
 
-        let deadline = Instant::now() + Duration::from_millis(3000);
+        let deadline = Instant::now() + Duration::from_millis(6000);
         while Instant::now() < deadline {
             if let Ok(client) = OverlappedIpcClient::connect_default(250) {
                 if let Ok(mut guard) = self.client.lock() {
@@ -126,7 +136,29 @@ impl IpcBridge {
                 );
                 return Ok(true);
             }
-            std::thread::sleep(Duration::from_millis(60));
+            if let Ok(Some(exit_code)) = child.wait_timeout(0) {
+                if let Ok(client) = OverlappedIpcClient::connect_default(250) {
+                    if let Ok(mut guard) = self.client.lock() {
+                        *guard = Some(client);
+                    }
+                    self.connected.store(true, Ordering::Release);
+                    let _ = app.emit(
+                        "deskr://connection-changed",
+                        ConnectionChangedPayload { connected: true },
+                    );
+                    return Ok(true);
+                }
+                if let Some(err_text) = self.read_last_host_error() {
+                    return Err(err_text);
+                }
+                return Err(format!(
+                    "Deskr Engine exited unexpectedly during startup (code {exit_code}). Check Diagnostics for logs."
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if let Some(err_text) = self.read_last_host_error() {
+            return Err(err_text);
         }
         Ok(false)
     }

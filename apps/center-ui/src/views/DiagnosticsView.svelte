@@ -104,6 +104,13 @@
           </span>
         {/if}
       </div>
+
+      {#if store.data?.last_host_error}
+        <div class="path-row">
+          <span class="setting-desc">{store.l('Last Engine Error', 'آخر خطأ في المحرك')}</span>
+          <span class="tag tag-danger selectable">{store.data.last_host_error}</span>
+        </div>
+      {/if}
     </div>
   </section>
 
@@ -186,11 +193,11 @@
       </div>
       <div class="path-row">
         <span class="setting-desc">{store.l('Data Directory', 'مجلد البيانات')}</span>
-        <code class="mono selectable"><bdi>{diag?.data_dir ?? '—'}</bdi></code>
+        <code class="mono selectable"><bdi>{diag?.data_dir ?? store.data?.data_dir ?? '—'}</bdi></code>
       </div>
       <div class="path-row">
         <span class="setting-desc">{store.l('Logs Directory', 'مجلد السجلات')}</span>
-        <code class="mono selectable"><bdi>{diag?.logs_dir ?? '—'}</bdi></code>
+        <code class="mono selectable"><bdi>{diag?.logs_dir ?? store.data?.logs_dir ?? '—'}</bdi></code>
       </div>
       {#if diag?.last_config_error}
         <div class="path-row">

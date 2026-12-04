@@ -7,11 +7,14 @@ use deskr_ipc::{
 use deskr_platform::PlatformError;
 use windows::Win32::Foundation::{
     ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
+    WAIT_TIMEOUT, WIN32_ERROR,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
 };
-use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
+use windows::Win32::System::IO::{
+    CancelIoEx, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED,
+};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
@@ -179,10 +182,27 @@ impl PipeSlot {
                 )));
             }
             let mut transferred = 0u32;
-            // SAFETY: Waits on `ov` on the stack until the overlapped write finishes.
-            unsafe { GetOverlappedResult(self.pipe.0, &ov, &mut transferred, true) }.map_err(
-                |e| PlatformError::OperationFailed(format!("GetOverlappedResult(write): {e}")),
-            )?;
+            // SAFETY: Bounded 1500ms overlapped wait prevents hung IPC clients from stalling host/shutdown.
+            let wait = unsafe {
+                GetOverlappedResultEx(self.pipe.0, &ov, &mut transferred, 1500, false)
+            };
+            if let Err(err) = wait {
+                if err.code() == WIN32_ERROR(WAIT_TIMEOUT.0).to_hresult() {
+                    // SAFETY: Cancels pending write before draining overlapped completion.
+                    let _ = unsafe { CancelIoEx(self.pipe.0, Some(&ov)) };
+                    let mut dummy = 0u32;
+                    // SAFETY: Waits for kernel release of stack `ov` before returning.
+                    let _ = unsafe {
+                        GetOverlappedResultEx(self.pipe.0, &ov, &mut dummy, 500, false)
+                    };
+                    return Err(PlatformError::OperationFailed(
+                        "pipe write timed out after 1500ms".into(),
+                    ));
+                }
+                return Err(PlatformError::OperationFailed(format!(
+                    "GetOverlappedResultEx(write): {err}"
+                )));
+            }
             if transferred == 0 {
                 return Err(PlatformError::OperationFailed(
                     "pipe write transferred 0 bytes".into(),

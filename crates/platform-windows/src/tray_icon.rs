@@ -20,9 +20,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
     DestroyMenu, GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, HICON, ICONINFO, MF_STRING,
     PostMessageW, RegisterWindowMessageW, SetForegroundWindow, SetWindowLongPtrW, TPM_BOTTOMALIGN,
-    TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WM_CONTEXTMENU,
-    WM_LBUTTONDBLCLK, WM_NCDESTROY, WM_NULL, WM_RBUTTONUP, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_POPUP,
+    TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WM_CLOSE,
+    WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_NCDESTROY, WM_NULL, WM_RBUTTONUP, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -274,6 +274,10 @@ unsafe extern "system" fn tray_wndproc(
     if let Some(state) = unsafe { ptr.as_ref() } {
         if msg == state.taskbar_created_msg && state.taskbar_created_msg != 0 {
             let _ = register_tray_icon(hwnd, state);
+            return LRESULT(0);
+        }
+        if msg == WM_CLOSE {
+            emit_tray_cmd(state, TrayCommand::ExitCleanly);
             return LRESULT(0);
         }
         if msg == WM_TRAY_CALLBACK {

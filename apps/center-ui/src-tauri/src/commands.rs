@@ -209,12 +209,21 @@ pub async fn get_bootstrap_state(state: State<'_, AppState>) -> Result<Bootstrap
             catalogs.themes.len(),
         ));
 
+        let last_host_error = if connected {
+            None
+        } else {
+            bridge.read_last_host_error()
+        };
+
         BootstrapStateDto {
             connected,
             os_build,
             os_build_number,
             is_portable: paths.is_portable,
             config_path: paths.config_toml.to_string_lossy().into_owned(),
+            data_dir: paths.root_dir.to_string_lossy().into_owned(),
+            logs_dir: paths.logs_dir.to_string_lossy().into_owned(),
+            last_host_error,
             host_status,
             config,
             boxes,

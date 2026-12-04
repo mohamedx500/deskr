@@ -111,6 +111,9 @@ impl WindowsJournalStore {
             icons.modified_by_deskr = false;
         }
         restore_non_icon_snapshots(journal, headless)?;
+        if !headless {
+            invalidate_desktop_shell();
+        }
         journal.mark_recovered(actor, current_epoch_secs());
         self.save(journal)?;
         Ok(())
@@ -121,6 +124,29 @@ fn current_epoch_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(1, |d| d.as_secs().max(1))
+}
+
+fn invalidate_desktop_shell() {
+    use windows::Win32::Graphics::Gdi::{
+        InvalidateRect, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RedrawWindow,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    use windows::core::w;
+    // SAFETY: Non-blocking invalidation of `Progman` clears any residual wallpaper frames after recovery.
+    if let Ok(progman) = unsafe { FindWindowW(w!("Progman"), PCWSTR::null()) }
+        && !progman.0.is_null()
+    {
+        // SAFETY: `progman` is a live shell window handle.
+        unsafe {
+            let _ = InvalidateRect(Some(progman), None, true);
+            let _ = RedrawWindow(
+                Some(progman),
+                None,
+                None,
+                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN,
+            );
+        }
+    }
 }
 
 impl JournalStore for WindowsJournalStore {
@@ -175,6 +201,7 @@ impl JournalStore for WindowsJournalStore {
         }
         // Guarantee native Explorer taskbar is visible if a legacy journal/session left it hidden.
         crate::personalization_os_theme::ensure_native_taskbar_visible();
+        invalidate_desktop_shell();
         Ok(())
     }
 

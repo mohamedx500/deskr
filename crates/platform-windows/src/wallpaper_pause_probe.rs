@@ -14,7 +14,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-    IsIconic, IsWindowVisible, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    IsIconic, IsWindowVisible, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT,
 };
 use windows::core::BOOL;
 
@@ -70,6 +71,11 @@ fn is_fullscreen_active() -> bool {
     }
     // SAFETY: Checks visibility and iconic state on `fg`.
     if unsafe { !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() } {
+        return false;
+    }
+    // SAFETY: Ignore click-through layered overlays (e.g. GPU/HUD overlays) that do not hide desktop.
+    let ex = unsafe { GetWindowLongPtrW(fg, GWL_EXSTYLE) } as u32;
+    if (ex & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0)) == (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) {
         return false;
     }
     let mut win_rect = RECT::default();
@@ -128,9 +134,12 @@ unsafe extern "system" fn enum_coverage_proc(hwnd: HWND, lparam: LPARAM) -> BOOL
     if unsafe { !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() } {
         return BOOL(1);
     }
-    // SAFETY: Reads extended style bits to exclude tool/no-activate overlays.
+    // SAFETY: Reads extended style bits to exclude tool/no-activate and click-through layered overlays.
     let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
-    if (ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0)) != 0 {
+    if (ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0)) != 0
+        || (ex & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0))
+            == (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0)
+    {
         return BOOL(1);
     }
     if is_window_cloaked(hwnd).unwrap_or(false) || is_shell_or_deskr_window(hwnd) {

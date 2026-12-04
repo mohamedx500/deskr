@@ -72,12 +72,13 @@ pub struct WallpaperDto {
     pub is_user_asset: bool,
 }
 
-/// Verified looping live wallpaper entry with WebP poster & thumbnail URLs.
+/// Verified looping live wallpaper entry with video, poster & thumbnail URLs.
 #[derive(Debug, Clone, Serialize)]
 pub struct LiveWallpaperDto {
     pub id: String,
     pub title: String,
     pub video_path: String,
+    pub video_url: Option<String>,
     pub poster_path: Option<String>,
     pub poster_url: Option<String>,
     pub thumb_url: Option<String>,
@@ -189,6 +190,9 @@ pub struct BootstrapStateDto {
     pub os_build_number: u32,
     pub is_portable: bool,
     pub config_path: String,
+    pub data_dir: String,
+    pub logs_dir: String,
+    pub last_host_error: Option<String>,
     pub host_status: Option<HostStatusInfo>,
     pub config: Config,
     pub boxes: Vec<BoxSummary>,
@@ -332,6 +336,7 @@ pub fn build_asset_catalogs(paths: &StoragePaths) -> AssetCatalogsDto {
             .map(|l| LiveWallpaperDto {
                 id: l.id,
                 title: l.title,
+                video_url: asset_url_for_path(&l.video_path, paths),
                 video_path: l.video_path.to_string_lossy().into_owned(),
                 poster_url: l.poster_path.as_deref().and_then(|p| asset_url_for_path(p, paths)),
                 poster_path: l.poster_path.map(|p| p.to_string_lossy().into_owned()),

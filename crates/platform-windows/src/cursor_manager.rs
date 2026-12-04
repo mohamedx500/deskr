@@ -14,7 +14,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyCursor, GetForegroundWindow, GetWindowThreadProcessId, LoadCursorFromFileW,
-    SPI_SETCURSORS, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW,
+    SPI_SETCURSORS, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -68,12 +68,13 @@ impl WindowsCursorManager {
             return Ok(());
         }
         // SAFETY: `SPI_SETCURSORS` reloads `HKCU\Control Panel\Cursors` without pointer buffer args.
+        // Windows 11 rejects `SPIF_UPDATEINIFILE | SPIF_SENDCHANGE` on `SPI_SETCURSORS`; `0` reloads immediately.
         unsafe {
             SystemParametersInfoW(
                 SPI_SETCURSORS,
                 0,
                 None,
-                SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
             )
         }
         .map_err(|e| PlatformError::OperationFailed(format!("SPI_SETCURSORS failed: {e}")))
@@ -165,11 +166,17 @@ impl CursorManager for WindowsCursorManager {
             &["--worker", "--job", &job_arg],
         );
         let res = match child {
-            Ok(c) => match c.wait() {
-                Ok(0) => Ok(()),
-                Ok(code) => Err(PlatformError::OperationFailed(format!(
+            Ok(c) => match c.wait_timeout(8_000) {
+                Ok(Some(0)) => Ok(()),
+                Ok(Some(code)) => Err(PlatformError::OperationFailed(format!(
                     "cursor-svg worker exited with status {code}"
                 ))),
+                Ok(None) => {
+                    let _ = c.terminate(1);
+                    Err(PlatformError::OperationFailed(
+                        "cursor-svg worker timed out after 8000ms".into(),
+                    ))
+                }
                 Err(e) => Err(e),
             },
             Err(e) => Err(PlatformError::OperationFailed(format!(

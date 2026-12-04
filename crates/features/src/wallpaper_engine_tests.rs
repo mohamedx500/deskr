@@ -326,3 +326,47 @@ fn oversized_and_traversal_wallpaper_paths_rejected() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn explicit_static_wallpaper_switch_from_live_applies_immediately_even_when_desktop_covered() {
+    let dir = std::env::temp_dir().join(format!("deskr_wp_switch_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("mkdir");
+    let mp4 = dir.join("loop.mp4");
+    let poster = dir.join("poster.png");
+    let static_img = dir.join("mountain.png");
+    fs::write(&mp4, b"\x00\x00\x00\x18ftypmp42").expect("mp4");
+    fs::write(&poster, b"poster").expect("poster");
+    fs::write(&static_img, b"mountain").expect("mountain");
+
+    let mut eng = WallpaperEngine::new();
+    let mut mgr = MockWallpaperMgr::default();
+    let jstore = MemoryJournal(RefCell::new(None));
+    let mut journal = StateJournal::new(1, 99, 2000);
+    let covered_env = WallpaperRuntimeEnv {
+        probe: WallpaperPauseProbe {
+            desktop_covered: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    let live_cfg = WallpaperConfig {
+        mode: WallpaperMode::LiveVideo,
+        live_video_path: Some(mp4.to_string_lossy().into_owned()),
+        live_poster_path: Some(poster.to_string_lossy().into_owned()),
+        ..WallpaperConfig::default()
+    };
+    assert!(eng.sync_and_step(&live_cfg, &covered_env, Duration::from_secs(1), &mut mgr, &jstore, &mut journal).expect("live"));
+    assert_eq!(eng.pause_reason(), Some(WallpaperPauseReason::DesktopCovered));
+
+    // Switching from LiveVideo to StaticPerMonitor while Control Center covers desktop applies immediately.
+    let static_cfg = WallpaperConfig {
+        mode: WallpaperMode::StaticPerMonitor,
+        default_image: Some(static_img.to_string_lossy().into_owned()),
+        ..WallpaperConfig::default()
+    };
+    assert!(eng.sync_and_step(&static_cfg, &covered_env, Duration::from_secs(2), &mut mgr, &jstore, &mut journal).expect("static"));
+    assert_eq!(mgr.applied.last().map(|(_, p)| p.as_path()), Some(static_img.as_path()));
+    let _ = fs::remove_dir_all(&dir);
+}

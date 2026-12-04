@@ -119,17 +119,47 @@ fn save_by_replace_rebind_requires_explicit_opt_in_and_fat32_falls_back_by_path(
 
 #[test]
 fn journaled_desktop_item_serializes_cleanly_without_pidl_blobs() {
-    let entry = JournaledDesktopItem {
-        identity: ShellItemIdentity::virtual_shell("::{645FF040-5081-101B-9F08-00AA002F954E}"),
-        display_name: "Recycle Bin".into(),
-        original_pos_px: Some((24, 24)),
-        monitor_id: Some("MON-1".into()),
-        dpi: 144,
-        hidden_in_box: Some(BoxId(3)),
-    };
-    let json = serde_json::to_string(&entry).expect("serialize");
+    let entries = vec![
+        JournaledDesktopItem {
+            identity: ShellItemIdentity::virtual_shell("::{645FF040-5081-101B-9F08-00AA002F954E}"),
+            display_name: "Recycle Bin".into(),
+            original_pos_px: Some((24, 24)),
+            monitor_id: Some("MON-1".into()),
+            dpi: 144,
+            hidden_in_box: Some(BoxId(3)),
+        },
+        JournaledDesktopItem {
+            identity: ShellItemIdentity::filesystem(
+                fid(0xABCD_1234, 0x1234_5678_9ABC_DEF0_FEDC_BA98_7654_3210),
+                r"C:\Users\u\Desktop\report.pdf",
+                false,
+            ),
+            display_name: "report.pdf".into(),
+            original_pos_px: Some((120, 48)),
+            monitor_id: Some("MON-1".into()),
+            dpi: 96,
+            hidden_in_box: None,
+        },
+        JournaledDesktopItem {
+            identity: ShellItemIdentity::Shortcut {
+                link_file_id: fid(0x9988_7766, u128::MAX),
+                link_path: r"C:\Users\u\Desktop\App.lnk".into(),
+                target_file_id: fid(0x9988_7766, 42),
+                target_path: Some(r"C:\Program Files\App\app.exe".into()),
+                arguments_hash_hex: Some("deadbeef".into()),
+            },
+            display_name: "App".into(),
+            original_pos_px: Some((240, 48)),
+            monitor_id: Some("MON-1".into()),
+            dpi: 96,
+            hidden_in_box: None,
+        },
+    ];
+    let mut journal = crate::StateJournal::new(1, 1234, 1_700_000_000);
+    journal.desktop_item_contexts = entries.clone();
+    let json = serde_json::to_string_pretty(&journal).expect("serialize journal");
     assert!(json.contains("virtual_shell"));
     assert!(json.contains("645FF040-5081-101B-9F08-00AA002F954E"));
-    let back: JournaledDesktopItem = serde_json::from_str(&json).expect("deserialize");
-    assert_eq!(back, entry);
+    let back: crate::StateJournal = serde_json::from_str(&json).expect("deserialize journal");
+    assert_eq!(back.desktop_item_contexts, entries);
 }

@@ -5,7 +5,6 @@
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import Layers from '@lucide/svelte/icons/layers';
   import Lock from '@lucide/svelte/icons/lock';
-  import Play from '@lucide/svelte/icons/play';
   import Plus from '@lucide/svelte/icons/plus';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Sparkles from '@lucide/svelte/icons/sparkles';
@@ -267,8 +266,8 @@
             'أنشئ صندوقك الأول لتجميع اختصاراتك وملفاتك بوضوح على سطح المكتب.',
           )
         : store.l(
-            'Live desktop boxes run natively inside the pure-Rust background engine.',
-            'تعمل صناديق سطح المكتب أصلياً داخل محرك Rust في الخلفية.',
+            'Live desktop boxes run natively inside the pure-Rust background engine. Use Start Engine above to activate.',
+            'تعمل صناديق سطح المكتب أصلياً داخل محرك Rust في الخلفية. استخدم زر تشغيل المحرك بالأعلى للتفعيل.',
           )}
     >
       {#snippet icon()}
@@ -283,20 +282,6 @@
           >
             <Plus size={15} strokeWidth={2} />
             <span>{store.l('Create First Box', 'إنشاء أول صندوق')}</span>
-          </button>
-        {:else}
-          <button
-            type="button"
-            class="btn btn-cta"
-            disabled={store.startingEngine}
-            onclick={() => store.startEngine()}
-          >
-            <Play size={13} strokeWidth={2} />
-            <span>
-              {store.startingEngine
-                ? store.l('Starting Engine...', 'جار التشغيل...')
-                : store.l('Start Engine', 'تشغيل المحرك')}
-            </span>
           </button>
         {/if}
       {/snippet}

@@ -6,6 +6,7 @@
   import Globe from '@lucide/svelte/icons/globe';
   import ImageIcon from '@lucide/svelte/icons/image';
   import Moon from '@lucide/svelte/icons/moon';
+  import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
   import Search from '@lucide/svelte/icons/search';
   import SkipForward from '@lucide/svelte/icons/skip-forward';
@@ -47,6 +48,10 @@
   let onlineQuery = $state<string>('');
   let selectedId = $state<string | null>(null);
   let selectedLiveId = $state<string | null>(null);
+  let previewPlaying = $state(true);
+  let previewingTileId = $state<string | null>(null);
+  let previewErrorIds = $state<Record<string, boolean>>({});
+  let heroVideoEl = $state<HTMLVideoElement | null>(null);
   let settingsOpen = $state(false);
 
   let wallpapers = $derived(store.data?.catalogs.wallpapers ?? []);
@@ -113,6 +118,7 @@
   function formatPauseBadge(reason: string | null | undefined): string | null {
     if (!reason || reason === 'desktop_covered') return null;
     switch (reason) {
+      case 'fullscreen':
       case 'fullscreen_app':
         return store.l('Paused · Fullscreen App', 'متوقف مؤقتاً · تطبيق بملء الشاشة');
       case 'battery_saver':
@@ -145,7 +151,47 @@
   function switchTab(tab: GalleryTab) {
     activeTab = tab;
     categoryFilter = 'all';
+    if (tab !== 'live') {
+      previewingTileId = null;
+    }
   }
+
+  function selectAndPreviewLive(live: LiveWallpaperDto, playInTile = false) {
+    const sameTile = previewingTileId === live.id;
+    selectedLiveId = live.id;
+    if (playInTile && sameTile && previewPlaying) {
+      previewPlaying = false;
+      previewingTileId = null;
+      return;
+    }
+    previewPlaying = true;
+    previewingTileId = playInTile ? live.id : null;
+  }
+
+  function toggleHeroPreview() {
+    previewPlaying = !previewPlaying;
+    if (!previewPlaying) {
+      previewingTileId = null;
+    }
+  }
+
+  function markVideoError(id: string) {
+    previewErrorIds = { ...previewErrorIds, [id]: true };
+  }
+
+  $effect(() => {
+    const el = heroVideoEl;
+    const playing = previewPlaying;
+    const active = activeTab === 'live';
+    const currentId = selectedLive?.id;
+    if (!el || !active || !currentId) return;
+    el.muted = true;
+    if (playing) {
+      void el.play().catch(() => {});
+    } else {
+      el.pause();
+    }
+  });
 
   async function applyStatic(wp: WallpaperDto) {
     await store.updateConfig(
@@ -424,18 +470,45 @@
     </div>
   {:else if activeTab === 'live'}
     {#if selectedLive}
+      {@const canPlayHero = Boolean(selectedLive.video_url) && !previewErrorIds[selectedLive.id]}
       <section class="hero-stage">
-        <MediaImage
-          src={selectedLive.poster_url ?? selectedLive.thumb_url}
-          alt={selectedLive.title}
-          ratio="21 / 9"
-          eager={true}
-        />
+        {#if canPlayHero && selectedLive.video_url}
+          {#key selectedLive.id}
+            <div class="hero-video-wrap">
+              <video
+                bind:this={heroVideoEl}
+                class="hero-video"
+                src={selectedLive.video_url}
+                poster={selectedLive.poster_url ?? selectedLive.thumb_url ?? undefined}
+                autoplay={previewPlaying}
+                muted
+                loop
+                playsinline
+                preload="auto"
+                onerror={() => markVideoError(selectedLive.id)}
+              ></video>
+            </div>
+          {/key}
+        {:else}
+          <MediaImage
+            src={selectedLive.poster_url ?? selectedLive.thumb_url}
+            alt={selectedLive.title}
+            ratio="21 / 9"
+            eager={true}
+          />
+        {/if}
 
         <div class="hero-scrim">
           <div class="hero-meta">
             <div class="hero-tags">
-              <span class="glass-tag live-pill"><Play size={10} strokeWidth={2.5} /> LIVE</span>
+              <span class="glass-tag live-pill">
+                {#if previewPlaying && canPlayHero}
+                  <Pause size={10} strokeWidth={2.5} />
+                {:else}
+                  <Play size={10} strokeWidth={2.5} />
+                {/if}
+                LIVE
+              </span>
               <span class="glass-tag mono"><bdi>{selectedLive.width}×{selectedLive.height} · {selectedLive.fps}fps</bdi></span>
               <span class="glass-tag mono"><bdi>{selectedLive.duration_secs.toFixed(1)}s loop</bdi></span>
               <span class="glass-tag"><bdi>{selectedLive.license}</bdi></span>
@@ -445,8 +518,19 @@
           </div>
 
           <div class="hero-actions">
+            {#if canPlayHero}
+              <button type="button" class="btn glass-btn" onclick={toggleHeroPreview}>
+                {#if previewPlaying}
+                  <Pause size={14} strokeWidth={2} />
+                  <span>{store.l('Pause Preview', 'إيقاف المعاينة')}</span>
+                {:else}
+                  <Play size={14} strokeWidth={2} />
+                  <span>{store.l('Play Preview', 'تشغيل المعاينة')}</span>
+                {/if}
+              </button>
+            {/if}
             <button type="button" class="btn btn-cta" onclick={() => applyLive(selectedLive)}>
-              <Play size={14} strokeWidth={2} />
+              <Check size={14} strokeWidth={2} />
               <span>{store.l('Set Live Wallpaper', 'تفعيل الخلفية الحية')}</span>
             </button>
           </div>
@@ -458,15 +542,36 @@
       {#each liveWallpapers as live (live.id)}
         {@const isActive = cfg?.mode === 'live_video' && cfg?.live_video_path === live.video_path}
         {@const isSelected = selectedLive?.id === live.id}
+        {@const isTilePlaying =
+          previewingTileId === live.id &&
+          previewPlaying &&
+          Boolean(live.video_url) &&
+          !previewErrorIds[live.id]}
         <div class="wp-tile" class:selected={isSelected}>
           <button
             type="button"
             class="wp-thumb-btn"
-            onclick={() => (selectedLiveId = live.id)}
+            onclick={() => selectAndPreviewLive(live, false)}
             ondblclick={() => applyLive(live)}
             aria-label={live.title}
           >
-            <MediaImage src={live.thumb_url ?? live.poster_url} alt={live.title} ratio="16 / 9" />
+            {#if isTilePlaying && live.video_url}
+              <div class="tile-video-wrap">
+                <video
+                  class="tile-video"
+                  src={live.video_url}
+                  poster={live.thumb_url ?? live.poster_url ?? undefined}
+                  autoplay
+                  muted
+                  loop
+                  playsinline
+                  preload="auto"
+                  onerror={() => markVideoError(live.id)}
+                ></video>
+              </div>
+            {:else}
+              <MediaImage src={live.thumb_url ?? live.poster_url} alt={live.title} ratio="16 / 9" />
+            {/if}
             {#if isActive}
               <span class="active-badge">
                 <Check size={11} strokeWidth={2.5} />
@@ -477,9 +582,24 @@
             {/if}
           </button>
 
-          <button type="button" class="quick-apply" onclick={() => applyLive(live)}>
-            {store.l('Play', 'تشغيل')}
-          </button>
+          <div class="tile-quick-actions" class:always-visible={isTilePlaying}>
+            <button
+              type="button"
+              class="quick-pill quick-preview"
+              onclick={() => selectAndPreviewLive(live, true)}
+            >
+              {#if isTilePlaying}
+                <Pause size={11} strokeWidth={2.2} />
+                <span>{store.l('Pause', 'إيقاف')}</span>
+              {:else}
+                <Play size={11} strokeWidth={2.2} />
+                <span>{store.l('Play', 'تشغيل')}</span>
+              {/if}
+            </button>
+            <button type="button" class="quick-pill quick-set" onclick={() => applyLive(live)}>
+              {store.l('Apply', 'تطبيق')}
+            </button>
+          </div>
 
           <div class="wp-caption">
             <span class="wp-name">{live.title}</span>
@@ -804,6 +924,85 @@
     border-radius: var(--radius-lg);
     overflow: hidden;
     max-height: 300px;
+    background: var(--surface-elevated);
+  }
+
+  .hero-video-wrap {
+    width: 100%;
+    aspect-ratio: 21 / 9;
+    max-height: 300px;
+    background: #090a0d;
+  }
+
+  .hero-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .tile-video-wrap {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #090a0d;
+  }
+
+  .tile-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .tile-quick-actions {
+    position: absolute;
+    top: 8px;
+    inset-inline-end: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    opacity: 0;
+    transform: translateY(-2px);
+    transition:
+      opacity var(--dur-fast) ease,
+      transform var(--dur-fast) var(--ease-spring);
+  }
+
+  .wp-tile:hover .tile-quick-actions,
+  .tile-quick-actions:focus-within,
+  .tile-quick-actions.always-visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .quick-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding-inline: 10px;
+    border-radius: var(--radius-pill);
+    font-size: 11px;
+    font-weight: 600;
+    transition: transform var(--dur-instant) var(--ease-press), background var(--dur-fast) ease;
+  }
+
+  .quick-pill:active {
+    transform: scale(0.95);
+  }
+
+  .quick-preview {
+    background: rgba(9, 10, 13, 0.78);
+    color: #f8fafc;
+  }
+
+  .quick-preview:hover {
+    background: rgba(24, 28, 38, 0.92);
+  }
+
+  .quick-set {
+    background: var(--cta-bg);
+    color: var(--cta-text);
   }
 
   .hero-scrim {

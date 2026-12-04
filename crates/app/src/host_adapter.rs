@@ -114,6 +114,16 @@ fn create_tray_and_hotkeys(
 }
 
 impl WindowsSurfaceAdapter {
+    /// Stops background live-wallpaper & XAML workers BEFORE tearing down main-thread Win32 surfaces.
+    pub(crate) fn shutdown_surfaces(&mut self) {
+        self.live_wallpaper.stop();
+        self.xaml_styler.detach_all();
+        self.cursor_overlay = None;
+        self.backdrop = None;
+        self.hotkeys = None;
+        self.tray = None;
+    }
+
     pub(crate) fn sync_initial_surfaces(
         &mut self,
         desktop_root: isize,

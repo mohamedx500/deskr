@@ -3,7 +3,7 @@
 //! Never persists fragile `SysListView32` item indexes or serialized PIDLs as immutable UUIDs.
 //! PIDLs are treated strictly as ephemeral Shell tokens reacquired on demand before Shell calls.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::items::normalize_path_key;
 use crate::model::{BoxId, IconSourceKey};
@@ -13,8 +13,54 @@ use crate::model::{BoxId, IconSourceKey};
 pub struct FileObjectId {
     /// Volume serial number hosting the file or directory.
     pub volume_serial: u64,
-    /// 128-bit volume-unique object identifier.
+    /// 128-bit volume-unique object identifier (serialized as a decimal string so
+    /// internally-tagged enums like `ShellItemIdentity` round-trip cleanly in JSON).
+    #[serde(with = "u128_json_compat")]
     pub file_id_128: u128,
+}
+
+mod u128_json_compat {
+    use super::{Deserializer, Serializer};
+    use serde::de::{self, Visitor};
+
+    pub(super) fn serialize<S: Serializer>(val: &u128, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&val.to_string())
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u128, D::Error> {
+        struct U128Visitor;
+        impl Visitor<'_> for U128Visitor {
+            type Value = u128;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a 128-bit unsigned integer or decimal/hex string")
+            }
+
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<u128, E> {
+                Ok(u128::from(v))
+            }
+
+            fn visit_u128<E: de::Error>(self, v: u128) -> Result<u128, E> {
+                Ok(v)
+            }
+
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<u128, E> {
+                u128::try_from(v).map_err(|_| E::custom("negative file_id_128"))
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<u128, E> {
+                let s = v.trim();
+                if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                    u128::from_str_radix(hex, 16)
+                        .map_err(|_| E::custom(format!("invalid hex file_id_128: '{s}'")))
+                } else {
+                    s.parse::<u128>()
+                        .map_err(|_| E::custom(format!("invalid decimal file_id_128: '{s}'")))
+                }
+            }
+        }
+        deserializer.deserialize_any(U128Visitor)
+    }
 }
 
 impl FileObjectId {

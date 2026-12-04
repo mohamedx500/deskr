@@ -12,10 +12,12 @@ use deskr_core::{
 use deskr_ipc::XamlStylerStatusInfo;
 use serde_json::Value;
 
+use crate::win32_raii::OwnedEvent;
 use crate::xaml_styler_host::{PendingXamlTarget, XamlWorkerShared, wait_for_next_batch};
 use crate::xaml_styler_pipe::{
-    XamlPipeServer, attach_xaml_session, find_session_pids_by_name, foreground_window_pid,
-    is_pid_alive, locate_xaml_styler_dll, send_xaml_json, stage_xaml_styler_dll,
+    XAML_CMD_TIMEOUT_MS, XAML_DETACH_TIMEOUT_MS, XamlPipeServer, attach_xaml_session,
+    find_session_pids_by_name, foreground_window_pid, is_pid_alive, locate_xaml_styler_dll,
+    send_xaml_json, stage_xaml_styler_dll,
 };
 
 const REAPPLY_DEBOUNCE: Duration = Duration::from_millis(160);
@@ -29,8 +31,13 @@ struct AttachedShell {
 }
 
 impl AttachedShell {
+    fn send(&self, cmd: &Value, cancel: Option<&OwnedEvent>) -> Result<Value, String> {
+        send_xaml_json(&self.pipe, cmd, XAML_CMD_TIMEOUT_MS, cancel)
+    }
+
     fn detach_cleanly(self) {
-        let _ = send_xaml_json(&self.pipe, &serde_json::json!({ "cmd": "detach" }));
+        // Bounded short timeout without shutdown cancel so Explorer cleanly reverts taskbar on exit.
+        let _ = send_xaml_json(&self.pipe, &serde_json::json!({ "cmd": "detach" }), XAML_DETACH_TIMEOUT_MS, None);
     }
 }
 
@@ -84,7 +91,7 @@ pub(crate) fn run_xaml_worker_loop(shared: Arc<XamlWorkerShared>) {
             }
         }
         if cmd.shell_reapply {
-            st.handle_shell_reapply();
+            st.handle_shell_reapply(shared.cancel_event.as_ref());
             if let Some(ref target) = last_target
                 && target.want_sm
                 && st.start_menu.is_none()
@@ -139,11 +146,9 @@ impl WorkerState {
         }
     }
 
-    fn revert_shell_in_place(slot: &mut Option<AttachedShell>) {
-        if let Some(ref mut sess) = *slot
-            && sess.active_preset != "initial_setting"
-        {
-            if send_xaml_json(&sess.pipe, &serde_json::json!({ "cmd": "revert_all" })).is_ok() {
+    fn revert_shell_in_place(slot: &mut Option<AttachedShell>, cancel: Option<&OwnedEvent>) {
+        if let Some(ref mut sess) = *slot && sess.active_preset != "initial_setting" {
+            if sess.send(&serde_json::json!({ "cmd": "revert_all" }), cancel).is_ok() {
                 sess.active_preset = "initial_setting".to_owned();
                 sess.applied_sig.clear();
             } else {
@@ -155,25 +160,21 @@ impl WorkerState {
     fn handle_taskbar_created(&mut self) {
         self.last_tb_retry_mono = Duration::ZERO;
         self.last_sm_retry_mono = Duration::ZERO;
-        if let Some(ref tb) = self.taskbar
-            && !is_pid_alive(tb.pid)
-        {
+        if let Some(ref tb) = self.taskbar && !is_pid_alive(tb.pid) {
             self.taskbar = None;
         }
     }
 
-    fn handle_shell_reapply(&mut self) {
+    fn handle_shell_reapply(&mut self, cancel: Option<&OwnedEvent>) {
         let now = Instant::now();
-        if self
-            .last_reapply_at
-            .is_some_and(|t| now.duration_since(t) < REAPPLY_DEBOUNCE)
-        {
+        if self.last_reapply_at.is_some_and(|t| now.duration_since(t) < REAPPLY_DEBOUNCE) {
             return;
         }
         self.last_reapply_at = Some(now);
+        let reapply = serde_json::json!({ "cmd": "reapply_active" });
         if let Some(ref tb) = self.taskbar
             && tb.active_preset != "initial_setting"
-            && send_xaml_json(&tb.pipe, &serde_json::json!({ "cmd": "reapply_active" })).is_err()
+            && tb.send(&reapply, cancel).is_err()
         {
             self.taskbar = None;
         }
@@ -181,8 +182,7 @@ impl WorkerState {
             if let Some(ref sm) = self.start_menu {
                 if sm.pid == fg_pid
                     && sm.active_preset != "initial_setting"
-                    && send_xaml_json(&sm.pipe, &serde_json::json!({ "cmd": "reapply_active" }))
-                        .is_err()
+                    && sm.send(&reapply, cancel).is_err()
                 {
                     self.start_menu = None;
                 }
@@ -197,6 +197,7 @@ impl WorkerState {
         shared: &XamlWorkerShared,
         target: &PendingXamlTarget,
     ) -> Option<String> {
+        let cancel = shared.cancel_event.as_ref();
         if let Some(reason) = self.check_attached_process_health(target.now_mono) {
             self.detach_all();
             self.disabled_note = Some(reason.clone());
@@ -208,10 +209,10 @@ impl WorkerState {
         }
         // Keep session warm in 0%-CPU idle standby on `Initial Setting` via `RevertAll` (no detach/reattach race!).
         if !target.want_tb {
-            Self::revert_shell_in_place(&mut self.taskbar);
+            Self::revert_shell_in_place(&mut self.taskbar, cancel);
         }
         if !target.want_sm {
-            Self::revert_shell_in_place(&mut self.start_menu);
+            Self::revert_shell_in_place(&mut self.start_menu, cancel);
         }
         if (!target.want_tb && !target.want_sm) || !self.ensure_ready(&target.data_dir) {
             return None;
@@ -225,10 +226,10 @@ impl WorkerState {
             opacity_pct: target.opacity_pct,
         };
         if target.want_tb {
-            self.sync_shell(true, target.generation, &target.tb_preset, params, target.now_mono);
+            self.sync_shell(true, target.generation, &target.tb_preset, params, target.now_mono, cancel);
         }
         if target.want_sm && target.generation >= shared.latest_gen.load(Ordering::Acquire) {
-            self.sync_shell(false, target.generation, &target.sm_preset, params, target.now_mono);
+            self.sync_shell(false, target.generation, &target.sm_preset, params, target.now_mono, cancel);
         }
         None
     }
@@ -260,22 +261,15 @@ impl WorkerState {
     }
 
     fn check_attached_process_health(&mut self, now_mono: Duration) -> Option<String> {
-        if let Some(ref tb) = self.taskbar
-            && !is_pid_alive(tb.pid)
-        {
+        if let Some(ref tb) = self.taskbar && !is_pid_alive(tb.pid) {
             self.taskbar = None;
             if let Some(reason) = self.crash_breaker.record_restart("explorer.exe", now_mono) {
                 return Some(reason);
             }
         }
-        if let Some(ref sm) = self.start_menu
-            && !is_pid_alive(sm.pid)
-        {
+        if let Some(ref sm) = self.start_menu && !is_pid_alive(sm.pid) {
             self.start_menu = None;
-            if let Some(reason) = self
-                .crash_breaker
-                .record_restart("StartMenuExperienceHost.exe", now_mono)
-            {
+            if let Some(reason) = self.crash_breaker.record_restart("StartMenuExperienceHost.exe", now_mono) {
                 return Some(reason);
             }
         }
@@ -289,6 +283,7 @@ impl WorkerState {
         preset_id: &str,
         params: ShellTemplateParams,
         now_mono: Duration,
+        cancel: Option<&OwnedEvent>,
     ) {
         let sig = if is_taskbar {
             format!("{preset_id}:{:06x}:{:?}:{}", params.accent_rgb, params.custom_tint_rgb, params.opacity_pct)
@@ -298,15 +293,9 @@ impl WorkerState {
         let already_same = if is_taskbar { &self.taskbar } else { &self.start_menu }
             .as_ref()
             .is_some_and(|s| s.applied_sig == sig);
-        if already_same {
-            return;
-        }
-        let Some(rules) = self.build_rules(is_taskbar, preset_id, params) else {
-            return;
-        };
-        if !self.ensure_shell_attached(is_taskbar, now_mono) {
-            return;
-        }
+        if already_same { return; }
+        let Some(rules) = self.build_rules(is_taskbar, preset_id, params) else { return; };
+        if !self.ensure_shell_attached(is_taskbar, now_mono, cancel) { return; }
         let slot = if is_taskbar { &mut self.taskbar } else { &mut self.start_menu };
         let Some(ref mut sess) = *slot else { return };
         let cmd = serde_json::json!({
@@ -315,7 +304,7 @@ impl WorkerState {
             "preset_id": preset_id,
             "rules": rules
         });
-        match send_xaml_json(&sess.pipe, &cmd) {
+        match sess.send(&cmd, cancel) {
             Ok(resp) => {
                 sess.applied_sig = sig;
                 sess.active_preset = preset_id.to_owned();
@@ -330,7 +319,12 @@ impl WorkerState {
         }
     }
 
-    fn ensure_shell_attached(&mut self, is_taskbar: bool, now_mono: Duration) -> bool {
+    fn ensure_shell_attached(
+        &mut self,
+        is_taskbar: bool,
+        now_mono: Duration,
+        cancel: Option<&OwnedEvent>,
+    ) -> bool {
         let is_attached = if is_taskbar { self.taskbar.is_some() } else { self.start_menu.is_some() };
         if is_attached {
             return true;
@@ -347,9 +341,9 @@ impl WorkerState {
             ("StartMenuExperienceHost.exe", "start_menu")
         };
         let Some(&pid) = find_session_pids_by_name(exe).first() else { return false };
-        match attach_xaml_session(pid, kind, &dll) {
+        match attach_xaml_session(pid, kind, &dll, cancel) {
             Ok(pipe) => {
-                let _ = send_xaml_json(&pipe, &serde_json::json!({ "cmd": "dump_tree" }));
+                let _ = send_xaml_json(&pipe, &serde_json::json!({ "cmd": "dump_tree" }), XAML_CMD_TIMEOUT_MS, cancel);
                 self.crash_breaker.mark_active_mutation(now_mono);
                 let attached = Some(AttachedShell {
                     pid,

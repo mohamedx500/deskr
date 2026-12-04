@@ -14,8 +14,8 @@ use deskr_features::persistence::DebouncedPersistence;
 use deskr_features::store::RedbStore;
 use deskr_host::{FrameWaitHint, LifecycleSurfaceAdapter};
 use deskr_platform::{
-    DesktopFolders, DesktopHierarchyInfo, DesktopHost, HostInputEvent, MonitorTopologyProvider,
-    PlatformError, TrayHost,
+    DesktopFolders, DesktopHierarchyInfo, DesktopHost, HostInputEvent, LiveWallpaperEngine,
+    MonitorTopologyProvider, PlatformError, TrayHost,
 };
 use deskr_platform_windows::WindowsDesktopHost;
 use deskr_platform_windows::backdrop_window::DesktopBackdropWindow;
@@ -38,6 +38,8 @@ use crate::host_widgets::HostWidgetSurfaces;
 
 pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) host: WindowsDesktopHost,
+    pub(crate) live_wallpaper: WindowsLiveWallpaperEngine,
+    pub(crate) xaml_styler: WindowsXamlStylerHost,
     pub(crate) manager: WindowsDesktopManager,
     pub(crate) renderer: D2dRenderer,
     pub(crate) surface_ids: BTreeMap<BoxId, u64>,
@@ -53,7 +55,6 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) input_rx: mpsc::Receiver<HostInputEvent>,
     pub(crate) wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
     pub(crate) backdrop: Option<DesktopBackdropWindow>,
-    pub(crate) live_wallpaper: WindowsLiveWallpaperEngine,
     pub(crate) cursor_overlay: Option<WindowsCursorOverlay>,
     pub(crate) tray: Option<WindowsTrayIcon>,
     pub(crate) hotkeys: Option<WindowsHotkeyHost>,
@@ -64,7 +65,6 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) cached_placements: BTreeMap<BoxId, BoxPlacement>,
     pub(crate) widgets: HostWidgetSurfaces,
     pub(crate) last_icon_style: deskr_core::DesktopIconStyleConfig,
-    pub(crate) xaml_styler: WindowsXamlStylerHost,
 }
 
 impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
@@ -215,6 +215,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
 
     fn on_wallpaper_changed(&mut self) {
         self.render.preblur_cache.invalidate_wallpapers(&mut self.renderer);
+        self.live_wallpaper.pin_bottom();
         self.render.mark_all_dirty();
         self.widgets.mark_dirty();
     }

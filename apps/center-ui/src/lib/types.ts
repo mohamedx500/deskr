@@ -255,6 +255,7 @@ export interface LiveWallpaperDto {
   id: string;
   title: string;
   video_path: string;
+  video_url: string | null;
   poster_path: string | null;
   poster_url: string | null;
   thumb_url: string | null;
@@ -517,6 +518,9 @@ export interface BootstrapStateDto {
   os_build_number: number;
   is_portable: boolean;
   config_path: string;
+  data_dir: string;
+  logs_dir: string;
+  last_host_error: string | null;
   host_status: HostStatusInfo | null;
   config: DeskrConfig;
   boxes: BoxSummary[];

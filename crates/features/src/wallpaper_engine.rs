@@ -124,6 +124,16 @@ impl WallpaperEngine {
         let next_pause = evaluate_pause_reason(&cfg.auto_pause, env);
         let resumed = self.pause_reason.is_some() && next_pause.is_none();
         self.pause_reason = next_pause;
+        // Explicit user selections (static wallpaper or live poster fallback) must apply immediately
+        // even when Control Center covers the desktop; auto-pause only gates live video & schedules.
+        if cfg_changed
+            && matches!(cfg.mode, WallpaperMode::StaticPerMonitor | WallpaperMode::LiveVideo)
+            && !env.safe_mode && !env.session_locked && !env.suspended && !env.in_secure_desktop
+        {
+            self.state = if self.pause_reason.is_some() { FeatureState::Suspended } else { FeatureState::Enabled };
+            self.due_while_paused = false;
+            return self.apply_now(cfg, now_mono, false, mgr, journal_store, journal);
+        }
         if self.pause_reason.is_some() {
             self.state = FeatureState::Suspended;
             if cfg_changed || self.is_transition_due(cfg, now_mono, mgr.local_wall_time()) {

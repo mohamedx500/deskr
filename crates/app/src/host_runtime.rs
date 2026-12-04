@@ -33,7 +33,7 @@ use deskr_platform_windows::security::{NamedCleanExitEvent, WindowsSystemMetadat
 use deskr_platform_windows::single_instance::WindowsSingleInstanceLock;
 use deskr_platform_windows::wallpaper_manager::WindowsWallpaperManager;
 
-use crate::crash_hook::{init_logging, resolve_storage_paths};
+use crate::crash_hook::{clear_last_host_error, init_logging, resolve_storage_paths};
 use crate::host_runtime_init::{
     LoadedHostState, active_windows_autostart_manager, active_windows_cursor_manager,
     active_windows_personalization_manager, build_host_context, load_config_and_doc,
@@ -164,9 +164,10 @@ fn start_host_runtime_loop(
     guard_child: &DesktopChildProcess,
 ) -> anyhow::Result<()> {
     let wakeup = HostWakeupSignal::new()?;
-    let mut ipc_server = WindowsIpcServer::start(user_pipe_name(sid), Some(wakeup.notifier()))?;
     let monitor = LifecycleMonitor::create(Some(wakeup.notifier()))?;
+    let mut ipc_server: Option<WindowsIpcServer> = None;
     let loop_res = drive_host_loop(
+        sid,
         ctx,
         wakeup,
         monitor,
@@ -181,7 +182,7 @@ fn start_host_runtime_loop(
         journal_store,
         journal,
         clean_event,
-        &mut ipc_server,
+        ipc_server.as_mut(),
         guard_child,
     );
     loop_res
@@ -192,7 +193,7 @@ fn cleanup_host_session(
     journal_store: &WindowsJournalStore,
     journal: &mut deskr_core::StateJournal,
     clean_event: &NamedCleanExitEvent,
-    ipc_server: &mut WindowsIpcServer,
+    ipc_server: Option<&mut WindowsIpcServer>,
     guard_child: &DesktopChildProcess,
 ) {
     let mut wp_mgr = WindowsWallpaperManager;
@@ -218,7 +219,9 @@ fn cleanup_host_session(
     active_windows_autostart_manager().cleanup_test_subkey();
     let _ = end_session(host_only, journal_store, journal);
     let _ = clean_event.signal();
-    ipc_server.stop();
+    if let Some(server) = ipc_server {
+        server.stop();
+    }
     let _ = guard_child.wait_timeout(1500);
 }
 
@@ -262,10 +265,11 @@ fn spawn_guard_companion(
 
 #[allow(clippy::too_many_arguments)]
 fn drive_host_loop(
+    sid: &str,
     ctx: &mut HostRuntimeContext,
     wakeup: HostWakeupSignal,
     monitor: LifecycleMonitor,
-    ipc_server: &mut WindowsIpcServer,
+    ipc_server_slot: &mut Option<WindowsIpcServer>,
     host_only: &mut WindowsDesktopHost,
     journal_store: &WindowsJournalStore,
     journal: &mut deskr_core::StateJournal,
@@ -275,46 +279,26 @@ fn drive_host_loop(
     let mut lifecycle = HostLifecycleState::default();
     let snap_cfg = SnapConfig::default();
     let (window_events_tx, window_events_rx) = mpsc::channel();
-    let mut adapter = crate::host_adapter::create_windows_adapter(
-        ctx,
-        &journal.desktop_item_contexts,
-        window_events_tx,
-        &wakeup,
-    );
+    let mut adapter = crate::host_adapter::create_windows_adapter(ctx, &journal.desktop_item_contexts, window_events_tx, &wakeup);
     let _ = lifecycle.initialize(&adapter, ctx.doc.state(), &snap_cfg);
     lifecycle.is_remote = deskr_platform_windows::desktop_session::is_remote_session();
-    let mut coordinator = crate::host_portal::init_windows_portal_coordinator(
-        ctx,
-        &mut lifecycle,
-        &wakeup,
-        &snap_cfg,
-    );
+    let mut coordinator = crate::host_portal::init_windows_portal_coordinator(ctx, &mut lifecycle, &wakeup, &snap_cfg);
     if let Some(ref h) = lifecycle.hierarchy {
-        adapter.sync_initial_surfaces(
-            h.desktop_root_hwnd,
-            ctx.doc.state(),
-            &lifecycle.active_placements,
-            &lifecycle.monitors,
-        );
+        adapter.sync_initial_surfaces(h.desktop_root_hwnd, ctx.doc.state(), &lifecycle.active_placements, &lifecycle.monitors);
     }
-    let mut driver = WindowsLoopDriver {
-        monitor,
-        window_events_rx,
-        wakeup,
+    // Open the IPC pipe only once initial desktop surfaces are ready so Control Center gets instant responses.
+    *ipc_server_slot = Some(WindowsIpcServer::start(user_pipe_name(sid), Some(wakeup.notifier()))?);
+    clear_last_host_error(&ctx.paths.logs_dir);
+    let mut driver = WindowsLoopDriver { monitor, window_events_rx, wakeup };
+    let loop_res = match ipc_server_slot.as_mut() {
+        Some(ipc_server) => run_host_event_loop(
+            ctx, &mut lifecycle, &mut driver, &mut adapter, ipc_server,
+            host_only, journal_store, journal, crash_store, coordinator.as_mut(), &snap_cfg,
+        ),
+        None => Ok(()),
     };
-    run_host_event_loop(
-        ctx,
-        &mut lifecycle,
-        &mut driver,
-        &mut adapter,
-        ipc_server,
-        host_only,
-        journal_store,
-        journal,
-        crash_store,
-        coordinator.as_mut(),
-        &snap_cfg,
-    )?;
+    adapter.shutdown_surfaces();
+    loop_res?;
     Ok(())
 }
 

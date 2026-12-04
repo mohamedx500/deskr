@@ -10,6 +10,7 @@ use std::time::Duration;
 use deskr_core::{PersonalizationConfig, parse_windows_build_number};
 use deskr_ipc::XamlStylerStatusInfo;
 
+use crate::win32_raii::OwnedEvent;
 use crate::xaml_styler_worker::run_xaml_worker_loop;
 
 /// Latest desired shell styling state submitted non-blockingly from `--host`'s main loop.
@@ -50,6 +51,7 @@ pub(crate) struct XamlWorkerShared {
     pub latest_gen: AtomicU64,
     pub mailbox: Mutex<XamlWorkerMailbox>,
     pub wake: Condvar,
+    pub cancel_event: Option<OwnedEvent>,
     pub snapshot: Mutex<XamlWorkerSnapshot>,
 }
 
@@ -110,6 +112,7 @@ impl WindowsXamlStylerHost {
                 latest_gen: AtomicU64::new(0),
                 mailbox: Mutex::new(XamlWorkerMailbox::default()),
                 wake: Condvar::new(),
+                cancel_event: OwnedEvent::new_manual_reset(false).ok(),
                 snapshot: Mutex::new(XamlWorkerSnapshot {
                     status: init_status,
                     trip_reason: None,
@@ -229,10 +232,13 @@ impl WindowsXamlStylerHost {
     /// Cleanly signals the worker to detach all active XAML styler sessions and waits for exit.
     pub fn detach_all(&mut self) {
         self.last_key = None;
+        if let Some(ref ev) = self.shared.cancel_event {
+            let _ = ev.set();
+        }
         if let Some(handle) = self.worker.take() {
             if let Ok(mut mb) = self.shared.mailbox.lock() {
                 mb.shutdown = true;
-                self.shared.wake.notify_one();
+                self.shared.wake.notify_all();
             }
             let _ = handle.join();
         }
@@ -241,6 +247,12 @@ impl WindowsXamlStylerHost {
     fn ensure_worker_spawned(&mut self) {
         if self.worker.is_some() {
             return;
+        }
+        if let Some(ref ev) = self.shared.cancel_event {
+            let _ = ev.reset();
+        }
+        if let Ok(mut mb) = self.shared.mailbox.lock() {
+            mb.shutdown = false;
         }
         let shared = Arc::clone(&self.shared);
         if let Ok(handle) = std::thread::Builder::new()

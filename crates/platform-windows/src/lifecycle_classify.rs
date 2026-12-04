@@ -11,6 +11,7 @@ use windows::Win32::System::SystemServices::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DEVICE_NOTIFY_WINDOW_HANDLE, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE,
+    PostMessageW, SendMessageW, WM_DISPLAYCHANGE, WM_POWERBROADCAST, WM_SETTINGCHANGE,
     WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
     WTS_SESSION_UNLOCK,
 };
@@ -178,5 +179,17 @@ pub const fn classify_wts_event(wparam: u32, is_remote: bool) -> Option<DesktopL
             Some(DesktopLifecycleEvent::RemoteSessionChanged { is_remote })
         }
         _ => None,
+    }
+}
+
+pub(crate) fn send_synthetic_lifecycle_test_messages(hwnd: HWND) {
+    use windows::Win32::Foundation::WPARAM;
+    let theme: Vec<u16> = "ImmersiveColorSet".encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: Posts/sends synthetic lifecycle messages to own `LifecycleMonitor` `HWND` for unit tests.
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), WM_DISPLAYCHANGE, WPARAM(32), LPARAM(0));
+        let _ = SendMessageW(hwnd, WM_SETTINGCHANGE, Some(WPARAM(0)), Some(LPARAM(theme.as_ptr() as isize)));
+        let _ = SendMessageW(hwnd, WM_POWERBROADCAST, Some(WPARAM(PBT_APMSUSPEND as usize)), Some(LPARAM(0)));
+        let _ = SendMessageW(hwnd, WM_POWERBROADCAST, Some(WPARAM(PBT_APMRESUMEAUTOMATIC as usize)), Some(LPARAM(0)));
     }
 }
