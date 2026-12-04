@@ -183,6 +183,12 @@ fn handle_apply_theme(
     theme_id: &str,
     now_mono: Duration,
 ) -> IpcResponse {
+    if deskr_features::asset_library::curated_library_themes()
+        .iter()
+        .any(|m| m.id == theme_id)
+    {
+        ctx.config.themes.personalization.enabled = true;
+    }
     match apply_theme_by_id(
         theme_id,
         &mut ctx.config,

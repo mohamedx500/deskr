@@ -158,6 +158,17 @@ pub struct PropertyInfoDto {
     pub overridden: bool,
 }
 
+/// Per-stage microsecond timings measured inside `deskr_xaml_styler.dll`.
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
+pub struct ApplyTimingsUs {
+    pub ui_queue_us: u64,
+    pub rules_us: u64,
+    pub revert_us: u64,
+    pub layout_us: u64,
+    pub subs_us: u64,
+    pub total_ui_us: u64,
+}
+
 /// Structured response from `deskr-xaml-styler.dll` back to host.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "resp", rename_all = "snake_case")]
@@ -186,10 +197,14 @@ pub enum XamlResponse {
         matched_elements: usize,
         applied_mutations: usize,
         warnings: Vec<String>,
+        #[serde(default)]
+        timings: ApplyTimingsUs,
     },
     Reverted {
         restored_count: usize,
         warnings: Vec<String>,
+        #[serde(default)]
+        timings: ApplyTimingsUs,
     },
     Detaching {
         restored_count: usize,

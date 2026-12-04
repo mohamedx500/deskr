@@ -35,7 +35,7 @@
     { id: 'bubbles', en: 'Bubbles', ar: 'فقاعات عائمة', descEn: 'Clear taskbar bar with rounded floating System Tray & button pills', descAr: 'شريط شفاف مع كبسولات عائمة للأيقونات وصينية النظام', kind: 'bubbles', barBg: 'rgba(18, 22, 32, 0.82)', barBorder: 'rgba(255,255,255,0.2)' },
     { id: 'dock_like', en: 'Dock-like', ar: 'شريط Dock عائم', descEn: 'Floating rounded acrylic dock capsule inset cleanly from screen edges', descAr: 'كبسولة Dock زجاجية عائمة بحواف مستديرة', kind: 'dock', barBg: 'rgba(18, 22, 32, 0.82)', barBorder: 'rgba(255,255,255,0.22)' },
     { id: 'matter', en: 'Matter', ar: 'ماتير المرفوع', descEn: 'Clean elevated Material-inspired floating taskbar strip', descAr: 'شريط عائم بارتفاع ناعم وتصميم حديث', kind: 'matter', barBg: 'rgba(26, 30, 40, 0.9)', barBorder: 'rgba(255,255,255,0.18)' },
-    { id: 'squircle', en: 'Squircle', ar: 'سكويركل فائق', descEn: 'Continuous squircle floating bar with rounded app button plates', descAr: 'منحنيات سكويركل ناعمة للشريط والأيقونات', kind: 'squircle', barBg: 'rgba(18, 22, 32, 0.85)', barBorder: 'rgba(255,255,255,0.22)' },
+    { id: 'squircle', en: 'Squircle', ar: 'سكويركل فائق', descEn: 'Continuous squircle floating bar with crisp clean icon layout', descAr: 'شريط عائم بمنحنيات سكويركل ناعمة وتوزيع نظيف للأيقونات', kind: 'squircle', barBg: 'rgba(18, 22, 32, 0.85)', barBorder: 'rgba(255,255,255,0.22)' },
   ];
 
   const SPEC_MAP = new Map<string, TaskbarVisualSpec>(VISUAL_SPECS.map((s) => [s.id, s]));

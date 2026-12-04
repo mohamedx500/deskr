@@ -203,18 +203,19 @@ impl WorkerState {
             self.disabled_note = Some(reason.clone());
             return Some(reason);
         }
-        if target.safe_mode || !target.enabled || target.safe_disabled {
+        if target.safe_mode || target.safe_disabled {
             self.detach_all();
             return None;
         }
-        // Keep session warm in 0%-CPU idle standby on `Initial Setting` via `RevertAll` (no detach/reattach race!).
-        if !target.want_tb {
+        // Keep session warm in 0%-CPU idle standby on `Initial Setting` or disabled state via `RevertAll`
+        // (100% lossless native restore with zero detach/reattach race on subsequent theme clicks!).
+        if !target.enabled || !target.want_tb {
             Self::revert_shell_in_place(&mut self.taskbar, cancel);
         }
-        if !target.want_sm {
+        if !target.enabled || !target.want_sm {
             Self::revert_shell_in_place(&mut self.start_menu, cancel);
         }
-        if (!target.want_tb && !target.want_sm) || !self.ensure_ready(&target.data_dir) {
+        if !target.enabled || (!target.want_tb && !target.want_sm) || !self.ensure_ready(&target.data_dir) {
             return None;
         }
         if target.generation < shared.latest_gen.load(Ordering::Acquire) {
@@ -343,7 +344,6 @@ impl WorkerState {
         let Some(&pid) = find_session_pids_by_name(exe).first() else { return false };
         match attach_xaml_session(pid, kind, &dll, cancel) {
             Ok(pipe) => {
-                let _ = send_xaml_json(&pipe, &serde_json::json!({ "cmd": "dump_tree" }), XAML_CMD_TIMEOUT_MS, cancel);
                 self.crash_breaker.mark_active_mutation(now_mono);
                 let attached = Some(AttachedShell {
                     pid,

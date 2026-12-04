@@ -41,14 +41,25 @@
 
   async function applyTheme(th: ThemeDto) {
     if (store.connected) {
-      await store.updatePersonalization((p) => {
-        p.os_theme_mode = th.theme_mode;
-        p.os_accent_rgb = th.accent_rgb;
-        p.auto_match_wallpaper_accent = false;
-      });
+      store.applyOptimisticConfig((c) => {
+        c.themes.active_theme_id = th.id;
+        c.appearance.theme_mode = th.theme_mode;
+        c.appearance.custom_accent_rgb = th.accent_rgb;
+        c.themes.personalization.enabled = true;
+        c.themes.personalization.os_theme_mode = th.theme_mode;
+        c.themes.personalization.os_accent_rgb = th.accent_rgb;
+        c.themes.personalization.auto_match_wallpaper_accent = false;
+        if (th.paired_taskbar_style) {
+          c.themes.personalization.taskbar_style = th.paired_taskbar_style as TaskbarStylePreset;
+        }
+        if (th.paired_icon_style) {
+          c.themes.personalization.desktop_icon_style.preset = th.paired_icon_style as DesktopIconStylePreset;
+        }
+      }, th.id);
       await store.runIpc(
         { ApplyTheme: { theme_id: th.id } },
         store.l(`Applied ${th.name}`, `تم تطبيق ${th.name}`),
+        { deferRefresh: true },
       );
     } else {
       await store.updatePersonalization(
@@ -81,9 +92,21 @@
 
   async function applyInitialTheme() {
     if (store.connected) {
+      store.applyOptimisticConfig((c) => {
+        c.themes.active_theme_id = null;
+        c.appearance.use_system_accent = true;
+        c.themes.personalization.enabled = false;
+        c.themes.personalization.os_theme_mode = null;
+        c.themes.personalization.os_accent_rgb = null;
+        c.themes.personalization.auto_match_wallpaper_accent = false;
+        c.themes.personalization.taskbar_style = 'initial_setting';
+        c.themes.personalization.start_menu_style = 'initial_setting';
+        c.themes.personalization.desktop_icon_style.preset = 'initial_setting';
+      }, null);
       await store.runIpc(
         'ResetPersonalizationInitial',
         store.l('Restored native Windows theme, taskbar & accent', 'تمت استعادة سمة وشريط مهام ويندوز الأصليين'),
+        { deferRefresh: true },
       );
     } else {
       await store.updateConfig((c) => {

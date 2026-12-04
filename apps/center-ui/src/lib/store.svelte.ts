@@ -316,8 +316,29 @@ class CenterStore {
     }
   }
 
-  async runIpc<T = unknown>(request: unknown, successNotice?: string): Promise<T | null> {
-    this.busy = true;
+  applyOptimisticConfig(
+    mutator: (cfg: DeskrConfig) => void,
+    activeThemeId?: string | null,
+  ): void {
+    if (!this.data) return;
+    const next = JSON.parse(JSON.stringify(this.data.config)) as DeskrConfig;
+    mutator(next);
+    this.configGen += 1;
+    const nextThemeStatus =
+      activeThemeId !== undefined && this.data.theme_status
+        ? { ...this.data.theme_status, active_theme_id: activeThemeId }
+        : this.data.theme_status;
+    this.data = { ...this.data, config: next, theme_status: nextThemeStatus };
+    this.syncDocumentAttributes();
+  }
+
+  async runIpc<T = unknown>(
+    request: unknown,
+    successNotice?: string,
+    opts?: { deferRefresh?: boolean },
+  ): Promise<T | null> {
+    const deferRefresh = opts?.deferRefresh ?? false;
+    if (!deferRefresh) this.busy = true;
     try {
       const resp = await sendIpc<T>(request);
       if (resp && typeof resp === 'object' && 'Error' in resp) {
@@ -326,13 +347,17 @@ class CenterStore {
         return null;
       }
       if (successNotice) this.notify(successNotice);
-      await this.refresh();
+      if (deferRefresh) {
+        this.scheduleRefresh(150);
+      } else {
+        await this.refresh();
+      }
       return resp;
     } catch (err) {
       this.notify(err instanceof Error ? err.message : String(err));
       return null;
     } finally {
-      this.busy = false;
+      if (!deferRefresh) this.busy = false;
     }
   }
 

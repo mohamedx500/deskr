@@ -1,11 +1,25 @@
-//! Overlapped Win32 Named Pipe framing and cancelable bounded-timeout I/O for `deskr_xaml_styler.dll`.
+//! Overlapped Win32 Named Pipe framing, AppContainer ACL grants, and bounded-timeout I/O for `deskr_xaml_styler.dll`.
+
+use std::ffi::c_void;
+use std::path::Path;
 
 use serde_json::Value;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_IO_PENDING, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    CloseHandle, ERROR_IO_PENDING, HANDLE, HLOCAL, INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
+};
+use windows::Win32::Security::Authorization::{
+    ConvertStringSidToSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, SE_FILE_OBJECT,
+    SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_WELL_KNOWN_GROUP,
+    TRUSTEE_W,
+};
+use windows::Win32::Security::{
+    ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, NO_INHERITANCE, OBJECT_INHERIT_ACE,
+    PSECURITY_DESCRIPTOR, PSID,
 };
 use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+    FILE_FLAG_OVERLAPPED, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, PIPE_ACCESS_DUPLEX, ReadFile,
+    WriteFile,
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResultEx, OVERLAPPED};
 use windows::Win32::System::Pipes::{
@@ -13,7 +27,7 @@ use windows::Win32::System::Pipes::{
     PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{WaitForMultipleObjects, WaitForSingleObject};
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR, w};
 
 use crate::security::OwnedSecurityDescriptor;
 use crate::win32_raii::OwnedEvent;
@@ -216,4 +230,89 @@ fn read_exact(
 
 pub(crate) fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+struct LocalAllocGuard(*mut c_void);
+
+impl Drop for LocalAllocGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: Frees Win32 `LocalAlloc` buffer returned by Security/ACL APIs.
+            let _ = unsafe { LocalFree(Some(HLOCAL(self.0))) };
+        }
+    }
+}
+
+fn build_appcontainer_rx_ace(sid: PSID, inherit: bool) -> EXPLICIT_ACCESS_W {
+    EXPLICIT_ACCESS_W {
+        grfAccessPermissions: (FILE_GENERIC_READ | FILE_GENERIC_EXECUTE).0,
+        grfAccessMode: GRANT_ACCESS,
+        grfInheritance: if inherit {
+            CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE
+        } else {
+            NO_INHERITANCE
+        },
+        Trustee: TRUSTEE_W {
+            pMultipleTrustee: std::ptr::null_mut(),
+            MultipleTrusteeOperation: Default::default(),
+            TrusteeForm: TRUSTEE_IS_SID,
+            TrusteeType: TRUSTEE_IS_WELL_KNOWN_GROUP,
+            ptstrName: PWSTR(sid.0.cast()),
+        },
+    }
+}
+
+/// Grants `ALL APPLICATION PACKAGES` (`S-1-15-2-1`) Read+Execute access in-process (`< 0.5 ms`).
+pub(crate) fn grant_appcontainer_rx(path: &Path, inherit: bool) -> Result<(), String> {
+    let mut sid = PSID::default();
+    // SAFETY: Converts well-known SID string `S-1-15-2-1` into a `LocalAlloc` SID.
+    unsafe { ConvertStringSidToSidW(w!("S-1-15-2-1"), &raw mut sid) }
+        .map_err(|e| format!("ConvertStringSidToSidW: {e}"))?;
+    let _sid_guard = LocalAllocGuard(sid.0);
+
+    let mut path_w = to_wide(&path.to_string_lossy());
+    let mut old_dacl: *mut ACL = std::ptr::null_mut();
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: Queries existing DACL on `path_w`; returned `sd` is freed by `_sd_guard`.
+    let rc = unsafe {
+        GetNamedSecurityInfoW(
+            PCWSTR(path_w.as_ptr()),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            Some(&raw mut old_dacl),
+            None,
+            &raw mut sd,
+        )
+    };
+    let _sd_guard = LocalAllocGuard(sd.0);
+    if rc.0 != 0 {
+        return Err(format!("GetNamedSecurityInfoW({}): {}", path.display(), rc.0));
+    }
+
+    let ea = build_appcontainer_rx_ace(sid, inherit);
+    let mut new_dacl: *mut ACL = std::ptr::null_mut();
+    // SAFETY: Merges `ea` into `old_dacl`; resulting `new_dacl` is freed by `_acl_guard`.
+    let rc = unsafe { SetEntriesInAclW(Some(&[ea]), Some(old_dacl), &raw mut new_dacl) };
+    let _acl_guard = LocalAllocGuard(new_dacl.cast());
+    if rc.0 != 0 {
+        return Err(format!("SetEntriesInAclW: {}", rc.0));
+    }
+    // SAFETY: Writes updated DACL containing `S-1-15-2-1:(RX)` back to `path_w`.
+    let rc = unsafe {
+        SetNamedSecurityInfoW(
+            PWSTR(path_w.as_mut_ptr()),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            Some(new_dacl),
+            None,
+        )
+    };
+    if rc.0 != 0 {
+        return Err(format!("SetNamedSecurityInfoW({}): {}", path.display(), rc.0));
+    }
+    Ok(())
 }

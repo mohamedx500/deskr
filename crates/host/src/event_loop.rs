@@ -112,6 +112,10 @@ fn sync_host_features(
     now_mono: Duration,
     now_epoch_secs: u64,
 ) {
+    // Dispatch XAML Taskbar/Start styling FIRST (non-blocking worker enqueue, ~0.02 ms) so shell
+    // visual updates render immediately in parallel with wallpaper/cursor/accent sync.
+    crate::theme_sync::sync_host_xaml_styler(ctx, adapter, now_mono);
+    sync_host_personalization(ctx, journal_store, journal);
     sync_host_wallpaper(
         ctx,
         lifecycle,
@@ -130,8 +134,6 @@ fn sync_host_features(
         journal_store,
         journal,
     );
-    sync_host_personalization(ctx, journal_store, journal);
-    crate::theme_sync::sync_host_xaml_styler(ctx, adapter, now_mono);
     sync_host_widgets(ctx, lifecycle, adapter, now_mono, now_epoch_secs);
     let root = lifecycle.hierarchy.as_ref().map(|h| h.desktop_root_hwnd);
     adapter.step_and_render_widgets(

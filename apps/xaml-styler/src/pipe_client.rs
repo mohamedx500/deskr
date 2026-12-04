@@ -34,7 +34,9 @@ use windows::Win32::System::Threading::{
 use windows::core::PCWSTR;
 
 use crate::com_site::{ACTIVE_OBJECTS, release_site_ref};
-use crate::protocol::{MAX_FRAME_BYTES, TapHello, TapInitPayload, XamlCommand, XamlResponse};
+use crate::protocol::{
+    ApplyTimingsUs, MAX_FRAME_BYTES, TapHello, TapInitPayload, XamlCommand, XamlResponse,
+};
 use crate::styler::SharedStyler;
 use crate::ui_dispatch::UiDispatcherSlot;
 use crate::xaml_om::{ComPtr, IVisualTreeService3Vtbl, IXamlDiagnosticsVtbl, to_wide};
@@ -411,23 +413,35 @@ fn dispatch_command(
                         matched_elements: 0,
                         applied_mutations: 0,
                         warnings: Vec::new(),
+                        timings: ApplyTimingsUs::default(),
                     },
                     false,
                 );
+            }
+            for _ in 0..80 {
+                if styler.counts().0 > 0 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
             }
             let d = Arc::clone(diag);
             let v = Arc::clone(vts);
             let s = Arc::clone(styler);
             let pid_clone = preset_id.clone();
-            match dispatcher
-                .run_on_ui_thread(move || s.apply_rules(&d, &v, generation, pid_clone, rules))
-            {
-                Ok((matched_elements, applied_mutations, warnings)) => (
+            let t_enq = std::time::Instant::now();
+            match dispatcher.run_on_ui_thread(move || {
+                let ui_queue_us = t_enq.elapsed().as_micros() as u64;
+                let (m, a, w, mut timings) = s.apply_rules(&d, &v, generation, pid_clone, rules);
+                timings.ui_queue_us = ui_queue_us;
+                (m, a, w, timings)
+            }) {
+                Ok((matched_elements, applied_mutations, warnings, timings)) => (
                     XamlResponse::ApplyResult {
                         preset_id,
                         matched_elements,
                         applied_mutations,
                         warnings,
+                        timings,
                     },
                     false,
                 ),
@@ -438,13 +452,25 @@ fn dispatch_command(
             let d = Arc::clone(diag);
             let v = Arc::clone(vts);
             let s = Arc::clone(styler);
-            match dispatcher.run_on_ui_thread(move || s.reapply_active(&d, &v)) {
-                Ok((preset_id, matched_elements, applied_mutations, warnings)) => (
+            let t_enq = std::time::Instant::now();
+            match dispatcher.run_on_ui_thread(move || {
+                let ui_queue_us = t_enq.elapsed().as_micros() as u64;
+                let t_ui = std::time::Instant::now();
+                let (pid, m, a, w) = s.reapply_active(&d, &v);
+                let timings = ApplyTimingsUs {
+                    ui_queue_us,
+                    total_ui_us: t_ui.elapsed().as_micros() as u64,
+                    ..ApplyTimingsUs::default()
+                };
+                (pid, m, a, w, timings)
+            }) {
+                Ok((preset_id, matched_elements, applied_mutations, warnings, timings)) => (
                     XamlResponse::ApplyResult {
                         preset_id,
                         matched_elements,
                         applied_mutations,
                         warnings,
+                        timings,
                     },
                     false,
                 ),
@@ -455,11 +481,18 @@ fn dispatch_command(
             let d = Arc::clone(diag);
             let v = Arc::clone(vts);
             let s = Arc::clone(styler);
-            match dispatcher.run_on_ui_thread(move || s.revert_all(&d, &v)) {
-                Ok((restored_count, warnings)) => (
+            let t_enq = std::time::Instant::now();
+            match dispatcher.run_on_ui_thread(move || {
+                let ui_queue_us = t_enq.elapsed().as_micros() as u64;
+                let (r, w, mut timings) = s.revert_all(&d, &v);
+                timings.ui_queue_us = ui_queue_us;
+                (r, w, timings)
+            }) {
+                Ok((restored_count, warnings, timings)) => (
                     XamlResponse::Reverted {
                         restored_count,
                         warnings,
+                        timings,
                     },
                     false,
                 ),

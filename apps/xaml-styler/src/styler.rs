@@ -17,7 +17,8 @@ use crate::brush_ops::{
 };
 use crate::layout_tracker::{DynamicLayoutTracker, EventSubKind, PillSpringState};
 use crate::protocol::{
-    ElementSelector, PropertyInfoDto, PropertyValueSpec, VisualNodeDto, XamlStyleRule,
+    ApplyTimingsUs, ElementSelector, PropertyInfoDto, PropertyValueSpec, VisualNodeDto,
+    XamlStyleRule,
 };
 use crate::xaml_om::{
     BaseValueSource, ComPtr, IID_IFRAMEWORKELEMENT, IID_IGENERALTRANSFORM, IID_IUIELEMENT,
@@ -301,9 +302,11 @@ impl SharedStyler {
         generation: u64,
         preset_id: String,
         rules: Vec<XamlStyleRule>,
-    ) -> (usize, usize, Vec<String>) {
+    ) -> (usize, usize, Vec<String>, ApplyTimingsUs) {
+        let t_total = std::time::Instant::now();
+        let mut timings = ApplyTimingsUs::default();
         if self.is_stale_generation(generation) {
-            return (0, 0, Vec::new());
+            return (0, 0, Vec::new(), timings);
         }
 
         let has_dynamic = rules.iter().any(is_dynamic_layout_rule);
@@ -327,7 +330,7 @@ impl SharedStyler {
                     st.applied_handles.keys().copied().collect();
                 (st.nodes.clone(), prev_keys, prev_p)
             }
-            Err(_) => return (0, 0, vec!["styler mutex poisoned".to_owned()]),
+            Err(_) => return (0, 0, vec!["styler mutex poisoned".to_owned()], timings),
         };
 
         let mut warnings = Vec::new();
@@ -336,11 +339,15 @@ impl SharedStyler {
         let preset_changed = prev_preset.as_deref() != Some(preset_id.as_str());
         let mut structural_changed = false;
         let mut next_keys: HashSet<(InstanceHandle, u32)> = HashSet::new();
+        let mut inspected_cache: HashMap<InstanceHandle, Vec<PropertyInfoDto>> = HashMap::new();
 
         // 1. Apply all new preset rules in-place (skipping unchanged values & mutating live brushes).
+        let t_rules = std::time::Instant::now();
         for rule in &rules {
             if self.is_stale_generation(generation) {
-                return (matched_elements, applied_mutations, warnings);
+                timings.rules_us = t_rules.elapsed().as_micros() as u64;
+                timings.total_ui_us = t_total.elapsed().as_micros() as u64;
+                return (matched_elements, applied_mutations, warnings, timings);
             }
             let matches: Vec<InstanceHandle> = snapshot_nodes
                 .values()
@@ -364,6 +371,7 @@ impl SharedStyler {
                     rule,
                     &snapshot_nodes,
                     preset_changed,
+                    &mut inspected_cache,
                     &mut warnings,
                 ) {
                     Ok((prop_indices, did_mutate)) => {
@@ -379,8 +387,10 @@ impl SharedStyler {
                 }
             }
         }
+        timings.rules_us = t_rules.elapsed().as_micros() as u64;
 
         // 2. Revert ONLY obsolete properties from the previous preset that the new preset doesn't touch.
+        let t_rev = std::time::Instant::now();
         let obsolete: Vec<(InstanceHandle, u32)> = prev_applied_keys
             .into_iter()
             .filter(|k| !next_keys.contains(k))
@@ -389,19 +399,70 @@ impl SharedStyler {
             structural_changed = true;
             self.restore_specific_keys(diag, vts, &obsolete, false, &mut warnings);
         }
+        timings.revert_us = t_rev.elapsed().as_micros() as u64;
 
         // Only force synchronous `UpdateLayout` when structural layout geometry changed (never on tint/opacity drags!).
+        let t_lay = std::time::Instant::now();
         if structural_changed {
             self.refresh_taskbar_layout(diag, &snapshot_nodes);
+            if has_dynamic {
+                self.snap_dynamic_pills_after_layout(
+                    diag,
+                    vts,
+                    &rules,
+                    &snapshot_nodes,
+                    &mut inspected_cache,
+                    &mut warnings,
+                );
+            }
         }
+        timings.layout_us = t_lay.elapsed().as_micros() as u64;
+
+        let t_sub = std::time::Instant::now();
         if has_dynamic && (structural_changed || self.layout_tracker.active_subscription_count() == 0)
         {
             self.sync_dynamic_layout_subscriptions(diag, vts, &rules, &snapshot_nodes);
-            if structural_changed {
-                self.trigger_vsync_burst(diag, vts);
+        }
+        timings.subs_us = t_sub.elapsed().as_micros() as u64;
+        timings.total_ui_us = t_total.elapsed().as_micros() as u64;
+        (matched_elements, applied_mutations, warnings, timings)
+    }
+
+    /// Re-measures dynamic Center & Weather pills ONCE immediately after `UpdateLayout` so
+    /// newly applied repeater lift margins (`0,0,0,2`) align all 3 pills to the exact subpixel
+    /// on frame #0 without burning a 520ms VSync burst.
+    fn snap_dynamic_pills_after_layout(
+        &self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        vts: &ComPtr<IVisualTreeService3Vtbl>,
+        rules: &[XamlStyleRule],
+        snapshot_nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+        inspected_cache: &mut HashMap<InstanceHandle, Vec<PropertyInfoDto>>,
+        warnings: &mut Vec<String>,
+    ) {
+        for rule in rules {
+            if !matches!(
+                rule.value,
+                PropertyValueSpec::CenterIconsPillMargin { .. }
+                    | PropertyValueSpec::WeatherPillMargin { .. }
+            ) {
+                continue;
+            }
+            for node in snapshot_nodes.values() {
+                if selector_matches(&rule.selector, node, snapshot_nodes) {
+                    let _ = self.apply_single_rule(
+                        diag,
+                        vts,
+                        node.handle,
+                        rule,
+                        snapshot_nodes,
+                        true,
+                        inspected_cache,
+                        warnings,
+                    );
+                }
             }
         }
-        (matched_elements, applied_mutations, warnings)
     }
 
     /// Applies active rules to newly added XAML elements and refreshes event subscriptions/VSync burst.
@@ -424,6 +485,7 @@ impl SharedStyler {
             (pending, pill_dirty, st.active_rules.clone(), st.nodes.clone())
         };
         let mut warnings = Vec::new();
+        let mut inspected_cache = HashMap::new();
         for handle in pending {
             let Some(node) = snapshot_nodes.get(&handle) else {
                 continue;
@@ -437,6 +499,7 @@ impl SharedStyler {
                         rule,
                         &snapshot_nodes,
                         true,
+                        &mut inspected_cache,
                         &mut warnings,
                     );
                 }
@@ -469,6 +532,7 @@ impl SharedStyler {
         let mut matched = 0usize;
         let mut reapplied = 0usize;
         let mut warnings = Vec::new();
+        let mut inspected_cache = HashMap::new();
         let mut has_dynamic_pill = false;
 
         for rule in &rules {
@@ -526,6 +590,7 @@ impl SharedStyler {
                         rule,
                         &snapshot_nodes,
                         false,
+                        &mut inspected_cache,
                         &mut warnings,
                     ) {
                         Ok((_, did_mutate)) => {
@@ -596,6 +661,7 @@ impl SharedStyler {
         let mut any_target_moved = false;
         let mut all_settled = true;
         let mut warnings = Vec::new();
+        let mut inspected_cache = HashMap::new();
 
         for rule in &rules {
             match &rule.value {
@@ -675,6 +741,7 @@ impl SharedStyler {
                                 rule,
                                 &snapshot_nodes,
                                 false,
+                                &mut inspected_cache,
                                 &mut warnings,
                             );
                         }
@@ -842,7 +909,9 @@ impl SharedStyler {
         &self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         vts: &ComPtr<IVisualTreeService3Vtbl>,
-    ) -> (usize, Vec<String>) {
+    ) -> (usize, Vec<String>, ApplyTimingsUs) {
+        let t_total = std::time::Instant::now();
+        let mut timings = ApplyTimingsUs::default();
         self.layout_tracker.unhook_all();
 
         let (all_keys, snapshot_nodes) = match self.inner.lock() {
@@ -861,13 +930,18 @@ impl SharedStyler {
                 let keys: Vec<(InstanceHandle, u32)> = st.originals.keys().copied().collect();
                 (keys, st.nodes.clone())
             }
-            Err(_) => return (0, vec!["styler mutex poisoned".to_owned()]),
+            Err(_) => return (0, vec!["styler mutex poisoned".to_owned()], timings),
         };
 
         let mut warnings = Vec::new();
+        let t_rev = std::time::Instant::now();
         let restored = self.restore_specific_keys(diag, vts, &all_keys, true, &mut warnings);
+        timings.revert_us = t_rev.elapsed().as_micros() as u64;
+        let t_lay = std::time::Instant::now();
         self.refresh_taskbar_layout(diag, &snapshot_nodes);
-        (restored, warnings)
+        timings.layout_us = t_lay.elapsed().as_micros() as u64;
+        timings.total_ui_us = t_total.elapsed().as_micros() as u64;
+        (restored, warnings, timings)
     }
 
     fn restore_specific_keys(
@@ -1034,8 +1108,9 @@ impl SharedStyler {
         found
     }
 
-    /// Captures the untouched first-touch baseline for `(handle, prop_idx)` ONCE (calling
-    /// `GetPropertyValuesChain` ONLY if not yet in `originals`!).
+    /// Captures the untouched first-touch baseline for `(handle, prop_idx)` ONCE, reusing
+    /// `inspected_cache` so multi-rule targets call `GetPropertyValuesChain` at most ONCE total!
+    #[allow(clippy::too_many_arguments)]
     fn ensure_original_captured_fast(
         &self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
@@ -1044,6 +1119,7 @@ impl SharedStyler {
         prop_idx: u32,
         prop_name: &str,
         snapshot_nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+        inspected_cache: &mut HashMap<InstanceHandle, Vec<PropertyInfoDto>>,
     ) {
         let already_cached = self
             .inner
@@ -1053,14 +1129,26 @@ impl SharedStyler {
         if already_cached {
             return;
         }
-        let prop_info = self
-            .inspect_element(vts, handle)
-            .ok()
-            .and_then(|props| {
-                props
-                    .into_iter()
-                    .find(|p| !p.overridden && p.index == prop_idx)
-            })
+        let props = inspected_cache.entry(handle).or_insert_with(|| {
+            let list = self.inspect_element(vts, handle).unwrap_or_default();
+            if let Some(node) = snapshot_nodes.get(&handle)
+                && !node.type_name.is_empty()
+                && let Ok(mut st) = self.inner.lock()
+            {
+                for p in &list {
+                    if !p.overridden && !p.property_name.is_empty() {
+                        st.prop_index_cache
+                            .entry((node.type_name.clone(), p.property_name.clone()))
+                            .or_insert(p.index);
+                    }
+                }
+            }
+            list
+        });
+        let prop_info = props
+            .iter()
+            .find(|p| !p.overridden && p.index == prop_idx)
+            .cloned()
             .unwrap_or_else(|| PropertyInfoDto {
                 index: prop_idx,
                 property_name: prop_name.to_owned(),
@@ -1089,6 +1177,7 @@ impl SharedStyler {
         rule: &XamlStyleRule,
         snapshot_nodes: &HashMap<InstanceHandle, VisualNodeDto>,
         force_dynamic: bool,
+        inspected_cache: &mut HashMap<InstanceHandle, Vec<PropertyInfoDto>>,
         warnings: &mut Vec<String>,
     ) -> Result<(Vec<u32>, bool), String> {
         let node_type = snapshot_nodes
@@ -1120,6 +1209,7 @@ impl SharedStyler {
                     *min_left,
                     *min_right,
                     force_dynamic,
+                    inspected_cache,
                 );
             }
             PropertyValueSpec::WeatherPillMargin {
@@ -1141,6 +1231,7 @@ impl SharedStyler {
                     *bottom,
                     *min_left,
                     force_dynamic,
+                    inspected_cache,
                 );
             }
             PropertyValueSpec::TaskButtonStatePlates {
@@ -1164,6 +1255,7 @@ impl SharedStyler {
                     inactive_bg,
                     inactive_border,
                     force_dynamic,
+                    inspected_cache,
                     warnings,
                 );
             }
@@ -1198,7 +1290,15 @@ impl SharedStyler {
             }
         }
 
-        self.ensure_original_captured_fast(diag, vts, handle, prop_idx, &rule.property, snapshot_nodes);
+        self.ensure_original_captured_fast(
+            diag,
+            vts,
+            handle,
+            prop_idx,
+            &rule.property,
+            snapshot_nodes,
+            inspected_cache,
+        );
 
         // Fast-path: mutate an existing Deskr-owned live `AcrylicBrush` or `SolidColorBrush` IN-PLACE!
         if is_brush {
@@ -1282,6 +1382,7 @@ impl SharedStyler {
         min_left: f64,
         min_right: f64,
         force: bool,
+        inspected_cache: &mut HashMap<InstanceHandle, Vec<PropertyInfoDto>>,
     ) -> Result<(Vec<u32>, bool), String> {
         let halign_idx = self
             .resolve_prop_index_fast(vts, handle, node_type, "HorizontalAlignment")
@@ -1293,9 +1394,9 @@ impl SharedStyler {
             .resolve_prop_index_fast(vts, handle, node_type, "Margin")
             .ok_or_else(|| "Margin not found on dynamic pill target".to_owned())?;
 
-        self.ensure_original_captured_fast(diag, vts, handle, halign_idx, "HorizontalAlignment", snapshot_nodes);
-        self.ensure_original_captured_fast(diag, vts, handle, width_idx, "Width", snapshot_nodes);
-        self.ensure_original_captured_fast(diag, vts, handle, margin_idx, "Margin", snapshot_nodes);
+        self.ensure_original_captured_fast(diag, vts, handle, halign_idx, "HorizontalAlignment", snapshot_nodes, inspected_cache);
+        self.ensure_original_captured_fast(diag, vts, handle, width_idx, "Width", snapshot_nodes, inspected_cache);
+        self.ensure_original_captured_fast(diag, vts, handle, margin_idx, "Margin", snapshot_nodes, inspected_cache);
 
         let keys = vec![halign_idx, width_idx, margin_idx];
         let Some((pill_left, pill_width)) = self.compute_dynamic_pill_rect(
@@ -1362,11 +1463,12 @@ impl SharedStyler {
         bottom: f64,
         min_left: f64,
         force: bool,
+        inspected_cache: &mut HashMap<InstanceHandle, Vec<PropertyInfoDto>>,
     ) -> Result<(Vec<u32>, bool), String> {
         let margin_idx = self
             .resolve_prop_index_fast(vts, handle, node_type, "Margin")
             .ok_or_else(|| "Margin not found on Weather pill".to_owned())?;
-        self.ensure_original_captured_fast(diag, vts, handle, margin_idx, "Margin", snapshot_nodes);
+        self.ensure_original_captured_fast(diag, vts, handle, margin_idx, "Margin", snapshot_nodes, inspected_cache);
 
         let (ml, mt, mr, mb) = self
             .compute_weather_pill_margin(
@@ -1436,6 +1538,7 @@ impl SharedStyler {
         inactive_bg: &str,
         inactive_border: &str,
         force: bool,
+        inspected_cache: &mut HashMap<InstanceHandle, Vec<PropertyInfoDto>>,
         warnings: &mut Vec<String>,
     ) -> Result<(Vec<u32>, bool), String> {
         let bg_idx = self
@@ -1448,9 +1551,9 @@ impl SharedStyler {
             .resolve_prop_index_fast(vts, handle, node_type, "Opacity")
             .ok_or_else(|| "Opacity not found on TaskListButton BackgroundElement".to_owned())?;
 
-        self.ensure_original_captured_fast(diag, vts, handle, bg_idx, "Background", snapshot_nodes);
-        self.ensure_original_captured_fast(diag, vts, handle, brd_idx, "BorderBrush", snapshot_nodes);
-        self.ensure_original_captured_fast(diag, vts, handle, op_idx, "Opacity", snapshot_nodes);
+        self.ensure_original_captured_fast(diag, vts, handle, bg_idx, "Background", snapshot_nodes, inspected_cache);
+        self.ensure_original_captured_fast(diag, vts, handle, brd_idx, "BorderBrush", snapshot_nodes, inspected_cache);
+        self.ensure_original_captured_fast(diag, vts, handle, op_idx, "Opacity", snapshot_nodes, inspected_cache);
 
         let keys = vec![bg_idx, brd_idx, op_idx];
         let Some(node) = snapshot_nodes.get(&handle) else {
@@ -2017,9 +2120,9 @@ fn calculate_dynamic_pill_geometry(
             continue;
         }
         if ox1 <= min_x + 24.0 {
-            left_limit = left_limit.max(ox1 + 6.0);
+            left_limit = left_limit.max(ox1 + 10.0);
         } else if ox0 >= max_x - 24.0 {
-            right_limit = right_limit.min(ox0 - 6.0);
+            right_limit = right_limit.min(ox0 - 10.0);
         }
     }
     if right_limit <= left_limit + 40.0 {

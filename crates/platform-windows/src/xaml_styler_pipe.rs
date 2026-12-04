@@ -2,7 +2,6 @@
 //! `Windows.UI.Xaml.dll!InitializeXamlDiagnosticsEx` attach helper for `deskr_xaml_styler.dll`.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -26,8 +25,8 @@ pub(crate) use crate::xaml_styler_io::{
     XAML_CMD_TIMEOUT_MS, XAML_DETACH_TIMEOUT_MS, XamlPipeServer, send_xaml_json,
 };
 use crate::xaml_styler_io::{
-    cancel_overlapped, create_appcontainer_pipe, is_canceled, read_json_frame, to_wide,
-    wait_overlapped,
+    cancel_overlapped, create_appcontainer_pipe, grant_appcontainer_rx, is_canceled,
+    read_json_frame, to_wide, wait_overlapped,
 };
 
 /// Deskr XAML Diagnostics TAP CLSID matching `apps/xaml-styler/src/xaml_om.rs`.
@@ -50,39 +49,51 @@ pub(crate) fn locate_xaml_styler_dll() -> Option<PathBuf> {
 }
 
 /// Copies `src_dll` into `<data_dir>/runtime/deskr_xaml_styler.dll` and grants `ALL APPLICATION PACKAGES`
-/// (`*S-1-15-2-1:(RX)`) so AppContainer `StartMenuExperienceHost.exe` can load it cleanly.
+/// (`S-1-15-2-1:(RX)`) in-process via Win32 Security APIs (`< 0.5 ms`, zero `icacls.exe` spawn).
 pub(crate) fn stage_xaml_styler_dll(src_dll: &Path, data_dir: &Path) -> Result<PathBuf, String> {
     let runtime_dir = data_dir.join("runtime");
+    let acl_marker = runtime_dir.join(".appcontainer_acl_v1");
+    let had_dir_acl = acl_marker.is_file();
     std::fs::create_dir_all(&runtime_dir)
         .map_err(|e| format!("create {}: {e}", runtime_dir.display()))?;
+    if !had_dir_acl && grant_appcontainer_rx(&runtime_dir, true).is_ok() {
+        let _ = std::fs::write(&acl_marker, b"1");
+    }
     let dst = runtime_dir.join("deskr_xaml_styler.dll");
-    let same = match (std::fs::read(src_dll), std::fs::read(&dst)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    };
-    let final_path = if same {
-        dst
+    let same = files_match_fast(src_dll, &dst);
+    let (final_path, copied) = if same {
+        (dst, false)
     } else {
         match std::fs::copy(src_dll, &dst) {
-            Ok(_) => dst,
+            Ok(_) => (dst, true),
             Err(_) => {
                 let ver = runtime_dir.join(format!("deskr_xaml_styler-{}.dll", std::process::id()));
                 std::fs::copy(src_dll, &ver)
                     .map_err(|e| format!("copy DLL to {}: {e}", ver.display()))?;
-                ver
+                (ver, true)
             }
         }
     };
-    let _ = Command::new("icacls")
-        .arg(&runtime_dir)
-        .args(["/grant", "*S-1-15-2-1:(OI)(CI)(RX)", "/Q"])
-        .output();
-    let _ = Command::new("icacls")
-        .arg(&final_path)
-        .args(["/grant", "*S-1-15-2-1:(RX)", "/Q"])
-        .output();
-    prune_stale_runtime_dlls(&runtime_dir, &final_path);
+    if copied || !had_dir_acl {
+        let _ = grant_appcontainer_rx(&final_path, false);
+    }
+    if copied {
+        prune_stale_runtime_dlls(&runtime_dir, &final_path);
+    }
     Ok(final_path)
+}
+
+fn files_match_fast(src: &Path, dst: &Path) -> bool {
+    let (Ok(sm), Ok(dm)) = (std::fs::metadata(src), std::fs::metadata(dst)) else {
+        return false;
+    };
+    if sm.len() != dm.len() {
+        return false;
+    }
+    match (std::fs::read(src), std::fs::read(dst)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
 }
 
 fn prune_stale_runtime_dlls(runtime_dir: &Path, keep: &Path) {

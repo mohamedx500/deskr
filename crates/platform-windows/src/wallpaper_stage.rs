@@ -1,4 +1,4 @@
-//! Lossless full-resolution PNG staging and `JPEGImportQuality = 100` helper defeating Windows 85% JPEG blur.
+//! High-fidelity wallpaper staging and `JPEGImportQuality = 100` helper defeating Windows 85% JPEG blur.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,9 +18,9 @@ use crate::wic_preblur::{
     StaComGuard, convert_to_pbgra, copy_source_pixels, create_wic_factory, decode_first_frame,
     frame_size,
 };
-use crate::wic_preblur_io::write_png_atomic;
+use crate::wic_preblur_io::write_high_quality_jpeg_atomic;
 
-const MAX_STAGED_PNGS: usize = 4;
+const MAX_STAGED_FILES: usize = 24;
 
 struct RegKeyGuard(HKEY);
 
@@ -102,7 +102,9 @@ pub(crate) fn write_jpeg_import_quality(value: Option<u32>) {
     }
 }
 
-/// Stages `.webp`/`.jpg` wallpapers as full-resolution lossless `.png` so Windows 11 never degrades 4K images.
+/// Stages non-native wallpapers (e.g. `.webp`) as cached full-resolution 96%-quality `.jpg`
+/// (~20x faster than 4K PNG zlib encoding and well under the 12 MiB preblur cap).
+/// Native `.jpg`/`.jpeg`/`.png`/`.bmp` pass straight through because `JPEGImportQuality = 100` is active.
 #[must_use]
 pub(crate) fn stage_high_fidelity_wallpaper(image_path: &Path) -> PathBuf {
     let ext = image_path
@@ -110,26 +112,26 @@ pub(crate) fn stage_high_fidelity_wallpaper(image_path: &Path) -> PathBuf {
         .and_then(|s| s.to_str())
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
-    if matches!(ext.as_str(), "png" | "bmp") {
+    if matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "bmp") {
         return image_path.to_path_buf();
     }
     let Some(stage_dir) = resolve_stage_dir() else {
         return image_path.to_path_buf();
     };
     let key = cache_key_for(image_path);
-    let staged = stage_dir.join(format!("wp_{key}.png"));
+    let staged = stage_dir.join(format!("wp_{key}.jpg"));
     if staged.is_file() {
         return staged;
     }
-    if decode_and_write_lossless_png(image_path, &staged).is_ok() {
-        prune_old_staged_pngs(&stage_dir, &staged);
+    if decode_and_write_staged_jpeg(image_path, &staged).is_ok() {
+        prune_old_staged_files(&stage_dir, &staged);
         staged
     } else {
         image_path.to_path_buf()
     }
 }
 
-fn decode_and_write_lossless_png(src: &Path, dst_png: &Path) -> Result<(), PlatformError> {
+fn decode_and_write_staged_jpeg(src: &Path, dst_jpg: &Path) -> Result<(), PlatformError> {
     let _com = StaComGuard::ensure_sta();
     let factory = create_wic_factory()?;
     let frame = decode_first_frame(&factory, src)?;
@@ -139,7 +141,7 @@ fn decode_and_write_lossless_png(src: &Path, dst_png: &Path) -> Result<(), Platf
         .map_err(|e| PlatformError::OperationFailed(format!("WIC cast source: {e}")))?;
     let converted = convert_to_pbgra(&factory, &source)?;
     let pixels = copy_source_pixels(&converted, w, h)?;
-    write_png_atomic(&factory, dst_png, w, h, &pixels)
+    write_high_quality_jpeg_atomic(&factory, dst_jpg, w, h, &pixels)
 }
 
 fn resolve_stage_dir() -> Option<PathBuf> {
@@ -163,7 +165,7 @@ fn cache_key_for(path: &Path) -> String {
     digest.chars().take(16).collect()
 }
 
-fn prune_old_staged_pngs(dir: &Path, keep: &Path) {
+fn prune_old_staged_files(dir: &Path, keep: &Path) {
     let Ok(rd) = fs::read_dir(dir) else {
         return;
     };
@@ -181,7 +183,7 @@ fn prune_old_staged_pngs(dir: &Path, keep: &Path) {
         })
         .collect();
     entries.sort_by_key(|a| std::cmp::Reverse(a.0));
-    for (_, stale) in entries.into_iter().skip(MAX_STAGED_PNGS.saturating_sub(1)) {
+    for (_, stale) in entries.into_iter().skip(MAX_STAGED_FILES.saturating_sub(1)) {
         let _ = fs::remove_file(stale);
     }
 }

@@ -19,9 +19,21 @@
 
   async function resetInitial() {
     if (store.connected) {
+      store.applyOptimisticConfig((c) => {
+        c.themes.active_theme_id = null;
+        c.appearance.use_system_accent = true;
+        c.themes.personalization.enabled = false;
+        c.themes.personalization.os_theme_mode = null;
+        c.themes.personalization.os_accent_rgb = null;
+        c.themes.personalization.auto_match_wallpaper_accent = false;
+        c.themes.personalization.taskbar_style = 'initial_setting';
+        c.themes.personalization.start_menu_style = 'initial_setting';
+        c.themes.personalization.desktop_icon_style.preset = 'initial_setting';
+      }, null);
       await store.runIpc(
         'ResetPersonalizationInitial',
         store.l('Restored Initial Setting across Windows personalization', 'تمت استعادة الإعدادات الافتراضية للتخصيص'),
+        { deferRefresh: true },
       );
     } else {
       await store.updateConfig(
