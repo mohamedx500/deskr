@@ -4,15 +4,16 @@
 use std::ffi::c_void;
 
 use windows::Foundation::{IReference, PropertyValue};
-use windows::core::{BSTR, Interface};
+use windows::core::{BSTR, IInspectable, Interface};
 
-use crate::protocol::{GradientStopSpec, PropertyValueSpec};
+use crate::protocol::{GradientStopSpec, PropertyInfoDto, PropertyValueSpec};
 use crate::xaml_om::{
     ComPtr, IAcrylicBrush2Vtbl, IAcrylicBrushVtbl, IBrushVtbl, IGradientBrushVtbl,
     IGradientStopVtbl, IID_IACRYLICBRUSH, IID_IACRYLICBRUSH2, IID_IBRUSH, IID_IGRADIENTBRUSH,
     IID_IGRADIENTSTOP, IID_ILINEARGRADIENTBRUSH, IID_ISOLIDCOLORBRUSH,
-    IID_IXAMLCOMPOSITIONBRUSHBASE, ILinearGradientBrushVtbl, ISolidColorBrushVtbl, IUnknownVtbl,
-    IVectorGradientStopVtbl, IVisualTreeService3Vtbl, IXamlCompositionBrushBaseVtbl,
+    IID_IXAMLCOMPOSITIONBRUSHBASE, IID_IXAMLCOMPOSITIONBRUSHBASEPROTECTED,
+    ILinearGradientBrushVtbl, ISolidColorBrushVtbl, IUnknownVtbl, IVectorGradientStopVtbl,
+    IVisualTreeService3Vtbl, IXamlCompositionBrushBaseProtectedVtbl, IXamlCompositionBrushBaseVtbl,
     IXamlDiagnosticsVtbl, InstanceHandle, WinRtColor, WinRtPoint, query_interface,
 };
 
@@ -368,5 +369,65 @@ pub fn register_or_get_handle(
         Ok(handle)
     } else {
         Err(format!("RegisterInstance hr=0x{:08X}", rhr.0 as u32))
+    }
+}
+
+/// Appends low-level COM diagnostics (`BackgroundSource`, `AlwaysUseFallback`, and active
+/// `CompositionBrush` runtime class) when `handle` is an `AcrylicBrush` / `XamlCompositionBrushBase`.
+pub fn probe_acrylic_diagnostics(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    handle: InstanceHandle,
+    props: &mut Vec<PropertyInfoDto>,
+) {
+    let Some(unk) = pin_inspectable_handle(diag, handle) else {
+        return;
+    };
+    let push_diag = |props: &mut Vec<PropertyInfoDto>, name: &str, val: String| {
+        props.push(PropertyInfoDto {
+            index: 9999,
+            property_name: name.to_owned(),
+            declaring_type: "DeskrDiag".to_owned(),
+            value_type: "String".to_owned(),
+            value: val,
+            base_source: 4,
+            overridden: false,
+        });
+    };
+    // SAFETY: Queries `IAcrylicBrush` directly on the XAML UI thread.
+    if let Ok(ab) = unsafe { query_interface::<IAcrylicBrushVtbl>(unk.as_raw(), &IID_IACRYLICBRUSH) }
+    {
+        let mut src = -1i32;
+        let mut fb = 255u8;
+        // SAFETY: Calls verified `get_BackgroundSource` (slot 6) & `get_AlwaysUseFallback` (slot 14).
+        let _ = unsafe { (ab.vtbl().get_BackgroundSource)(ab.as_raw(), &raw mut src) };
+        let _ = unsafe { (ab.vtbl().get_AlwaysUseFallback)(ab.as_raw(), &raw mut fb) };
+        push_diag(props, "Diag_BackgroundSource", format!("{src}"));
+        push_diag(props, "Diag_AlwaysUseFallback", format!("{fb}"));
+    }
+    // SAFETY: Queries `IXamlCompositionBrushBaseProtected` directly on the XAML UI thread.
+    if let Ok(prot) = unsafe {
+        query_interface::<IXamlCompositionBrushBaseProtectedVtbl>(
+            unk.as_raw(),
+            &IID_IXAMLCOMPOSITIONBRUSHBASEPROTECTED,
+        )
+    } {
+        let mut raw_cb: *mut c_void = std::ptr::null_mut();
+        // SAFETY: Calls verified `get_CompositionBrush` (slot 6).
+        let hr = unsafe { (prot.vtbl().get_CompositionBrush)(prot.as_raw(), &raw mut raw_cb) };
+        if hr.is_ok() && !raw_cb.is_null() {
+            // SAFETY: Adopts returned AddRef'd `IInspectable*` (`CompositionBrush`).
+            let cb_insp = unsafe { IInspectable::from_raw(raw_cb) };
+            let cls = cb_insp
+                .GetRuntimeClassName()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|e| format!("<err {e}>"));
+            push_diag(props, "Diag_CompositionBrush", cls);
+        } else {
+            push_diag(
+                props,
+                "Diag_CompositionBrush",
+                format!("null (hr=0x{:08X})", hr.0 as u32),
+            );
+        }
     }
 }

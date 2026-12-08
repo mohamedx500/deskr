@@ -33,6 +33,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::PCWSTR;
 
+use crate::brush_ops::probe_acrylic_diagnostics;
 use crate::com_site::{ACTIVE_OBJECTS, release_site_ref};
 use crate::protocol::{
     ApplyTimingsUs, MAX_FRAME_BYTES, TapHello, TapInitPayload, XamlCommand, XamlResponse,
@@ -402,9 +403,14 @@ fn dispatch_command(
             )
         }
         XamlCommand::InspectElement { handle } => {
+            let d = Arc::clone(diag);
             let v = Arc::clone(vts);
             let s = Arc::clone(styler);
-            match dispatcher.run_on_ui_thread(move || s.inspect_element(&v, handle)) {
+            match dispatcher.run_on_ui_thread(move || {
+                let mut props = s.inspect_element(&v, handle)?;
+                probe_acrylic_diagnostics(&d, handle, &mut props);
+                Ok(props)
+            }) {
                 Ok(Ok(properties)) => (
                     XamlResponse::ElementProperties { handle, properties },
                     false,

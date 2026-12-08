@@ -49,6 +49,7 @@ fn main() {
         "prove-taskbar" => prove_taskbar_apply_revert(&staged_dll),
         "prove-start" => prove_start_apply_revert(&staged_dll),
         "prove-start-all" => prove_start_all_presets(&staged_dll),
+        "diagnose-start-3" => diagnose_start_three_issues(&staged_dll),
         "prove-stage2" => prove_stage2_profiles_and_disconnect(&staged_dll),
         "prove-5bugs" => prove_five_bugs(&staged_dll),
         "inspect-pills" => inspect_pills_geometry(&staged_dll),
@@ -1986,6 +1987,9 @@ fn prove_start_all_presets(staged_dll: &Path) {
     };
     let ab = nodes.iter().find(|n| n.name == "AcrylicBorder").map(|n| n.handle);
     let ao = nodes.iter().find(|n| n.name == "AcrylicOverlay").map(|n| n.handle);
+    let ar = nodes.iter().find(|n| n.name == "AnimationRoot").map(|n| n.handle);
+    let sds = nodes.iter().find(|n| n.name == "StartDropShadow").map(|n| n.handle);
+    let scrim = nodes.iter().find(|n| n.name == "LightDismissLayer").map(|n| n.handle);
     let mm = nodes.iter().find(|n| n.name == "MainMenu").map(|n| n.handle);
     let fr = nodes.iter().find(|n| n.name == "FrameRoot").map(|n| n.handle);
     let tlh = nodes.iter().find(|n| n.name == "TopLevelHeader").map(|n| n.handle);
@@ -2068,21 +2072,44 @@ fn prove_start_all_presets(staged_dll: &Path) {
                 }
                 if matches!(
                     preset.id.as_str(),
-                    "liquid_glass" | "side_by_side" | "side_by_side_reversal" | "side_by_side_minimal" | "university_menu" | "down_aero" | "minimal_compact" | "clean_pinned_focus"
+                    "liquid_glass" | "translucent" | "side_by_side" | "side_by_side_reversal" | "side_by_side_minimal" | "no_recommended" | "university_menu" | "down_aero" | "everblush" | "fluent2_inspired" | "minimal_compact" | "clean_pinned_focus"
                 ) {
+                    let fr_aw = fr.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
+                    let fr_ah = fr.map(|h| read_prop(h, "ActualHeight")).unwrap_or_default();
+                    let ar_aw = ar.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
+                    let ar_ah = ar.map(|h| read_prop(h, "ActualHeight")).unwrap_or_default();
+                    let sds_aw = sds.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
+                    let sds_ah = sds.map(|h| read_prop(h, "ActualHeight")).unwrap_or_default();
                     let mm_aw = mm.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
                     let mm_ah = mm.map(|h| read_prop(h, "ActualHeight")).unwrap_or_default();
-                    let ao_hit = ao.map(|h| read_prop(h, "IsHitTestVisible")).unwrap_or_default();
+                    let bg_num = ab.and_then(|h| read_prop(h, "Background").parse::<u64>().ok()).unwrap_or(0);
+                    let bg_src = if bg_num != 0 { read_prop(bg_num, "Diag_BackgroundSource") } else { String::new() };
+                    let bg_cb = if bg_num != 0 { read_prop(bg_num, "Diag_CompositionBrush") } else { String::new() };
+                    let scrim_num = scrim.and_then(|h| read_prop(h, "Fill").parse::<u64>().ok()).unwrap_or(0);
+                    let scrim_cb = if scrim_num != 0 { read_prop(scrim_num, "Diag_CompositionBrush") } else { String::new() };
                     let tlh_aw = tlh.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
-                    let tlh_ah = tlh.map(|h| read_prop(h, "ActualHeight")).unwrap_or_default();
                     let tlh_ha = tlh.map(|h| read_prop(h, "HorizontalAlignment")).unwrap_or_default();
                     let iwg_aw = all_iwg.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
                     let iwg_m = all_iwg.map(|h| read_prop(h, "Margin")).unwrap_or_default();
                     let iwg_ha = all_iwg.map(|h| read_prop(h, "HorizontalAlignment")).unwrap_or_default();
-                    let iwg_cols = all_iwg.map(|h| read_prop(h, "MaximumRowsOrColumns")).unwrap_or_default();
                     println!(
-                        "  GEO: MainMenu={mm_aw}x{mm_ah} AO.Hit={ao_hit} | Header({tlh_aw}x{tlh_ah} HA={tlh_ha}) | AllAppsIWG(AW={iwg_aw} HA={iwg_ha} Cols={iwg_cols} M={iwg_m})"
+                        "  PROOF: Frame={fr_aw}x{fr_ah} Anim={ar_aw}x{ar_ah} Shadow={sds_aw}x{sds_ah} Main={mm_aw}x{mm_ah} | BgSrc={bg_src} Bg={bg_cb} Scrim={scrim_cb}"
                     );
+                    if preset.id.starts_with("side_by_side") {
+                        println!("    SBS: Header(AW={tlh_aw} HA={tlh_ha}) | AllAppsIWG(AW={iwg_aw} HA={iwg_ha} M={iwg_m})");
+                    }
+                    if bg_cb != "Windows.UI.Composition.CompositionEffectBrush" {
+                        eprintln!("FAIL: {} AcrylicBorder lost GPU blur! got {bg_cb}", preset.id);
+                        total_warnings += 1;
+                    }
+                    if scrim_cb != "Windows.UI.Composition.CompositionEffectBrush" {
+                        eprintln!("FAIL: {} LightDismissLayer scrim lost GPU blur! got {scrim_cb}", preset.id);
+                        total_warnings += 1;
+                    }
+                    if sds_ah != mm_ah || ar_ah != mm_ah {
+                        eprintln!("FAIL: {} height mismatch Shadow={sds_ah} Anim={ar_ah} Main={mm_ah}", preset.id);
+                        total_warnings += 1;
+                    }
                 }
             }
             other => {
@@ -2155,4 +2182,385 @@ fn prove_start_all_presets(staged_dll: &Path) {
     if !post_pids.contains(&pid) || after_bg != base_bg || total_warnings > 0 {
         std::process::exit(1);
     }
+}
+
+fn diagnose_start_three_issues(staged_dll: &Path) {
+    let pids = find_session_pids("StartMenuExperienceHost.exe");
+    let Some(&pid) = pids.first() else {
+        eprintln!("StartMenuExperienceHost.exe not found");
+        std::process::exit(1);
+    };
+    println!("=== Diagnosing 3 Start Menu Issues on PID={pid} ===");
+    let (pipe, _hello, ep) = match attach_and_connect(pid, "start_menu", staged_dll) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("attach failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("Connected ep={ep}");
+    let nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
+        Ok(XamlResponse::TreeDump { nodes }) => nodes,
+        other => {
+            eprintln!("DumpTree failed: {other:?}");
+            std::process::exit(1);
+        }
+    };
+    let inspect = |h: u64| -> Vec<deskr_xaml_styler::protocol::PropertyInfoDto> {
+        match send_command(&pipe, &XamlCommand::InspectElement { handle: h }) {
+            Ok(XamlResponse::ElementProperties { properties, .. }) => properties,
+            _ => Vec::new(),
+        }
+    };
+
+    // 1. Inspect top-level frame hierarchy down to MainContent children (depth <= 6)
+    println!("\n--- 1. Outer Frame & Backdrop Hierarchy ---");
+    for name in [
+        "StartBlendedFlexFrame",
+        "FrameRoot",
+        "AnimationRoot",
+        "StartDropShadow",
+        "MainMenu",
+        "AcrylicBorder",
+        "AcrylicOverlay",
+        "MainContent",
+        "SearchBoxToggleButton",
+        "BorderElement",
+        "ShowHideCompanion",
+        "StartFrame",
+        "NavPanePlaceholder",
+        "RootPanel",
+        "TopLevelHeader",
+        "PinnedListHeaderGrid",
+        "StartMenuPinnedList",
+        "PinnedList",
+        "TopLevelSuggestionsRoot",
+        "AllListHeading",
+        "AllAppsGrid",
+        "StartFolderModal",
+        "LightDismissLayer",
+    ] {
+        for n in nodes.iter().filter(|n| n.name == name || n.type_name.ends_with(name)) {
+            let props = inspect(n.handle);
+            let get = |k: &str| -> String {
+                props
+                    .iter()
+                    .find(|p| !p.overridden && p.property_name == k)
+                    .map(|p| format!("{}(src={})", p.value, p.base_source))
+                    .unwrap_or_default()
+            };
+            let get_ty = |k: &str| -> String {
+                props
+                    .iter()
+                    .find(|p| !p.overridden && p.property_name == k)
+                    .map(|p| format!("{}::{} (src={})", p.value_type, p.value, p.base_source))
+                    .unwrap_or_default()
+            };
+            println!(
+                "[0x{:x}] {} #{:?} parent=0x{:x} idx={} | {}x{} | VA={} HA={} | M=({}) P=({}) | Max=({},{}) | Vis={} Op={} | Bg={} | Fill={} | Brd={}",
+                n.handle,
+                n.type_name.rsplit('.').next().unwrap_or(&n.type_name),
+                n.name,
+                n.parent,
+                n.child_index,
+                get("ActualWidth"),
+                get("ActualHeight"),
+                get("VerticalAlignment"),
+                get("HorizontalAlignment"),
+                get("Margin"),
+                get("Padding"),
+                get("MaxWidth"),
+                get("MaxHeight"),
+                get("Visibility"),
+                get("Opacity"),
+                get_ty("Background"),
+                get_ty("Fill"),
+                get_ty("BorderBrush"),
+            );
+            // If this is AcrylicBorder, StartDropShadow, FrameRoot, MainMenu, or LightDismissLayer, inspect the live Background/Fill brush object itself!
+            if matches!(
+                name,
+                "AcrylicBorder" | "AcrylicOverlay" | "StartDropShadow" | "FrameRoot" | "MainMenu" | "LightDismissLayer" | "StartBlendedFlexFrame"
+            ) {
+                for bp_name in ["Background", "Fill", "BorderBrush", "SystemBackdrop"] {
+                    if let Some(p) = props.iter().find(|p| !p.overridden && p.property_name == bp_name)
+                        && let Ok(bh) = p.value.parse::<u64>()
+                        && bh != 0
+                    {
+                        let bprops = inspect(bh);
+                        println!("    >>> LIVE BRUSH {bp_name} (handle=0x{bh:x}, declared_type={}):", p.value_type);
+                        for bp in bprops.iter().filter(|x| !x.overridden) {
+                            println!(
+                                "        {:<28} src={:<2} type={:<42} val={}",
+                                bp.property_name, bp.base_source, bp.value_type, bp.value
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Also inspect ALL children of FrameRoot, AnimationRoot, MainMenu, MainContent, and FolderModal Root!
+    println!("\n--- 2. Direct Children of FrameRoot / AnimationRoot / MainMenu / MainContent / FolderModal.Root ---");
+    for parent_name in ["FrameRoot", "AnimationRoot", "MainMenu", "MainContent", "Root"] {
+        for pnode in nodes.iter().filter(|n| n.name == parent_name) {
+            let kids: Vec<_> = nodes.iter().filter(|n| n.parent == pnode.handle).collect();
+            if parent_name == "Root"
+                && !nodes.iter().any(|x| x.handle == pnode.parent && x.name == "StartFolderModal")
+            {
+                continue;
+            }
+            println!("Parent [0x{:x}] {} #{:?} ({} kids):", pnode.handle, pnode.type_name, pnode.name, kids.len());
+            for k in kids {
+                let props = inspect(k.handle);
+                let get = |key: &str| -> String {
+                    props
+                        .iter()
+                        .find(|p| !p.overridden && p.property_name == key)
+                        .map(|p| p.value.clone())
+                        .unwrap_or_default()
+                };
+                println!(
+                    "  [idx={}] 0x{:x} {} #{:?} | {}x{} | VA={} HA={} | Row={} Col={} | M=({}) P=({}) | Vis={} Bg={} Fill={}",
+                    k.child_index,
+                    k.handle,
+                    k.type_name.rsplit('.').next().unwrap_or(&k.type_name),
+                    k.name,
+                    get("ActualWidth"),
+                    get("ActualHeight"),
+                    get("VerticalAlignment"),
+                    get("HorizontalAlignment"),
+                    get("Row"),
+                    get("Column"),
+                    get("Margin"),
+                    get("Padding"),
+                    get("Visibility"),
+                    get("Background"),
+                    get("Fill"),
+                );
+                if parent_name == "Root"
+                    && k.type_name.ends_with("Border")
+                    && let Ok(bh) = get("Background").parse::<u64>()
+                    && bh != 0
+                {
+                    println!("    >>> FolderModal Border LIVE BG BRUSH 0x{bh:x}:");
+                    for bp in inspect(bh).iter().filter(|x| !x.overridden) {
+                        println!("        {:<28} src={:<2} type={:<42} val={}", bp.property_name, bp.base_source, bp.value_type, bp.value);
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Inspect Search row parent Grid and its children
+    if let Some(sb) = nodes.iter().find(|n| n.name == "SearchBoxToggleButton")
+        && let Some(row) = nodes.iter().find(|n| n.handle == sb.parent)
+    {
+        let rprops = inspect(row.handle);
+        let rget = |k: &str| rprops.iter().find(|p| !p.overridden && p.property_name == k).map(|p| p.value.clone()).unwrap_or_default();
+        println!(
+            "\n--- 3. Search Row [0x{:x}] {} #{:?} {}x{} M=({}) P=({}) ---",
+            row.handle, row.type_name, row.name, rget("ActualWidth"), rget("ActualHeight"), rget("Margin"), rget("Padding")
+        );
+        for k in nodes.iter().filter(|n| n.parent == row.handle) {
+            let kp = inspect(k.handle);
+            let kget = |key: &str| kp.iter().find(|p| !p.overridden && p.property_name == key).map(|p| p.value.clone()).unwrap_or_default();
+            println!(
+                "  [idx={}] {} #{:?} {}x{} HA={} M=({}) P=({}) Col={}",
+                k.child_index, k.type_name, k.name, kget("ActualWidth"), kget("ActualHeight"), kget("HorizontalAlignment"), kget("Margin"), kget("Padding"), kget("Column")
+            );
+        }
+    }
+
+    // 4. Compare live CompositionBrush of native AcrylicBrush vs created AcrylicBrush (op=1.0 vs op=0.85)
+    println!("\n--- 4. Live AcrylicBrush CompositionBrush Proof ---");
+    if let Some(ab) = nodes.iter().find(|n| n.name == "AcrylicBorder") {
+        let show_ab = |label: &str| {
+            let p = inspect(ab.handle);
+            let bhs = p.iter().find(|x| !x.overridden && x.property_name == "Background").map(|x| x.value.clone()).unwrap_or_default();
+            if let Ok(bh) = bhs.parse::<u64>() && bh != 0 {
+                let bp = inspect(bh);
+                let g = |k: &str| bp.iter().find(|x| !x.overridden && x.property_name == k).map(|x| x.value.clone()).unwrap_or_default();
+                println!(
+                    "  [{label:<18}] bg=0x{bh:x} Src={} AlwaysFb={} Op={} TintOp={} Lum={} Fb={} CompBrush={}",
+                    g("Diag_BackgroundSource"), g("Diag_AlwaysUseFallback"), g("Opacity"),
+                    g("TintOpacity"), g("TintLuminosityOpacity"), g("FallbackColor"), g("Diag_CompositionBrush")
+                );
+            }
+        };
+        show_ab("NATIVE UNTOUCHED");
+        for (lbl, src, op) in [
+            ("BACKDROP op=1.0", "Backdrop", Some(1.0)),
+            ("BACKDROP op=0.85", "Backdrop", Some(0.85)),
+            ("BACKDROP op=0.45", "Backdrop", Some(0.45)),
+            ("HOST op=1.0", "HostBackdrop", Some(1.0)),
+        ] {
+            let _ = send_command(
+                &pipe,
+                &XamlCommand::ApplyRules {
+                    generation: 0,
+                    preset_id: lbl.to_owned(),
+                    rules: vec![XamlStyleRule {
+                        id: "diag_ab".to_owned(),
+                        selector: ElementSelector { type_name: Some("Border".to_owned()), name: Some("AcrylicBorder".to_owned()), ..Default::default() },
+                        property: "Background".to_owned(),
+                        value: PropertyValueSpec::AcrylicBrush {
+                            background_source: src.to_owned(),
+                            tint_color: "#FF182234".to_owned(),
+                            tint_opacity: 0.32,
+                            tint_luminosity_opacity: Some(0.38),
+                            fallback_color: "#CC182234".to_owned(),
+                            opacity: op,
+                        },
+                    }],
+                },
+            );
+            std::thread::sleep(Duration::from_millis(80));
+            show_ab(lbl);
+        }
+
+        // 5. Test MaxHeightEnforcer Collapsed + AnimationRoot MaxHeight/MaxWidth + LightDismissLayer Backdrop blur
+        println!("\n--- 5. Live Compact Height & Folder Scrim Proof ---");
+        let r5 = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: 0,
+                preset_id: "diag_compact".to_owned(),
+                rules: vec![
+                    XamlStyleRule {
+                        id: "c_enforcer".to_owned(),
+                        selector: ElementSelector { type_name: Some("Rectangle".to_owned()), name: Some("MaxHeightEnforcer".to_owned()), ..Default::default() },
+                        property: "Visibility".to_owned(),
+                        value: PropertyValueSpec::Visibility { value: "Collapsed".to_owned() },
+                    },
+                    XamlStyleRule {
+                        id: "c_anim_mh".to_owned(),
+                        selector: ElementSelector { type_name: Some("Grid".to_owned()), name: Some("AnimationRoot".to_owned()), ..Default::default() },
+                        property: "MaxHeight".to_owned(),
+                        value: PropertyValueSpec::Double { value: 420.0 },
+                    },
+                    XamlStyleRule {
+                        id: "c_anim_mw".to_owned(),
+                        selector: ElementSelector { type_name: Some("Grid".to_owned()), name: Some("AnimationRoot".to_owned()), ..Default::default() },
+                        property: "MaxWidth".to_owned(),
+                        value: PropertyValueSpec::Double { value: 680.0 },
+                    },
+                    XamlStyleRule {
+                        id: "c_anim_va".to_owned(),
+                        selector: ElementSelector { type_name: Some("Grid".to_owned()), name: Some("AnimationRoot".to_owned()), ..Default::default() },
+                        property: "VerticalAlignment".to_owned(),
+                        value: PropertyValueSpec::VerticalAlignment { value: "Bottom".to_owned() },
+                    },
+                    XamlStyleRule {
+                        id: "c_norec".to_owned(),
+                        selector: ElementSelector { type_name: Some("Grid".to_owned()), name: Some("TopLevelSuggestionsRoot".to_owned()), ..Default::default() },
+                        property: "Visibility".to_owned(),
+                        value: PropertyValueSpec::Visibility { value: "Collapsed".to_owned() },
+                    },
+                    XamlStyleRule {
+                        id: "c_moresug".to_owned(),
+                        selector: ElementSelector { type_name: Some("Grid".to_owned()), name: Some("MoreSuggestionsRoot".to_owned()), ..Default::default() },
+                        property: "Visibility".to_owned(),
+                        value: PropertyValueSpec::Visibility { value: "Collapsed".to_owned() },
+                    },
+                    XamlStyleRule {
+                        id: "c_allhead".to_owned(),
+                        selector: ElementSelector { type_name: Some("Grid".to_owned()), name: Some("AllListHeading".to_owned()), ..Default::default() },
+                        property: "Visibility".to_owned(),
+                        value: PropertyValueSpec::Visibility { value: "Collapsed".to_owned() },
+                    },
+                    XamlStyleRule {
+                        id: "c_allgrid".to_owned(),
+                        selector: ElementSelector {
+                            type_name: Some("ItemsWrapGrid".to_owned()),
+                            parent_type: Some("ItemsPresenter".to_owned()),
+                            ancestor_types: vec!["AllAppsGrid".to_owned()],
+                            excluded_ancestors: vec!["StartMenuPinnedList".to_owned(), "CategoryControl".to_owned(), "ZoomedOutListView".to_owned()],
+                            ..Default::default()
+                        },
+                        property: "Visibility".to_owned(),
+                        value: PropertyValueSpec::Visibility { value: "Collapsed".to_owned() },
+                    },
+                    XamlStyleRule {
+                        id: "c_scrim_fill".to_owned(),
+                        selector: ElementSelector { type_name: Some("Rectangle".to_owned()), name: Some("LightDismissLayer".to_owned()), ancestor_types: vec!["StartMenu.FolderModal".to_owned()], ..Default::default() },
+                        property: "Fill".to_owned(),
+                        value: PropertyValueSpec::AcrylicBrush {
+                            background_source: "Backdrop".to_owned(),
+                            tint_color: "#FF080C14".to_owned(),
+                            tint_opacity: 0.52,
+                            tint_luminosity_opacity: Some(0.42),
+                            fallback_color: "#B4080C14".to_owned(),
+                            opacity: Some(1.0),
+                        },
+                    },
+                    XamlStyleRule {
+                        id: "c_scrim_rx".to_owned(),
+                        selector: ElementSelector { type_name: Some("Rectangle".to_owned()), name: Some("LightDismissLayer".to_owned()), ancestor_types: vec!["StartMenu.FolderModal".to_owned()], ..Default::default() },
+                        property: "RadiusX".to_owned(),
+                        value: PropertyValueSpec::Double { value: 16.0 },
+                    },
+                    XamlStyleRule {
+                        id: "c_scrim_ry".to_owned(),
+                        selector: ElementSelector { type_name: Some("Rectangle".to_owned()), name: Some("LightDismissLayer".to_owned()), ancestor_types: vec!["StartMenu.FolderModal".to_owned()], ..Default::default() },
+                        property: "RadiusY".to_owned(),
+                        value: PropertyValueSpec::Double { value: 16.0 },
+                    },
+                ],
+            },
+        );
+        println!("  [COMPACT APPLY] {r5:?}");
+        std::thread::sleep(Duration::from_millis(80));
+        for nm in ["FrameRoot", "AnimationRoot", "MaxHeightEnforcer", "StartDropShadow", "DropShadowDismissTarget", "MainMenu", "AcrylicBorder", "MainContent", "StartFrame", "NavPanePlaceholder"] {
+            if let Some(n) = nodes.iter().find(|x| x.name == nm) {
+                let p = inspect(n.handle);
+                let g = |k: &str| p.iter().find(|x| !x.overridden && x.property_name == k).map(|x| x.value.clone()).unwrap_or_default();
+                println!("  [COMPACT {:<24}] {}x{} VA={} Vis={}", nm, g("ActualWidth"), g("ActualHeight"), g("VerticalAlignment"), g("Visibility"));
+            }
+        }
+        if let Some(scrim) = nodes.iter().find(|x| x.name == "LightDismissLayer") {
+            let sp = inspect(scrim.handle);
+            let fhs = sp.iter().find(|x| !x.overridden && x.property_name == "Fill").map(|x| x.value.clone()).unwrap_or_default();
+            if let Ok(fh) = fhs.parse::<u64>() && fh != 0 {
+                let fp = inspect(fh);
+                let g = |k: &str| fp.iter().find(|x| !x.overridden && x.property_name == k).map(|x| x.value.clone()).unwrap_or_default();
+                println!("  [SCRIM FILL] Src={} CompBrush={}", g("Diag_BackgroundSource"), g("Diag_CompositionBrush"));
+            }
+        }
+        if let Some(plh) = nodes.iter().find(|x| x.name == "PinnedListHeaderGrid") {
+            for k in nodes.iter().filter(|x| x.parent == plh.handle) {
+                let kp = inspect(k.handle);
+                let g = |key: &str| kp.iter().find(|x| !x.overridden && x.property_name == key).map(|x| x.value.clone()).unwrap_or_default();
+                println!("  [PLH kid {} #{:?}] {}x{} M=({}) P=({}) HA={}", k.type_name.rsplit('.').next().unwrap_or(&k.type_name), k.name, g("ActualWidth"), g("ActualHeight"), g("Margin"), g("Padding"), g("HorizontalAlignment"));
+            }
+        }
+
+        // 6. Inspect PinnedList / Header / CategoryControl margins & widths for pixel-accurate alignment
+        println!("\n--- 6. Inner Alignment & Padding Measurements ---");
+        for nm in ["PinnedListHeaderGrid", "StartMenuPinnedList", "PinnedList", "TopLevelSuggestionsRoot", "AllListHeading", "NavPanePlaceholder"] {
+            if let Some(n) = nodes.iter().find(|x| x.name == nm) {
+                let p = inspect(n.handle);
+                let g = |k: &str| p.iter().find(|x| !x.overridden && x.property_name == k).map(|x| x.value.clone()).unwrap_or_default();
+                println!("  [{:<24}] {}x{} M=({}) P=({}) HA={}", nm, g("ActualWidth"), g("ActualHeight"), g("Margin"), g("Padding"), g("HorizontalAlignment"));
+            }
+        }
+        if let Some(cat) = nodes.iter().find(|x| x.type_name.ends_with("CategoryControl")) {
+            let p = inspect(cat.handle);
+            let g = |k: &str| p.iter().find(|x| !x.overridden && x.property_name == k).map(|x| x.value.clone()).unwrap_or_default();
+            println!("  [{:<24}] {}x{} M=({}) P=({})", "CategoryControl", g("ActualWidth"), g("ActualHeight"), g("Margin"), g("Padding"));
+        }
+
+        let _ = send_command(&pipe, &XamlCommand::RevertAll);
+        show_ab("AFTER REVERT");
+        for nm in ["FrameRoot", "AnimationRoot", "StartDropShadow", "MainMenu"] {
+            if let Some(n) = nodes.iter().find(|x| x.name == nm) {
+                let p = inspect(n.handle);
+                let g = |k: &str| p.iter().find(|x| !x.overridden && x.property_name == k).map(|x| x.value.clone()).unwrap_or_default();
+                println!("  [REVERTED {:<18}] {}x{}", nm, g("ActualWidth"), g("ActualHeight"));
+            }
+        }
+    }
+
+    let _ = send_command(&pipe, &XamlCommand::Detach);
 }

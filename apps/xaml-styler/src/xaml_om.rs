@@ -63,6 +63,9 @@ pub const IID_IACRYLICBRUSH2: GUID = GUID::from_u128(0xc9645383_b19e_5ac0_86ff_3
 /// `Windows.UI.Xaml.Media.IXamlCompositionBrushBase` IID (`windows.ui.xaml.media.h`).
 pub const IID_IXAMLCOMPOSITIONBRUSHBASE: GUID =
     GUID::from_u128(0x03e432d9_b35c_4a79_811c_c5652004da0e);
+/// `Windows.UI.Xaml.Media.IXamlCompositionBrushBaseProtected` IID (`windows.ui.xaml.media.h`).
+pub const IID_IXAMLCOMPOSITIONBRUSHBASEPROTECTED: GUID =
+    GUID::from_u128(0x1513f3d8_0457_4e1c_ad77_11c1d9879743);
 /// `Windows.UI.Xaml.Media.IGradientBrush` IID (`windows.ui.xaml.media.h`).
 pub const IID_IGRADIENTBRUSH: GUID = GUID::from_u128(0x2166e69f_935a_4191_8e3c_1c8dfdfcdc78);
 /// `Windows.UI.Xaml.Media.IGradientStop` IID (`windows.ui.xaml.media.h`).
@@ -311,8 +314,9 @@ pub struct IAcrylicBrushVtbl {
     pub put_TintOpacity: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
     pub get_TintTransitionDuration: *const c_void,
     pub put_TintTransitionDuration: *const c_void,
-    pub get_AlwaysUseFallback: *const c_void,
-    pub put_AlwaysUseFallback: *const c_void,
+    pub get_AlwaysUseFallback:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut u8) -> HRESULT,
+    pub put_AlwaysUseFallback: unsafe extern "system" fn(this: *mut c_void, value: u8) -> HRESULT,
 }
 
 /// `Windows.UI.Xaml.Media.IAcrylicBrush2` vtable (`windows.ui.xaml.media.h`: 8 slots).
@@ -339,6 +343,21 @@ pub struct IXamlCompositionBrushBaseVtbl {
         unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtColor) -> HRESULT,
     pub put_FallbackColor:
         unsafe extern "system" fn(this: *mut c_void, value: WinRtColor) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Media.IXamlCompositionBrushBaseProtected` vtable (`windows.ui.xaml.media.h`: 8 slots).
+#[repr(C)]
+pub struct IXamlCompositionBrushBaseProtectedVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `get_CompositionBrush(ICompositionBrush**)`.
+    pub get_CompositionBrush:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+    /// Slot 7: `put_CompositionBrush(ICompositionBrush*)`.
+    pub put_CompositionBrush:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut c_void) -> HRESULT,
 }
 
 /// `Windows.UI.Xaml.Media.IGradientBrush` vtable (`windows.ui.xaml.media.h`: 14 slots).
