@@ -26,7 +26,19 @@ fn parses_build_strings_and_loads_bundled_profiles() {
     assert_eq!(sm.presets.len(), 13);
     let sm_legacy = select_shell_profile(&profiles.start_menu_profiles, 22631).expect("sm legacy");
     assert_eq!(sm_legacy.presets.len(), 11);
-    assert_eq!(start_menu_folder_morph_rules().len(), 3);
+    let morph = start_menu_folder_morph_rules();
+    assert_eq!(morph.len(), 13);
+    let lg = sm.presets.iter().find(|p| p.id == "liquid_glass").expect("lg");
+    let mut expanded = expand_shell_preset_rules(
+        lg,
+        ShellTemplateParams { accent_rgb: 0x38BDF8, custom_tint_rgb: None, opacity_pct: 75 },
+    );
+    apply_start_menu_folder_morph_overrides(&mut expanded);
+    assert_eq!(
+        expanded.iter().filter(|r| r.selector.name.as_deref() == Some("LightDismissLayer") && r.property == "Fill").count(),
+        1
+    );
+    assert!(expanded.iter().any(|r| r.id == "sm_folder_morph_coord"));
 }
 
 fn assert_preset_opacity_scales(preset: &ShellPresetDef, target_prop: &str, target_name: &str) {

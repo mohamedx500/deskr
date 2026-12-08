@@ -15,6 +15,8 @@ use windows::core::{BOOL, GUID, HRESULT, HSTRING, PCWSTR, s, w};
 
 /// `IUnknown` IID.
 pub const IID_IUNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
+/// `IInspectable` IID (`inspectable.h`).
+pub const IID_IINSPECTABLE: GUID = GUID::from_u128(0xaf86e2e0_b12d_4c6a_9c5a_d7aa65101e90);
 /// `IClassFactory` IID.
 pub const IID_ICLASSFACTORY: GUID = GUID::from_u128(0x00000001_0000_0000_c000_000000000046);
 /// `IObjectWithSite` IID.
@@ -35,8 +37,36 @@ pub const IID_IVISUALTREESERVICE2: GUID = GUID::from_u128(0x130f5136_ec43_4f61_8
 pub const IID_IVISUALTREESERVICE3: GUID = GUID::from_u128(0x0e79c6e0_85a0_4be8_b41a_655cf1fd19bd);
 /// `Windows.UI.Xaml.IUIElement` IID (`windows.ui.xaml.h`).
 pub const IID_IUIELEMENT: GUID = GUID::from_u128(0x676d0be9_b65c_41c6_ba40_58cf87f201c1);
+/// `Windows.UI.Xaml.IUIElementStatics` IID (`windows.ui.xaml.h`).
+pub const IID_IUIELEMENTSTATICS: GUID = GUID::from_u128(0x58d3573b_f52c_45be_988b_a5869564873c);
 /// `Windows.UI.Xaml.IUIElement10` IID (`windows.ui.xaml.h`).
 pub const IID_IUIELEMENT10: GUID = GUID::from_u128(0xd531c629_ad2c_5f6b_adcf_fb87287d18d7);
+/// `Windows.UI.Xaml.Input.IPointerEventHandler` IID (`windows.ui.xaml.input.h`).
+pub const IID_IPOINTEREVENTHANDLER: GUID = GUID::from_u128(0xe4385929_c004_4bcf_8970_359486e39f88);
+/// WinRT parameterized IID for `Windows.Foundation.IReference<Windows.UI.Xaml.Input.PointerEventHandler>`.
+pub const IID_IREFERENCE_POINTEREVENTHANDLER: GUID =
+    GUID::from_u128(0xe33644c8_e0e0_5645_8722_60066c85873c);
+/// `Windows.UI.Xaml.Input.IPointerRoutedEventArgs` IID (`windows.ui.xaml.input.h`).
+pub const IID_IPOINTERROUTEDEVENTARGS: GUID =
+    GUID::from_u128(0xda628f0a_9752_49e2_bde2_49eccab9194d);
+/// `Windows.UI.Input.IPointerPoint` IID (`windows.ui.input.h`).
+pub const IID_IPOINTERPOINT: GUID = GUID::from_u128(0xe995317d_7296_42d9_8233_c5be73b74a4a);
+/// `Windows.UI.Xaml.Input.IFocusManagerStatics` IID (`windows.ui.xaml.input.h`).
+pub const IID_IFOCUSMANAGERSTATICS: GUID = GUID::from_u128(0x1eccd326_8182_4482_826a_0918e9ed9af7);
+/// `Windows.UI.Xaml.Input.IFocusManagerStatics7` IID (`windows.ui.xaml.input.h`).
+pub const IID_IFOCUSMANAGERSTATICS7: GUID =
+    GUID::from_u128(0x95d6fa97_f0fc_5c32_b29d_07c04ec966b0);
+/// `Windows.UI.Xaml.Controls.ITextBlock` IID (`windows.ui.xaml.controls.h`).
+pub const IID_ITEXTBLOCK: GUID = GUID::from_u128(0xae2d9271_3b4a_45fc_8468_f7949548f4d5);
+/// `Windows.UI.Xaml.Media.ICompositeTransform` IID (`windows.ui.xaml.media.h`).
+pub const IID_ICOMPOSITETRANSFORM: GUID = GUID::from_u128(0xc8a4385b_f24a_4701_a265_a78846f142b9);
+/// `Windows.UI.Xaml.Automation.Peers.IFrameworkElementAutomationPeerStatics` IID.
+pub const IID_IFRAMEWORKELEMENTAUTOMATIONPEERSTATICS: GUID =
+    GUID::from_u128(0xb9c0b997_2820_44a1_a5a8_9b801edc269e);
+/// `Windows.UI.Xaml.Automation.Peers.IAutomationPeer` IID.
+pub const IID_IAUTOMATIONPEER: GUID = GUID::from_u128(0x35aac87a_62ee_4d3e_a24c_2bc8432d68b7);
+/// `Windows.UI.Xaml.Automation.Provider.IInvokeProvider` IID.
+pub const IID_IINVOKEPROVIDER: GUID = GUID::from_u128(0xf7d1a187_b13c_4540_b09e_6778e2dc9ba5);
 /// `Windows.UI.Xaml.IFrameworkElement` IID (`windows.ui.xaml.h`).
 pub const IID_IFRAMEWORKELEMENT: GUID = GUID::from_u128(0xa391d09b_4a99_4b7c_9d8d_6fa5d01f6fbf);
 /// `Windows.UI.Xaml.Media.IGeneralTransform` IID (`windows.ui.xaml.media.h`).
@@ -181,6 +211,23 @@ pub struct IUnknownVtbl {
         unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT,
     pub AddRef: unsafe extern "system" fn(*mut c_void) -> u32,
     pub Release: unsafe extern "system" fn(*mut c_void) -> u32,
+}
+
+/// Generic `IInspectable` vtable (`inspectable.h`: 6 slots).
+#[repr(C)]
+pub struct IInspectableVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut GUID) -> HRESULT,
+    pub GetRuntimeClassName: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+    pub GetTrustLevel: unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT,
+}
+
+/// `Windows.Foundation.IReference<PointerEventHandler>` vtable (7 slots: `IInspectable` + `get_Value`).
+#[repr(C)]
+pub struct IReferenceDelegateVtbl {
+    pub base: IInspectableVtbl,
+    /// Slot 6: `get_Value(IPointerEventHandler** value)`.
+    pub get_Value: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
 }
 
 /// `Windows.Foundation.Numerics.Vector2` (8 bytes).
@@ -578,17 +625,24 @@ pub struct IGeneralTransformVtbl {
     pub TransformBounds: *const c_void,
 }
 
-/// `Windows.UI.Xaml.IUIElement10` vtable (`windows.ui.xaml.h` 10.0.26100.0).
+/// `Windows.UI.Xaml.IUIElement10` vtable (`windows.ui.xaml.h` 10.0.26100.0: 13 slots total).
 #[repr(C)]
 pub struct IUIElement10Vtbl {
     pub base: IUnknownVtbl,
     pub GetIids: *const c_void,
     pub GetRuntimeClassName: *const c_void,
     pub GetTrustLevel: *const c_void,
+    /// Slot 6: `get_ActualOffset(Vector3*)`.
     pub get_ActualOffset:
         unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtVector3) -> HRESULT,
+    /// Slot 7: `get_ActualSize(Vector2*)`.
     pub get_ActualSize:
         unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtVector2) -> HRESULT,
+    /// Slot 8: `get_XamlRoot(IXamlRoot**)`.
+    pub get_XamlRoot:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+    /// Slots 9..=12 (`put_XamlRoot`, `get_UIContext`, `get_Shadow`, `put_Shadow`).
+    pub _pad_tail: [*const c_void; 4],
 }
 
 /// `Windows.UI.Xaml.IUIElement` vtable (`windows.ui.xaml.h` 10.0.26100.0: 102 slots total).
@@ -599,12 +653,42 @@ pub struct IUIElementVtbl {
     pub _pad_0: [*const c_void; 6],
     /// Slot 9: `get_Opacity(DOUBLE*)`.
     pub get_Opacity: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
-    /// Slots 10..=20.
-    pub _pad_1: [*const c_void; 11],
+    /// Slot 10: `put_Opacity(DOUBLE)`.
+    pub put_Opacity: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slots 11..=12 (`get_Clip`, `put_Clip`).
+    pub _pad_clip: [*const c_void; 2],
+    /// Slot 13: `get_RenderTransform(ITransform**)`.
+    pub get_RenderTransform:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+    /// Slot 14: `put_RenderTransform(ITransform*)`.
+    pub put_RenderTransform:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut c_void) -> HRESULT,
+    /// Slots 15..=18 (`get_Projection`..`put_RenderTransformOrigin`).
+    pub _pad_1: [*const c_void; 4],
+    /// Slot 19: `get_IsHitTestVisible(boolean*)`.
+    pub get_IsHitTestVisible:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut u8) -> HRESULT,
+    /// Slot 20: `put_IsHitTestVisible(boolean)`.
+    pub put_IsHitTestVisible: unsafe extern "system" fn(this: *mut c_void, value: u8) -> HRESULT,
     /// Slot 21: `get_Visibility(Visibility*)` (`0 = Visible`, `1 = Collapsed`).
     pub get_Visibility: unsafe extern "system" fn(this: *mut c_void, value: *mut i32) -> HRESULT,
-    /// Slots 22..=97.
-    pub _pad_2: [*const c_void; 76],
+    /// Slot 22: `put_Visibility(Visibility)`.
+    pub put_Visibility: unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
+    /// Slots 23..=95.
+    pub _pad_2: [*const c_void; 73],
+    /// Slot 96: `AddHandler(IRoutedEvent*, IInspectable*, boolean)`.
+    pub AddHandler: unsafe extern "system" fn(
+        this: *mut c_void,
+        routed_event: *mut c_void,
+        handler: *mut c_void,
+        handled_events_too: u8,
+    ) -> HRESULT,
+    /// Slot 97: `RemoveHandler(IRoutedEvent*, IInspectable*)`.
+    pub RemoveHandler: unsafe extern "system" fn(
+        this: *mut c_void,
+        routed_event: *mut c_void,
+        handler: *mut c_void,
+    ) -> HRESULT,
     /// Slot 98: `TransformToVisual(IUIElement*, IGeneralTransform**)`.
     pub TransformToVisual: unsafe extern "system" fn(
         this: *mut c_void,
@@ -617,6 +701,208 @@ pub struct IUIElementVtbl {
     pub InvalidateArrange: unsafe extern "system" fn(this: *mut c_void) -> HRESULT,
     /// Slot 101: `UpdateLayout()`.
     pub UpdateLayout: unsafe extern "system" fn(this: *mut c_void) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.IUIElementStatics` vtable (`windows.ui.xaml.h` 10.0.26100.0: 46 slots total).
+#[repr(C)]
+pub struct IUIElementStaticsVtbl {
+    pub base: IUnknownVtbl,
+    /// Slots 3..=8 (`IInspectable`, `get_KeyDownEvent`, `get_KeyUpEvent`, `get_PointerEnteredEvent`).
+    pub _pad_0: [*const c_void; 6],
+    /// Slot 9: `get_PointerPressedEvent(IRoutedEvent**)`.
+    pub get_PointerPressedEvent:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+    /// Slots 10..=45.
+    pub _pad_1: [*const c_void; 36],
+}
+
+/// `Windows.UI.Xaml.Input.IPointerRoutedEventArgs` vtable (`windows.ui.xaml.input.h`: 12 slots).
+#[repr(C)]
+pub struct IPointerRoutedEventArgsVtbl {
+    pub base: IUnknownVtbl,
+    /// Slots 3..=9 (`IInspectable` + `get_Pointer`..`put_Handled`).
+    pub _pad_0: [*const c_void; 7],
+    /// Slot 10: `GetCurrentPoint(IUIElement* relativeTo, IPointerPoint** result)`.
+    pub GetCurrentPoint: unsafe extern "system" fn(
+        this: *mut c_void,
+        relative_to: *mut c_void,
+        result: *mut *mut c_void,
+    ) -> HRESULT,
+    /// Slot 11: `GetIntermediatePoints`.
+    pub _pad_1: *const c_void,
+}
+
+/// `Windows.UI.Input.IPointerPoint` vtable (`windows.ui.input.h`: 14 slots).
+#[repr(C)]
+pub struct IPointerPointVtbl {
+    pub base: IUnknownVtbl,
+    /// Slots 3..=6 (`IInspectable` + `get_PointerDevice`).
+    pub _pad_0: [*const c_void; 4],
+    /// Slot 7: `get_Position(Point*)`.
+    pub get_Position:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtPoint) -> HRESULT,
+    /// Slots 8..=13.
+    pub _pad_1: [*const c_void; 6],
+}
+
+/// `Windows.UI.Xaml.Input.IFocusManagerStatics` vtable (`windows.ui.xaml.input.h`: 7 slots).
+#[repr(C)]
+pub struct IFocusManagerStaticsVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `GetFocusedElement(IInspectable**)`.
+    pub GetFocusedElement:
+        unsafe extern "system" fn(this: *mut c_void, result: *mut *mut c_void) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Input.IFocusManagerStatics7` vtable (`windows.ui.xaml.input.h`: 7 slots).
+#[repr(C)]
+pub struct IFocusManagerStatics7Vtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `GetFocusedElement(IXamlRoot*, IInspectable**)`.
+    pub GetFocusedElement: unsafe extern "system" fn(
+        this: *mut c_void,
+        xaml_root: *mut c_void,
+        result: *mut *mut c_void,
+    ) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Controls.ITextBlock` vtable (`windows.ui.xaml.controls.h`: 50 slots).
+#[repr(C)]
+pub struct ITextBlockVtbl {
+    pub base: IUnknownVtbl,
+    /// Slots 3..=25.
+    pub _pad_0: [*const c_void; 23],
+    /// Slot 26: `get_Text(HSTRING*)`.
+    pub get_Text: unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+    /// Slots 27..=49.
+    pub _pad_1: [*const c_void; 23],
+}
+
+/// `Windows.UI.Xaml.Media.ICompositeTransform` vtable (`windows.ui.xaml.media.h`: 24 slots).
+#[repr(C)]
+pub struct ICompositeTransformVtbl {
+    pub base: IUnknownVtbl,
+    /// Slots 3..=9 (`IInspectable`, `CenterX`, `CenterY`).
+    pub _pad_0: [*const c_void; 7],
+    /// Slot 10: `get_ScaleX(DOUBLE*)`.
+    pub get_ScaleX: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slot 11: `put_ScaleX(DOUBLE)`.
+    pub put_ScaleX: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slot 12: `get_ScaleY(DOUBLE*)`.
+    pub get_ScaleY: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slot 13: `put_ScaleY(DOUBLE)`.
+    pub put_ScaleY: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slots 14..=19 (`SkewX`, `SkewY`, `Rotation`).
+    pub _pad_1: [*const c_void; 6],
+    /// Slot 20: `get_TranslateX(DOUBLE*)`.
+    pub get_TranslateX: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slot 21: `put_TranslateX(DOUBLE)`.
+    pub put_TranslateX: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slot 22: `get_TranslateY(DOUBLE*)`.
+    pub get_TranslateY: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slot 23: `put_TranslateY(DOUBLE)`.
+    pub put_TranslateY: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Automation.Peers.IFrameworkElementAutomationPeerStatics` vtable (8 slots).
+#[repr(C)]
+pub struct IFrameworkElementAutomationPeerStaticsVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `FromElement(IUIElement*, IAutomationPeer**)`.
+    pub FromElement: unsafe extern "system" fn(
+        this: *mut c_void,
+        element: *mut c_void,
+        result: *mut *mut c_void,
+    ) -> HRESULT,
+    /// Slot 7: `CreatePeerForElement(IUIElement*, IAutomationPeer**)`.
+    pub CreatePeerForElement: unsafe extern "system" fn(
+        this: *mut c_void,
+        element: *mut c_void,
+        result: *mut *mut c_void,
+    ) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Automation.Peers.IAutomationPeer` vtable (39 slots).
+#[repr(C)]
+pub struct IAutomationPeerVtbl {
+    pub base: IUnknownVtbl,
+    /// Slots 3..=7 (`IInspectable`, `get_EventsSource`, `put_EventsSource`).
+    pub _pad_0: [*const c_void; 5],
+    /// Slot 8: `GetPattern(PatternInterface, IInspectable**)`.
+    pub GetPattern: unsafe extern "system" fn(
+        this: *mut c_void,
+        pattern_interface: i32,
+        result: *mut *mut c_void,
+    ) -> HRESULT,
+    /// Slots 9..=38.
+    pub _pad_1: [*const c_void; 30],
+}
+
+/// `Windows.UI.Xaml.Automation.Provider.IInvokeProvider` vtable (7 slots).
+#[repr(C)]
+pub struct IInvokeProviderVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `Invoke()`.
+    pub Invoke: unsafe extern "system" fn(this: *mut c_void) -> HRESULT,
+}
+
+/// Obtains `Windows.UI.Xaml.IUIElementStatics` via `RoGetActivationFactory`.
+pub fn get_ui_element_statics() -> Option<ComPtr<IUIElementStaticsVtbl>> {
+    let class_name = HSTRING::from("Windows.UI.Xaml.UIElement");
+    // SAFETY: Queries documented WinRT activation factory for `Windows.UI.Xaml.UIElement`.
+    let res = unsafe { RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok() }?;
+    let raw = windows::core::Interface::as_raw(&res);
+    // SAFETY: Standard COM `QueryInterface` for `IUIElementStatics`.
+    unsafe { query_interface::<IUIElementStaticsVtbl>(raw, &IID_IUIELEMENTSTATICS) }.ok()
+}
+
+/// Obtains `Windows.UI.Xaml.Input.IFocusManagerStatics` via `RoGetActivationFactory`.
+pub fn get_focus_manager_statics() -> Option<ComPtr<IFocusManagerStaticsVtbl>> {
+    let class_name = HSTRING::from("Windows.UI.Xaml.Input.FocusManager");
+    // SAFETY: Queries documented WinRT activation factory for `FocusManager`.
+    let res = unsafe { RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok() }?;
+    let raw = windows::core::Interface::as_raw(&res);
+    // SAFETY: Standard COM `QueryInterface` for `IFocusManagerStatics`.
+    unsafe { query_interface::<IFocusManagerStaticsVtbl>(raw, &IID_IFOCUSMANAGERSTATICS) }.ok()
+}
+
+/// Obtains `Windows.UI.Xaml.Input.IFocusManagerStatics7` (XamlRoot-aware) via `RoGetActivationFactory`.
+pub fn get_focus_manager_statics7() -> Option<ComPtr<IFocusManagerStatics7Vtbl>> {
+    let class_name = HSTRING::from("Windows.UI.Xaml.Input.FocusManager");
+    // SAFETY: Queries documented WinRT activation factory for `FocusManager`.
+    let res = unsafe { RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok() }?;
+    let raw = windows::core::Interface::as_raw(&res);
+    // SAFETY: Standard COM `QueryInterface` for `IFocusManagerStatics7`.
+    unsafe { query_interface::<IFocusManagerStatics7Vtbl>(raw, &IID_IFOCUSMANAGERSTATICS7) }.ok()
+}
+
+/// Obtains `Windows.UI.Xaml.Automation.Peers.IFrameworkElementAutomationPeerStatics`.
+pub fn get_fe_automation_peer_statics()
+-> Option<ComPtr<IFrameworkElementAutomationPeerStaticsVtbl>> {
+    let class_name = HSTRING::from("Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer");
+    // SAFETY: Queries documented WinRT activation factory for `FrameworkElementAutomationPeer`.
+    let res = unsafe { RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok() }?;
+    let raw = windows::core::Interface::as_raw(&res);
+    // SAFETY: Standard COM `QueryInterface` for `IFrameworkElementAutomationPeerStatics`.
+    unsafe {
+        query_interface::<IFrameworkElementAutomationPeerStaticsVtbl>(
+            raw,
+            &IID_IFRAMEWORKELEMENTAUTOMATIONPEERSTATICS,
+        )
+    }
+    .ok()
 }
 
 /// `Windows.UI.Xaml.IFrameworkElement` vtable (`windows.ui.xaml.h` 10.0.26100.0: 53 slots total).
@@ -658,8 +944,13 @@ pub struct IFrameworkElementVtbl {
     /// Slot 28: `put_HorizontalAlignment(HorizontalAlignment)`.
     pub put_HorizontalAlignment:
         unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
-    /// Slots 29..=31 (`get_VerticalAlignment`, `put_VerticalAlignment`, `get_Margin`).
-    pub _pad_2: [*const c_void; 3],
+    /// Slot 29: `get_VerticalAlignment`.
+    pub _get_VerticalAlignment: *const c_void,
+    /// Slot 30: `put_VerticalAlignment(VerticalAlignment)`.
+    pub put_VerticalAlignment:
+        unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
+    /// Slot 31: `get_Margin`.
+    pub _get_Margin: *const c_void,
     /// Slot 32: `put_Margin(Thickness)`.
     pub put_Margin: unsafe extern "system" fn(this: *mut c_void, value: WinRtThickness) -> HRESULT,
     /// Slots 33..=46 (`get_Name`..`remove_Unloaded`).
@@ -1062,6 +1353,54 @@ mod tests {
         assert_eq!(
             std::mem::size_of::<IUIElementVtbl>(),
             102 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IUIElement10Vtbl>(),
+            13 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IUIElementStaticsVtbl>(),
+            46 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IInspectableVtbl>(),
+            6 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IPointerRoutedEventArgsVtbl>(),
+            12 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IPointerPointVtbl>(),
+            14 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IFocusManagerStaticsVtbl>(),
+            7 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IFocusManagerStatics7Vtbl>(),
+            7 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<ITextBlockVtbl>(),
+            50 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<ICompositeTransformVtbl>(),
+            24 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IFrameworkElementAutomationPeerStaticsVtbl>(),
+            8 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IAutomationPeerVtbl>(),
+            39 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IInvokeProviderVtbl>(),
+            7 * std::mem::size_of::<*const c_void>()
         );
         assert_eq!(
             std::mem::size_of::<IFrameworkElementVtbl>(),

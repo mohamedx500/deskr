@@ -6,9 +6,9 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use deskr_core::{
-    ShellStyleProfiles, ShellTemplateParams, XamlCrashCircuitBreaker, expand_shell_preset_rules,
-    load_shell_style_profiles, resolve_bundled_assets_dir, select_shell_profile,
-    start_menu_folder_morph_rules,
+    ShellStyleProfiles, ShellTemplateParams, XamlCrashCircuitBreaker,
+    apply_start_menu_folder_morph_overrides, expand_shell_preset_rules, load_shell_style_profiles,
+    resolve_bundled_assets_dir, select_shell_profile,
 };
 use deskr_ipc::XamlStylerStatusInfo;
 use serde_json::Value;
@@ -343,8 +343,8 @@ impl WorkerState {
         let prof = select_shell_profile(list, self.os_build_num)?;
         let preset = prof.presets.iter().find(|p| p.id == preset_id)?;
         let mut expanded = expand_shell_preset_rules(preset, params);
-        if !is_taskbar && folder_morph && preset_id != "initial_setting" {
-            expanded.extend(start_menu_folder_morph_rules());
+        if !is_taskbar && folder_morph && preset_id != "initial_setting" && self.os_build_num >= 26200 {
+            apply_start_menu_folder_morph_overrides(&mut expanded);
         }
         serde_json::to_value(expanded).ok()
     }

@@ -50,6 +50,7 @@ fn main() {
         "prove-start" => prove_start_apply_revert(&staged_dll),
         "prove-start-all" => prove_start_all_presets(&staged_dll),
         "diagnose-start-3" => diagnose_start_three_issues(&staged_dll),
+        "prove-folder-morph" => prove_folder_morph_live(&staged_dll),
         "prove-stage2" => prove_stage2_profiles_and_disconnect(&staged_dll),
         "prove-5bugs" => prove_five_bugs(&staged_dll),
         "inspect-pills" => inspect_pills_geometry(&staged_dll),
@@ -1881,27 +1882,22 @@ fn diagnose_p1_p2(staged_dll: &Path) {
 
 fn build_folder_morph_probe_rules() -> Vec<XamlStyleRule> {
     let anc = vec!["StartMenu.FolderModal".to_owned()];
-    let card_val = PropertyValueSpec::FolderMorphAnimation {
-        open_scale: 0.78,
-        close_scale: 0.84,
-        offset_y: 16.0,
-        damping_ratio: 0.78,
-        period_ms: 48,
-        fade_ms: 210,
-        scrim_only: false,
+    let cc_sel = ElementSelector {
+        type_name: Some("ContentControl".to_owned()),
+        name: Some("ContentControl".to_owned()),
+        parent_name: Some("Root".to_owned()),
+        ancestor_types: anc.clone(),
+        ..Default::default()
     };
-    let scrim_val = PropertyValueSpec::FolderMorphAnimation {
-        open_scale: 0.78,
-        close_scale: 0.84,
-        offset_y: 16.0,
-        damping_ratio: 0.78,
-        period_ms: 48,
-        fade_ms: 190,
-        scrim_only: true,
+    let cp_sel = ElementSelector {
+        type_name: Some("ContentPresenter".to_owned()),
+        parent_name: Some("ContentControl".to_owned()),
+        ancestor_types: anc.clone(),
+        ..Default::default()
     };
     vec![
         XamlStyleRule {
-            id: "sm_folder_morph_card".to_owned(),
+            id: "sm_folder_morph_hide_box".to_owned(),
             selector: ElementSelector {
                 type_name: Some("Border".to_owned()),
                 parent_name: Some("Root".to_owned()),
@@ -1909,31 +1905,64 @@ fn build_folder_morph_probe_rules() -> Vec<XamlStyleRule> {
                 child_index: Some(1),
                 ..Default::default()
             },
-            property: "FolderMorph".to_owned(),
-            value: card_val.clone(),
+            property: "Visibility".to_owned(),
+            value: PropertyValueSpec::Visibility { value: "Collapsed".to_owned() },
         },
         XamlStyleRule {
-            id: "sm_folder_morph_content".to_owned(),
-            selector: ElementSelector {
-                type_name: Some("ContentControl".to_owned()),
-                name: Some("ContentControl".to_owned()),
-                parent_name: Some("Root".to_owned()),
-                ancestor_types: anc.clone(),
-                ..Default::default()
-            },
-            property: "FolderMorph".to_owned(),
-            value: card_val,
-        },
-        XamlStyleRule {
-            id: "sm_folder_morph_scrim".to_owned(),
+            id: "sm_folder_morph_scrim_clear".to_owned(),
             selector: ElementSelector {
                 type_name: Some("Rectangle".to_owned()),
                 name: Some("LightDismissLayer".to_owned()),
-                ancestor_types: anc,
+                ancestor_types: anc.clone(),
+                ..Default::default()
+            },
+            property: "Fill".to_owned(),
+            value: PropertyValueSpec::SolidColorBrush { color: "#01000000".to_owned() },
+        },
+        XamlStyleRule {
+            id: "sm_folder_morph_root_rt".to_owned(),
+            selector: ElementSelector {
+                type_name: Some("Grid".to_owned()),
+                name: Some("Root".to_owned()),
+                ancestor_types: anc.clone(),
+                ..Default::default()
+            },
+            property: "RenderTransform".to_owned(),
+            value: PropertyValueSpec::Raw {
+                type_name: "Windows.UI.Xaml.Media.CompositeTransform".to_owned(),
+                value: String::new(),
+            },
+        },
+        XamlStyleRule { id: "sm_folder_morph_cc_row".to_owned(), selector: cc_sel.clone(), property: "Grid.Row".to_owned(), value: PropertyValueSpec::Int32 { value: 0 } },
+        XamlStyleRule { id: "sm_folder_morph_cc_rspan".to_owned(), selector: cc_sel.clone(), property: "Grid.RowSpan".to_owned(), value: PropertyValueSpec::Int32 { value: 3 } },
+        XamlStyleRule { id: "sm_folder_morph_cc_col".to_owned(), selector: cc_sel.clone(), property: "Grid.Column".to_owned(), value: PropertyValueSpec::Int32 { value: 0 } },
+        XamlStyleRule { id: "sm_folder_morph_cc_cspan".to_owned(), selector: cc_sel.clone(), property: "Grid.ColumnSpan".to_owned(), value: PropertyValueSpec::Int32 { value: 3 } },
+        XamlStyleRule { id: "sm_folder_morph_cc_ha".to_owned(), selector: cc_sel.clone(), property: "HorizontalAlignment".to_owned(), value: PropertyValueSpec::HorizontalAlignment { value: "Stretch".to_owned() } },
+        XamlStyleRule { id: "sm_folder_morph_cc_va".to_owned(), selector: cc_sel.clone(), property: "VerticalAlignment".to_owned(), value: PropertyValueSpec::VerticalAlignment { value: "Top".to_owned() } },
+        XamlStyleRule { id: "sm_folder_morph_cc_margin".to_owned(), selector: cc_sel, property: "Margin".to_owned(), value: PropertyValueSpec::Thickness { value: "32,-38,32,20".to_owned() } },
+        XamlStyleRule { id: "sm_folder_morph_cp_ha".to_owned(), selector: cp_sel.clone(), property: "HorizontalAlignment".to_owned(), value: PropertyValueSpec::HorizontalAlignment { value: "Stretch".to_owned() } },
+        XamlStyleRule { id: "sm_folder_morph_cp_va".to_owned(), selector: cp_sel, property: "VerticalAlignment".to_owned(), value: PropertyValueSpec::VerticalAlignment { value: "Top".to_owned() } },
+        XamlStyleRule {
+            id: "sm_folder_morph_coord".to_owned(),
+            selector: ElementSelector {
+                type_name: Some("StartMenu.FolderModal".to_owned()),
+                name: Some("StartFolderModal".to_owned()),
                 ..Default::default()
             },
             property: "FolderMorph".to_owned(),
-            value: scrim_val,
+            value: PropertyValueSpec::FolderMorphAnimation {
+                open_scale: 0.25,
+                close_scale: 0.25,
+                offset_y: 0.0,
+                damping_ratio: 0.90,
+                period_ms: 48,
+                fade_ms: 115,
+                scrim_only: false,
+                full_canvas: true,
+                open_ms: 285,
+                close_ms: 255,
+                recede_scale: 0.92,
+            },
         },
     ]
 }
@@ -2040,6 +2069,17 @@ fn prove_start_all_presets(staged_dll: &Path) {
                 std::process::exit(1);
             }
         };
+        rules.retain(|r| {
+            let in_modal = r.selector.ancestor_types.iter().any(|a| a == "StartMenu.FolderModal");
+            if !in_modal {
+                return true;
+            }
+            let is_scrim_fill = r.selector.name.as_deref() == Some("LightDismissLayer") && r.property == "Fill";
+            let is_popup_box = r.selector.type_name.as_deref() == Some("Border")
+                && r.selector.parent_name.as_deref() == Some("Root")
+                && r.selector.child_index == Some(1);
+            !(is_scrim_fill || is_popup_box)
+        });
         rules.extend(morph_rules.clone());
         let resp = send_command(
             &pipe,
@@ -2086,14 +2126,14 @@ fn prove_start_all_presets(staged_dll: &Path) {
                     let bg_src = if bg_num != 0 { read_prop(bg_num, "Diag_BackgroundSource") } else { String::new() };
                     let bg_cb = if bg_num != 0 { read_prop(bg_num, "Diag_CompositionBrush") } else { String::new() };
                     let scrim_num = scrim.and_then(|h| read_prop(h, "Fill").parse::<u64>().ok()).unwrap_or(0);
-                    let scrim_cb = if scrim_num != 0 { read_prop(scrim_num, "Diag_CompositionBrush") } else { String::new() };
+                    let scrim_col = if scrim_num != 0 { read_prop(scrim_num, "Color") } else { String::new() };
                     let tlh_aw = tlh.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
                     let tlh_ha = tlh.map(|h| read_prop(h, "HorizontalAlignment")).unwrap_or_default();
                     let iwg_aw = all_iwg.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
                     let iwg_m = all_iwg.map(|h| read_prop(h, "Margin")).unwrap_or_default();
                     let iwg_ha = all_iwg.map(|h| read_prop(h, "HorizontalAlignment")).unwrap_or_default();
                     println!(
-                        "  PROOF: Frame={fr_aw}x{fr_ah} Anim={ar_aw}x{ar_ah} Shadow={sds_aw}x{sds_ah} Main={mm_aw}x{mm_ah} | BgSrc={bg_src} Bg={bg_cb} Scrim={scrim_cb}"
+                        "  PROOF: Frame={fr_aw}x{fr_ah} Anim={ar_aw}x{ar_ah} Shadow={sds_aw}x{sds_ah} Main={mm_aw}x{mm_ah} | BgSrc={bg_src} Bg={bg_cb} ScrimColor={scrim_col}"
                     );
                     if preset.id.starts_with("side_by_side") {
                         println!("    SBS: Header(AW={tlh_aw} HA={tlh_ha}) | AllAppsIWG(AW={iwg_aw} HA={iwg_ha} M={iwg_m})");
@@ -2102,8 +2142,8 @@ fn prove_start_all_presets(staged_dll: &Path) {
                         eprintln!("FAIL: {} AcrylicBorder lost GPU blur! got {bg_cb}", preset.id);
                         total_warnings += 1;
                     }
-                    if scrim_cb != "Windows.UI.Composition.CompositionEffectBrush" {
-                        eprintln!("FAIL: {} LightDismissLayer scrim lost GPU blur! got {scrim_cb}", preset.id);
+                    if !scrim_col.eq_ignore_ascii_case("#01000000") {
+                        eprintln!("FAIL: {} full-canvas LightDismissLayer expected #01000000, got {scrim_col}", preset.id);
                         total_warnings += 1;
                     }
                     if sds_ah != mm_ah || ar_ah != mm_ah {
@@ -2137,6 +2177,17 @@ fn prove_start_all_presets(staged_dll: &Path) {
             },
         )
         .unwrap_or_default();
+        rules.retain(|r| {
+            let in_modal = r.selector.ancestor_types.iter().any(|a| a == "StartMenu.FolderModal");
+            if !in_modal {
+                return true;
+            }
+            let is_scrim_fill = r.selector.name.as_deref() == Some("LightDismissLayer") && r.property == "Fill";
+            let is_popup_box = r.selector.type_name.as_deref() == Some("Border")
+                && r.selector.parent_name.as_deref() == Some("Root")
+                && r.selector.child_index == Some(1);
+            !(is_scrim_fill || is_popup_box)
+        });
         rules.extend(morph_rules.clone());
         let resp = send_command(
             &pipe,
@@ -2563,4 +2614,386 @@ fn diagnose_start_three_issues(staged_dll: &Path) {
     }
 
     let _ = send_command(&pipe, &XamlCommand::Detach);
+}
+
+fn prove_folder_morph_live(staged_dll: &Path) {
+    let profiles_path = Path::new("assets").join("shell_styles").join("profiles.json");
+    let file = match load_profiles_file(&profiles_path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("failed to load {}: {e}", profiles_path.display());
+            std::process::exit(1);
+        }
+    };
+    let sm_profile = match select_profile_for_build(&file.start_menu_profiles, 26300) {
+        Some(p) => p,
+        None => {
+            eprintln!("no 26300 start profile");
+            std::process::exit(1);
+        }
+    };
+    let pids = find_session_pids("StartMenuExperienceHost.exe");
+    let Some(&pid) = pids.first() else {
+        eprintln!("StartMenuExperienceHost.exe not found");
+        std::process::exit(1);
+    };
+    println!("=== Live Origin-Anchored Folder Morph Proof on PID={pid} ===");
+    let (pipe, _hello, ep) = match attach_and_connect(pid, "start_menu", staged_dll) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("attach failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("Connected ep={ep}");
+    let nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
+        Ok(XamlResponse::TreeDump { nodes }) => nodes,
+        other => {
+            eprintln!("DumpTree failed: {other:?}");
+            std::process::exit(1);
+        }
+    };
+
+    let inspect = |h: u64| -> Vec<deskr_xaml_styler::protocol::PropertyInfoDto> {
+        match send_command(&pipe, &XamlCommand::InspectElement { handle: h }) {
+            Ok(XamlResponse::ElementProperties { properties, .. }) => properties,
+            _ => Vec::new(),
+        }
+    };
+    let prop_val = |h: u64, k: &str| -> String {
+        inspect(h)
+            .into_iter()
+            .find(|p| !p.overridden && p.property_name == k)
+            .map(|p| p.value)
+            .unwrap_or_default()
+    };
+
+    let fm_h = nodes.iter().find(|n| n.name == "StartFolderModal").map(|n| n.handle).unwrap_or(0);
+    let root_h = nodes.iter().find(|n| n.parent == fm_h && n.name == "Root").map(|n| n.handle).unwrap_or(0);
+    let box_h = nodes.iter().find(|n| n.parent == root_h && n.type_name.ends_with("Border") && n.child_index == 1).map(|n| n.handle).unwrap_or(0);
+    let scrim_h = nodes.iter().find(|n| n.parent == root_h && n.name == "LightDismissLayer").map(|n| n.handle).unwrap_or(0);
+    let cc_h = nodes.iter().find(|n| n.parent == root_h && n.name == "ContentControl").map(|n| n.handle).unwrap_or(0);
+
+    let base_root_rt = prop_val(root_h, "RenderTransform");
+    let base_box_vis = prop_val(box_h, "Visibility");
+    let base_scrim_fill = prop_val(scrim_h, "Fill");
+    let base_cc_row = prop_val(cc_h, "Grid.Row");
+    let base_cc_col = prop_val(cc_h, "Grid.Column");
+    let base_cc_rspan = prop_val(cc_h, "Grid.RowSpan");
+    let base_cc_cspan = prop_val(cc_h, "Grid.ColumnSpan");
+    println!(
+        "[BASELINE] Root.RT={base_root_rt} Box.Vis={base_box_vis} Scrim.Fill={base_scrim_fill} CC=R{base_cc_row}/{base_cc_rspan} C{base_cc_col}/{base_cc_cspan}"
+    );
+
+    let mut rules = match resolve_preset_rules(
+        sm_profile,
+        "liquid_glass",
+        StyleTemplateParams {
+            accent_rgb: 0x38BDF8,
+            custom_tint_rgb: None,
+            opacity_pct: 75,
+        },
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("resolve liquid_glass: {e}");
+            std::process::exit(1);
+        }
+    };
+    rules.retain(|r| {
+        let in_modal = r.selector.ancestor_types.iter().any(|a| a == "StartMenu.FolderModal");
+        if !in_modal {
+            return true;
+        }
+        let is_scrim_fill = r.selector.name.as_deref() == Some("LightDismissLayer") && r.property == "Fill";
+        let is_popup_box = r.selector.type_name.as_deref() == Some("Border")
+            && r.selector.parent_name.as_deref() == Some("Root")
+            && r.selector.child_index == Some(1);
+        !(is_scrim_fill || is_popup_box)
+    });
+    let anc = vec!["StartMenu.FolderModal".to_owned()];
+    let cc_sel = ElementSelector {
+        type_name: Some("ContentControl".to_owned()),
+        name: Some("ContentControl".to_owned()),
+        parent_name: Some("Root".to_owned()),
+        ancestor_types: anc.clone(),
+        ..Default::default()
+    };
+    let cp_sel = ElementSelector {
+        type_name: Some("ContentPresenter".to_owned()),
+        parent_name: Some("ContentControl".to_owned()),
+        ancestor_types: anc.clone(),
+        ..Default::default()
+    };
+    rules.extend([
+        XamlStyleRule {
+            id: "sm_folder_morph_hide_box".to_owned(),
+            selector: ElementSelector {
+                type_name: Some("Border".to_owned()),
+                parent_name: Some("Root".to_owned()),
+                ancestor_types: anc.clone(),
+                child_index: Some(1),
+                ..Default::default()
+            },
+            property: "Visibility".to_owned(),
+            value: PropertyValueSpec::Visibility { value: "Collapsed".to_owned() },
+        },
+        XamlStyleRule {
+            id: "sm_folder_morph_scrim_clear".to_owned(),
+            selector: ElementSelector {
+                type_name: Some("Rectangle".to_owned()),
+                name: Some("LightDismissLayer".to_owned()),
+                ancestor_types: anc.clone(),
+                ..Default::default()
+            },
+            property: "Fill".to_owned(),
+            value: PropertyValueSpec::SolidColorBrush { color: "#01000000".to_owned() },
+        },
+        XamlStyleRule {
+            id: "sm_folder_morph_root_rt".to_owned(),
+            selector: ElementSelector {
+                type_name: Some("Grid".to_owned()),
+                name: Some("Root".to_owned()),
+                ancestor_types: anc.clone(),
+                ..Default::default()
+            },
+            property: "RenderTransform".to_owned(),
+            value: PropertyValueSpec::Raw {
+                type_name: "Windows.UI.Xaml.Media.CompositeTransform".to_owned(),
+                value: String::new(),
+            },
+        },
+        XamlStyleRule { id: "sm_folder_morph_cc_row".to_owned(), selector: cc_sel.clone(), property: "Grid.Row".to_owned(), value: PropertyValueSpec::Int32 { value: 0 } },
+        XamlStyleRule { id: "sm_folder_morph_cc_rspan".to_owned(), selector: cc_sel.clone(), property: "Grid.RowSpan".to_owned(), value: PropertyValueSpec::Int32 { value: 3 } },
+        XamlStyleRule { id: "sm_folder_morph_cc_col".to_owned(), selector: cc_sel.clone(), property: "Grid.Column".to_owned(), value: PropertyValueSpec::Int32 { value: 0 } },
+        XamlStyleRule { id: "sm_folder_morph_cc_cspan".to_owned(), selector: cc_sel.clone(), property: "Grid.ColumnSpan".to_owned(), value: PropertyValueSpec::Int32 { value: 3 } },
+        XamlStyleRule { id: "sm_folder_morph_cc_ha".to_owned(), selector: cc_sel.clone(), property: "HorizontalAlignment".to_owned(), value: PropertyValueSpec::HorizontalAlignment { value: "Stretch".to_owned() } },
+        XamlStyleRule { id: "sm_folder_morph_cc_va".to_owned(), selector: cc_sel.clone(), property: "VerticalAlignment".to_owned(), value: PropertyValueSpec::VerticalAlignment { value: "Top".to_owned() } },
+        XamlStyleRule { id: "sm_folder_morph_cc_margin".to_owned(), selector: cc_sel, property: "Margin".to_owned(), value: PropertyValueSpec::Thickness { value: "32,-38,32,20".to_owned() } },
+        XamlStyleRule { id: "sm_folder_morph_cp_ha".to_owned(), selector: cp_sel.clone(), property: "HorizontalAlignment".to_owned(), value: PropertyValueSpec::HorizontalAlignment { value: "Stretch".to_owned() } },
+        XamlStyleRule { id: "sm_folder_morph_cp_va".to_owned(), selector: cp_sel, property: "VerticalAlignment".to_owned(), value: PropertyValueSpec::VerticalAlignment { value: "Top".to_owned() } },
+        XamlStyleRule {
+            id: "sm_folder_morph_coord".to_owned(),
+            selector: ElementSelector {
+                type_name: Some("StartMenu.FolderModal".to_owned()),
+                name: Some("StartFolderModal".to_owned()),
+                ..Default::default()
+            },
+            property: "FolderMorph".to_owned(),
+            value: PropertyValueSpec::FolderMorphAnimation {
+                open_scale: 0.25,
+                close_scale: 0.25,
+                offset_y: 0.0,
+                damping_ratio: 0.90,
+                period_ms: 48,
+                fade_ms: 115,
+                scrim_only: false,
+                full_canvas: true,
+                open_ms: 285,
+                close_ms: 255,
+                recede_scale: 0.92,
+            },
+        },
+    ]);
+
+    let base_rules = rules.clone();
+    let apply_resp = send_command(
+        &pipe,
+        &XamlCommand::ApplyRules {
+            generation: 0,
+            preset_id: "liquid_glass".to_owned(),
+            rules,
+        },
+    );
+    println!("[APPLY liquid_glass + full-canvas morph] {apply_resp:?}");
+    let ping1 = send_command(&pipe, &XamlCommand::Ping);
+    println!("[PING AFTER APPLY] {ping1:?}");
+    println!(
+        "[APPLIED PROPS] Root.RT={} Box.Vis={} CC=R{}/{} C{}/{} HA={} VA={} M=({})",
+        prop_val(root_h, "RenderTransform"),
+        prop_val(box_h, "Visibility"),
+        prop_val(cc_h, "Grid.Row"),
+        prop_val(cc_h, "Grid.RowSpan"),
+        prop_val(cc_h, "Grid.Column"),
+        prop_val(cc_h, "Grid.ColumnSpan"),
+        prop_val(cc_h, "HorizontalAlignment"),
+        prop_val(cc_h, "VerticalAlignment"),
+        prop_val(cc_h, "Margin"),
+    );
+
+    let tiles = match send_command(&pipe, &XamlCommand::ListFolderTiles) {
+        Ok(XamlResponse::FolderTiles { tiles }) => tiles,
+        other => {
+            eprintln!("ListFolderTiles failed: {other:?}");
+            Vec::new()
+        }
+    };
+    println!("\n--- Live Measured Folder/Category Tiles ({}) ---", tiles.len());
+    for (i, (h, label, hit, icon)) in tiles.iter().enumerate() {
+        println!(
+            "  [{i}] 0x{h:x} {label:?} hit=({:.1},{:.1},{:.1}x{:.1}) icon=({:.1},{:.1},{:.1}x{:.1})",
+            hit[0], hit[1], hit[2], hit[3], icon[0], icon[1], icon[2], icon[3]
+        );
+    }
+
+    // Pick up to 4 spatially diverse tiles (top-left, center, top-right, bottom-left/right).
+    let mut picked: Vec<usize> = Vec::new();
+    if !tiles.is_empty() {
+        let mut by_pos: Vec<(usize, f64, f64)> = tiles
+            .iter()
+            .enumerate()
+            .map(|(i, (_, _, _, ic))| (i, ic[0] + ic[2] * 0.5, ic[1] + ic[3] * 0.5))
+            .collect();
+        by_pos.sort_by(|a, b| a.2.total_cmp(&b.2).then_with(|| a.1.total_cmp(&b.1)));
+        // First (top-left), middle-top, rightmost-top, and last (bottom-most)
+        for cand in [
+            by_pos.first().map(|x| x.0),
+            by_pos.get(by_pos.len() / 3).map(|x| x.0),
+            by_pos.get((by_pos.len() * 2) / 3).map(|x| x.0),
+            by_pos.last().map(|x| x.0),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !picked.contains(&cand) {
+                picked.push(cand);
+            }
+        }
+    }
+
+    let fm_sel = ElementSelector {
+        type_name: Some("StartMenu.FolderModal".to_owned()),
+        name: Some("StartFolderModal".to_owned()),
+        ..Default::default()
+    };
+    let root_sel = ElementSelector {
+        type_name: Some("Grid".to_owned()),
+        name: Some("Root".to_owned()),
+        ancestor_types: vec!["StartMenu.FolderModal".to_owned()],
+        ..Default::default()
+    };
+
+    for (step, &ti) in picked.iter().enumerate() {
+        let (_, ref label, _, ic) = tiles[ti];
+        let cx = ic[0] + ic[2] * 0.5;
+        let cy = ic[1] + ic[3] * 0.5;
+        println!(
+            "\n--- Cycle {}: Tile[{ti}] {label:?} center=({cx:.1}, {cy:.1}) ---",
+            step + 1
+        );
+        let _ = send_command(&pipe, &XamlCommand::RecordMorphPointer { x: cx, y: cy });
+
+        // Open transition (exact same 3 property transitions Windows performs on folder click).
+        let mut open_rules = base_rules.clone();
+        open_rules.extend([
+            XamlStyleRule {
+                id: "probe_open_fm_vis".to_owned(),
+                selector: fm_sel.clone(),
+                property: "Visibility".to_owned(),
+                value: PropertyValueSpec::Visibility { value: "Visible".to_owned() },
+            },
+            XamlStyleRule {
+                id: "probe_open_fm_hit".to_owned(),
+                selector: fm_sel.clone(),
+                property: "IsHitTestVisible".to_owned(),
+                value: PropertyValueSpec::Boolean { value: true },
+            },
+            XamlStyleRule {
+                id: "probe_open_root_vis".to_owned(),
+                selector: root_sel.clone(),
+                property: "Visibility".to_owned(),
+                value: PropertyValueSpec::Visibility { value: "Visible".to_owned() },
+            },
+        ]);
+        let open_resp = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: 0,
+                preset_id: "liquid_glass".to_owned(),
+                rules: open_rules,
+            },
+        );
+        println!(
+            "  [OPEN APPLY] {open_resp:?} | FM.Vis={} FM.Hit={} Root.Vis={}",
+            prop_val(fm_h, "Visibility"),
+            prop_val(fm_h, "IsHitTestVisible"),
+            prop_val(root_h, "Visibility"),
+        );
+        std::thread::sleep(Duration::from_millis(90));
+        if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+            println!(
+                "  [OPEN ] is_open={} opens={} closes={} src={:?} origin=({:.1},{:.1},{:.0}x{:.0}) target=({:.1},{:.1},{:.0}x{:.0}) dx={:.1} dy={:.1} s0={:.3} rt={:?} tl_op={:.1}",
+                st.is_open,
+                st.open_count,
+                st.close_count,
+                st.last_origin_source,
+                st.last_origin_rect[0], st.last_origin_rect[1], st.last_origin_rect[2], st.last_origin_rect[3],
+                st.last_target_rect[0], st.last_target_rect[1], st.last_target_rect[2], st.last_target_rect[3],
+                st.last_morph_dx_dy_s0[0], st.last_morph_dx_dy_s0[1], st.last_morph_dx_dy_s0[2],
+                st.root_rt_scale,
+                st.top_level_opacity,
+            );
+            assert!(st.is_open, "expected is_open=true");
+            assert!((st.last_origin_rect[0] - ic[0]).abs() < 1.5, "origin X mismatch");
+            assert!((st.last_origin_rect[1] - ic[1]).abs() < 1.5, "origin Y mismatch");
+            assert!(st.top_level_opacity <= 0.01, "expected TopLevelRoot receded");
+        } else {
+            eprintln!("  [OPEN ] missing folder_morph status!");
+            std::process::exit(1);
+        }
+
+        // Close transition (reverting those 3 probe open rules restores Collapsed + IsHitTestVisible=false!).
+        let _ = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: 0,
+                preset_id: "liquid_glass".to_owned(),
+                rules: base_rules.clone(),
+            },
+        );
+        std::thread::sleep(Duration::from_millis(90));
+        if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+            println!(
+                "  [CLOSE] is_open={} opens={} closes={} origin_preserved=({:.1},{:.1}) dx={:.1} dy={:.1} tl_op={:.1}",
+                st.is_open,
+                st.open_count,
+                st.close_count,
+                st.last_origin_rect[0], st.last_origin_rect[1],
+                st.last_morph_dx_dy_s0[0], st.last_morph_dx_dy_s0[1],
+                st.top_level_opacity,
+            );
+            assert!(!st.is_open, "expected is_open=false after close");
+            assert_eq!(st.close_count, (step + 1) as u64, "expected close_count increment");
+            assert!(st.top_level_opacity >= 0.99, "expected TopLevelRoot restored");
+        } else {
+            eprintln!("  [CLOSE] missing folder_morph status!");
+            std::process::exit(1);
+        }
+    }
+
+    let rev = send_command(&pipe, &XamlCommand::RevertAll);
+    println!("\n[REVERT ALL] {rev:?}");
+    let pong_rev = send_command(&pipe, &XamlCommand::Ping);
+    println!("[PING AFTER REVERT] {pong_rev:?}");
+    let post_root_rt = prop_val(root_h, "RenderTransform");
+    let post_box_vis = prop_val(box_h, "Visibility");
+    let post_scrim_fill = prop_val(scrim_h, "Fill");
+    let post_cc_row = prop_val(cc_h, "Grid.Row");
+    let post_cc_col = prop_val(cc_h, "Grid.Column");
+    let post_cc_rspan = prop_val(cc_h, "Grid.RowSpan");
+    let post_cc_cspan = prop_val(cc_h, "Grid.ColumnSpan");
+    println!(
+        "[POST-REVERT] Root.RT={post_root_rt} (exact={}) Box.Vis={post_box_vis} (exact={}) Scrim.Fill={post_scrim_fill} (exact={}) CC=R{post_cc_row}/{post_cc_rspan} C{post_cc_col}/{post_cc_cspan} (exact={})",
+        post_root_rt == base_root_rt,
+        post_box_vis == base_box_vis,
+        post_scrim_fill == base_scrim_fill,
+        post_cc_row == base_cc_row && post_cc_col == base_cc_col && post_cc_rspan == base_cc_rspan && post_cc_cspan == base_cc_cspan,
+    );
+
+    let _ = send_command(&pipe, &XamlCommand::Detach);
+    let post_pids = find_session_pids("StartMenuExperienceHost.exe");
+    println!(
+        "[STABILITY CHECK] StartMenuExperienceHost.exe PID unchanged = {} (before={pid}, after={post_pids:?})",
+        post_pids.contains(&pid)
+    );
 }

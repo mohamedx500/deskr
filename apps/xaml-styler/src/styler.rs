@@ -22,12 +22,13 @@ use crate::protocol::{
     XamlStyleRule,
 };
 use crate::xaml_om::{
-    BaseValueSource, ComPtr, IID_IFRAMEWORKELEMENT, IID_IGENERALTRANSFORM, IID_IUIELEMENT,
-    IID_IUIELEMENT10, IFrameworkElementVtbl, IGeneralTransformVtbl, IUIElement10Vtbl,
+    BaseValueSource, ComPtr, IID_IAUTOMATIONPEER, IID_IFRAMEWORKELEMENT, IID_IGENERALTRANSFORM,
+    IID_IINVOKEPROVIDER, IID_IUIELEMENT, IID_IUIELEMENT10, IAutomationPeerVtbl,
+    IFrameworkElementVtbl, IGeneralTransformVtbl, IInvokeProviderVtbl, IUIElement10Vtbl,
     IUIElementVtbl, IUnknownVtbl, IVisualTreeService3Vtbl, IXamlDiagnosticsVtbl, InstanceHandle,
     OwnedBstr, PropertyChainSource, PropertyChainValue, WinRtPoint, WinRtThickness, WinRtVector2,
-    WinRtVector3, bstr_to_string, free_property_chain, os_animations_enabled, query_interface,
-    to_wide,
+    WinRtVector3, bstr_to_string, free_property_chain, get_fe_automation_peer_statics,
+    os_animations_enabled, query_interface, to_wide,
 };
 
 /// Hard global flyout/thumbnail exclusion guard: style rules NEVER mutate elements inside hover
@@ -157,9 +158,14 @@ impl SharedStyler {
     ) {
         let mut should_wake = false;
         let mut fire_vsync_now = false;
+        let mut notify_folder_morph = false;
         if let Ok(mut st) = self.inner.lock() {
             let has_dynamic = st.active_rules.iter().any(is_dynamic_layout_rule);
             if is_add {
+                let is_folder_content = matches!(
+                    name.as_str(),
+                    "UniversalTileContainer" | "GridViewContainer" | "LevelOneGridView"
+                );
                 let is_repeater_related = has_dynamic
                     && (name == "TaskbarFrameRepeater"
                         || st
@@ -183,9 +189,18 @@ impl SharedStyler {
                         st.dynamic_pill_dirty = true;
                         fire_vsync_now = true;
                     }
+                    if is_folder_content {
+                        notify_folder_morph = true;
+                    }
                     should_wake = true;
                 }
             } else {
+                let was_folder_content = st.nodes.get(&handle).is_some_and(|n| {
+                    matches!(
+                        n.name.as_str(),
+                        "UniversalTileContainer" | "GridViewContainer" | "LevelOneGridView"
+                    )
+                });
                 let was_repeater_related = has_dynamic
                     && (st
                         .nodes
@@ -204,12 +219,19 @@ impl SharedStyler {
                 st.last_written_pill.remove(&handle);
                 st.last_weather_margin.remove(&handle);
                 st.last_tlb_state.remove(&handle);
+                if was_folder_content {
+                    notify_folder_morph = true;
+                }
                 if was_repeater_related {
                     st.dynamic_pill_dirty = true;
                     fire_vsync_now = true;
                     should_wake = true;
                 }
             }
+        }
+        // Wake folder morph coordinator synchronously on the UI thread when folder content mounts.
+        if notify_folder_morph {
+            self.folder_morph.notify_tree_changed();
         }
         // Start VSync tracking immediately (0ms delay!) directly on the XAML UI thread.
         if fire_vsync_now {
@@ -372,6 +394,16 @@ impl SharedStyler {
             }
             matched_elements += matches.len();
             for handle in matches {
+                if matches!(rule.value, PropertyValueSpec::FolderMorphAnimation { .. }) {
+                    match self.apply_folder_morph_rule(diag, vts, handle, &rule.value) {
+                        Ok(_) => {
+                            next_morph_handles.insert(handle);
+                            applied_mutations += 1;
+                        }
+                        Err(msg) => warnings.push(format!("rule '{}' on 0x{handle:x}: {msg}", rule.id)),
+                    }
+                    continue;
+                }
                 match self.apply_single_rule(
                     diag,
                     vts,
@@ -385,9 +417,6 @@ impl SharedStyler {
                     Ok((prop_indices, did_mutate)) => {
                         if did_mutate && is_structural_property(&rule.property) {
                             structural_changed = true;
-                        }
-                        if matches!(rule.value, PropertyValueSpec::FolderMorphAnimation { .. }) {
-                            next_morph_handles.insert(handle);
                         }
                         for prop_idx in prop_indices {
                             next_keys.insert((handle, prop_idx));
@@ -505,16 +534,20 @@ impl SharedStyler {
             };
             for rule in &rules {
                 if selector_matches(&rule.selector, node, &snapshot_nodes) {
-                    let _ = self.apply_single_rule(
-                        diag,
-                        vts,
-                        handle,
-                        rule,
-                        &snapshot_nodes,
-                        true,
-                        &mut inspected_cache,
-                        &mut warnings,
-                    );
+                    if matches!(rule.value, PropertyValueSpec::FolderMorphAnimation { .. }) {
+                        let _ = self.apply_folder_morph_rule(diag, vts, handle, &rule.value);
+                    } else {
+                        let _ = self.apply_single_rule(
+                            diag,
+                            vts,
+                            handle,
+                            rule,
+                            &snapshot_nodes,
+                            true,
+                            &mut inspected_cache,
+                            &mut warnings,
+                        );
+                    }
                 }
             }
         }
@@ -1333,29 +1366,8 @@ impl SharedStyler {
                     inspected_cache,
                 );
             }
-            PropertyValueSpec::FolderMorphAnimation {
-                open_scale,
-                close_scale,
-                offset_y,
-                damping_ratio,
-                period_ms,
-                fade_ms,
-                scrim_only,
-            } => {
-                let changed = self.folder_morph.apply(
-                    diag,
-                    handle,
-                    &FolderMorphParams {
-                        open_scale: *open_scale,
-                        close_scale: *close_scale,
-                        offset_y: *offset_y,
-                        damping_ratio: *damping_ratio,
-                        period_ms: *period_ms,
-                        fade_ms: *fade_ms,
-                        scrim_only: *scrim_only,
-                    },
-                )?;
-                return Ok((Vec::new(), changed));
+            PropertyValueSpec::FolderMorphAnimation { .. } => {
+                return Ok((Vec::new(), false));
             }
             _ => {}
         }
@@ -2154,6 +2166,57 @@ impl SharedStyler {
         ))
     }
 
+    fn apply_folder_morph_rule(
+        self: &Arc<Self>,
+        diag: &Arc<ComPtr<IXamlDiagnosticsVtbl>>,
+        vts: &Arc<ComPtr<IVisualTreeService3Vtbl>>,
+        handle: InstanceHandle,
+        spec: &PropertyValueSpec,
+    ) -> Result<bool, String> {
+        let PropertyValueSpec::FolderMorphAnimation {
+            open_scale,
+            close_scale,
+            offset_y,
+            damping_ratio,
+            period_ms,
+            fade_ms,
+            scrim_only,
+            full_canvas,
+            open_ms,
+            close_ms,
+            recede_scale,
+        } = spec
+        else {
+            return Ok(false);
+        };
+        let w_self = Arc::downgrade(self);
+        let nodes_fn = Arc::new(move || {
+            w_self
+                .upgrade()
+                .and_then(|s| s.inner.lock().ok().map(|st| st.nodes.clone()))
+                .unwrap_or_default()
+        });
+        self.folder_morph.apply(
+            diag,
+            vts,
+            handle,
+            &FolderMorphParams {
+                open_scale: *open_scale,
+                close_scale: *close_scale,
+                offset_y: *offset_y,
+                damping_ratio: *damping_ratio,
+                period_ms: *period_ms,
+                fade_ms: *fade_ms,
+                scrim_only: *scrim_only,
+                full_canvas: *full_canvas,
+                open_ms: *open_ms,
+                close_ms: *close_ms,
+                recede_scale: *recede_scale,
+            },
+            nodes_fn,
+        )
+    }
+
     fn refresh_taskbar_layout(
         &self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
@@ -2201,6 +2264,11 @@ fn is_structural_property(prop: &str) -> bool {
             | "MaximumRowsOrColumns"
             | "ItemWidth"
             | "ItemHeight"
+            | "Grid.Row"
+            | "Grid.RowSpan"
+            | "Grid.Column"
+            | "Grid.ColumnSpan"
+            | "RenderTransform"
     )
 }
 
@@ -2536,9 +2604,56 @@ fn restore_framework_element_default(
         "MaxHeight" => unsafe { (fe.vtbl().put_MaxHeight)(fe.as_raw(), f64::INFINITY) }.is_ok(),
         // SAFETY: Restores canonical `HorizontalAlignment = Stretch`.
         "HorizontalAlignment" => unsafe { (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), 3) }.is_ok(),
+        // SAFETY: Restores canonical `VerticalAlignment = Stretch`.
+        "VerticalAlignment" => unsafe { (fe.vtbl().put_VerticalAlignment)(fe.as_raw(), 3) }.is_ok(),
         // SAFETY: Restores canonical `Margin = 0,0,0,0`.
         "Margin" => unsafe { (fe.vtbl().put_Margin)(fe.as_raw(), WinRtThickness::default()) }.is_ok(),
         _ => false,
+    }
+}
+
+/// Invokes a XAML button/control via documented `FrameworkElementAutomationPeer` + `IInvokeProvider`
+/// on the XAML UI thread (used for automated live verification).
+pub fn invoke_ui_element(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    handle: InstanceHandle,
+) -> Result<(), String> {
+    let ui = query_ui_element(diag, handle)
+        .ok_or_else(|| format!("QI(IUIElement) failed on 0x{handle:x}"))?;
+    let statics = get_fe_automation_peer_statics()
+        .ok_or_else(|| "FrameworkElementAutomationPeer activation factory unavailable".to_owned())?;
+    let mut raw_peer: *mut c_void = std::ptr::null_mut();
+    // SAFETY: Calls `FrameworkElementAutomationPeer::CreatePeerForElement` (slot 7) on UI thread.
+    let hr = unsafe {
+        (statics.vtbl().CreatePeerForElement)(statics.as_raw(), ui.as_raw(), &raw mut raw_peer)
+    };
+    if !hr.is_ok() || raw_peer.is_null() {
+        return Err(format!("CreatePeerForElement hr=0x{:08X}", hr.0 as u32));
+    }
+    // SAFETY: Adopts AddRef'd `IAutomationPeer*`.
+    let peer_unk = unsafe { ComPtr::<IUnknownVtbl>::from_raw(raw_peer) }
+        .ok_or_else(|| "null automation peer".to_owned())?;
+    // SAFETY: Queries `IAutomationPeer`.
+    let peer = unsafe { query_interface::<IAutomationPeerVtbl>(peer_unk.as_raw(), &IID_IAUTOMATIONPEER) }
+        .map_err(|e| format!("QI(IAutomationPeer) hr=0x{:08X}", e.0 as u32))?;
+    let mut raw_pat: *mut c_void = std::ptr::null_mut();
+    // SAFETY: Queries `PatternInterface::Invoke` (`0`) via slot 8 `GetPattern`.
+    let phr = unsafe { (peer.vtbl().GetPattern)(peer.as_raw(), 0, &raw mut raw_pat) };
+    if !phr.is_ok() || raw_pat.is_null() {
+        return Err(format!("GetPattern(Invoke) hr=0x{:08X}", phr.0 as u32));
+    }
+    // SAFETY: Adopts AddRef'd `IInspectable*` pattern provider.
+    let pat_unk = unsafe { ComPtr::<IUnknownVtbl>::from_raw(raw_pat) }
+        .ok_or_else(|| "null invoke pattern".to_owned())?;
+    // SAFETY: Queries `IInvokeProvider`.
+    let inv = unsafe { query_interface::<IInvokeProviderVtbl>(pat_unk.as_raw(), &IID_IINVOKEPROVIDER) }
+        .map_err(|e| format!("QI(IInvokeProvider) hr=0x{:08X}", e.0 as u32))?;
+    // SAFETY: Calls `IInvokeProvider::Invoke()` (slot 6) on XAML UI thread.
+    let ihr = unsafe { (inv.vtbl().Invoke)(inv.as_raw()) };
+    if ihr.is_ok() {
+        Ok(())
+    } else {
+        Err(format!("IInvokeProvider::Invoke hr=0x{:08X}", ihr.0 as u32))
     }
 }
 
@@ -2621,6 +2736,8 @@ fn default_fallback_for_property(prop_name: &str) -> Option<(&'static str, &'sta
         "HorizontalAlignment" => Some(("Windows.UI.Xaml.HorizontalAlignment", "Stretch")),
         "VerticalAlignment" => Some(("Windows.UI.Xaml.VerticalAlignment", "Stretch")),
         "MaximumRowsOrColumns" => Some(("Windows.Foundation.Int32", "-1")),
+        "Grid.Row" | "Grid.Column" => Some(("Windows.Foundation.Int32", "0")),
+        "Grid.RowSpan" | "Grid.ColumnSpan" => Some(("Windows.Foundation.Int32", "1")),
         "IsHitTestVisible" => Some(("Windows.Foundation.Boolean", "True")),
         "RequestedTheme" => Some(("Windows.UI.Xaml.ElementTheme", "Default")),
         _ => None,

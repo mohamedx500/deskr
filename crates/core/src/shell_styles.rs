@@ -280,35 +280,9 @@ fn replace_hex_token(out: &mut String, prefix: &str, f: impl Fn(&str) -> String)
     }
 }
 
-/// Builds the 3 declarative GPU-composited `StartFolderModal` morph animation rules
-/// (folder backdrop card, folder tile content, and light-dismiss scrim).
-#[must_use]
-pub fn start_menu_folder_morph_rules() -> Vec<ShellStyleRuleRaw> {
-    let anc = vec!["StartMenu.FolderModal".to_owned()];
-    let card_anim = serde_json::json!({
-        "kind": "folder_morph_animation",
-        "open_scale": 0.78, "close_scale": 0.84, "offset_y": 16.0,
-        "damping_ratio": 0.78, "period_ms": 48, "fade_ms": 210, "scrim_only": false
-    });
-    let scrim_anim = serde_json::json!({ "kind": "folder_morph_animation", "fade_ms": 190, "scrim_only": true });
-    let mk = |id: &str, sel: ShellElementSelector, val: Value| ShellStyleRuleRaw {
-        id: id.to_owned(), selector: sel, property: "FolderMorph".to_owned(), value: val,
-    };
-    vec![
-        mk("sm_folder_morph_card", ShellElementSelector {
-            type_name: Some("Border".to_owned()), parent_name: Some("Root".to_owned()),
-            ancestor_types: anc.clone(), child_index: Some(1), ..Default::default()
-        }, card_anim.clone()),
-        mk("sm_folder_morph_content", ShellElementSelector {
-            type_name: Some("ContentControl".to_owned()), name: Some("ContentControl".to_owned()),
-            parent_name: Some("Root".to_owned()), ancestor_types: anc.clone(), ..Default::default()
-        }, card_anim),
-        mk("sm_folder_morph_scrim", ShellElementSelector {
-            type_name: Some("Rectangle".to_owned()), name: Some("LightDismissLayer".to_owned()),
-            ancestor_types: anc, ..Default::default()
-        }, scrim_anim),
-    ]
-}
+#[path = "shell_styles_morph.rs"]
+mod morph;
+pub use morph::{apply_start_menu_folder_morph_overrides, start_menu_folder_morph_rules};
 
 /// Parses a Windows build string such as `"10.0.26300.9711"`, `"Windows Build 26300.9711"`, or `"26300"` into `26300`.
 #[must_use]

@@ -38,7 +38,7 @@ use crate::com_site::{ACTIVE_OBJECTS, release_site_ref};
 use crate::protocol::{
     ApplyTimingsUs, MAX_FRAME_BYTES, TapHello, TapInitPayload, XamlCommand, XamlResponse,
 };
-use crate::styler::SharedStyler;
+use crate::styler::{SharedStyler, invoke_ui_element};
 use crate::ui_dispatch::UiDispatcherSlot;
 use crate::xaml_om::{ComPtr, IVisualTreeService3Vtbl, IXamlDiagnosticsVtbl, to_wide};
 
@@ -384,6 +384,7 @@ fn dispatch_command(
                     layout_recalc_runs: styler.layout_tracker.recalc_runs(),
                     rendering_active: styler.layout_tracker.is_rendering_active(),
                     vsync_frames_rendered: styler.layout_tracker.vsync_frames_rendered(),
+                    folder_morph: styler.folder_morph.status(),
                 },
                 false,
             )
@@ -492,6 +493,45 @@ fn dispatch_command(
                     },
                     false,
                 ),
+                Err(message) => (XamlResponse::Error { message }, false),
+            }
+        }
+        XamlCommand::InvokeElement { handle } => {
+            let d = Arc::clone(diag);
+            match dispatcher.run_on_ui_thread(move || invoke_ui_element(&d, handle)) {
+                Ok(Ok(())) => (
+                    XamlResponse::ApplyResult {
+                        preset_id: "invoke".to_owned(),
+                        matched_elements: 1,
+                        applied_mutations: 1,
+                        warnings: Vec::new(),
+                        timings: ApplyTimingsUs::default(),
+                    },
+                    false,
+                ),
+                Ok(Err(message)) | Err(message) => (XamlResponse::Error { message }, false),
+            }
+        }
+        XamlCommand::RecordMorphPointer { x, y } => {
+            styler.folder_morph.record_pointer_position(x, y);
+            let (node_count, mutated_count) = styler.counts();
+            (
+                XamlResponse::Pong {
+                    node_count,
+                    mutated_count,
+                    layout_subscriptions: styler.layout_tracker.active_subscription_count(),
+                    layout_recalc_runs: styler.layout_tracker.recalc_runs(),
+                    rendering_active: styler.layout_tracker.is_rendering_active(),
+                    vsync_frames_rendered: styler.layout_tracker.vsync_frames_rendered(),
+                    folder_morph: styler.folder_morph.status(),
+                },
+                false,
+            )
+        }
+        XamlCommand::ListFolderTiles => {
+            let s = Arc::clone(styler);
+            match dispatcher.run_on_ui_thread(move || s.folder_morph.list_folder_tiles()) {
+                Ok(tiles) => (XamlResponse::FolderTiles { tiles }, false),
                 Err(message) => (XamlResponse::Error { message }, false),
             }
         }

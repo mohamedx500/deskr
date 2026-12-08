@@ -107,8 +107,8 @@ pub enum PropertyValueSpec {
         #[serde(default)]
         extra_top: f64,
     },
-    /// GPU-composited `Windows.UI.Composition` implicit show/hide spring morph animation for
-    /// `StartMenu.FolderModal` card, content, and backdrop scrim (0% idle CPU, lossless revert).
+    /// GPU-composited `Windows.UI.Composition` origin-anchored full-canvas spring morph animation
+    /// coordinator for `StartMenu.FolderModal` (60–165 Hz in DWM, 0% idle CPU, lossless revert).
     FolderMorphAnimation {
         #[serde(default = "default_open_scale")]
         open_scale: f64,
@@ -124,6 +124,14 @@ pub enum PropertyValueSpec {
         fade_ms: u32,
         #[serde(default)]
         scrim_only: bool,
+        #[serde(default = "default_true")]
+        full_canvas: bool,
+        #[serde(default = "default_open_ms")]
+        open_ms: u32,
+        #[serde(default = "default_close_ms")]
+        close_ms: u32,
+        #[serde(default = "default_recede_scale")]
+        recede_scale: f64,
     },
     /// Dynamically measured & VSync-smoothed floating capsule geometry hugging the centered icons
     /// group inside `container_name` (excluding `exclude_child_type`, e.g. left Weather widget).
@@ -178,13 +186,25 @@ const fn default_offset_y() -> f64 {
     16.0
 }
 const fn default_damping_ratio() -> f64 {
-    0.78
+    0.90
 }
 const fn default_period_ms() -> u32 {
     48
 }
 const fn default_fade_ms() -> u32 {
-    200
+    120
+}
+const fn default_true() -> bool {
+    true
+}
+const fn default_open_ms() -> u32 {
+    285
+}
+const fn default_close_ms() -> u32 {
+    255
+}
+const fn default_recede_scale() -> f64 {
+    0.92
 }
 
 /// One declarative XAML styling rule targeting matched visual elements.
@@ -211,6 +231,12 @@ pub enum XamlCommand {
     },
     /// Re-applies active rules if Explorer/VisualStateManager overwrote a tracked property (e.g. maximize/restore).
     ReapplyActive,
+    /// Invokes a UIElement's UI Automation `InvokePattern` on the XAML UI thread (probe testing).
+    InvokeElement { handle: u64 },
+    /// Simulates a pointer press coordinate in `PageRoot` DIPs for live folder-morph verification.
+    RecordMorphPointer { x: f64, y: f64 },
+    /// Lists live measured folder/category tiles in `PageRoot` coordinates (probe diagnostic).
+    ListFolderTiles,
     RevertAll,
     Detach,
 }
@@ -249,6 +275,24 @@ pub struct ApplyTimingsUs {
     pub total_ui_us: u64,
 }
 
+/// Live diagnostic telemetry for the Start Menu origin-anchored folder morph coordinator.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub struct FolderMorphStatusDto {
+    pub active: bool,
+    pub pointer_handler_ok: bool,
+    pub layout_hook_ok: bool,
+    pub is_open: bool,
+    pub open_count: u64,
+    pub close_count: u64,
+    pub last_origin_source: String,
+    pub last_origin_rect: [f64; 4],
+    pub last_target_rect: [f64; 4],
+    pub last_morph_dx_dy_s0: [f64; 3],
+    pub last_animated_icons: usize,
+    pub root_rt_scale: [f64; 2],
+    pub top_level_opacity: f64,
+}
+
 /// Structured response from `deskr-xaml-styler.dll` back to host.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "resp", rename_all = "snake_case")]
@@ -264,9 +308,14 @@ pub enum XamlResponse {
         rendering_active: bool,
         #[serde(default)]
         vsync_frames_rendered: u64,
+        #[serde(default)]
+        folder_morph: Option<FolderMorphStatusDto>,
     },
     TreeDump {
         nodes: Vec<VisualNodeDto>,
+    },
+    FolderTiles {
+        tiles: Vec<(u64, String, [f64; 4], [f64; 4])>,
     },
     ElementProperties {
         handle: u64,

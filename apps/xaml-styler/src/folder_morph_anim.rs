@@ -1,0 +1,918 @@
+//! GPU-composited `Windows.UI.Composition` animation builders, origin-anchored morph math,
+//! and dual-interface COM delegates (`IInspectable` + `IPointerEventHandler`, `LayoutUpdated`)
+//! for Apple-style Start Menu folder open/close morphing (60–165 Hz in DWM, 0% idle CPU).
+
+use std::ffi::c_void;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use windows::Foundation::TimeSpan;
+use windows::UI::Composition::{
+    AnimationIterationBehavior, CompositionAnimationGroup, CompositionEasingFunction, Compositor,
+    Visual,
+};
+use windows::core::{GUID, HRESULT, HSTRING, Interface};
+use windows_numerics::{Vector2, Vector3};
+
+use crate::xaml_om::{
+    ComPtr, IID_IAGILEOBJECT, IID_IEVENTHANDLER_INSPECTABLE, IID_IINSPECTABLE,
+    IID_IPOINTEREVENTHANDLER, IID_IREFERENCE_POINTEREVENTHANDLER, IID_IUNKNOWN,
+    IInspectableVtbl, IReferenceDelegateVtbl, IUnknownVtbl, WinRtDelegateVtbl,
+};
+
+const S_OK: HRESULT = HRESULT(0);
+const E_NOINTERFACE: HRESULT = HRESULT(-2147467262_i32); // 0x80004002
+const E_POINTER: HRESULT = HRESULT(-2147467261_i32); // 0x80004003
+
+/// 2D rectangle in `PageRoot`-local DIP coordinates.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RectF {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl RectF {
+    pub fn cx(self) -> f64 {
+        self.x + self.w * 0.5
+    }
+
+    pub fn cy(self) -> f64 {
+        self.y + self.h * 0.5
+    }
+
+    pub fn contains_padded(self, px: f64, py: f64, pad: f64) -> bool {
+        px >= self.x - pad
+            && px <= self.x + self.w + pad
+            && py >= self.y - pad
+            && py <= self.y + self.h + pad
+    }
+
+    pub fn to_array(self) -> [f64; 4] {
+        [self.x, self.y, self.w, self.h]
+    }
+}
+
+/// Exact origin-anchored transform parameters mapping an open folder canvas `(target)` back onto
+/// the clicked folder tile `(origin)` in `PageRoot` / `StartFolderModal` coordinate space.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct MorphTransform {
+    /// CenterPoint X inside `StartFolderModal` (`target.cx()`).
+    pub center_x: f32,
+    /// CenterPoint Y inside `StartFolderModal` (`target.cy()`).
+    pub center_y: f32,
+    /// Initial/final horizontal offset `origin.cx() - target.cx()`.
+    pub dx: f32,
+    /// Initial/final vertical offset `origin.cy() - target.cy()`.
+    pub dy: f32,
+    /// Initial/final uniform scale ratio matching origin icon card size relative to target canvas.
+    pub s0: f32,
+}
+
+/// Computes exact origin-anchored morph parameters from `origin` tile rect to `target` canvas rect.
+pub fn compute_origin_morph(origin: RectF, target: RectF) -> MorphTransform {
+    let tw = target.w.max(120.0);
+    let th = target.h.max(120.0);
+    let ow = origin.w.clamp(44.0, 260.0);
+    let oh = origin.h.clamp(44.0, 260.0);
+    let ratio_x = ow / tw;
+    let ratio_y = oh / th;
+    // Blend horizontal and vertical fit ratios, clamped to `[0.20, 0.50]` so icons stay crisp.
+    let s0 = (ratio_x * 0.65 + ratio_y * 0.35).clamp(0.20, 0.50);
+    let tcx = target.x + tw * 0.5;
+    let tcy = target.y + th * 0.5;
+    let dx = (origin.cx() - tcx).clamp(-900.0, 900.0);
+    let dy = (origin.cy() - tcy).clamp(-900.0, 900.0);
+    MorphTransform {
+        center_x: tcx as f32,
+        center_y: tcy as f32,
+        dx: dx as f32,
+        dy: dy as f32,
+        s0: s0 as f32,
+    }
+}
+
+pub fn timespan_ms(ms: u32) -> TimeSpan {
+    TimeSpan {
+        Duration: i64::from(ms) * 10_000,
+    }
+}
+
+/// Evaluates a normalized damped harmonic spring response over `u in [0.0, 1.0]`
+/// (`0.0` at start, `1.0` at end; `zeta = 0.90` delivers crisp Apple-like fluid settle).
+pub fn spring_progress(u: f64, damping_ratio: f64) -> f64 {
+    if u <= 0.0 {
+        return 0.0;
+    }
+    if u >= 1.0 {
+        return 1.0;
+    }
+    let z = damping_ratio.clamp(0.65, 1.0);
+    // Natural angular frequency chosen so `e^(-z * omega) <= 0.0025` at `u = 1.0`.
+    let omega = 6.6 / z;
+    let eval = |t: f64| -> f64 {
+        if z < 0.995 {
+            let s = (1.0 - z * z).sqrt();
+            let wd = omega * s;
+            let decay = (-z * omega * t).exp();
+            1.0 - decay * ((wd * t).cos() + (z / s) * (wd * t).sin())
+        } else {
+            let decay = (-omega * t).exp();
+            1.0 - decay * (1.0 + omega * t)
+        }
+    };
+    let raw = eval(u);
+    let end_raw = eval(1.0);
+    raw + (1.0 - end_raw) * u * u
+}
+
+fn make_bezier(compositor: &Compositor, x1: f32, y1: f32, x2: f32, y2: f32) -> Result<CompositionEasingFunction, String> {
+    compositor
+        .CreateCubicBezierEasingFunction(Vector2 { X: x1, Y: y1 }, Vector2 { X: x2, Y: y2 })
+        .map_err(|e| format!("CreateCubicBezierEasingFunction: {e}"))?
+        .cast()
+        .map_err(|e| format!("cast easing: {e}"))
+}
+
+/// Starts the origin-anchored full-canvas spring expansion directly on `StartFolderModal`'s `Visual`.
+pub fn start_folder_open_morph(
+    visual: &Visual,
+    compositor: &Compositor,
+    tf: MorphTransform,
+    open_ms: u32,
+    damping_ratio: f64,
+) -> Result<(), String> {
+    let dur_ms = open_ms.clamp(180, 420);
+    let fade_ms = (dur_ms * 38 / 100).clamp(85, 145);
+    let _ = visual.StopAnimation(&HSTRING::from("CenterPoint"));
+    let _ = visual.SetCenterPoint(Vector3 {
+        X: tf.center_x,
+        Y: tf.center_y,
+        Z: 0.0,
+    });
+
+    // 12-knot analytical spring curve evaluated directly by DWM at native 60–165 Hz!
+    const KNOTS: [f32; 12] = [
+        0.0, 0.06, 0.13, 0.21, 0.30, 0.40, 0.51, 0.62, 0.73, 0.83, 0.92, 1.0,
+    ];
+    let scale_anim = compositor
+        .CreateVector3KeyFrameAnimation()
+        .map_err(|e| format!("open scale anim: {e}"))?;
+    scale_anim
+        .SetDuration(timespan_ms(dur_ms))
+        .map_err(|e| format!("open scale dur: {e}"))?;
+
+    let trans_anim = compositor
+        .CreateVector3KeyFrameAnimation()
+        .map_err(|e| format!("open trans anim: {e}"))?;
+    trans_anim
+        .SetDuration(timespan_ms(dur_ms))
+        .map_err(|e| format!("open trans dur: {e}"))?;
+
+    let s0 = f64::from(tf.s0);
+    let dx = f64::from(tf.dx);
+    let dy = f64::from(tf.dy);
+    for &k in &KNOTS {
+        let p = spring_progress(f64::from(k), damping_ratio);
+        let s = (s0 + (1.0 - s0) * p) as f32;
+        let tx = (dx * (1.0 - p)) as f32;
+        let ty = (dy * (1.0 - p)) as f32;
+        scale_anim
+            .InsertKeyFrame(k, Vector3 { X: s, Y: s, Z: 1.0 })
+            .map_err(|e| format!("open scale k={k}: {e}"))?;
+        trans_anim
+            .InsertKeyFrame(k, Vector3 { X: tx, Y: ty, Z: 0.0 })
+            .map_err(|e| format!("open trans k={k}: {e}"))?;
+    }
+
+    let ease_fade = make_bezier(compositor, 0.16, 1.0, 0.30, 1.0)?;
+    let fade_anim = compositor
+        .CreateScalarKeyFrameAnimation()
+        .map_err(|e| format!("open fade anim: {e}"))?;
+    fade_anim
+        .InsertKeyFrame(0.0, 0.0)
+        .map_err(|e| format!("open fade k0: {e}"))?;
+    fade_anim
+        .InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease_fade)
+        .map_err(|e| format!("open fade k1: {e}"))?;
+    fade_anim
+        .SetDuration(timespan_ms(fade_ms))
+        .map_err(|e| format!("open fade dur: {e}"))?;
+    let _ = fade_anim.SetIterationBehavior(AnimationIterationBehavior::Count);
+
+    visual
+        .StartAnimation(&HSTRING::from("Scale"), &scale_anim)
+        .map_err(|e| format!("StartAnimation(Scale): {e}"))?;
+    visual
+        .StartAnimation(&HSTRING::from("Translation"), &trans_anim)
+        .map_err(|e| format!("StartAnimation(Translation): {e}"))?;
+    visual
+        .StartAnimation(&HSTRING::from("Opacity"), &fade_anim)
+        .map_err(|e| format!("StartAnimation(Opacity): {e}"))?;
+    Ok(())
+}
+
+/// Builds the exact reverse-morph `CompositionAnimationGroup` gliding the open folder back into
+/// its parent folder tile's exact `(dx, dy, s0)` coordinates.
+pub fn build_folder_reverse_hide_group(
+    compositor: &Compositor,
+    tf: MorphTransform,
+    close_ms: u32,
+) -> Result<CompositionAnimationGroup, String> {
+    let dur_ms = close_ms.clamp(170, 360);
+    let ease_glide = make_bezier(compositor, 0.22, 1.0, 0.36, 1.0)?;
+    let ease_out = make_bezier(compositor, 0.30, 0.0, 0.20, 1.0)?;
+
+    let group = compositor
+        .CreateAnimationGroup()
+        .map_err(|e| format!("CreateAnimationGroup(reverse hide): {e}"))?;
+
+    let scale = compositor
+        .CreateVector3KeyFrameAnimation()
+        .map_err(|e| format!("hide scale: {e}"))?;
+    scale.SetTarget(&HSTRING::from("Scale")).map_err(|e| format!("hide scale target: {e}"))?;
+    scale
+        .InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"))
+        .map_err(|e| format!("hide scale k0: {e}"))?;
+    scale
+        .InsertKeyFrameWithEasingFunction(
+            1.0,
+            Vector3 {
+                X: tf.s0,
+                Y: tf.s0,
+                Z: 1.0,
+            },
+            &ease_glide,
+        )
+        .map_err(|e| format!("hide scale k1: {e}"))?;
+    scale
+        .SetDuration(timespan_ms(dur_ms))
+        .map_err(|e| format!("hide scale dur: {e}"))?;
+    group.Add(&scale).map_err(|e| format!("group.Add(scale): {e}"))?;
+
+    let trans = compositor
+        .CreateVector3KeyFrameAnimation()
+        .map_err(|e| format!("hide trans: {e}"))?;
+    trans
+        .SetTarget(&HSTRING::from("Translation"))
+        .map_err(|e| format!("hide trans target: {e}"))?;
+    trans
+        .InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"))
+        .map_err(|e| format!("hide trans k0: {e}"))?;
+    trans
+        .InsertKeyFrameWithEasingFunction(
+            1.0,
+            Vector3 {
+                X: tf.dx,
+                Y: tf.dy,
+                Z: 0.0,
+            },
+            &ease_glide,
+        )
+        .map_err(|e| format!("hide trans k1: {e}"))?;
+    trans
+        .SetDuration(timespan_ms(dur_ms))
+        .map_err(|e| format!("hide trans dur: {e}"))?;
+    group.Add(&trans).map_err(|e| format!("group.Add(trans): {e}"))?;
+
+    // Hold full legibility through 52% of the return flight so the eye tracks icons arriving back
+    // inside their parent folder tile before softly dissolving into the tile.
+    let fade = compositor
+        .CreateScalarKeyFrameAnimation()
+        .map_err(|e| format!("hide fade: {e}"))?;
+    fade.SetTarget(&HSTRING::from("Opacity")).map_err(|e| format!("hide fade target: {e}"))?;
+    fade.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"))
+        .map_err(|e| format!("hide fade k0: {e}"))?;
+    fade.InsertKeyFrame(0.52, 0.92)
+        .map_err(|e| format!("hide fade k_mid: {e}"))?;
+    fade.InsertKeyFrameWithEasingFunction(1.0, 0.0, &ease_out)
+        .map_err(|e| format!("hide fade k1: {e}"))?;
+    fade.SetDuration(timespan_ms(dur_ms.saturating_sub(8).max(140)))
+        .map_err(|e| format!("hide fade dur: {e}"))?;
+    group.Add(&fade).map_err(|e| format!("group.Add(fade): {e}"))?;
+
+    Ok(group)
+}
+
+/// Starts the exact reverse-morph immediately on `visual` (used when `IsHitTestVisible` flips off
+/// before `Visibility` collapses, handing off seamlessly to `SetImplicitHideAnimation`).
+pub fn start_folder_reverse_close_now(
+    visual: &Visual,
+    compositor: &Compositor,
+    tf: MorphTransform,
+    close_ms: u32,
+) -> Result<(), String> {
+    let _ = visual.SetCenterPoint(Vector3 {
+        X: tf.center_x,
+        Y: tf.center_y,
+        Z: 0.0,
+    });
+    let group = build_folder_reverse_hide_group(compositor, tf, close_ms)?;
+    visual
+        .StartAnimationGroup(&group)
+        .map_err(|e| format!("StartAnimationGroup(close): {e}"))
+}
+
+/// Builds a hold-visible `ImplicitHideAnimation` for nested `Grid#Root` / `UniversalTileContainer`
+/// so DWM keeps their rendered folder icons alive for the full duration of `StartFolderModal`'s
+/// reverse morph back into the parent tile.
+pub fn build_hold_visible_hide_group(
+    compositor: &Compositor,
+    hold_ms: u32,
+) -> Result<CompositionAnimationGroup, String> {
+    let group = compositor
+        .CreateAnimationGroup()
+        .map_err(|e| format!("CreateAnimationGroup(hold): {e}"))?;
+    let hold = compositor
+        .CreateScalarKeyFrameAnimation()
+        .map_err(|e| format!("hold anim: {e}"))?;
+    hold.SetTarget(&HSTRING::from("Opacity")).map_err(|e| format!("hold target: {e}"))?;
+    hold.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"))
+        .map_err(|e| format!("hold k0: {e}"))?;
+    hold.InsertExpressionKeyFrame(1.0, &HSTRING::from("this.StartingValue"))
+        .map_err(|e| format!("hold k1: {e}"))?;
+    hold.SetDuration(timespan_ms(hold_ms.clamp(160, 420)))
+        .map_err(|e| format!("hold dur: {e}"))?;
+    group.Add(&hold).map_err(|e| format!("group.Add(hold): {e}"))?;
+    Ok(group)
+}
+
+/// Smoothly recedes a background surface (`TopLevelRoot` or Search Row) with depth scale & fade.
+pub fn start_background_recede(
+    visual: &Visual,
+    compositor: &Compositor,
+    center: Vector3,
+    target_scale: f32,
+    target_trans_y: f32,
+    scale_ms: u32,
+    fade_ms: u32,
+) {
+    let _ = visual.StopAnimation(&HSTRING::from("CenterPoint"));
+    let _ = visual.SetCenterPoint(center);
+    let Ok(ease_depth) = make_bezier(compositor, 0.22, 1.0, 0.36, 1.0) else {
+        return;
+    };
+    if let Ok(scale) = compositor.CreateVector3KeyFrameAnimation() {
+        let _ = scale.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
+        let _ = scale.InsertKeyFrameWithEasingFunction(
+            1.0,
+            Vector3 {
+                X: target_scale,
+                Y: target_scale,
+                Z: 1.0,
+            },
+            &ease_depth,
+        );
+        let _ = scale.SetDuration(timespan_ms(scale_ms));
+        let _ = visual.StartAnimation(&HSTRING::from("Scale"), &scale);
+    }
+    if target_trans_y.abs() > 0.1
+        && let Ok(trans) = compositor.CreateVector3KeyFrameAnimation()
+    {
+        let _ = trans.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
+        let _ = trans.InsertKeyFrameWithEasingFunction(
+            1.0,
+            Vector3 {
+                X: 0.0,
+                Y: target_trans_y,
+                Z: 0.0,
+            },
+            &ease_depth,
+        );
+        let _ = trans.SetDuration(timespan_ms(scale_ms));
+        let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
+    }
+    if let Ok(fade) = compositor.CreateScalarKeyFrameAnimation() {
+        let _ = fade.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
+        let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 0.0, &ease_depth);
+        let _ = fade.SetDuration(timespan_ms(fade_ms));
+        let _ = visual.StartAnimation(&HSTRING::from("Opacity"), &fade);
+    }
+}
+
+/// Smoothly returns a receded background surface (`TopLevelRoot` or Search Row) to full scale & opacity.
+pub fn start_background_return(
+    visual: &Visual,
+    compositor: &Compositor,
+    center: Vector3,
+    animate_translation: bool,
+    scale_ms: u32,
+    fade_ms: u32,
+    fade_delay_ms: u32,
+) {
+    let _ = visual.StopAnimation(&HSTRING::from("CenterPoint"));
+    let _ = visual.SetCenterPoint(center);
+    let Ok(ease_ret) = make_bezier(compositor, 0.22, 1.0, 0.36, 1.0) else {
+        let _ = visual.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+        let _ = visual.SetOpacity(1.0);
+        return;
+    };
+    if let Ok(scale) = compositor.CreateVector3KeyFrameAnimation() {
+        let _ = scale.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
+        let _ = scale.InsertKeyFrameWithEasingFunction(
+            1.0,
+            Vector3 { X: 1.0, Y: 1.0, Z: 1.0 },
+            &ease_ret,
+        );
+        let _ = scale.SetDuration(timespan_ms(scale_ms));
+        let _ = visual.StartAnimation(&HSTRING::from("Scale"), &scale);
+    }
+    if animate_translation
+        && let Ok(trans) = compositor.CreateVector3KeyFrameAnimation()
+    {
+        let _ = trans.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
+        let _ = trans.InsertKeyFrameWithEasingFunction(
+            1.0,
+            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+            &ease_ret,
+        );
+        let _ = trans.SetDuration(timespan_ms(scale_ms));
+        let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
+    }
+    if let Ok(fade) = compositor.CreateScalarKeyFrameAnimation() {
+        let _ = fade.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
+        let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease_ret);
+        let _ = fade.SetDuration(timespan_ms(fade_ms));
+        if fade_delay_ms > 0 {
+            let _ = fade.SetDelayTime(timespan_ms(fade_delay_ms));
+        }
+        let _ = visual.StartAnimation(&HSTRING::from("Opacity"), &fade);
+    }
+}
+
+/// Editorial top-left folder title fade & gentle vertical rise reveal.
+pub fn start_title_reveal(visual: &Visual, compositor: &Compositor, delay_ms: u32, dur_ms: u32) {
+    let Ok(ease) = make_bezier(compositor, 0.16, 1.0, 0.30, 1.0) else {
+        return;
+    };
+    if let Ok(trans) = compositor.CreateVector3KeyFrameAnimation() {
+        let _ = trans.InsertKeyFrame(0.0, Vector3 { X: 0.0, Y: 10.0, Z: 0.0 });
+        let _ = trans.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 0.0, Y: 0.0, Z: 0.0 }, &ease);
+        let _ = trans.SetDuration(timespan_ms(dur_ms));
+        if delay_ms > 0 {
+            let _ = trans.SetDelayTime(timespan_ms(delay_ms));
+        }
+        let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
+    }
+    if let Ok(fade) = compositor.CreateScalarKeyFrameAnimation() {
+        let _ = fade.InsertKeyFrame(0.0, 0.0);
+        let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease);
+        let _ = fade.SetDuration(timespan_ms(dur_ms.saturating_sub(20).max(120)));
+        if delay_ms > 0 {
+            let _ = fade.SetDelayTime(timespan_ms(delay_ms));
+        }
+        let _ = visual.StartAnimation(&HSTRING::from("Opacity"), &fade);
+    }
+}
+
+/// Subtle per-icon radial petal micro-spread so open folder app tiles fan out organically from
+/// the clicked folder direction rather than stretching like a flat bitmap.
+pub fn start_icon_micro_spread(
+    visual: &Visual,
+    compositor: &Compositor,
+    icon_rect: RectF,
+    origin_cx: f64,
+    origin_cy: f64,
+    delay_ms: u32,
+) {
+    let Ok(ease) = make_bezier(compositor, 0.20, 1.0, 0.32, 1.0) else {
+        return;
+    };
+    let _ = visual.SetCenterPoint(Vector3 {
+        X: (icon_rect.w * 0.5) as f32,
+        Y: (icon_rect.h * 0.5) as f32,
+        Z: 0.0,
+    });
+    let vx = icon_rect.cx() - origin_cx;
+    let vy = icon_rect.cy() - origin_cy;
+    let dist = (vx * vx + vy * vy).sqrt().max(1.0);
+    let pull = (dist * 0.04).clamp(6.0, 18.0);
+    let start_tx = (-vx / dist * pull) as f32;
+    let start_ty = (-vy / dist * pull) as f32;
+
+    if let Ok(trans) = compositor.CreateVector3KeyFrameAnimation() {
+        let _ = trans.InsertKeyFrame(0.0, Vector3 { X: start_tx, Y: start_ty, Z: 0.0 });
+        let _ = trans.InsertKeyFrameWithEasingFunction(
+            1.0,
+            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+            &ease,
+        );
+        let _ = trans.SetDuration(timespan_ms(245));
+        if delay_ms > 0 {
+            let _ = trans.SetDelayTime(timespan_ms(delay_ms));
+        }
+        let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
+    }
+    if let Ok(scale) = compositor.CreateVector3KeyFrameAnimation() {
+        let _ = scale.InsertKeyFrame(0.0, Vector3 { X: 0.86, Y: 0.86, Z: 1.0 });
+        let _ = scale.InsertKeyFrameWithEasingFunction(
+            1.0,
+            Vector3 { X: 1.0, Y: 1.0, Z: 1.0 },
+            &ease,
+        );
+        let _ = scale.SetDuration(timespan_ms(245));
+        if delay_ms > 0 {
+            let _ = scale.SetDelayTime(timespan_ms(delay_ms));
+        }
+        let _ = visual.StartAnimation(&HSTRING::from("Scale"), &scale);
+    }
+}
+
+/// Stops all morph animations on `visual` and restores exact native identity state (`100%` lossless).
+pub fn reset_visual_clean(visual: &Visual) {
+    let _ = visual.StopAnimation(&HSTRING::from("CenterPoint"));
+    let _ = visual.StopAnimation(&HSTRING::from("Scale"));
+    let _ = visual.StopAnimation(&HSTRING::from("Translation"));
+    let _ = visual.StopAnimation(&HSTRING::from("Opacity"));
+    let _ = visual.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+    let _ = visual.SetOpacity(1.0);
+    if let Ok(props) = visual.Properties() {
+        let _ = props.InsertVector3(
+            &HSTRING::from("Translation"),
+            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+        );
+    }
+}
+
+/// Callback invoked when `PointerPressed` bubbles through `PageRoot` (`handledEventsToo = true`).
+pub type PointerArgsCallback = Arc<dyn Fn(*mut c_void) + Send + Sync + 'static>;
+/// Callback invoked on `LayoutUpdated`.
+pub type SimpleNotifyCallback = Arc<dyn Fn() + Send + Sync + 'static>;
+
+/// Dual-interface COM object implementing BOTH `IReference<PointerEventHandler>` (`IInspectable` +
+/// `get_Value`, primary vtable at offset 0) AND `IPointerEventHandler` (secondary vtable at offset 8)
+/// so `UIElement::AddHandler(PointerPressedEvent, IInspectable* handler, /*handledEventsToo=*/true)`
+/// succeeds cleanly across every WinRT unboxing path!
+#[repr(C)]
+pub struct PointerPressedDelegate {
+    ref_vtbl: *const IReferenceDelegateVtbl,
+    handler_vtbl: *const WinRtDelegateVtbl,
+    refs: AtomicU32,
+    on_args: PointerArgsCallback,
+}
+
+static PTR_REF_VTBL: IReferenceDelegateVtbl = IReferenceDelegateVtbl {
+    base: IInspectableVtbl {
+        base: IUnknownVtbl {
+            QueryInterface: ptr_insp_qi,
+            AddRef: ptr_insp_add_ref,
+            Release: ptr_insp_release,
+        },
+        GetIids: ptr_get_iids,
+        GetRuntimeClassName: ptr_get_runtime_class_name,
+        GetTrustLevel: ptr_get_trust_level,
+    },
+    get_Value: ptr_ref_get_value,
+};
+
+static PTR_HANDLER_VTBL: WinRtDelegateVtbl = WinRtDelegateVtbl {
+    base: IUnknownVtbl {
+        QueryInterface: ptr_handler_qi,
+        AddRef: ptr_handler_add_ref,
+        Release: ptr_handler_release,
+    },
+    Invoke: ptr_handler_invoke,
+};
+
+impl PointerPressedDelegate {
+    pub fn create(on_args: PointerArgsCallback) -> ComPtr<IInspectableVtbl> {
+        let boxed = Box::new(Self {
+            ref_vtbl: &raw const PTR_REF_VTBL,
+            handler_vtbl: &raw const PTR_HANDLER_VTBL,
+            refs: AtomicU32::new(1),
+            on_args,
+        });
+        let raw = Box::into_raw(boxed).cast::<c_void>();
+        // SAFETY: Newly allocated valid `PointerPressedDelegate` with `refs == 1`;
+        // `IReferenceDelegateVtbl` starts with `IInspectableVtbl` at offset 0.
+        unsafe { ComPtr::from_raw(raw) }.unwrap_or_else(|| unreachable!())
+    }
+
+    unsafe fn handler_iface(base: *mut Self) -> *mut c_void {
+        // SAFETY: `handler_vtbl` is the second field inside `#[repr(C)] PointerPressedDelegate`.
+        unsafe { (&raw mut (*base).handler_vtbl).cast::<c_void>() }
+    }
+
+    unsafe fn from_handler_iface(ptr: *mut c_void) -> *mut Self {
+        let offset = std::mem::offset_of!(Self, handler_vtbl);
+        // SAFETY: Reverses the field offset within `PointerPressedDelegate`.
+        unsafe { ptr.cast::<u8>().sub(offset).cast::<Self>() }
+    }
+}
+
+unsafe extern "system" fn ptr_insp_qi(
+    this: *mut c_void,
+    riid: *const GUID,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if this.is_null() || riid.is_null() || ppv.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: Valid COM pointer and out-pointers.
+    unsafe {
+        *ppv = std::ptr::null_mut();
+        let iid = *riid;
+        if iid == IID_IUNKNOWN
+            || iid == IID_IINSPECTABLE
+            || iid == IID_IREFERENCE_POINTEREVENTHANDLER
+            || iid == IID_IAGILEOBJECT
+        {
+            ptr_insp_add_ref(this);
+            *ppv = this;
+            S_OK
+        } else if iid == IID_IPOINTEREVENTHANDLER {
+            ptr_insp_add_ref(this);
+            *ppv = PointerPressedDelegate::handler_iface(this.cast::<PointerPressedDelegate>());
+            S_OK
+        } else {
+            E_NOINTERFACE
+        }
+    }
+}
+
+unsafe extern "system" fn ptr_ref_get_value(
+    this: *mut c_void,
+    value: *mut *mut c_void,
+) -> HRESULT {
+    if this.is_null() || value.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: Returns AddRef'd `IPointerEventHandler*` (secondary vtable) for `IReference::get_Value`.
+    unsafe {
+        ptr_insp_add_ref(this);
+        *value = PointerPressedDelegate::handler_iface(this.cast::<PointerPressedDelegate>());
+    }
+    S_OK
+}
+
+unsafe extern "system" fn ptr_insp_add_ref(this: *mut c_void) -> u32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` points to a live `PointerPressedDelegate`.
+    let me = unsafe { &*(this.cast::<PointerPressedDelegate>()) };
+    me.refs.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+unsafe extern "system" fn ptr_insp_release(this: *mut c_void) -> u32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` points to a live `PointerPressedDelegate` allocated via `Box::into_raw`.
+    unsafe {
+        let me = &*(this.cast::<PointerPressedDelegate>());
+        let prev = me.refs.fetch_sub(1, Ordering::AcqRel);
+        if prev == 1 {
+            std::sync::atomic::fence(Ordering::Acquire);
+            drop(Box::from_raw(this.cast::<PointerPressedDelegate>()));
+            0
+        } else {
+            prev.saturating_sub(1)
+        }
+    }
+}
+
+unsafe extern "system" fn ptr_get_iids(
+    _this: *mut c_void,
+    count: *mut u32,
+    iids: *mut *mut GUID,
+) -> HRESULT {
+    if !count.is_null() {
+        // SAFETY: Valid out-pointer.
+        unsafe { *count = 0 };
+    }
+    if !iids.is_null() {
+        // SAFETY: Valid out-pointer.
+        unsafe { *iids = std::ptr::null_mut() };
+    }
+    S_OK
+}
+
+unsafe extern "system" fn ptr_get_runtime_class_name(
+    _this: *mut c_void,
+    name: *mut *mut c_void,
+) -> HRESULT {
+    if name.is_null() {
+        return E_POINTER;
+    }
+    let hs = HSTRING::from("Windows.Foundation.IReference`1<Windows.UI.Xaml.Input.PointerEventHandler>");
+    // SAFETY: Transfers owned WinRT `HSTRING` handle (`#[repr(transparent)]` pointer) to COM caller.
+    unsafe { *name = std::mem::transmute::<HSTRING, *mut c_void>(hs) };
+    S_OK
+}
+
+unsafe extern "system" fn ptr_get_trust_level(_this: *mut c_void, level: *mut i32) -> HRESULT {
+    if !level.is_null() {
+        // SAFETY: `BaseTrust = 0`.
+        unsafe { *level = 0 };
+    }
+    S_OK
+}
+
+unsafe extern "system" fn ptr_handler_qi(
+    this: *mut c_void,
+    riid: *const GUID,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if this.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: Adjusts secondary vtable pointer back to primary `PointerPressedDelegate`.
+    let base = unsafe { PointerPressedDelegate::from_handler_iface(this).cast::<c_void>() };
+    // SAFETY: Delegates to `ptr_insp_qi`.
+    unsafe { ptr_insp_qi(base, riid, ppv) }
+}
+
+unsafe extern "system" fn ptr_handler_add_ref(this: *mut c_void) -> u32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: Adjusts secondary vtable pointer back to primary `PointerPressedDelegate`.
+    let base = unsafe { PointerPressedDelegate::from_handler_iface(this).cast::<c_void>() };
+    // SAFETY: Delegates to `ptr_insp_add_ref`.
+    unsafe { ptr_insp_add_ref(base) }
+}
+
+unsafe extern "system" fn ptr_handler_release(this: *mut c_void) -> u32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: Adjusts secondary vtable pointer back to primary `PointerPressedDelegate`.
+    let base = unsafe { PointerPressedDelegate::from_handler_iface(this).cast::<c_void>() };
+    // SAFETY: Delegates to `ptr_insp_release`.
+    unsafe { ptr_insp_release(base) }
+}
+
+unsafe extern "system" fn ptr_handler_invoke(
+    this: *mut c_void,
+    _sender: *mut c_void,
+    args: *mut c_void,
+) -> HRESULT {
+    if this.is_null() {
+        return S_OK;
+    }
+    // SAFETY: Adjusts secondary vtable pointer back to primary `PointerPressedDelegate`.
+    let base = unsafe { PointerPressedDelegate::from_handler_iface(this) };
+    // SAFETY: `base` is alive while WinRT invokes this handler.
+    let cb = unsafe { Arc::clone(&(*base).on_args) };
+    let _ = catch_unwind(AssertUnwindSafe(move || cb(args)));
+    S_OK
+}
+
+/// Lightweight COM `IEventHandler<IInspectable*>` delegate for `StartFolderModal.LayoutUpdated`.
+#[repr(C)]
+pub struct MorphLayoutDelegate {
+    vtbl: &'static WinRtDelegateVtbl,
+    refs: AtomicU32,
+    on_notify: SimpleNotifyCallback,
+}
+
+static LAYOUT_VTBL: WinRtDelegateVtbl = WinRtDelegateVtbl {
+    base: IUnknownVtbl {
+        QueryInterface: lay_qi,
+        AddRef: lay_add_ref,
+        Release: lay_release,
+    },
+    Invoke: lay_invoke,
+};
+
+impl MorphLayoutDelegate {
+    pub fn create(on_notify: SimpleNotifyCallback) -> ComPtr<WinRtDelegateVtbl> {
+        let boxed = Box::new(Self {
+            vtbl: &LAYOUT_VTBL,
+            refs: AtomicU32::new(1),
+            on_notify,
+        });
+        let raw = Box::into_raw(boxed).cast::<c_void>();
+        // SAFETY: Newly allocated valid `MorphLayoutDelegate` with `refs == 1`.
+        unsafe { ComPtr::from_raw(raw) }.unwrap_or_else(|| unreachable!())
+    }
+}
+
+unsafe extern "system" fn lay_qi(
+    this: *mut c_void,
+    riid: *const GUID,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if this.is_null() || riid.is_null() || ppv.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: Valid COM pointer and out-pointers.
+    unsafe {
+        *ppv = std::ptr::null_mut();
+        let iid = *riid;
+        if iid == IID_IUNKNOWN || iid == IID_IEVENTHANDLER_INSPECTABLE || iid == IID_IAGILEOBJECT {
+            lay_add_ref(this);
+            *ppv = this;
+            S_OK
+        } else {
+            E_NOINTERFACE
+        }
+    }
+}
+
+unsafe extern "system" fn lay_add_ref(this: *mut c_void) -> u32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` points to a live `MorphLayoutDelegate`.
+    let me = unsafe { &*(this.cast::<MorphLayoutDelegate>()) };
+    me.refs.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+unsafe extern "system" fn lay_release(this: *mut c_void) -> u32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` points to a live `MorphLayoutDelegate`.
+    unsafe {
+        let me = &*(this.cast::<MorphLayoutDelegate>());
+        let prev = me.refs.fetch_sub(1, Ordering::AcqRel);
+        if prev == 1 {
+            std::sync::atomic::fence(Ordering::Acquire);
+            drop(Box::from_raw(this.cast::<MorphLayoutDelegate>()));
+            0
+        } else {
+            prev.saturating_sub(1)
+        }
+    }
+}
+
+unsafe extern "system" fn lay_invoke(
+    this: *mut c_void,
+    _sender: *mut c_void,
+    _args: *mut c_void,
+) -> HRESULT {
+    if this.is_null() {
+        return S_OK;
+    }
+    // SAFETY: `this` is alive while WinRT invokes it.
+    let cb = unsafe { Arc::clone(&(*this.cast::<MorphLayoutDelegate>()).on_notify) };
+    let _ = catch_unwind(AssertUnwindSafe(move || cb()));
+    S_OK
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origin_morph_maps_exact_centers_across_all_quadrants() {
+        let target = RectF {
+            x: 32.0,
+            y: 12.0,
+            w: 768.0,
+            h: 360.0,
+        };
+        let top_left = RectF { x: 36.0, y: 80.0, w: 156.0, h: 156.0 };
+        let bottom_right = RectF { x: 636.0, y: 520.0, w: 156.0, h: 156.0 };
+        let tf_tl = compute_origin_morph(top_left, target);
+        let tf_br = compute_origin_morph(bottom_right, target);
+
+        // Verify Start point (CenterPoint + Translation) lands on exact origin center!
+        assert!((f64::from(tf_tl.center_x + tf_tl.dx) - top_left.cx()).abs() < 0.01);
+        assert!((f64::from(tf_tl.center_y + tf_tl.dy) - top_left.cy()).abs() < 0.01);
+        assert!((f64::from(tf_br.center_x + tf_br.dx) - bottom_right.cx()).abs() < 0.01);
+        assert!((f64::from(tf_br.center_y + tf_br.dy) - bottom_right.cy()).abs() < 0.01);
+        assert!(tf_tl.dx < -200.0 && tf_br.dx > 200.0);
+        assert!(tf_br.dy > 250.0);
+        assert!((0.20..=0.50).contains(&tf_tl.s0));
+    }
+
+    #[test]
+    fn spring_curve_is_smooth_and_critically_damped_adjacent() {
+        assert_eq!(spring_progress(0.0, 0.90), 0.0);
+        assert_eq!(spring_progress(1.0, 0.90), 1.0);
+        let peak = (1..100)
+            .map(|i| spring_progress(f64::from(i) / 100.0, 0.90))
+            .fold(0.0_f64, f64::max);
+        assert!((0.999..1.01).contains(&peak), "zeta=0.90 peak={peak}");
+    }
+
+    #[test]
+    fn pointer_delegate_supports_dual_iinspectable_and_ipointereventhandler_qi() {
+        let count = Arc::new(AtomicU32::new(0));
+        let c = Arc::clone(&count);
+        let deleg = PointerPressedDelegate::create(Arc::new(move |_| {
+            c.fetch_add(1, Ordering::Relaxed);
+        }));
+        // SAFETY: Exercises standard COM QI across both vtables and verifies refcount cleanup.
+        unsafe {
+            let iid = IID_IPOINTEREVENTHANDLER;
+            let mut hptr: *mut c_void = std::ptr::null_mut();
+            let hr = (deleg.vtbl().base.QueryInterface)(
+                deleg.as_raw(),
+                &raw const iid,
+                &raw mut hptr,
+            );
+            assert!(hr.is_ok() && !hptr.is_null() && hptr != deleg.as_raw());
+            let hvtbl = *(hptr.cast::<*const WinRtDelegateVtbl>());
+            assert!(((*hvtbl).Invoke)(hptr, std::ptr::null_mut(), std::ptr::null_mut()).is_ok());
+            assert_eq!(count.load(Ordering::Relaxed), 1);
+            assert_eq!(((*hvtbl).base.Release)(hptr), 1);
+        }
+        drop(deleg);
+    }
+}

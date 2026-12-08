@@ -165,9 +165,9 @@ pub use shell_identity::{
 };
 pub use shell_styles::{
     ShellBuildProfile, ShellElementSelector, ShellPresetDef, ShellStyleProfiles,
-    ShellStyleRuleRaw, ShellTemplateParams, XamlCrashCircuitBreaker, expand_shell_preset_rules,
-    load_shell_style_profiles, parse_windows_build_number, select_shell_profile,
-    start_menu_folder_morph_rules,
+    ShellStyleRuleRaw, ShellTemplateParams, XamlCrashCircuitBreaker,
+    apply_start_menu_folder_morph_overrides, expand_shell_preset_rules, load_shell_style_profiles,
+    parse_windows_build_number, select_shell_profile, start_menu_folder_morph_rules,
 };
 pub use snapshot::{
     CleanupScope, DesktopBox, DestructiveAction, SnapshotKind, SnapshotRecord, TitleVisibility,
