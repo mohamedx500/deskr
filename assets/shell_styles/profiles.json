@@ -2424,54 +2424,6 @@
                                                         "supports_custom_opacity":  true,
                                                         "rules":  [
                                                                       {
-                                                                          "id":  "sm_trans_enforcer",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Rectangle",
-                                                                                           "name":  "MaxHeightEnforcer"
-                                                                                       },
-                                                                          "property":  "Visibility",
-                                                                          "value":  {
-                                                                                        "kind":  "visibility",
-                                                                                        "value":  "Collapsed"
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_trans_anim_va",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "AnimationRoot"
-                                                                                       },
-                                                                          "property":  "VerticalAlignment",
-                                                                          "value":  {
-                                                                                        "kind":  "vertical_alignment",
-                                                                                        "value":  "Bottom"
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_trans_anim_mh",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "AnimationRoot"
-                                                                                       },
-                                                                          "property":  "MaxHeight",
-                                                                          "value":  {
-                                                                                        "kind":  "double",
-                                                                                        "value":  640
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_trans_mm_mh",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "MainMenu"
-                                                                                       },
-                                                                          "property":  "MaxHeight",
-                                                                          "value":  {
-                                                                                        "kind":  "double",
-                                                                                        "value":  640
-                                                                                    }
-                                                                      },
-                                                                      {
                                                                           "id":  "sm_trans_border_bg",
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
@@ -2775,54 +2727,6 @@
                                                         "supports_custom_tint":  true,
                                                         "supports_custom_opacity":  true,
                                                         "rules":  [
-                                                                      {
-                                                                          "id":  "sm_lg_enforcer",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Rectangle",
-                                                                                           "name":  "MaxHeightEnforcer"
-                                                                                       },
-                                                                          "property":  "Visibility",
-                                                                          "value":  {
-                                                                                        "kind":  "visibility",
-                                                                                        "value":  "Collapsed"
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_lg_anim_va",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "AnimationRoot"
-                                                                                       },
-                                                                          "property":  "VerticalAlignment",
-                                                                          "value":  {
-                                                                                        "kind":  "vertical_alignment",
-                                                                                        "value":  "Bottom"
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_lg_anim_mh",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "AnimationRoot"
-                                                                                       },
-                                                                          "property":  "MaxHeight",
-                                                                          "value":  {
-                                                                                        "kind":  "double",
-                                                                                        "value":  640
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_lg_mm_mh",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "MainMenu"
-                                                                                       },
-                                                                          "property":  "MaxHeight",
-                                                                          "value":  {
-                                                                                        "kind":  "double",
-                                                                                        "value":  640
-                                                                                    }
-                                                                      },
                                                                       {
                                                                           "id":  "sm_lg_border_bg",
                                                                           "selector":  {
@@ -4128,59 +4032,11 @@
                                                         "id":  "side_by_side_minimal",
                                                         "name_en":  "Side by Side Minimal",
                                                         "name_ar":  "جنباً إلى جنب مبسّط",
-                                                        "desc_en":  "Compact split with slim All Apps column on the left, spacious Pinned grid on the right, and tight height",
+                                                        "desc_en":  "Distraction-free full-height split with slim All Apps column on the left and spacious Pinned grid on the right",
                                                         "desc_ar":  "تخطيط مقسّم مدمج بقائمة تطبيقات يساراً والمثبتة يميناً بدون فراغ سفلي",
                                                         "supports_custom_tint":  true,
                                                         "supports_custom_opacity":  true,
                                                         "rules":  [
-                                                                      {
-                                                                          "id":  "sm_sbsm_enforcer",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Rectangle",
-                                                                                           "name":  "MaxHeightEnforcer"
-                                                                                       },
-                                                                          "property":  "Visibility",
-                                                                          "value":  {
-                                                                                        "kind":  "visibility",
-                                                                                        "value":  "Collapsed"
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_sbsm_anim_va",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "AnimationRoot"
-                                                                                       },
-                                                                          "property":  "VerticalAlignment",
-                                                                          "value":  {
-                                                                                        "kind":  "vertical_alignment",
-                                                                                        "value":  "Bottom"
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_sbsm_anim_mh",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "AnimationRoot"
-                                                                                       },
-                                                                          "property":  "MaxHeight",
-                                                                          "value":  {
-                                                                                        "kind":  "double",
-                                                                                        "value":  540
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_sbsm_mm_mh",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "MainMenu"
-                                                                                       },
-                                                                          "property":  "MaxHeight",
-                                                                          "value":  {
-                                                                                        "kind":  "double",
-                                                                                        "value":  540
-                                                                                    }
-                                                                      },
                                                                       {
                                                                           "id":  "sm_sbsm_bg",
                                                                           "selector":  {
@@ -4603,59 +4459,11 @@
                                                         "id":  "no_recommended",
                                                         "name_en":  "No Recommended Section",
                                                         "name_ar":  "بدون قسم المقترحات",
-                                                        "desc_en":  "Cleanly hides the Recommended section and shrinks outer height tightly to match",
+                                                        "desc_en":  "Cleanly hides the Recommended section so Pinned and All Apps fill the full Start Menu",
                                                         "desc_ar":  "يُخفي قسم المقترحات بالكامل ويضبط ارتفاع القائمة بإحكام",
                                                         "supports_custom_tint":  true,
                                                         "supports_custom_opacity":  true,
                                                         "rules":  [
-                                                                      {
-                                                                          "id":  "sm_norec_enforcer",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Rectangle",
-                                                                                           "name":  "MaxHeightEnforcer"
-                                                                                       },
-                                                                          "property":  "Visibility",
-                                                                          "value":  {
-                                                                                        "kind":  "visibility",
-                                                                                        "value":  "Collapsed"
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_norec_anim_va",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "AnimationRoot"
-                                                                                       },
-                                                                          "property":  "VerticalAlignment",
-                                                                          "value":  {
-                                                                                        "kind":  "vertical_alignment",
-                                                                                        "value":  "Bottom"
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_norec_anim_mh",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "AnimationRoot"
-                                                                                       },
-                                                                          "property":  "MaxHeight",
-                                                                          "value":  {
-                                                                                        "kind":  "double",
-                                                                                        "value":  700
-                                                                                    }
-                                                                      },
-                                                                      {
-                                                                          "id":  "sm_norec_mm_mh",
-                                                                          "selector":  {
-                                                                                           "type_name":  "Grid",
-                                                                                           "name":  "MainMenu"
-                                                                                       },
-                                                                          "property":  "MaxHeight",
-                                                                          "value":  {
-                                                                                        "kind":  "double",
-                                                                                        "value":  700
-                                                                                    }
-                                                                      },
                                                                       {
                                                                           "id":  "sm_norec_top_sug",
                                                                           "selector":  {

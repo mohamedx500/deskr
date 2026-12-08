@@ -576,6 +576,9 @@ impl SharedStyler {
         if rules.is_empty() {
             return (preset_id, 0, 0, Vec::new());
         }
+        // Self-heal Start Menu `TopLevelRoot` & `SearchRow` immediately on every foreground wake
+        // or `ReapplyActive` pass whenever no folder is open (prevents blank Start Menu after suspend).
+        self.folder_morph.ensure_visible_if_closed();
         let mut matched = 0usize;
         let mut reapplied = 0usize;
         let mut warnings = Vec::new();

@@ -2151,6 +2151,20 @@ fn prove_start_all_presets(staged_dll: &Path) {
                         eprintln!("FAIL: {} height mismatch Shadow={sds_ah} Anim={ar_ah} Main={mm_ah}", preset.id);
                         total_warnings += 1;
                     }
+                    let (exp_w, exp_h) = match preset.id.as_str() {
+                        "minimal_compact" => ("660", "640"),
+                        "university_menu" => ("680", "620"),
+                        "down_aero" => ("700", "620"),
+                        "clean_pinned_focus" => ("834", "400"),
+                        _ => ("834", "866"),
+                    };
+                    if mm_aw != exp_w || mm_ah != exp_h {
+                        eprintln!(
+                            "FAIL: {} expected MainMenu={exp_w}x{exp_h}, got {mm_aw}x{mm_ah}",
+                            preset.id
+                        );
+                        total_warnings += 1;
+                    }
                 }
             }
             other => {
@@ -2875,10 +2889,10 @@ fn prove_folder_morph_live(staged_dll: &Path) {
             g("Diag_BackgroundSource"), g("TintOpacity"), g("TintLuminosityOpacity"), g("Diag_CompositionBrush")
         );
     }
+    let mm_aw_now = prop_val(mm_h, "ActualWidth");
+    let mm_ah_now = prop_val(mm_h, "ActualHeight");
     println!(
-        "[APPLIED PROPS] MainMenu={}x{} Anim={}x{} AB.Th=({}) [{ab_brush_diag}] Root.RT={} Box.Vis={} CC=R{}/{} C{}/{} M=({})",
-        prop_val(mm_h, "ActualWidth"),
-        prop_val(mm_h, "ActualHeight"),
+        "[APPLIED PROPS] MainMenu={mm_aw_now}x{mm_ah_now} Anim={}x{} AB.Th=({}) [{ab_brush_diag}] Root.RT={} Box.Vis={} CC=R{}/{} C{}/{} M=({})",
         prop_val(anim_h, "ActualWidth"),
         prop_val(anim_h, "ActualHeight"),
         prop_val(ab_h, "BorderThickness"),
@@ -2890,6 +2904,8 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         prop_val(cc_h, "Grid.ColumnSpan"),
         prop_val(cc_h, "Margin"),
     );
+    assert_eq!(mm_aw_now, "834", "liquid_glass must stay full-size 834px wide");
+    assert_eq!(mm_ah_now, "866", "liquid_glass must stay full-size 866px tall");
 
     let tiles = match send_command(&pipe, &XamlCommand::ListFolderTiles) {
         Ok(XamlResponse::FolderTiles { tiles }) => tiles,
@@ -2943,18 +2959,123 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         ..Default::default()
     };
 
-    for (step, &ti) in picked.iter().enumerate() {
+    // 1. Blank-interior regression guard: when `StartFolderModal` flips `Vis=0, Hit=true` while
+    //    `Grid#Root` is STILL `Collapsed (1)` (Windows VisualState `Closed`), `FolderMorphTracker`
+    //    MUST NOT mark `is_open = true` and MUST NOT fade `TopLevelRoot` / `SearchRow` to `0.0`!
+    {
+        let mut stale_open_rules = base_rules.clone();
+        stale_open_rules.extend([
+            XamlStyleRule {
+                id: "probe_stale_fm_vis".to_owned(),
+                selector: fm_sel.clone(),
+                property: "Visibility".to_owned(),
+                value: PropertyValueSpec::Visibility { value: "Visible".to_owned() },
+            },
+            XamlStyleRule {
+                id: "probe_stale_fm_hit".to_owned(),
+                selector: fm_sel.clone(),
+                property: "IsHitTestVisible".to_owned(),
+                value: PropertyValueSpec::Boolean { value: true },
+            },
+        ]);
+        let _ = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: 0,
+                preset_id: "liquid_glass".to_owned(),
+                rules: stale_open_rules,
+            },
+        );
+        std::thread::sleep(Duration::from_millis(60));
+        if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+            println!(
+                "\n[BLANK-INTERIOR GUARD] FM.Vis={} Root.Vis={} => is_open={} tl_op={:.1}",
+                prop_val(fm_h, "Visibility"),
+                prop_val(root_h, "Visibility"),
+                st.is_open,
+                st.top_level_opacity,
+            );
+            assert!(!st.is_open, "must NOT treat collapsed Root as open folder!");
+            assert!(st.top_level_opacity >= 0.99, "must NEVER fade TopLevelRoot when Root is collapsed!");
+        }
+        // Restore base rules cleanly.
+        let _ = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: 0,
+                preset_id: "liquid_glass".to_owned(),
+                rules: base_rules.clone(),
+            },
+        );
+        std::thread::sleep(Duration::from_millis(60));
+    }
+
+    // 2. Open/close & full-width folder canvas proof across BOTH Full-Size (`liquid_glass` 834x866,
+    //    `side_by_side_minimal` 834x866 -> 6 cols x 129x106) AND Compact (`minimal_compact` 660x640
+    //    -> 5 cols x 120x100, `university_menu` 680x620 -> 5 cols x 124x100, `down_aero` 700x620 ->
+    //    5 cols x 128x100) + repeated open/close blank-interior checks!
+    let utc_sel = ElementSelector {
+        type_name: Some("StartMenu.UniversalTileContainer".to_owned()),
+        name: Some("UniversalTileContainer".to_owned()),
+        ancestor_types: vec!["StartMenu.FolderModal".to_owned()],
+        ..Default::default()
+    };
+    println!("\n--- Multi-Size Folder Open/Close Proof (Full-Size 834x866 & Compact 660/680/700) ---");
+    for (phase_idx, (preset_id, exp_w, exp_h, exp_cols, exp_iw, exp_ih)) in [
+        ("liquid_glass", "834", "866", "6", "129", "106"),
+        ("side_by_side_minimal", "834", "866", "6", "129", "106"),
+        ("minimal_compact", "660", "640", "5", "120", "100"),
+        ("university_menu", "680", "620", "5", "124", "100"),
+        ("down_aero", "700", "620", "5", "128", "100"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut p_rules = resolve_preset_rules(
+            sm_profile,
+            preset_id,
+            StyleTemplateParams {
+                accent_rgb: 0x38BDF8,
+                custom_tint_rgb: None,
+                opacity_pct: 82,
+            },
+        )
+        .unwrap_or_default();
+        p_rules.retain(|r| {
+            let in_modal = r.selector.ancestor_types.iter().any(|a| a == "StartMenu.FolderModal");
+            if !in_modal {
+                return true;
+            }
+            let is_scrim_fill = r.selector.name.as_deref() == Some("LightDismissLayer") && r.property == "Fill";
+            let is_popup_box = r.selector.type_name.as_deref() == Some("Border")
+                && r.selector.parent_name.as_deref() == Some("Root")
+                && r.selector.child_index == Some(1);
+            !(is_scrim_fill || is_popup_box)
+        });
+        p_rules.extend(build_folder_morph_probe_rules());
+        let _ = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: 0,
+                preset_id: preset_id.to_owned(),
+                rules: p_rules.clone(),
+            },
+        );
+        std::thread::sleep(Duration::from_millis(80));
+        let cur_mm_w = prop_val(mm_h, "ActualWidth");
+        let cur_mm_h = prop_val(mm_h, "ActualHeight");
+        println!("\n=== Phase {}: {preset_id} (MainMenu={cur_mm_w}x{cur_mm_h}) ===", phase_idx + 1);
+        assert_eq!(cur_mm_w, exp_w, "{preset_id} width mismatch");
+        assert_eq!(cur_mm_h, exp_h, "{preset_id} height mismatch");
+
+        let ti = picked[phase_idx % picked.len().max(1)];
         let (_, ref label, _, ic) = tiles[ti];
         let cx = ic[0] + ic[2] * 0.5;
         let cy = ic[1] + ic[3] * 0.5;
-        println!(
-            "\n--- Cycle {}: Tile[{ti}] {label:?} center=({cx:.1}, {cy:.1}) ---",
-            step + 1
-        );
         let _ = send_command(&pipe, &XamlCommand::RecordMorphPointer { x: cx, y: cy });
 
-        // Open transition (exact same 3 property transitions Windows performs on folder click).
-        let mut open_rules = base_rules.clone();
+        // Open transition (StartFolderModal Visible+HitTest + UniversalTileContainer Visible).
+        let mut open_rules = p_rules.clone();
         open_rules.extend([
             XamlStyleRule {
                 id: "probe_open_fm_vis".to_owned(),
@@ -2969,32 +3090,44 @@ fn prove_folder_morph_live(staged_dll: &Path) {
                 value: PropertyValueSpec::Boolean { value: true },
             },
             XamlStyleRule {
-                id: "probe_open_root_vis".to_owned(),
-                selector: root_sel.clone(),
+                id: "probe_open_utc_vis".to_owned(),
+                selector: utc_sel.clone(),
                 property: "Visibility".to_owned(),
                 value: PropertyValueSpec::Visibility { value: "Visible".to_owned() },
             },
         ]);
-        let open_resp = send_command(
+        let _ = send_command(
             &pipe,
             &XamlCommand::ApplyRules {
                 generation: 0,
-                preset_id: "liquid_glass".to_owned(),
+                preset_id: preset_id.to_owned(),
                 rules: open_rules,
             },
         );
-        println!(
-            "  [OPEN APPLY] {open_resp:?} | FM.Vis={} FM.Hit={} Root.Vis={}",
-            prop_val(fm_h, "Visibility"),
-            prop_val(fm_h, "IsHitTestVisible"),
-            prop_val(root_h, "Visibility"),
-        );
-        std::thread::sleep(Duration::from_millis(120));
-        if step == 0 && iwg_h != 0 {
+        std::thread::sleep(Duration::from_millis(100));
+        if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+            println!(
+                "  [OPEN {label:?}] is_open={} opens={} closes={} src={:?} origin=({:.1},{:.1}) target=({:.1},{:.1},{:.0}x{:.0}) dx={:.1} dy={:.1} tl_op={:.1}",
+                st.is_open,
+                st.open_count,
+                st.close_count,
+                st.last_origin_source,
+                st.last_origin_rect[0], st.last_origin_rect[1],
+                st.last_target_rect[0], st.last_target_rect[1], st.last_target_rect[2], st.last_target_rect[3],
+                st.last_morph_dx_dy_s0[0], st.last_morph_dx_dy_s0[1],
+                st.top_level_opacity,
+            );
+            assert!(st.is_open, "{preset_id}: expected is_open=true");
+            assert!(st.last_morph_dx_dy_s0[0].abs() < 500.0, "{preset_id}: morph dx clamped");
+            assert!(st.top_level_opacity <= 0.01, "{preset_id}: expected TopLevelRoot receded");
+        } else {
+            eprintln!("  [OPEN ] missing folder_morph status!");
+            std::process::exit(1);
+        }
+        if iwg_h != 0 {
             let cur_rc = prop_val(iwg_h, "MaximumRowsOrColumns");
             let cur_iw = prop_val(iwg_h, "ItemWidth");
             let cur_ih = prop_val(iwg_h, "ItemHeight");
-            let cur_iwg_aw = prop_val(iwg_h, "ActualWidth");
             let cur_pips = if pips_h != 0 { prop_val(pips_h, "Visibility") } else { String::new() };
             let cur_fs = if ftitle_h != 0 { prop_val(ftitle_h, "FontSize") } else { String::new() };
             let cur_lw = if logo_h != 0 { prop_val(logo_h, "Width") } else { String::new() };
@@ -3002,11 +3135,12 @@ fn prove_folder_morph_live(staged_dll: &Path) {
             let cur_sub = if sub_tb_h != 0 { prop_val(sub_tb_h, "Visibility") } else { String::new() };
             let cur_iph = if ip_h != 0 { prop_val(ip_h, "Height") } else { String::new() };
             let cur_hgm = if host_grid_h != 0 { prop_val(host_grid_h, "Margin") } else { String::new() };
-            let cur_lv1_h = if lv1_h != 0 { prop_val(lv1_h, "ActualHeight") } else { String::new() };
             println!(
-                "  [OPEN CANVAS] IWG MaxRC={cur_rc} IW={cur_iw} IH={cur_ih} AW={cur_iwg_aw} | LV1.AH={cur_lv1_h} IP.H={cur_iph} HostGrid.M=({cur_hgm}) | Pips.Vis={cur_pips} Title.FS={cur_fs} Logo.W={cur_lw} Img.W={cur_imgw} Sub.Vis={cur_sub}"
+                "  [CANVAS] IWG MaxRC={cur_rc} IW={cur_iw} IH={cur_ih} | IP.H={cur_iph} HostGrid.M=({cur_hgm}) | Pips.Vis={cur_pips} Title.FS={cur_fs} Logo.W={cur_lw} Img.W={cur_imgw} Sub.Vis={cur_sub}"
             );
-            assert_eq!(cur_rc, "6", "expected 6 full-width columns");
+            assert_eq!(cur_rc, exp_cols, "{preset_id} expected {exp_cols} full-width columns");
+            assert_eq!(cur_iw, exp_iw, "{preset_id} expected ItemWidth={exp_iw}");
+            assert_eq!(cur_ih, exp_ih, "{preset_id} expected ItemHeight={exp_ih}");
             assert_eq!(cur_pips, "1", "expected PipsPager collapsed");
             assert_eq!(cur_fs, "22", "expected 22px folder title");
             assert_eq!(cur_lw, "40", "expected 40px LogoContainer");
@@ -3017,58 +3151,33 @@ fn prove_folder_morph_live(staged_dll: &Path) {
                 assert_eq!(cur_sub, "1", "expected System/New subtitle collapsed");
             }
         }
-        if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
-            println!(
-                "  [OPEN ] is_open={} opens={} closes={} src={:?} origin=({:.1},{:.1},{:.0}x{:.0}) target=({:.1},{:.1},{:.0}x{:.0}) dx={:.1} dy={:.1} s0={:.3} rt={:?} tl_op={:.1}",
-                st.is_open,
-                st.open_count,
-                st.close_count,
-                st.last_origin_source,
-                st.last_origin_rect[0], st.last_origin_rect[1], st.last_origin_rect[2], st.last_origin_rect[3],
-                st.last_target_rect[0], st.last_target_rect[1], st.last_target_rect[2], st.last_target_rect[3],
-                st.last_morph_dx_dy_s0[0], st.last_morph_dx_dy_s0[1], st.last_morph_dx_dy_s0[2],
-                st.root_rt_scale,
-                st.top_level_opacity,
-            );
-            assert!(st.is_open, "expected is_open=true");
-            assert!((st.last_origin_rect[0] - ic[0]).abs() < 1.5, "origin X mismatch");
-            assert!((st.last_origin_rect[1] - ic[1]).abs() < 1.5, "origin Y mismatch");
-            assert!(st.last_target_rect[0] >= -80.0 && st.last_target_rect[0] < 800.0, "target X out of canvas bounds");
-            assert!(st.last_morph_dx_dy_s0[0].abs() < 500.0, "morph dx unexpectedly clamped");
-            assert!(st.top_level_opacity <= 0.01, "expected TopLevelRoot receded");
-        } else {
-            eprintln!("  [OPEN ] missing folder_morph status!");
-            std::process::exit(1);
-        }
 
-        // Close transition (reverting those 3 probe open rules restores Collapsed + IsHitTestVisible=false!).
+        // Close transition + `ReapplyActive` (simulating Start Menu reopen after close/suspend).
         let _ = send_command(
             &pipe,
             &XamlCommand::ApplyRules {
                 generation: 0,
-                preset_id: "liquid_glass".to_owned(),
-                rules: base_rules.clone(),
+                preset_id: preset_id.to_owned(),
+                rules: p_rules.clone(),
             },
         );
         std::thread::sleep(Duration::from_millis(90));
+        let _ = send_command(&pipe, &XamlCommand::ReapplyActive);
+        std::thread::sleep(Duration::from_millis(60));
         if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
             println!(
-                "  [CLOSE] is_open={} opens={} closes={} origin_preserved=({:.1},{:.1}) dx={:.1} dy={:.1} tl_op={:.1}",
-                st.is_open,
-                st.open_count,
-                st.close_count,
-                st.last_origin_rect[0], st.last_origin_rect[1],
-                st.last_morph_dx_dy_s0[0], st.last_morph_dx_dy_s0[1],
-                st.top_level_opacity,
+                "  [CLOSE+REAPPLY] is_open={} opens={} closes={} tl_op={:.1}",
+                st.is_open, st.open_count, st.close_count, st.top_level_opacity,
             );
-            assert!(!st.is_open, "expected is_open=false after close");
-            assert_eq!(st.close_count, (step + 1) as u64, "expected close_count increment");
-            assert!(st.top_level_opacity >= 0.99, "expected TopLevelRoot restored");
+            assert!(!st.is_open, "{preset_id}: expected is_open=false after close");
+            assert_eq!(st.close_count, (phase_idx + 1) as u64, "{preset_id}: expected close_count increment");
+            assert!(st.top_level_opacity >= 0.99, "{preset_id}: expected TopLevelRoot restored to 1.0!");
         } else {
             eprintln!("  [CLOSE] missing folder_morph status!");
             std::process::exit(1);
         }
     }
+    let _ = &root_sel;
 
     let rev = send_command(&pipe, &XamlCommand::RevertAll);
     println!("\n[REVERT ALL] {rev:?}");

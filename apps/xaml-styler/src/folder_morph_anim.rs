@@ -202,6 +202,17 @@ pub fn start_folder_open_morph(
         .map_err(|e| format!("open fade dur: {e}"))?;
     let _ = fade_anim.SetIterationBehavior(AnimationIterationBehavior::Count);
 
+    // Lock safe visible static base properties BEFORE starting the keyframe animation so an
+    // interrupted or suspended Composition pass can NEVER leave the open folder invisible (`0.0`).
+    let _ = visual.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+    let _ = visual.SetOpacity(1.0);
+    if let Ok(props) = visual.Properties() {
+        let _ = props.InsertVector3(
+            &HSTRING::from("Translation"),
+            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+        );
+    }
+
     visual
         .StartAnimation(&HSTRING::from("Scale"), &scale_anim)
         .map_err(|e| format!("StartAnimation(Scale): {e}"))?;
@@ -393,6 +404,10 @@ pub fn start_background_recede(
 }
 
 /// Smoothly returns a receded background surface (`TopLevelRoot` or Search Row) to full scale & opacity.
+///
+/// Commits safe static base values (`Opacity = 1.0`, `Scale = (1, 1, 1)`, `Translation = (0, 0, 0)`)
+/// BEFORE starting the keyframe animations so UWP suspension or Start Menu dismissal mid-flight can
+/// NEVER strand `TopLevelRoot` or `SearchRow` at `Opacity = 0.0` (blank interior).
 pub fn start_background_return(
     visual: &Visual,
     compositor: &Compositor,
@@ -400,17 +415,37 @@ pub fn start_background_return(
     animate_translation: bool,
     scale_ms: u32,
     fade_ms: u32,
-    fade_delay_ms: u32,
+    _fade_delay_ms: u32,
 ) {
     let _ = visual.StopAnimation(&HSTRING::from("CenterPoint"));
     let _ = visual.SetCenterPoint(center);
+
+    // Snapshot current visual properties before committing safe visible static base values.
+    let start_scale = visual.Scale().unwrap_or(Vector3 {
+        X: 0.94,
+        Y: 0.94,
+        Z: 1.0,
+    });
+    let start_op = visual.Opacity().unwrap_or(0.0).clamp(0.0, 0.85);
+    let start_ty = if animate_translation { -8.0f32 } else { 0.0f32 };
+
+    // Always commit 100% visible static base state FIRST so aborted animations fall back to visible.
+    let _ = visual.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+    let _ = visual.SetOpacity(1.0);
+    if animate_translation
+        && let Ok(props) = visual.Properties()
+    {
+        let _ = props.InsertVector3(
+            &HSTRING::from("Translation"),
+            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+        );
+    }
+
     let Ok(ease_ret) = make_bezier(compositor, 0.22, 1.0, 0.36, 1.0) else {
-        let _ = visual.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
-        let _ = visual.SetOpacity(1.0);
         return;
     };
     if let Ok(scale) = compositor.CreateVector3KeyFrameAnimation() {
-        let _ = scale.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
+        let _ = scale.InsertKeyFrame(0.0, start_scale);
         let _ = scale.InsertKeyFrameWithEasingFunction(
             1.0,
             Vector3 { X: 1.0, Y: 1.0, Z: 1.0 },
@@ -422,7 +457,7 @@ pub fn start_background_return(
     if animate_translation
         && let Ok(trans) = compositor.CreateVector3KeyFrameAnimation()
     {
-        let _ = trans.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
+        let _ = trans.InsertKeyFrame(0.0, Vector3 { X: 0.0, Y: start_ty, Z: 0.0 });
         let _ = trans.InsertKeyFrameWithEasingFunction(
             1.0,
             Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
@@ -432,18 +467,22 @@ pub fn start_background_return(
         let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
     }
     if let Ok(fade) = compositor.CreateScalarKeyFrameAnimation() {
-        let _ = fade.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
+        let _ = fade.InsertKeyFrame(0.0, start_op);
         let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease_ret);
         let _ = fade.SetDuration(timespan_ms(fade_ms));
-        if fade_delay_ms > 0 {
-            let _ = fade.SetDelayTime(timespan_ms(fade_delay_ms));
-        }
         let _ = visual.StartAnimation(&HSTRING::from("Opacity"), &fade);
     }
 }
 
 /// Editorial top-left folder title fade & gentle vertical rise reveal.
 pub fn start_title_reveal(visual: &Visual, compositor: &Compositor, delay_ms: u32, dur_ms: u32) {
+    let _ = visual.SetOpacity(1.0);
+    if let Ok(props) = visual.Properties() {
+        let _ = props.InsertVector3(
+            &HSTRING::from("Translation"),
+            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+        );
+    }
     let Ok(ease) = make_bezier(compositor, 0.16, 1.0, 0.30, 1.0) else {
         return;
     };
@@ -477,6 +516,14 @@ pub fn start_icon_micro_spread(
     origin_cy: f64,
     delay_ms: u32,
 ) {
+    let _ = visual.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+    let _ = visual.SetOpacity(1.0);
+    if let Ok(props) = visual.Properties() {
+        let _ = props.InsertVector3(
+            &HSTRING::from("Translation"),
+            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+        );
+    }
     let Ok(ease) = make_bezier(compositor, 0.20, 1.0, 0.32, 1.0) else {
         return;
     };
@@ -518,6 +565,15 @@ pub fn start_icon_micro_spread(
         }
         let _ = visual.StartAnimation(&HSTRING::from("Scale"), &scale);
     }
+}
+
+/// Returns `true` if `visual` is stuck faded out or scaled away from identity `(1, 1, 1)`.
+pub fn visual_needs_visibility_heal(visual: &Visual) -> bool {
+    let op_stuck = visual.Opacity().is_ok_and(|o| o < 0.99);
+    let scale_stuck = visual
+        .Scale()
+        .is_ok_and(|s| (s.X - 1.0).abs() > 0.01 || (s.Y - 1.0).abs() > 0.01);
+    op_stuck || scale_stuck
 }
 
 /// Stops all morph animations on `visual` and restores exact native identity state (`100%` lossless).

@@ -86,12 +86,13 @@ pub struct FolderCanvasRestorer {
     styled_items: HashSet<InstanceHandle>,
 }
 
-/// Computes symmetric full-width column count & cell dimensions for `avail_w`.
-pub fn compute_folder_grid_metrics(avail_w: f64) -> (i32, f64, f64) {
+/// Computes symmetric full-width column count & cell dimensions for any active Start Menu canvas
+/// size (full-size `834×866`, compact `660×640` / `680×620` / `700×620`, or pinned focus `834×400`).
+pub fn compute_folder_grid_metrics(avail_w: f64, avail_h: f64) -> (i32, f64, f64) {
     let w = avail_w.clamp(380.0, 1200.0);
-    let cols = (w / 124.0).floor().clamp(4.0, 6.0) as i32;
-    let item_w = (w / f64::from(cols)).floor().clamp(96.0, 136.0);
-    let item_h = if cols >= 6 { 102.0 } else { 98.0 };
+    let cols = (w / 118.0).floor().clamp(4.0, 6.0) as i32;
+    let item_w = (w / f64::from(cols)).floor().clamp(96.0, 152.0);
+    let item_h = if avail_h >= 620.0 { 106.0 } else { 100.0 };
     (cols, item_w, item_h)
 }
 
@@ -197,9 +198,10 @@ impl FolderCanvasRestorer {
 
         // 5. Expand `LevelOneGridView` / `LevelTwoGridView`, unlock `ItemsPresenter` (`H=756` -> Auto),
         //    enable clean vertical wheel scrolling on `ScrollViewer`, and set symmetric `IItemsWrapGrid`
-        //    columns (`MaximumRowsOrColumns = 5..6`, `ItemWidth`, `ItemHeight`)!
-        let (cols, item_w, item_h) = compute_folder_grid_metrics(canvas_w);
-        let max_grid_h = (max_canvas_h - 72.0).clamp(260.0, 480.0);
+        //    columns (`MaximumRowsOrColumns = 5..6`, `ItemWidth`, `ItemHeight`) adapting cleanly to
+        //    BOTH full-size (`834×866`) and compact (`660×640` / `680×620` / `700×620` / `834×400`) themes!
+        let (cols, item_w, item_h) = compute_folder_grid_metrics(canvas_w, max_canvas_h);
+        let max_grid_h = (max_canvas_h - 72.0).clamp(180.0, 720.0);
 
         for gv_name in ["LevelOneGridView", "LevelTwoGridView"] {
             let Some(gv) = find_descendant_by_name(modal_h, gv_name, nodes) else {
@@ -250,9 +252,20 @@ impl FolderCanvasRestorer {
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         modal_h: InstanceHandle,
         canvas_w: f64,
+        max_canvas_h: f64,
         nodes: &HashMap<InstanceHandle, VisualNodeDto>,
     ) {
-        let (cols, item_w, item_h) = compute_folder_grid_metrics(canvas_w);
+        let (cols, item_w, item_h) = compute_folder_grid_metrics(canvas_w, max_canvas_h);
+        let max_grid_h = (max_canvas_h - 72.0).clamp(180.0, 720.0);
+        if let Some(gvc_h) = find_descendant_by_name(modal_h, "GridViewContainer", nodes) {
+            self.set_fe_stretch_top(
+                diag,
+                gvc_h,
+                f64::NAN,
+                max_canvas_h,
+                Some(WinRtThickness::default()),
+            );
+        }
         if let Some(pips) = find_descendant_by_name(modal_h, "PipsPager", nodes) {
             self.hide_element(diag, pips);
         }
@@ -260,6 +273,7 @@ impl FolderCanvasRestorer {
             let Some(gv) = find_descendant_by_name(modal_h, gv_name, nodes) else {
                 continue;
             };
+            self.set_fe_stretch_top(diag, gv, f64::NAN, max_grid_h, None);
             if let Some(ip_h) = find_direct_gridview_part(gv, "ItemsPresenter", nodes)
                 && let Some(fe) = query_fe(diag, ip_h)
             {
@@ -898,13 +912,26 @@ mod tests {
 
     #[test]
     fn folder_grid_metrics_fill_full_width_symmetrically() {
-        let (c_wide, iw_wide, ih_wide) = compute_folder_grid_metrics(776.0);
-        assert_eq!(c_wide, 6);
-        assert!((f64::from(c_wide) * iw_wide - 776.0).abs() <= 8.0);
-        assert!(ih_wide >= 98.0);
+        // Full-size 834x866 Start Menu (canvas 776x752) -> 6 cols x 129px = 774px (99.7% fill)
+        let (c_full, iw_full, ih_full) = compute_folder_grid_metrics(776.0, 752.0);
+        assert_eq!(c_full, 6);
+        assert!((f64::from(c_full) * iw_full - 776.0).abs() <= 6.0);
+        assert_eq!(ih_full, 106.0);
 
-        let (c_med, iw_med, _) = compute_folder_grid_metrics(624.0);
-        assert_eq!(c_med, 5);
-        assert!((f64::from(c_med) * iw_med - 624.0).abs() <= 8.0);
+        // Compact Down Aero 700x620 (canvas 642x508) -> 5 cols x 128px = 640px (99.7% fill)
+        let (c_aero, iw_aero, ih_aero) = compute_folder_grid_metrics(642.0, 508.0);
+        assert_eq!(c_aero, 5);
+        assert!((f64::from(c_aero) * iw_aero - 642.0).abs() <= 6.0);
+        assert_eq!(ih_aero, 100.0);
+
+        // Compact University Menu 680x620 (canvas 622x508) -> 5 cols x 124px = 620px (99.7% fill)
+        let (c_univ, iw_univ, _) = compute_folder_grid_metrics(622.0, 508.0);
+        assert_eq!(c_univ, 5);
+        assert!((f64::from(c_univ) * iw_univ - 622.0).abs() <= 6.0);
+
+        // Compact Minimal Compact 660x640 (canvas 602x528) -> 5 cols x 120px = 600px (99.7% fill)
+        let (c_min, iw_min, _) = compute_folder_grid_metrics(602.0, 528.0);
+        assert_eq!(c_min, 5);
+        assert!((f64::from(c_min) * iw_min - 602.0).abs() <= 6.0);
     }
 }
