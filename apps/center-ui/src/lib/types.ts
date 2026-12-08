@@ -33,6 +33,7 @@ export type TaskbarStylePreset =
 export type StartMenuStylePreset =
   | 'initial_setting'
   | 'translucent'
+  | 'liquid_glass'
   | 'no_recommended'
   | 'down_aero'
   | 'everblush'
@@ -388,6 +389,9 @@ export interface PersonalizationConfig {
   taskbar_opacity_pct: number;
   taskbar_tint_rgb: number | null;
   start_menu_style: StartMenuStylePreset;
+  start_menu_opacity_pct: number;
+  start_menu_tint_rgb: number | null;
+  start_menu_folder_morph: boolean;
   start_menu_hotkey: string;
   desktop_icon_style: DesktopIconStyleConfig;
   xaml_styler_safe_disabled: boolean;

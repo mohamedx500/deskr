@@ -23,6 +23,7 @@ pub struct ConnectionChangedPayload {
 /// Thread-safe bridge coordinating live `--host` IPC and offline `config.toml` fallback.
 pub struct IpcBridge {
     client: Mutex<Option<OverlappedIpcClient>>,
+    app_handle: Mutex<Option<AppHandle>>,
     paths: StoragePaths,
     connected: AtomicBool,
     shutdown: AtomicBool,
@@ -38,11 +39,25 @@ impl IpcBridge {
         let connected = initial.is_some();
         Arc::new(Self {
             client: Mutex::new(initial),
+            app_handle: Mutex::new(None),
             paths,
             connected: AtomicBool::new(connected),
             shutdown: AtomicBool::new(false),
             wake: (Mutex::new(false), Condvar::new()),
         })
+    }
+
+    fn set_connected(&self, connected: bool) {
+        let prev = self.connected.swap(connected, Ordering::AcqRel);
+        if prev != connected
+            && let Ok(guard) = self.app_handle.lock()
+            && let Some(ref app) = *guard
+        {
+            let _ = app.emit(
+                "deskr://connection-changed",
+                ConnectionChangedPayload { connected },
+            );
+        }
     }
 
     /// Returns resolved storage paths (`portable.flag` / `%LOCALAPPDATA%\deskr`).
@@ -93,28 +108,36 @@ impl IpcBridge {
         if let Some(ref mut client) = *guard {
             match client.request(req.clone(), DEFAULT_IPC_TIMEOUT_MS) {
                 Ok(resp) => {
-                    self.connected.store(true, Ordering::Release);
+                    drop(guard);
+                    self.set_connected(true);
                     return Ok(resp);
                 }
                 Err(_) => {
-                    *guard = OverlappedIpcClient::connect_default(250).ok();
+                    *guard = OverlappedIpcClient::connect_default(500).ok();
                     if let Some(ref mut retry) = *guard
                         && let Ok(resp) = retry.request(req.clone(), DEFAULT_IPC_TIMEOUT_MS)
                     {
-                        self.connected.store(true, Ordering::Release);
+                        drop(guard);
+                        self.set_connected(true);
                         return Ok(resp);
                     }
                     *guard = None;
                 }
             }
         }
+        drop(guard);
 
-        self.connected.store(false, Ordering::Release);
+        self.set_connected(false);
         handle_offline_request(req, &self.paths.config_toml)
     }
 
     /// Launches sibling `deskr.exe --host` on `WinSta0\Default` and connects once the pipe comes online.
     pub fn start_host_engine(&self, app: &AppHandle) -> Result<bool, String> {
+        if let Ok(mut slot) = self.app_handle.lock()
+            && slot.is_none()
+        {
+            *slot = Some(app.clone());
+        }
         if self.send(IpcRequest::Ping).is_ok() {
             return Ok(true);
         }
@@ -129,11 +152,7 @@ impl IpcBridge {
                 if let Ok(mut guard) = self.client.lock() {
                     *guard = Some(client);
                 }
-                self.connected.store(true, Ordering::Release);
-                let _ = app.emit(
-                    "deskr://connection-changed",
-                    ConnectionChangedPayload { connected: true },
-                );
+                self.set_connected(true);
                 return Ok(true);
             }
             if let Ok(Some(exit_code)) = child.wait_timeout(0) {
@@ -141,11 +160,7 @@ impl IpcBridge {
                     if let Ok(mut guard) = self.client.lock() {
                         *guard = Some(client);
                     }
-                    self.connected.store(true, Ordering::Release);
-                    let _ = app.emit(
-                        "deskr://connection-changed",
-                        ConnectionChangedPayload { connected: true },
-                    );
+                    self.set_connected(true);
                     return Ok(true);
                 }
                 if let Some(err_text) = self.read_last_host_error() {
@@ -165,6 +180,9 @@ impl IpcBridge {
 
     /// Spawns a lightweight background watcher forwarding `--host` push events and connection transitions.
     pub fn spawn_event_monitor(self: &Arc<Self>, app: AppHandle) {
+        if let Ok(mut slot) = self.app_handle.lock() {
+            *slot = Some(app.clone());
+        }
         let bridge = Arc::clone(self);
         let _ = std::thread::Builder::new()
             .name("deskr-center-ipc-watch".to_owned())
@@ -220,27 +238,21 @@ impl IpcBridge {
                 }
             }
             Err(was_connected) => {
-                if was_connected && self.connected.swap(false, Ordering::AcqRel) {
-                    let _ = app.emit(
-                        "deskr://connection-changed",
-                        ConnectionChangedPayload { connected: false },
-                    );
+                if was_connected {
+                    self.set_connected(false);
                 }
             }
         }
     }
 
-    fn try_background_reconnect(&self, app: &AppHandle) {
+    fn try_background_reconnect(&self, _app: &AppHandle) {
         if let Ok(client) = OverlappedIpcClient::connect_default(150) {
-            if let Ok(mut guard) = self.client.lock() {
+            if let Ok(mut guard) = self.client.lock()
+                && guard.is_none()
+            {
                 *guard = Some(client);
             }
-            if !self.connected.swap(true, Ordering::AcqRel) {
-                let _ = app.emit(
-                    "deskr://connection-changed",
-                    ConnectionChangedPayload { connected: true },
-                );
-            }
+            self.set_connected(true);
         }
     }
 }

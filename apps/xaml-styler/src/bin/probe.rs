@@ -48,6 +48,7 @@ fn main() {
         "inspect-start" => inspect_start_details(&staged_dll),
         "prove-taskbar" => prove_taskbar_apply_revert(&staged_dll),
         "prove-start" => prove_start_apply_revert(&staged_dll),
+        "prove-start-all" => prove_start_all_presets(&staged_dll),
         "prove-stage2" => prove_stage2_profiles_and_disconnect(&staged_dll),
         "prove-5bugs" => prove_five_bugs(&staged_dll),
         "inspect-pills" => inspect_pills_geometry(&staged_dll),
@@ -420,6 +421,7 @@ fn prove_taskbar_apply_revert(staged_dll: &Path) {
                 tint_opacity: 0.65,
                 tint_luminosity_opacity: Some(0.82),
                 fallback_color: "#CC0E121A".to_owned(),
+                opacity: None,
             },
         },
         XamlStyleRule {
@@ -483,6 +485,14 @@ fn inspect_start_details(staged_dll: &Path) {
             println!("\n--- Subtree of AllAppsGrid (inner sections: Pinned / Recommended / All) ---");
             print_subtree(&nodes, grid.handle, 12, 160);
         }
+        if let Some(fm) = nodes.iter().find(|n| n.name == "StartFolderModal") {
+            println!("\n--- Subtree of StartFolderModal ---");
+            print_subtree(&nodes, fm.handle, 12, 160);
+        }
+        if let Some(pl) = nodes.iter().find(|n| n.name == "StartMenuPinnedList") {
+            println!("\n--- Subtree of StartMenuPinnedList ---");
+            print_subtree(&nodes, pl.handle, 12, 160);
+        }
         // Print all distinct StartMenu.* / StartDocked.* custom element types + named containers
         println!("\n--- Distinct StartMenu/StartDocked Types & Named Nodes ---");
         let mut seen = std::collections::BTreeSet::new();
@@ -495,44 +505,93 @@ fn inspect_start_details(staged_dll: &Path) {
             println!("  {s}");
         }
         let target_names = [
+            "FrameRoot",
             "MainMenu",
             "AcrylicBorder",
             "AcrylicOverlay",
             "StartDropShadow",
             "MainContent",
+            "SearchBoxToggleButton",
             "BorderElement",
-            "MoreSuggestionsRoot",
-            "NavPanePlaceholder",
+            "TopLevelHeader",
+            "PinnedListHeaderGrid",
+            "StartMenuPinnedList",
+            "PinnedList",
+            "TopLevelSuggestionsRoot",
+            "AllListHeading",
             "AllAppsGrid",
+            "StartFolderModal",
+            "LightDismissLayer",
+            "UniversalTileContainer",
+            "GridViewContainer",
+            "NavPanePlaceholder",
+            "RootPanel",
         ];
-        println!("\n--- Start Menu Backdrop & Container Properties ---");
+        let mut inspect_handles: Vec<(u64, String, String)> = Vec::new();
         for name in target_names {
             if let Some(elem) = nodes.iter().find(|n| n.name == name) {
-                println!("\n[Element 0x{:x}] type={} name={:?}", elem.handle, elem.type_name, elem.name);
-                if let Ok(XamlResponse::ElementProperties { properties, .. }) =
-                    send_command(&pipe, &XamlCommand::InspectElement { handle: elem.handle })
-                {
-                    for p in properties.iter().filter(|p| {
-                        !p.overridden
-                            && matches!(
-                                p.property_name.as_str(),
-                                "Background"
-                                    | "BorderBrush"
-                                    | "BorderThickness"
-                                    | "CornerRadius"
-                                    | "Margin"
-                                    | "Padding"
-                                    | "Opacity"
-                                    | "Height"
-                                    | "Width"
-                                    | "Visibility"
-                            )
-                    }) {
-                        println!(
-                            "  idx={:<4} {:<18} src={:<2} type={:<40} val={}",
-                            p.index, p.property_name, p.base_source, p.value_type, p.value
-                        );
-                    }
+                inspect_handles.push((elem.handle, elem.type_name.clone(), elem.name.clone()));
+            }
+        }
+        // Also inspect FolderModal's unnamed Border child & ItemsWrapGrids inside PinnedList/AllAppsGrid.
+        if let Some(fm) = nodes.iter().find(|n| n.name == "StartFolderModal")
+            && let Some(root) = nodes.iter().find(|n| n.parent == fm.handle && n.name == "Root")
+        {
+            for kid in nodes.iter().filter(|n| n.parent == root.handle) {
+                if !inspect_handles.iter().any(|(h, _, _)| *h == kid.handle) {
+                    inspect_handles.push((kid.handle, kid.type_name.clone(), format!("FolderRoot[{}]:{}", kid.child_index, kid.name)));
+                }
+            }
+        }
+        for iwg in nodes.iter().filter(|n| n.type_name.ends_with("ItemsWrapGrid")).take(4) {
+            inspect_handles.push((iwg.handle, iwg.type_name.clone(), format!("ItemsWrapGrid(parent=0x{:x})", iwg.parent)));
+        }
+        println!("\n--- Start Menu Backdrop, Layout & Folder Properties ---");
+        for (handle, ty, label) in inspect_handles {
+            println!("\n[Element 0x{:x}] type={} label={:?}", handle, ty, label);
+            if let Ok(XamlResponse::ElementProperties { properties, .. }) =
+                send_command(&pipe, &XamlCommand::InspectElement { handle })
+            {
+                for p in properties.iter().filter(|p| {
+                    !p.overridden
+                        && matches!(
+                            p.property_name.as_str(),
+                            "Background"
+                                | "BorderBrush"
+                                | "BorderThickness"
+                                | "CornerRadius"
+                                | "Margin"
+                                | "Padding"
+                                | "Opacity"
+                                | "Height"
+                                | "Width"
+                                | "MaxWidth"
+                                | "MaxHeight"
+                                | "MinWidth"
+                                | "MinHeight"
+                                | "ActualWidth"
+                                | "ActualHeight"
+                                | "HorizontalAlignment"
+                                | "VerticalAlignment"
+                                | "Visibility"
+                                | "RenderTransform"
+                                | "RequestedTheme"
+                                | "Row"
+                                | "Column"
+                                | "RowSpan"
+                                | "ColumnSpan"
+                                | "Orientation"
+                                | "MaximumRowsOrColumns"
+                                | "ItemWidth"
+                                | "ItemHeight"
+                                | "IsOpen"
+                                | "FlowDirection"
+                        )
+                }) {
+                    println!(
+                        "  idx={:<4} {:<22} src={:<2} type={:<40} val={}",
+                        p.index, p.property_name, p.base_source, p.value_type, p.value
+                    );
                 }
             }
         }
@@ -593,6 +652,7 @@ fn prove_start_apply_revert(staged_dll: &Path) {
                 tint_opacity: 0.45,
                 tint_luminosity_opacity: Some(0.55),
                 fallback_color: "#CC121622".to_owned(),
+                opacity: None,
             },
         },
         XamlStyleRule {
@@ -1459,7 +1519,7 @@ fn prove_dynamic_pills(staged_dll: &Path) {
         runs_after_idle.saturating_sub(runs_before_idle)
     );
 
-    // 3. LIVE Search Box toggle (Box=2 -> Hidden=0 -> IconOnly=1 -> Box=2) — sample early (80ms) & settled (500ms)!
+    // 3. LIVE Search Box toggle (Box=2 -> Hidden=0 -> IconOnly=1 -> Box=2) â€” sample early (80ms) & settled (500ms)!
     println!("[P3 Live Search Toggle on Bubbles (Zero-Delay VSync Spring)]");
     for (label, mode) in [("SearchBox(2)", 2u32), ("Hidden(0)", 0), ("IconOnly(1)", 1), ("SearchBox(2)", 2)] {
         reg_set_search_mode(mode);
@@ -1816,4 +1876,283 @@ fn diagnose_p1_p2(staged_dll: &Path) {
     }
 
     let _ = send_command(&pipe, &XamlCommand::Detach);
+}
+
+fn build_folder_morph_probe_rules() -> Vec<XamlStyleRule> {
+    let anc = vec!["StartMenu.FolderModal".to_owned()];
+    let card_val = PropertyValueSpec::FolderMorphAnimation {
+        open_scale: 0.78,
+        close_scale: 0.84,
+        offset_y: 16.0,
+        damping_ratio: 0.78,
+        period_ms: 48,
+        fade_ms: 210,
+        scrim_only: false,
+    };
+    let scrim_val = PropertyValueSpec::FolderMorphAnimation {
+        open_scale: 0.78,
+        close_scale: 0.84,
+        offset_y: 16.0,
+        damping_ratio: 0.78,
+        period_ms: 48,
+        fade_ms: 190,
+        scrim_only: true,
+    };
+    vec![
+        XamlStyleRule {
+            id: "sm_folder_morph_card".to_owned(),
+            selector: ElementSelector {
+                type_name: Some("Border".to_owned()),
+                parent_name: Some("Root".to_owned()),
+                ancestor_types: anc.clone(),
+                child_index: Some(1),
+                ..Default::default()
+            },
+            property: "FolderMorph".to_owned(),
+            value: card_val.clone(),
+        },
+        XamlStyleRule {
+            id: "sm_folder_morph_content".to_owned(),
+            selector: ElementSelector {
+                type_name: Some("ContentControl".to_owned()),
+                name: Some("ContentControl".to_owned()),
+                parent_name: Some("Root".to_owned()),
+                ancestor_types: anc.clone(),
+                ..Default::default()
+            },
+            property: "FolderMorph".to_owned(),
+            value: card_val,
+        },
+        XamlStyleRule {
+            id: "sm_folder_morph_scrim".to_owned(),
+            selector: ElementSelector {
+                type_name: Some("Rectangle".to_owned()),
+                name: Some("LightDismissLayer".to_owned()),
+                ancestor_types: anc,
+                ..Default::default()
+            },
+            property: "FolderMorph".to_owned(),
+            value: scrim_val,
+        },
+    ]
+}
+
+fn prove_start_all_presets(staged_dll: &Path) {
+    let profiles_path = Path::new("assets").join("shell_styles").join("profiles.json");
+    let file = match load_profiles_file(&profiles_path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("failed to load {}: {e}", profiles_path.display());
+            std::process::exit(1);
+        }
+    };
+    let Some(sm_profile) = select_profile_for_build(&file.start_menu_profiles, 26300) else {
+        eprintln!("no Build 26300 start menu profile");
+        std::process::exit(1);
+    };
+    let pids = find_session_pids("StartMenuExperienceHost.exe");
+    let Some(&pid) = pids.first() else {
+        eprintln!("StartMenuExperienceHost.exe not found");
+        std::process::exit(1);
+    };
+    println!("=== Live Start Menu Full Matrix Proof on PID={pid} ({} presets) ===", sm_profile.presets.len());
+    let (pipe, hello, ep) = match attach_and_connect(pid, "start_menu", staged_dll) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("attach failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("Connected endpoint={ep} pid={}", hello.pid);
+
+    let nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
+        Ok(XamlResponse::TreeDump { nodes }) => nodes,
+        other => {
+            eprintln!("DumpTree failed: {other:?}");
+            std::process::exit(1);
+        }
+    };
+    let read_prop = |handle: u64, prop: &str| -> String {
+        if let Ok(XamlResponse::ElementProperties { properties, .. }) =
+            send_command(&pipe, &XamlCommand::InspectElement { handle })
+        {
+            for p in properties {
+                if !p.overridden && p.property_name == prop {
+                    return p.value;
+                }
+            }
+        }
+        String::new()
+    };
+    let ab = nodes.iter().find(|n| n.name == "AcrylicBorder").map(|n| n.handle);
+    let ao = nodes.iter().find(|n| n.name == "AcrylicOverlay").map(|n| n.handle);
+    let mm = nodes.iter().find(|n| n.name == "MainMenu").map(|n| n.handle);
+    let fr = nodes.iter().find(|n| n.name == "FrameRoot").map(|n| n.handle);
+    let tlh = nodes.iter().find(|n| n.name == "TopLevelHeader").map(|n| n.handle);
+    let all_grid = nodes.iter().find(|n| n.name == "AllAppsGrid").map(|n| n.handle);
+    let all_iwg = all_grid.and_then(|ag| {
+        nodes.iter().find(|n| {
+            n.type_name.ends_with("ItemsWrapGrid")
+                && nodes.iter().any(|p| p.handle == n.parent && p.type_name.ends_with("ItemsPresenter") && {
+                    let mut cur = p.parent;
+                    let mut found = false;
+                    for _ in 0..8 {
+                        if cur == ag { found = true; break; }
+                        cur = nodes.iter().find(|x| x.handle == cur).map(|x| x.parent).unwrap_or(0);
+                        if cur == 0 { break; }
+                    }
+                    found
+                })
+        }).map(|n| n.handle)
+    });
+
+    let base_bg = ab.map(|h| read_prop(h, "Background")).unwrap_or_default();
+    let base_mm_w = mm.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
+    let base_mm_h = mm.map(|h| read_prop(h, "ActualHeight")).unwrap_or_default();
+    let base_ao_hit = ao.map(|h| read_prop(h, "IsHitTestVisible")).unwrap_or_default();
+    println!(
+        "[BASELINE] AcrylicBorder.Bg={base_bg} MainMenu={base_mm_w}x{base_mm_h} AcrylicOverlay.IsHitTestVisible={base_ao_hit}"
+    );
+
+    let mut total_warnings = 0usize;
+    let morph_rules = build_folder_morph_probe_rules();
+    let mut seq_gen = 1u64;
+    for preset in &sm_profile.presets {
+        if preset.id == "initial_setting" {
+            continue;
+        }
+        let mut rules = match resolve_preset_rules(
+            sm_profile,
+            &preset.id,
+            StyleTemplateParams {
+                accent_rgb: 0x38BDF8,
+                custom_tint_rgb: None,
+                opacity_pct: 82,
+            },
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("resolve {} failed: {e}", preset.id);
+                std::process::exit(1);
+            }
+        };
+        rules.extend(morph_rules.clone());
+        let resp = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: seq_gen,
+                preset_id: preset.id.clone(),
+                rules,
+            },
+        );
+        seq_gen += 1;
+        match resp {
+            Ok(XamlResponse::ApplyResult {
+                preset_id,
+                matched_elements,
+                applied_mutations,
+                warnings,
+                timings,
+            }) => {
+                total_warnings += warnings.len();
+                println!(
+                    "[PRESET {:<22}] matched={:<2} applied={:<2} warn={} ui={}us",
+                    preset_id,
+                    matched_elements,
+                    applied_mutations,
+                    warnings.len(),
+                    timings.total_ui_us
+                );
+                for w in &warnings {
+                    println!("  WARN: {w}");
+                }
+                if matches!(
+                    preset.id.as_str(),
+                    "liquid_glass" | "side_by_side" | "side_by_side_reversal" | "side_by_side_minimal" | "university_menu" | "down_aero" | "minimal_compact" | "clean_pinned_focus"
+                ) {
+                    let mm_aw = mm.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
+                    let mm_ah = mm.map(|h| read_prop(h, "ActualHeight")).unwrap_or_default();
+                    let ao_hit = ao.map(|h| read_prop(h, "IsHitTestVisible")).unwrap_or_default();
+                    let tlh_aw = tlh.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
+                    let tlh_ah = tlh.map(|h| read_prop(h, "ActualHeight")).unwrap_or_default();
+                    let tlh_ha = tlh.map(|h| read_prop(h, "HorizontalAlignment")).unwrap_or_default();
+                    let iwg_aw = all_iwg.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
+                    let iwg_m = all_iwg.map(|h| read_prop(h, "Margin")).unwrap_or_default();
+                    let iwg_ha = all_iwg.map(|h| read_prop(h, "HorizontalAlignment")).unwrap_or_default();
+                    let iwg_cols = all_iwg.map(|h| read_prop(h, "MaximumRowsOrColumns")).unwrap_or_default();
+                    println!(
+                        "  GEO: MainMenu={mm_aw}x{mm_ah} AO.Hit={ao_hit} | Header({tlh_aw}x{tlh_ah} HA={tlh_ha}) | AllAppsIWG(AW={iwg_aw} HA={iwg_ha} Cols={iwg_cols} M={iwg_m})"
+                    );
+                }
+            }
+            other => {
+                eprintln!("ApplyRules {} unexpected: {other:?}", preset.id);
+                std::process::exit(1);
+            }
+        }
+    }
+
+    // Opacity & Tint live sweep on `liquid_glass` (Dark tint Cobalt vs Light tint Ice)
+    println!("\n--- Opacity & Tint Sweep on liquid_glass ---");
+    for (label, tint, op) in [
+        ("Cobalt 100%", Some(0x1D4ED8), 100u8),
+        ("Cobalt 50%", Some(0x1D4ED8), 50u8),
+        ("Cobalt 0%", Some(0x1D4ED8), 0u8),
+        ("Ice 85%", Some(0xE2E8F0), 85u8),
+    ] {
+        let mut rules = resolve_preset_rules(
+            sm_profile,
+            "liquid_glass",
+            StyleTemplateParams {
+                accent_rgb: 0x38BDF8,
+                custom_tint_rgb: tint,
+                opacity_pct: op,
+            },
+        )
+        .unwrap_or_default();
+        rules.extend(morph_rules.clone());
+        let resp = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: seq_gen,
+                preset_id: "liquid_glass".to_owned(),
+                rules,
+            },
+        );
+        seq_gen += 1;
+        let bg_h = ab.map(|h| read_prop(h, "Background")).unwrap_or_default();
+        let bg_num = bg_h.parse::<u64>().unwrap_or(0);
+        let t_col = if bg_num != 0 { read_prop(bg_num, "TintColor") } else { String::new() };
+        let t_op = if bg_num != 0 { read_prop(bg_num, "TintOpacity") } else { String::new() };
+        let t_lum = if bg_num != 0 { read_prop(bg_num, "TintLuminosityOpacity") } else { String::new() };
+        let b_op = if bg_num != 0 { read_prop(bg_num, "Opacity") } else { String::new() };
+        let req_th = mm.map(|h| read_prop(h, "RequestedTheme")).unwrap_or_default();
+        println!(
+            "  [{label:<12}] TintColor={t_col} TintOp={t_op} Lum={t_lum} BrushOp={b_op} MainMenu.RequestedTheme={req_th} resp={resp:?}"
+        );
+    }
+
+    // RevertAll and verify exact lossless baseline restoration
+    let rev = send_command(&pipe, &XamlCommand::RevertAll);
+    println!("\n[REVERT ALL] {rev:?}");
+    let after_bg = ab.map(|h| read_prop(h, "Background")).unwrap_or_default();
+    let after_mm_w = mm.map(|h| read_prop(h, "ActualWidth")).unwrap_or_default();
+    let after_mm_h = mm.map(|h| read_prop(h, "ActualHeight")).unwrap_or_default();
+    let after_mm_mw = mm.map(|h| read_prop(h, "MaxWidth")).unwrap_or_default();
+    let after_mm_mh = mm.map(|h| read_prop(h, "MaxHeight")).unwrap_or_default();
+    let after_ao_hit = ao.map(|h| read_prop(h, "IsHitTestVisible")).unwrap_or_default();
+    let _ = fr;
+    println!(
+        "[POST-REVERT] AcrylicBorder.Bg={after_bg} (exact_match={}) MainMenu={after_mm_w}x{after_mm_h} Max=({after_mm_mw},{after_mm_mh}) AO.Hit={after_ao_hit}",
+        after_bg == base_bg
+    );
+    let _ = send_command(&pipe, &XamlCommand::Detach);
+    let post_pids = find_session_pids("StartMenuExperienceHost.exe");
+    println!(
+        "[STABILITY] StartMenuExperienceHost.exe PID unchanged={} warnings_total={total_warnings}",
+        post_pids.contains(&pid)
+    );
+    if !post_pids.contains(&pid) || after_bg != base_bg || total_warnings > 0 {
+        std::process::exit(1);
+    }
 }

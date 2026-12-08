@@ -52,6 +52,8 @@ pub const IID_IAGILEOBJECT: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee6
 /// `Windows.UI.Xaml.Media.ICompositionTargetStatics` IID (`windows.ui.xaml.media.h`).
 pub const IID_ICOMPOSITIONTARGETSTATICS: GUID =
     GUID::from_u128(0x2b1af03d_1ed2_4b59_bd00_7594ee92832b);
+/// `Windows.UI.Xaml.Media.IBrush` IID (`windows.ui.xaml.media.h`).
+pub const IID_IBRUSH: GUID = GUID::from_u128(0x8806a321_1e06_422c_a1cc_01696559e021);
 /// `Windows.UI.Xaml.Media.ISolidColorBrush` IID (`windows.ui.xaml.media.h`).
 pub const IID_ISOLIDCOLORBRUSH: GUID = GUID::from_u128(0x9d850850_66f3_48df_9a8f_824bd5e070af);
 /// `Windows.UI.Xaml.Media.IAcrylicBrush` IID (`windows.ui.xaml.media.h`).
@@ -61,6 +63,18 @@ pub const IID_IACRYLICBRUSH2: GUID = GUID::from_u128(0xc9645383_b19e_5ac0_86ff_3
 /// `Windows.UI.Xaml.Media.IXamlCompositionBrushBase` IID (`windows.ui.xaml.media.h`).
 pub const IID_IXAMLCOMPOSITIONBRUSHBASE: GUID =
     GUID::from_u128(0x03e432d9_b35c_4a79_811c_c5652004da0e);
+/// `Windows.UI.Xaml.Media.IGradientBrush` IID (`windows.ui.xaml.media.h`).
+pub const IID_IGRADIENTBRUSH: GUID = GUID::from_u128(0x2166e69f_935a_4191_8e3c_1c8dfdfcdc78);
+/// `Windows.UI.Xaml.Media.IGradientStop` IID (`windows.ui.xaml.media.h`).
+pub const IID_IGRADIENTSTOP: GUID = GUID::from_u128(0x665f44fe_2e59_4c4a_ab53_076a100ccd81);
+/// `Windows.UI.Xaml.Media.ILinearGradientBrush` IID (`windows.ui.xaml.media.h`).
+pub const IID_ILINEARGRADIENTBRUSH: GUID = GUID::from_u128(0x8e96d16b_bb84_4c6f_9dbf_9d6c5c6d9c39);
+/// `Windows.UI.Xaml.Hosting.IElementCompositionPreviewStatics` IID (`windows.ui.xaml.hosting.h`).
+pub const IID_IELEMENTCOMPOSITIONPREVIEWSTATICS: GUID =
+    GUID::from_u128(0x08c92b38_ec99_4c55_bc85_a1c180b27646);
+/// `Windows.UI.Xaml.Hosting.IElementCompositionPreviewStatics2` IID (`windows.ui.xaml.hosting.h`).
+pub const IID_IELEMENTCOMPOSITIONPREVIEWSTATICS2: GUID =
+    GUID::from_u128(0x24148fbb_23d6_4f37_ba0c_0733e799722d);
 
 /// Deskr XAML Diagnostics TAP CLSID (`{D5E4C91A-7B2F-4F4E-9A1D-8E3B5C7F2041}`).
 pub const CLSID_DESKR_XAML_TAP: GUID = GUID::from_u128(0xd5e4c91a_7b2f_4f4e_9a1d_8e3b5c7f2041);
@@ -254,6 +268,21 @@ pub struct ICompositionTargetStaticsVtbl {
     pub remove_SurfaceContentsLost: *const c_void,
 }
 
+/// `Windows.UI.Xaml.Media.IBrush` vtable (`windows.ui.xaml.media.h`: 12 slots).
+#[repr(C)]
+pub struct IBrushVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    pub get_Opacity: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    pub put_Opacity: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    pub get_Transform: *const c_void,
+    pub put_Transform: *const c_void,
+    pub get_RelativeTransform: *const c_void,
+    pub put_RelativeTransform: *const c_void,
+}
+
 /// `Windows.UI.Xaml.Media.ISolidColorBrush` vtable (`windows.ui.xaml.media.h`: 8 slots).
 #[repr(C)]
 pub struct ISolidColorBrushVtbl {
@@ -310,6 +339,148 @@ pub struct IXamlCompositionBrushBaseVtbl {
         unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtColor) -> HRESULT,
     pub put_FallbackColor:
         unsafe extern "system" fn(this: *mut c_void, value: WinRtColor) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Media.IGradientBrush` vtable (`windows.ui.xaml.media.h`: 14 slots).
+#[repr(C)]
+pub struct IGradientBrushVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    pub get_SpreadMethod: *const c_void,
+    pub put_SpreadMethod: *const c_void,
+    pub get_MappingMode: *const c_void,
+    pub put_MappingMode: *const c_void,
+    pub get_ColorInterpolationMode: *const c_void,
+    pub put_ColorInterpolationMode: *const c_void,
+    /// Slot 12: `get_GradientStops(__FIVector_1_..._GradientStop**)`.
+    pub get_GradientStops:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+    pub put_GradientStops: *const c_void,
+}
+
+/// `Windows.UI.Xaml.Media.IGradientStop` vtable (`windows.ui.xaml.media.h`: 10 slots).
+#[repr(C)]
+pub struct IGradientStopVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    pub get_Color: unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtColor) -> HRESULT,
+    pub put_Color: unsafe extern "system" fn(this: *mut c_void, value: WinRtColor) -> HRESULT,
+    pub get_Offset: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    pub put_Offset: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Media.ILinearGradientBrush` vtable (`windows.ui.xaml.media.h`: 10 slots).
+#[repr(C)]
+pub struct ILinearGradientBrushVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    pub get_StartPoint:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtPoint) -> HRESULT,
+    pub put_StartPoint: unsafe extern "system" fn(this: *mut c_void, value: WinRtPoint) -> HRESULT,
+    pub get_EndPoint:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtPoint) -> HRESULT,
+    pub put_EndPoint: unsafe extern "system" fn(this: *mut c_void, value: WinRtPoint) -> HRESULT,
+}
+
+/// `IVector<GradientStop>` vtable (`windows.ui.xaml.media.h`: 18 slots).
+#[repr(C)]
+pub struct IVectorGradientStopVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    pub GetAt: *const c_void,
+    pub get_Size: unsafe extern "system" fn(this: *mut c_void, value: *mut u32) -> HRESULT,
+    pub GetView: *const c_void,
+    pub IndexOf: *const c_void,
+    pub SetAt: *const c_void,
+    pub InsertAt: *const c_void,
+    pub RemoveAt: *const c_void,
+    /// Slot 13: `Append(IGradientStop*)`.
+    pub Append: unsafe extern "system" fn(this: *mut c_void, value: *mut c_void) -> HRESULT,
+    pub RemoveAtEnd: *const c_void,
+    /// Slot 15: `Clear()`.
+    pub Clear: unsafe extern "system" fn(this: *mut c_void) -> HRESULT,
+    pub GetMany: *const c_void,
+    pub ReplaceAll: *const c_void,
+}
+
+/// `Windows.UI.Xaml.Hosting.IElementCompositionPreviewStatics` vtable (`windows.ui.xaml.hosting.h`: 10 slots).
+#[repr(C)]
+pub struct IElementCompositionPreviewStaticsVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `GetElementVisual(IUIElement*, IVisual**)`.
+    pub GetElementVisual: unsafe extern "system" fn(
+        this: *mut c_void,
+        element: *mut c_void,
+        result: *mut *mut c_void,
+    ) -> HRESULT,
+    pub GetElementChildVisual: *const c_void,
+    pub SetElementChildVisual: *const c_void,
+    pub GetScrollViewerManipulationPropertySet: *const c_void,
+}
+
+/// `Windows.UI.Xaml.Hosting.IElementCompositionPreviewStatics2` vtable (`windows.ui.xaml.hosting.h`: 10 slots).
+#[repr(C)]
+pub struct IElementCompositionPreviewStatics2Vtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `SetImplicitShowAnimation(IUIElement*, ICompositionAnimationBase*)`.
+    pub SetImplicitShowAnimation: unsafe extern "system" fn(
+        this: *mut c_void,
+        element: *mut c_void,
+        animation: *mut c_void,
+    ) -> HRESULT,
+    /// Slot 7: `SetImplicitHideAnimation(IUIElement*, ICompositionAnimationBase*)`.
+    pub SetImplicitHideAnimation: unsafe extern "system" fn(
+        this: *mut c_void,
+        element: *mut c_void,
+        animation: *mut c_void,
+    ) -> HRESULT,
+    /// Slot 8: `SetIsTranslationEnabled(IUIElement*, boolean)`.
+    pub SetIsTranslationEnabled:
+        unsafe extern "system" fn(this: *mut c_void, element: *mut c_void, value: bool) -> HRESULT,
+    pub GetPointerPositionPropertySet: *const c_void,
+}
+
+/// Obtains `IElementCompositionPreviewStatics` and `IElementCompositionPreviewStatics2` via `RoGetActivationFactory`.
+pub fn get_element_composition_preview_statics() -> Option<(
+    ComPtr<IElementCompositionPreviewStaticsVtbl>,
+    ComPtr<IElementCompositionPreviewStatics2Vtbl>,
+)> {
+    let class_name = HSTRING::from("Windows.UI.Xaml.Hosting.ElementCompositionPreview");
+    // SAFETY: Queries documented WinRT static activation factory for `ElementCompositionPreview`.
+    let res = unsafe {
+        RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok()
+    }?;
+    let insp_raw = windows::core::Interface::as_raw(&res);
+    // SAFETY: Standard COM `QueryInterface` for `IElementCompositionPreviewStatics` & `Statics2`.
+    let s1 = unsafe {
+        query_interface::<IElementCompositionPreviewStaticsVtbl>(
+            insp_raw,
+            &IID_IELEMENTCOMPOSITIONPREVIEWSTATICS,
+        )
+        .ok()
+    }?;
+    let s2 = unsafe {
+        query_interface::<IElementCompositionPreviewStatics2Vtbl>(
+            insp_raw,
+            &IID_IELEMENTCOMPOSITIONPREVIEWSTATICS2,
+        )
+        .ok()
+    }?;
+    Some((s1, s2))
 }
 
 /// Obtains `Windows.UI.Xaml.Media.ICompositionTargetStatics` via `RoGetActivationFactory`.
@@ -443,8 +614,28 @@ pub struct IFrameworkElementVtbl {
     pub get_Width: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
     /// Slot 16: `put_Width(DOUBLE)`.
     pub put_Width: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
-    /// Slots 17..=27 (`get_Height`..`get_HorizontalAlignment`).
-    pub _pad_1: [*const c_void; 11],
+    /// Slot 17: `get_Height(DOUBLE*)`.
+    pub _get_Height: *const c_void,
+    /// Slot 18: `put_Height(DOUBLE)`.
+    pub put_Height: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slot 19: `get_MinWidth(DOUBLE*)`.
+    pub _get_MinWidth: *const c_void,
+    /// Slot 20: `put_MinWidth(DOUBLE)`.
+    pub put_MinWidth: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slot 21: `get_MaxWidth(DOUBLE*)`.
+    pub _get_MaxWidth: *const c_void,
+    /// Slot 22: `put_MaxWidth(DOUBLE)`.
+    pub put_MaxWidth: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slot 23: `get_MinHeight(DOUBLE*)`.
+    pub _get_MinHeight: *const c_void,
+    /// Slot 24: `put_MinHeight(DOUBLE)`.
+    pub put_MinHeight: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slot 25: `get_MaxHeight(DOUBLE*)`.
+    pub _get_MaxHeight: *const c_void,
+    /// Slot 26: `put_MaxHeight(DOUBLE)`.
+    pub put_MaxHeight: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slot 27: `get_HorizontalAlignment`.
+    pub _get_HorizontalAlignment: *const c_void,
     /// Slot 28: `put_HorizontalAlignment(HorizontalAlignment)`.
     pub put_HorizontalAlignment:
         unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
@@ -866,6 +1057,10 @@ mod tests {
             10 * std::mem::size_of::<*const c_void>()
         );
         assert_eq!(
+            std::mem::size_of::<IBrushVtbl>(),
+            12 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
             std::mem::size_of::<ISolidColorBrushVtbl>(),
             8 * std::mem::size_of::<*const c_void>()
         );
@@ -880,6 +1075,30 @@ mod tests {
         assert_eq!(
             std::mem::size_of::<IXamlCompositionBrushBaseVtbl>(),
             8 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IGradientBrushVtbl>(),
+            14 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IGradientStopVtbl>(),
+            10 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<ILinearGradientBrushVtbl>(),
+            10 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IVectorGradientStopVtbl>(),
+            18 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IElementCompositionPreviewStaticsVtbl>(),
+            10 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IElementCompositionPreviewStatics2Vtbl>(),
+            10 * std::mem::size_of::<*const c_void>()
         );
         assert_eq!(
             WinRtColor::parse_hex("#CC141925"),

@@ -27,6 +27,9 @@ pub(crate) struct PendingXamlTarget {
     pub accent_rgb: u32,
     pub custom_tint_rgb: Option<u32>,
     pub opacity_pct: u8,
+    pub sm_custom_tint_rgb: Option<u32>,
+    pub sm_opacity_pct: u8,
+    pub sm_folder_morph: bool,
     pub data_dir: PathBuf,
     pub now_mono: Duration,
 }
@@ -55,22 +58,61 @@ pub(crate) struct XamlWorkerShared {
     pub snapshot: Mutex<XamlWorkerSnapshot>,
 }
 
-pub(crate) fn wait_for_next_batch(shared: &XamlWorkerShared) -> XamlWorkerMailbox {
+pub(crate) fn wait_for_next_batch(
+    shared: &XamlWorkerShared,
+    retry_after: Option<Duration>,
+) -> (XamlWorkerMailbox, bool) {
     let Ok(mut guard) = shared.mailbox.lock() else {
-        return XamlWorkerMailbox { shutdown: true, ..Default::default() };
+        return (
+            XamlWorkerMailbox {
+                shutdown: true,
+                ..Default::default()
+            },
+            false,
+        );
     };
+    let mut timed_out = false;
     while !guard.shutdown
         && guard.target.is_none()
         && !guard.shell_reapply
         && !guard.taskbar_created
         && !guard.reset_breaker
     {
-        match shared.wake.wait(guard) {
-            Ok(g) => guard = g,
-            Err(_) => return XamlWorkerMailbox { shutdown: true, ..Default::default() },
+        if let Some(wait_dur) = retry_after {
+            match shared.wake.wait_timeout(guard, wait_dur) {
+                Ok((g, wr)) => {
+                    guard = g;
+                    if wr.timed_out() {
+                        timed_out = true;
+                        break;
+                    }
+                }
+                Err(_) => {
+                    return (
+                        XamlWorkerMailbox {
+                            shutdown: true,
+                            ..Default::default()
+                        },
+                        false,
+                    );
+                }
+            }
+        } else {
+            match shared.wake.wait(guard) {
+                Ok(g) => guard = g,
+                Err(_) => {
+                    return (
+                        XamlWorkerMailbox {
+                            shutdown: true,
+                            ..Default::default()
+                        },
+                        false,
+                    );
+                }
+            }
         }
     }
-    std::mem::take(&mut *guard)
+    (std::mem::take(&mut *guard), timed_out)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +127,9 @@ struct TargetDedupKey {
     accent_rgb: u32,
     custom_tint_rgb: Option<u32>,
     opacity_pct: u8,
+    sm_custom_tint_rgb: Option<u32>,
+    sm_opacity_pct: u8,
+    sm_folder_morph: bool,
 }
 
 /// Non-blocking latest-wins manager delegating Named Pipe / XAML COM calls to a lazy 0%-idle worker.
@@ -187,6 +232,9 @@ impl WindowsXamlStylerHost {
             accent_rgb: key.accent_rgb,
             custom_tint_rgb: key.custom_tint_rgb,
             opacity_pct: key.opacity_pct,
+            sm_custom_tint_rgb: key.sm_custom_tint_rgb,
+            sm_opacity_pct: key.sm_opacity_pct,
+            sm_folder_morph: key.sm_folder_morph,
             data_dir: data_dir.to_path_buf(),
             now_mono,
         };
@@ -283,5 +331,8 @@ fn build_dedup_key(cfg: &PersonalizationConfig, accent_rgb: u32, safe_mode: bool
         accent_rgb: cfg.os_accent_rgb.unwrap_or(accent_rgb),
         custom_tint_rgb: cfg.taskbar_tint_rgb,
         opacity_pct: cfg.taskbar_opacity_pct,
+        sm_custom_tint_rgb: cfg.start_menu_tint_rgb,
+        sm_opacity_pct: cfg.start_menu_opacity_pct,
+        sm_folder_morph: cfg.start_menu_folder_morph,
     }
 }

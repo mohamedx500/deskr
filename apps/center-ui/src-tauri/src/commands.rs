@@ -270,8 +270,13 @@ pub async fn save_config(config: Config, state: State<'_, AppState>) -> Result<b
         config
             .validate()
             .map_err(|e| format!("configuration validation failed: {e}"))?;
-        let _ = bridge.send(IpcRequest::UpdateConfig(Box::new(config)))?;
-        Ok(bridge.is_connected())
+        match bridge.send(IpcRequest::UpdateConfig(Box::new(config)))? {
+            IpcResponse::Ack => Ok(bridge.is_connected()),
+            IpcResponse::Error { message, .. } => Err(message),
+            other => Err(format!(
+                "unexpected host response while saving configuration: {other:?}"
+            )),
+        }
     })
     .await
     .map_err(|e| format!("save_config task failed: {e}"))?

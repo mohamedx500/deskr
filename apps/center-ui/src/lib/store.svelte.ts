@@ -43,6 +43,7 @@ class CenterStore {
   busy = $state(false);
   startupError = $state<string | null>(null);
   statusNotice = $state<string | null>(null);
+  configSyncing = $state(false);
   updateResult = $state<UpdateCheckDto | null>(null);
   wizardDismissed = $state(false);
   downloads = $state<Record<string, CatalogDownloadProgress>>({});
@@ -59,7 +60,13 @@ class CenterStore {
   private configInFlight = false;
   private configDrainPromise: Promise<boolean> | null = null;
   private configGen = 0;
-  private pendingConfig: { cfg: DeskrConfig; skipRefresh: boolean } | null = null;
+  private lastConfirmedConfig: DeskrConfig | null = null;
+  private pendingConfig: {
+    cfg: DeskrConfig;
+    skipRefresh: boolean;
+    refreshAfterMs?: number;
+    notice?: string;
+  } | null = null;
   private configDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private refreshDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private refreshInFlight: Promise<void> | null = null;
@@ -187,6 +194,7 @@ class CenterStore {
     try {
       const state = await getBootstrapState();
       this.data = state;
+      this.lastConfirmedConfig = JSON.parse(JSON.stringify(state.config)) as DeskrConfig;
       this.activeBoxId = state.selected_box?.id ?? state.boxes[0]?.id ?? null;
       this.applyLaunchTarget(state.launch_target);
       this.syncDocumentAttributes();
@@ -287,6 +295,8 @@ class CenterStore {
       ) {
         next.config = this.data.config;
         next.locale_bundle = this.data.locale_bundle;
+      } else {
+        this.lastConfirmedConfig = JSON.parse(JSON.stringify(next.config)) as DeskrConfig;
       }
       this.data = next;
       if (prevBox !== null && next.boxes.some((b) => b.id === prevBox)) {
@@ -364,9 +374,12 @@ class CenterStore {
   async updateConfig(
     mutator: (cfg: DeskrConfig) => void,
     successNotice?: string,
-    opts?: { debounceMs?: number; skipRefresh?: boolean },
+    opts?: { debounceMs?: number; skipRefresh?: boolean; refreshAfterMs?: number },
   ): Promise<boolean> {
     if (!this.data) return false;
+    if (this.lastConfirmedConfig === null) {
+      this.lastConfirmedConfig = JSON.parse(JSON.stringify(this.data.config)) as DeskrConfig;
+    }
     const next = JSON.parse(JSON.stringify(this.data.config)) as DeskrConfig;
     mutator(next);
     this.configGen += 1;
@@ -375,14 +388,20 @@ class CenterStore {
       const nextLocale = next.general.locale;
       const localeBundle =
         nextLocale !== prevLocale ? await getLocaleCatalog(nextLocale) : this.data.locale_bundle;
-      // Optimistic immediate UI update (0 ms perceived latency).
+      // Optimistic immediate UI update, reconciled/rolled back if saveConfig fails.
       this.data = { ...this.data, config: next, locale_bundle: localeBundle };
       this.syncDocumentAttributes();
-      if (successNotice) this.notify(successNotice);
 
       // Single-flight latest-wins slot: overwrites any superseded pending edit (never FIFO queued!).
       const skipRefresh = opts?.skipRefresh ?? false;
-      this.pendingConfig = { cfg: next, skipRefresh };
+      const prevPending = this.pendingConfig;
+      const refreshAfterMs = opts?.refreshAfterMs ?? prevPending?.refreshAfterMs;
+      this.pendingConfig = {
+        cfg: next,
+        skipRefresh: skipRefresh && (prevPending?.skipRefresh ?? true),
+        refreshAfterMs,
+        notice: successNotice ?? prevPending?.notice,
+      };
 
       const debounceMs = opts?.debounceMs ?? 0;
       if (debounceMs > 0) {
@@ -409,30 +428,71 @@ class CenterStore {
       return this.configDrainPromise;
     }
     this.configInFlight = true;
+    this.configSyncing = true;
     this.configDrainPromise = (async () => {
       let ok = true;
       let shouldRefresh = false;
+      let refreshAfterMs: number | undefined;
+      let finalNotice: string | undefined;
+      let lastConnected = this.connected;
       try {
         while (this.pendingConfig !== null) {
           const latest = this.pendingConfig;
           this.pendingConfig = null;
-          await saveConfig(latest.cfg);
+          const isConnected = await saveConfig(latest.cfg);
+          lastConnected = isConnected;
+          if (this.data && this.data.connected !== isConnected) {
+            this.data = { ...this.data, connected: isConnected };
+          }
+          this.lastConfirmedConfig = JSON.parse(JSON.stringify(latest.cfg)) as DeskrConfig;
+          if (latest.notice) {
+            finalNotice = latest.notice;
+          }
           if (!latest.skipRefresh) {
             shouldRefresh = true;
+          }
+          if (latest.refreshAfterMs !== undefined) {
+            refreshAfterMs = latest.refreshAfterMs;
           }
         }
       } catch (err) {
         ok = false;
+        // Revert unconfirmed optimistic state so UI Active badges always match real host state.
+        if (this.data && this.lastConfirmedConfig && this.pendingConfig === null) {
+          this.data = {
+            ...this.data,
+            config: JSON.parse(JSON.stringify(this.lastConfirmedConfig)) as DeskrConfig,
+          };
+          this.syncDocumentAttributes();
+        }
         this.notify(err instanceof Error ? err.message : String(err));
+        this.scheduleRefresh(80);
       } finally {
         this.configInFlight = false;
+        this.configSyncing = false;
         this.configDrainPromise = null;
       }
       if (this.pendingConfig !== null) {
         return this.drainConfigCoalesced();
       }
-      if (ok && shouldRefresh && this.connected) {
-        this.scheduleRefresh(100);
+      if (ok && finalNotice) {
+        if (lastConnected) {
+          this.notify(finalNotice);
+        } else {
+          this.notify(
+            this.l(
+              'Saved offline — start Deskr Engine to apply live taskbar changes.',
+              'تم الحفظ دون اتصال — شغّل محرك Deskr لتطبيق التغييرات مباشرة.',
+            ),
+          );
+        }
+      }
+      if (ok && lastConnected) {
+        if (shouldRefresh) {
+          this.scheduleRefresh(100);
+        } else if (refreshAfterMs !== undefined) {
+          this.scheduleRefresh(refreshAfterMs);
+        }
       }
       return ok;
     })();
@@ -564,7 +624,7 @@ class CenterStore {
   async updatePersonalization(
     mutator: (p: PersonalizationConfig, cfg: DeskrConfig) => void,
     successNotice?: string,
-    opts?: { debounceMs?: number },
+    opts?: { debounceMs?: number; refreshAfterMs?: number },
   ): Promise<boolean> {
     return this.updateConfig(
       (cfg) => {
@@ -572,7 +632,7 @@ class CenterStore {
         mutator(cfg.themes.personalization, cfg);
       },
       successNotice,
-      { skipRefresh: true, debounceMs: opts?.debounceMs },
+      { skipRefresh: true, debounceMs: opts?.debounceMs, refreshAfterMs: opts?.refreshAfterMs },
     );
   }
 

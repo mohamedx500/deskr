@@ -19,6 +19,8 @@
     barBorder: string;
     lightText?: boolean;
     gloss?: boolean;
+    supportsCustomOpacity?: boolean;
+    supportsCustomTint?: boolean;
   }
 
   const VISUAL_SPECS: TaskbarVisualSpec[] = [
@@ -52,17 +54,35 @@
 
   let pers = $derived(store.data?.config.themes.personalization ?? null);
   let xaml = $derived(store.data?.diagnostics?.xaml_styler ?? null);
-  let activePreset = $derived<TaskbarStylePreset>(pers?.taskbar_style ?? 'initial_setting');
-  let opacityPct = $derived(pers?.taskbar_opacity_pct ?? 82);
-  let alignment = $derived<TaskbarAlignment>(pers?.taskbar_alignment ?? 'center');
   let safeDisabled = $derived(Boolean(pers?.xaml_styler_safe_disabled || xaml?.safe_disabled));
   let disableReason = $derived(xaml?.disable_reason ?? pers?.xaml_styler_disable_reason ?? null);
+  let configuredPreset = $derived<TaskbarStylePreset>(pers?.taskbar_style ?? 'initial_setting');
+  let xamlPresetMismatch = $derived(
+    Boolean(
+      store.connected &&
+        !store.configSyncing &&
+        !safeDisabled &&
+        xaml &&
+        xaml.warnings.length > 0 &&
+        configuredPreset !== 'initial_setting' &&
+        xaml.active_taskbar_preset !== configuredPreset,
+    ),
+  );
+  let activePreset = $derived.by<TaskbarStylePreset>(() => {
+    if (safeDisabled) return 'initial_setting';
+    if (xamlPresetMismatch && xaml && SPEC_MAP.has(xaml.active_taskbar_preset)) {
+      return xaml.active_taskbar_preset as TaskbarStylePreset;
+    }
+    return configuredPreset;
+  });
+  let opacityPct = $derived(pers?.taskbar_opacity_pct ?? 82);
+  let alignment = $derived<TaskbarAlignment>(pers?.taskbar_alignment ?? 'center');
 
   let presets = $derived.by(() => {
     const catalog: ShellPresetMetaDto[] = store.data?.taskbar_presets ?? [];
     if (catalog.length === 0) return VISUAL_SPECS;
     return catalog
-      .map((entry) => {
+      .map((entry): TaskbarVisualSpec | null => {
         const spec = SPEC_MAP.get(entry.id);
         if (!spec) return null;
         return {
@@ -71,10 +91,18 @@
           ar: entry.name_ar || spec.ar,
           descEn: entry.desc_en || spec.descEn,
           descAr: entry.desc_ar || spec.descAr,
+          supportsCustomOpacity: entry.supports_custom_opacity,
+          supportsCustomTint: entry.supports_custom_tint,
         };
       })
       .filter((x): x is TaskbarVisualSpec => x !== null);
   });
+
+  let activePresetSpec = $derived(presets.find((p) => p.id === activePreset) ?? null);
+  let opacitySupported = $derived(
+    activePresetSpec?.supportsCustomOpacity ??
+      (activePreset !== 'initial_setting' && activePreset !== 'transparent_clear'),
+  );
 
   let previewBackdrop = $derived.by(() => {
     const activeWp = store.data?.config.wallpaper.default_image;
@@ -98,6 +126,7 @@
         p.taskbar_native_explorer_only = false;
       },
       store.l(`Taskbar style set to ${preset.en}`, `تم تطبيق نمط شريط المهام: ${preset.ar}`),
+      { refreshAfterMs: 300 },
     );
   }
 
@@ -136,6 +165,16 @@
       <span>{store.l('Re-enable XAML Styler', 'إعادة التفعيل')}</span>
     </button>
   </section>
+{:else if xamlPresetMismatch}
+  <section class="kill-banner">
+    <div class="kill-left">
+      <AlertTriangle size={16} strokeWidth={1.9} />
+      <div>
+        <strong>{store.l('Taskbar Preset Sync Pending', 'جاري مزامنة نمط شريط المهام')}</strong>
+        <p>{xaml?.warnings[0] ?? store.l('Waiting for Explorer taskbar to accept the selected preset.', 'بانتظار تطبيق النمط المختار على شريط مهام ويندوز.')}</p>
+      </div>
+    </div>
+  </section>
 {/if}
 
 <section class="controls-bar sheet">
@@ -156,17 +195,24 @@
       />
     </div>
 
-    <div class="ctrl-item">
+    <div class="ctrl-item" class:ctrl-disabled={!opacitySupported}>
       <span class="ctrl-label">
         {store.l('Opacity', 'الشفافية')}
         <strong class="tabular">{opacityPct}%</strong>
       </span>
       <input
         type="range"
-        min="25"
+        min="0"
         max="100"
         step="1"
         value={opacityPct}
+        disabled={!opacitySupported}
+        title={opacitySupported
+          ? store.l('Adjust taskbar surface opacity', 'تعديل شفافية سطح شريط المهام')
+          : store.l(
+              'Opacity applies to translucent, acrylic, and floating taskbar presets',
+              'الشفافية تنطبق على الأنماط الشفافة والأكريليك والعائمة',
+            )}
         aria-label={store.l('Taskbar opacity', 'شفافية شريط المهام')}
         oninput={(e) => {
           const v = Number((e.currentTarget as HTMLInputElement).value);
@@ -175,7 +221,17 @@
               p.taskbar_opacity_pct = v;
             },
             undefined,
-            { debounceMs: 16 },
+            { debounceMs: 20 },
+          );
+        }}
+        onchange={(e) => {
+          const v = Number((e.currentTarget as HTMLInputElement).value);
+          void store.updatePersonalization(
+            (p) => {
+              p.taskbar_opacity_pct = v;
+            },
+            undefined,
+            { debounceMs: 0 },
           );
         }}
       />
@@ -375,6 +431,14 @@
   .ctrl-item input[type='range'] {
     width: 110px;
     accent-color: var(--accent-bright);
+  }
+
+  .ctrl-item.ctrl-disabled {
+    opacity: 0.48;
+  }
+
+  .ctrl-item.ctrl-disabled input[type='range'] {
+    cursor: not-allowed;
   }
 
   .swatch-row {

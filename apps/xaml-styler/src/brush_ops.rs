@@ -3,20 +3,23 @@
 
 use std::ffi::c_void;
 
-use windows::Foundation::PropertyValue;
+use windows::Foundation::{IReference, PropertyValue};
 use windows::core::{BSTR, Interface};
 
-use crate::protocol::PropertyValueSpec;
+use crate::protocol::{GradientStopSpec, PropertyValueSpec};
 use crate::xaml_om::{
-    ComPtr, IAcrylicBrush2Vtbl, IAcrylicBrushVtbl, IID_IACRYLICBRUSH, IID_IACRYLICBRUSH2,
-    IID_ISOLIDCOLORBRUSH, IID_IXAMLCOMPOSITIONBRUSHBASE, ISolidColorBrushVtbl, IUnknownVtbl,
-    IVisualTreeService3Vtbl, IXamlCompositionBrushBaseVtbl, IXamlDiagnosticsVtbl, InstanceHandle,
-    WinRtColor, query_interface,
+    ComPtr, IAcrylicBrush2Vtbl, IAcrylicBrushVtbl, IBrushVtbl, IGradientBrushVtbl,
+    IGradientStopVtbl, IID_IACRYLICBRUSH, IID_IACRYLICBRUSH2, IID_IBRUSH, IID_IGRADIENTBRUSH,
+    IID_IGRADIENTSTOP, IID_ILINEARGRADIENTBRUSH, IID_ISOLIDCOLORBRUSH,
+    IID_IXAMLCOMPOSITIONBRUSHBASE, ILinearGradientBrushVtbl, ISolidColorBrushVtbl, IUnknownVtbl,
+    IVectorGradientStopVtbl, IVisualTreeService3Vtbl, IXamlCompositionBrushBaseVtbl,
+    IXamlDiagnosticsVtbl, InstanceHandle, WinRtColor, WinRtPoint, query_interface,
 };
 
 /// Mutates a live Deskr-owned `SolidColorBrush` or `AcrylicBrush` in-place via WinRT COM setters
 /// when the element still references `expected_val_handle`. Returns `true` on fast-path hit.
 pub fn try_mutate_live_brush_in_place(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
     vts: &ComPtr<IVisualTreeService3Vtbl>,
     handle: InstanceHandle,
     prop_idx: u32,
@@ -47,6 +50,7 @@ pub fn try_mutate_live_brush_in_place(
             tint_opacity,
             tint_luminosity_opacity,
             fallback_color,
+            opacity,
         } => mutate_acrylic_brush(
             live_brush,
             background_source,
@@ -54,14 +58,57 @@ pub fn try_mutate_live_brush_in_place(
             *tint_opacity,
             *tint_luminosity_opacity,
             fallback_color,
+            *opacity,
         ),
+        PropertyValueSpec::LinearGradientBrush {
+            start_point,
+            end_point,
+            stops,
+            opacity,
+        } => mutate_linear_gradient_brush(diag, vts, live_brush, *start_point, *end_point, stops, *opacity),
         _ => false,
     }
+}
+
+/// Creates a `Windows.UI.Xaml.Media.LinearGradientBrush` via `IVisualTreeService3::CreateInstance`
+/// and configures its start/end points, gradient stops, and brush opacity via direct WinRT COM.
+pub fn create_linear_gradient_brush_fast(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    vts: &ComPtr<IVisualTreeService3Vtbl>,
+    start_point: [f64; 2],
+    end_point: [f64; 2],
+    stops: &[GradientStopSpec],
+    opacity: Option<f64>,
+) -> Result<(InstanceHandle, ComPtr<IUnknownVtbl>), String> {
+    let ty_bstr = BSTR::from("Windows.UI.Xaml.Media.LinearGradientBrush");
+    let mut handle: InstanceHandle = 0;
+    // SAFETY: Creates `LinearGradientBrush` on the XAML UI thread via `CreateInstance`.
+    let hr = unsafe {
+        (vts.vtbl().CreateInstance)(
+            vts.as_raw(),
+            ty_bstr.as_ptr().cast_mut(),
+            std::ptr::null_mut(),
+            &raw mut handle,
+        )
+    };
+    if !hr.is_ok() || handle == 0 {
+        return Err(format!(
+            "CreateInstance(LinearGradientBrush) hr=0x{:08X}",
+            hr.0 as u32
+        ));
+    }
+    let com = pin_inspectable_handle(diag, handle)
+        .ok_or_else(|| "GetIInspectableFromHandle(LinearGradientBrush) failed".to_owned())?;
+    if !mutate_linear_gradient_brush(diag, vts, &com, start_point, end_point, stops, opacity) {
+        return Err("failed to configure LinearGradientBrush via COM".to_owned());
+    }
+    Ok((handle, com))
 }
 
 /// Creates a fresh `Windows.UI.Xaml.Media.AcrylicBrush` via `IVisualTreeService3::CreateInstance`
 /// (composable XAML class; `RoActivateInstance` returns `E_NOTIMPL` inside XAML Islands), then
 /// configures all properties directly via WinRT COM interfaces (zero `GetPropertyValuesChain` calls).
+#[allow(clippy::too_many_arguments)]
 pub fn create_acrylic_brush_fast(
     diag: &ComPtr<IXamlDiagnosticsVtbl>,
     vts: &ComPtr<IVisualTreeService3Vtbl>,
@@ -70,6 +117,7 @@ pub fn create_acrylic_brush_fast(
     tint_opacity: f64,
     tint_luminosity_opacity: Option<f64>,
     fallback_color: &str,
+    opacity: Option<f64>,
 ) -> Result<(InstanceHandle, ComPtr<IUnknownVtbl>), String> {
     let ty_bstr = BSTR::from("Windows.UI.Xaml.Media.AcrylicBrush");
     let mut handle: InstanceHandle = 0;
@@ -96,6 +144,7 @@ pub fn create_acrylic_brush_fast(
         tint_opacity,
         tint_luminosity_opacity,
         fallback_color,
+        opacity,
     ) {
         return Err("failed to configure AcrylicBrush via COM".to_owned());
     }
@@ -140,6 +189,7 @@ fn mutate_acrylic_brush(
     tint_opacity: f64,
     tint_luminosity_opacity: Option<f64>,
     fallback_color: &str,
+    opacity: Option<f64>,
 ) -> bool {
     let Some(tc) = WinRtColor::parse_hex(tint_color) else {
         return false;
@@ -148,6 +198,8 @@ fn mutate_acrylic_brush(
         return false;
     };
     let src_val = if background_source.eq_ignore_ascii_case("Backdrop") { 1 } else { 0 };
+    let clamped_tint_op = tint_opacity.clamp(0.0, 1.0);
+    let clamped_brush_op = opacity.unwrap_or(1.0).clamp(0.0, 1.0);
 
     // SAFETY: Standard COM `QueryInterface` for `IAcrylicBrush`.
     let Ok(ab) = (unsafe { query_interface::<IAcrylicBrushVtbl>(brush.as_raw(), &IID_IACRYLICBRUSH) }) else {
@@ -166,7 +218,7 @@ fn mutate_acrylic_brush(
     // SAFETY: Calls verified `IAcrylicBrush::put_TintColor` (slot 9) & `put_TintOpacity` (slot 11).
     let ok = src_ok
         && unsafe { (ab.vtbl().put_TintColor)(ab.as_raw(), tc) }.is_ok()
-        && unsafe { (ab.vtbl().put_TintOpacity)(ab.as_raw(), tint_opacity) }.is_ok();
+        && unsafe { (ab.vtbl().put_TintOpacity)(ab.as_raw(), clamped_tint_op) }.is_ok();
     if !ok {
         return false;
     }
@@ -179,13 +231,120 @@ fn mutate_acrylic_brush(
         let _ = unsafe { (base.vtbl().put_FallbackColor)(base.as_raw(), fc) };
     }
 
-    if let Some(lum) = tint_luminosity_opacity
-        // SAFETY: Standard COM `QueryInterface` for `IAcrylicBrush2`.
-        && let Ok(ab2) = unsafe { query_interface::<IAcrylicBrush2Vtbl>(brush.as_raw(), &IID_IACRYLICBRUSH2) }
-        && let Ok(boxed_lum) = PropertyValue::CreateDouble(lum)
+    // SAFETY: Standard COM `QueryInterface` for `IAcrylicBrush2`.
+    if let Ok(ab2) = unsafe { query_interface::<IAcrylicBrush2Vtbl>(brush.as_raw(), &IID_IACRYLICBRUSH2) } {
+        if let Some(lum) = tint_luminosity_opacity {
+            if let Ok(boxed_lum) = PropertyValue::CreateDouble(lum.clamp(0.0, 1.0))
+                && let Ok(lum_ref) = boxed_lum.cast::<IReference<f64>>()
+            {
+                // SAFETY: Passes properly QI'd `IReference<double>*` to `put_TintLuminosityOpacity` (slot 7).
+                let _ = unsafe { (ab2.vtbl().put_TintLuminosityOpacity)(ab2.as_raw(), lum_ref.as_raw()) };
+            }
+        } else {
+            // SAFETY: Clears nullable `TintLuminosityOpacity` (`IReference<double>* = null`).
+            let _ = unsafe { (ab2.vtbl().put_TintLuminosityOpacity)(ab2.as_raw(), std::ptr::null_mut()) };
+        }
+    }
+
+    // SAFETY: Standard COM `QueryInterface` for `Windows.UI.Xaml.Media.IBrush`.
+    if let Ok(br) = unsafe { query_interface::<IBrushVtbl>(brush.as_raw(), &IID_IBRUSH) } {
+        // SAFETY: Calls verified `IBrush::put_Opacity` (slot 7) so transparency updates in BOTH
+        // live HostBackdrop AND unfocused FallbackColor states without fading child text/icons.
+        let _ = unsafe { (br.vtbl().put_Opacity)(br.as_raw(), clamped_brush_op) };
+    }
+    true
+}
+
+fn mutate_linear_gradient_brush(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    vts: &ComPtr<IVisualTreeService3Vtbl>,
+    brush: &ComPtr<IUnknownVtbl>,
+    start_point: [f64; 2],
+    end_point: [f64; 2],
+    stops: &[GradientStopSpec],
+    opacity: Option<f64>,
+) -> bool {
+    if stops.is_empty() {
+        return false;
+    }
+    // SAFETY: Standard COM `QueryInterface` for `ILinearGradientBrush` & `IGradientBrush`.
+    let Ok(lgb) = (unsafe { query_interface::<ILinearGradientBrushVtbl>(brush.as_raw(), &IID_ILINEARGRADIENTBRUSH) }) else {
+        return false;
+    };
+    let Ok(gb) = (unsafe { query_interface::<IGradientBrushVtbl>(brush.as_raw(), &IID_IGRADIENTBRUSH) }) else {
+        return false;
+    };
+    let sp = WinRtPoint {
+        X: start_point[0] as f32,
+        Y: start_point[1] as f32,
+    };
+    let ep = WinRtPoint {
+        X: end_point[0] as f32,
+        Y: end_point[1] as f32,
+    };
+    // SAFETY: Calls verified `ILinearGradientBrush::put_StartPoint` (slot 7) & `put_EndPoint` (slot 9).
+    if !unsafe { (lgb.vtbl().put_StartPoint)(lgb.as_raw(), sp) }.is_ok()
+        || !unsafe { (lgb.vtbl().put_EndPoint)(lgb.as_raw(), ep) }.is_ok()
     {
-        // SAFETY: Calls verified `IAcrylicBrush2::put_TintLuminosityOpacity` (slot 7) with `IReference<double>*`.
-        let _ = unsafe { (ab2.vtbl().put_TintLuminosityOpacity)(ab2.as_raw(), boxed_lum.as_raw()) };
+        return false;
+    }
+    let mut raw_vec: *mut c_void = std::ptr::null_mut();
+    // SAFETY: Calls verified `IGradientBrush::get_GradientStops` (slot 12).
+    if !unsafe { (gb.vtbl().get_GradientStops)(gb.as_raw(), &raw mut raw_vec) }.is_ok()
+        || raw_vec.is_null()
+    {
+        return false;
+    }
+    // SAFETY: Adopts AddRef'd `IVector<GradientStop>` COM pointer.
+    let Some(vec_com) = (unsafe { ComPtr::<IVectorGradientStopVtbl>::from_raw(raw_vec) }) else {
+        return false;
+    };
+    // SAFETY: Clears existing gradient stops before repopulating.
+    if !unsafe { (vec_com.vtbl().Clear)(vec_com.as_raw()) }.is_ok() {
+        return false;
+    }
+
+    let stop_ty = BSTR::from("Windows.UI.Xaml.Media.GradientStop");
+    for stop in stops {
+        let Some(col) = WinRtColor::parse_hex(&stop.color) else {
+            return false;
+        };
+        let mut stop_h: InstanceHandle = 0;
+        // SAFETY: Creates a `Windows.UI.Xaml.Media.GradientStop` instance on UI thread.
+        let hr = unsafe {
+            (vts.vtbl().CreateInstance)(
+                vts.as_raw(),
+                stop_ty.as_ptr().cast_mut(),
+                std::ptr::null_mut(),
+                &raw mut stop_h,
+            )
+        };
+        if !hr.is_ok() || stop_h == 0 {
+            return false;
+        }
+        let Some(stop_unk) = pin_inspectable_handle(diag, stop_h) else {
+            return false;
+        };
+        // SAFETY: Standard COM `QueryInterface` for `IGradientStop`.
+        let Ok(gs) = (unsafe { query_interface::<IGradientStopVtbl>(stop_unk.as_raw(), &IID_IGRADIENTSTOP) }) else {
+            return false;
+        };
+        // SAFETY: Sets verified `IGradientStop::put_Color` (slot 7) and `put_Offset` (slot 9).
+        if !unsafe { (gs.vtbl().put_Color)(gs.as_raw(), col) }.is_ok()
+            || !unsafe { (gs.vtbl().put_Offset)(gs.as_raw(), stop.offset.clamp(0.0, 1.0)) }.is_ok()
+        {
+            return false;
+        }
+        // SAFETY: Appends configured `IGradientStop*` into `GradientStops` collection.
+        if !unsafe { (vec_com.vtbl().Append)(vec_com.as_raw(), gs.as_raw()) }.is_ok() {
+            return false;
+        }
+    }
+
+    if let Ok(br) = unsafe { query_interface::<IBrushVtbl>(brush.as_raw(), &IID_IBRUSH) } {
+        let op = opacity.unwrap_or(1.0).clamp(0.0, 1.0);
+        // SAFETY: Sets verified `IBrush::put_Opacity` (slot 7).
+        let _ = unsafe { (br.vtbl().put_Opacity)(br.as_raw(), op) };
     }
     true
 }

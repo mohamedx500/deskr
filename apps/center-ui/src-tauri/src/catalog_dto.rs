@@ -279,8 +279,8 @@ pub fn build_shell_preset_catalogs(
             name_ar: p.as_str().replace('_', " "),
             desc_en: String::new(),
             desc_ar: String::new(),
-            supports_custom_tint: false,
-            supports_custom_opacity: false,
+            supports_custom_tint: *p != StartMenuStylePreset::InitialSetting,
+            supports_custom_opacity: *p != StartMenuStylePreset::InitialSetting,
         })
         .collect();
     (tb_fallback, sm_fallback)

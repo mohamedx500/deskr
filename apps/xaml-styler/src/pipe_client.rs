@@ -263,11 +263,17 @@ where
             hEvent: read_ev,
             ..Default::default()
         };
-        let mut read = 0u32;
-        // SAFETY: `pipe` was opened with `FILE_FLAG_OVERLAPPED`; `buf` and `ov` stay pinned until completion/cancel.
-        let res = unsafe { ReadFile(pipe, Some(buf), Some(&raw mut read), Some(&raw mut ov)) };
+        // SAFETY: `pipe` was opened with `FILE_FLAG_OVERLAPPED`; pass `None` for byte count and
+        // retrieve transferred bytes via `GetOverlappedResult` per Win32 overlapped I/O contract.
+        let res = unsafe { ReadFile(pipe, Some(buf), None, Some(&raw mut ov)) };
         let n = match res {
-            Ok(()) => read,
+            Ok(()) => {
+                let mut transferred = 0u32;
+                // SAFETY: Synchronous overlapped completion; retrieve exact transferred count.
+                unsafe { GetOverlappedResult(pipe, &raw const ov, &raw mut transferred, false) }
+                    .map_err(|e| format!("GetOverlappedResult(read immediate): {e}"))?;
+                transferred
+            }
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
                 loop {
                     let wait_rc = if let Some(wev) = wake_ev {
@@ -331,11 +337,17 @@ fn write_all_ov(pipe: HANDLE, write_ev: HANDLE, mut buf: &[u8]) -> Result<(), St
             hEvent: write_ev,
             ..Default::default()
         };
-        let mut written = 0u32;
-        // SAFETY: `pipe` was opened with `FILE_FLAG_OVERLAPPED`; `buf` and `ov` stay valid until `GetOverlappedResult`.
-        let res = unsafe { WriteFile(pipe, Some(buf), Some(&raw mut written), Some(&raw mut ov)) };
+        // SAFETY: `pipe` was opened with `FILE_FLAG_OVERLAPPED`; pass `None` for byte count and
+        // retrieve transferred bytes via `GetOverlappedResult` per Win32 overlapped I/O contract.
+        let res = unsafe { WriteFile(pipe, Some(buf), None, Some(&raw mut ov)) };
         let n = match res {
-            Ok(()) => written,
+            Ok(()) => {
+                let mut transferred = 0u32;
+                // SAFETY: Synchronous overlapped completion; retrieve exact transferred count.
+                unsafe { GetOverlappedResult(pipe, &raw const ov, &raw mut transferred, false) }
+                    .map_err(|e| format!("GetOverlappedResult(write immediate): {e}"))?;
+                transferred
+            }
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
                 let mut transferred = 0u32;
                 // SAFETY: Blocks until overlapped write completes.

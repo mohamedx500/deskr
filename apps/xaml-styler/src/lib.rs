@@ -5,6 +5,7 @@
 
 pub mod brush_ops;
 pub mod com_site;
+pub mod folder_morph;
 pub mod host_attach;
 pub mod layout_tracker;
 pub mod pipe_client;

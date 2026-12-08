@@ -92,7 +92,15 @@ impl OverlappedIpcClient {
             let env = self.read_envelope_until(deadline)?;
             match env.payload {
                 IpcPayload::Event(ev) => self.buffered_events.push_back(ev),
-                IpcPayload::Response(resp) => return Ok(resp),
+                IpcPayload::Response(resp) => {
+                    if env.request_id != req_id {
+                        return Err(PlatformError::OperationFailed(format!(
+                            "IPC response request_id mismatch: expected {req_id}, got {}",
+                            env.request_id
+                        )));
+                    }
+                    return Ok(resp);
+                }
                 IpcPayload::Request(_) => {
                     return Err(PlatformError::OperationFailed(
                         "unexpected request frame from host".into(),
@@ -171,10 +179,10 @@ impl OverlappedIpcClient {
             hEvent: self.io_event.0,
             ..Default::default()
         };
-        let mut transferred = 0u32;
-        // SAFETY: `self.pipe.0` was opened with `FILE_FLAG_OVERLAPPED`; `buf` and `ov` stay alive until completion or cancel.
-        let res = unsafe { WriteFile(self.pipe.0, Some(buf), Some(&raw mut transferred), Some(&raw mut ov)) };
-        self.finish_overlapped(res, &mut ov, transferred, timeout_ms, "WriteFile")
+        // SAFETY: `self.pipe.0` was opened with `FILE_FLAG_OVERLAPPED`; pass `None` for byte count
+        // and retrieve exact transferred bytes via `GetOverlappedResultEx` per Win32 contract.
+        let res = unsafe { WriteFile(self.pipe.0, Some(buf), None, Some(&raw mut ov)) };
+        self.finish_overlapped(res, &mut ov, timeout_ms, "WriteFile")
     }
 
     fn overlapped_read(&mut self, buf: &mut [u8], timeout_ms: u32) -> Result<usize, PlatformError> {
@@ -184,22 +192,27 @@ impl OverlappedIpcClient {
             hEvent: self.io_event.0,
             ..Default::default()
         };
-        let mut transferred = 0u32;
-        // SAFETY: `self.pipe.0` was opened with `FILE_FLAG_OVERLAPPED`; `buf` and `ov` stay alive until completion or cancel.
-        let res = unsafe { ReadFile(self.pipe.0, Some(buf), Some(&raw mut transferred), Some(&raw mut ov)) };
-        self.finish_overlapped(res, &mut ov, transferred, timeout_ms, "ReadFile")
+        // SAFETY: `self.pipe.0` was opened with `FILE_FLAG_OVERLAPPED`; pass `None` for byte count
+        // and retrieve exact transferred bytes via `GetOverlappedResultEx` per Win32 contract.
+        let res = unsafe { ReadFile(self.pipe.0, Some(buf), None, Some(&raw mut ov)) };
+        self.finish_overlapped(res, &mut ov, timeout_ms, "ReadFile")
     }
 
     fn finish_overlapped(
         &self,
         res: windows::core::Result<()>,
         ov: &mut OVERLAPPED,
-        immediate_bytes: u32,
         timeout_ms: u32,
         op: &'static str,
     ) -> Result<usize, PlatformError> {
         match res {
-            Ok(()) => Ok(immediate_bytes as usize),
+            Ok(()) => {
+                let mut done = 0u32;
+                // SAFETY: Synchronous overlapped completion; retrieve exact transferred byte count.
+                unsafe { GetOverlappedResultEx(self.pipe.0, ov, &raw mut done, 0, false) }
+                    .map_err(|e| PlatformError::OperationFailed(format!("IPC {op} completion: {e}")))?;
+                Ok(done as usize)
+            }
             Err(err) if err.code() == ERROR_IO_PENDING.to_hresult() => {
                 let mut done = 0u32;
                 // SAFETY: Waits up to `timeout_ms` for overlapped pipe operation to complete.

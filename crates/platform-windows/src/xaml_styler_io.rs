@@ -181,12 +181,16 @@ fn write_all(
     while !buf.is_empty() {
         let _ = pipe.io_event.reset();
         let mut ov = OVERLAPPED { hEvent: pipe.io_event.raw(), ..Default::default() };
-        let mut immediate = 0u32;
-        // SAFETY: `pipe.handle` is opened with `FILE_FLAG_OVERLAPPED`; `buf` and `ov` stay valid until completion/cancel.
-        let n = match unsafe {
-            WriteFile(pipe.handle, Some(buf), Some(&raw mut immediate), Some(&raw mut ov))
-        } {
-            Ok(()) => immediate,
+        // SAFETY: `pipe.handle` is opened with `FILE_FLAG_OVERLAPPED`; pass `None` for byte count
+        // and retrieve exact transferred bytes via `GetOverlappedResultEx` per Win32 contract.
+        let n = match unsafe { WriteFile(pipe.handle, Some(buf), None, Some(&raw mut ov)) } {
+            Ok(()) => {
+                let mut transferred = 0u32;
+                // SAFETY: Synchronous overlapped completion; retrieve exact transferred byte count.
+                unsafe { GetOverlappedResultEx(pipe.handle, &ov, &raw mut transferred, 0, false) }
+                    .map_err(|e| format!("WriteFile completion: {e}"))?;
+                transferred
+            }
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
                 wait_overlapped(pipe.handle, &pipe.io_event, &mut ov, timeout_ms, cancel, "WriteFile")?
             }
@@ -209,12 +213,16 @@ fn read_exact(
     while !buf.is_empty() {
         let _ = pipe.io_event.reset();
         let mut ov = OVERLAPPED { hEvent: pipe.io_event.raw(), ..Default::default() };
-        let mut immediate = 0u32;
-        // SAFETY: `pipe.handle` is opened with `FILE_FLAG_OVERLAPPED`; `buf` and `ov` stay valid until completion/cancel.
-        let n = match unsafe {
-            ReadFile(pipe.handle, Some(buf), Some(&raw mut immediate), Some(&raw mut ov))
-        } {
-            Ok(()) => immediate,
+        // SAFETY: `pipe.handle` is opened with `FILE_FLAG_OVERLAPPED`; pass `None` for byte count
+        // and retrieve exact transferred bytes via `GetOverlappedResultEx` per Win32 contract.
+        let n = match unsafe { ReadFile(pipe.handle, Some(buf), None, Some(&raw mut ov)) } {
+            Ok(()) => {
+                let mut transferred = 0u32;
+                // SAFETY: Synchronous overlapped completion; retrieve exact transferred byte count.
+                unsafe { GetOverlappedResultEx(pipe.handle, &ov, &raw mut transferred, 0, false) }
+                    .map_err(|e| format!("ReadFile completion: {e}"))?;
+                transferred
+            }
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
                 wait_overlapped(pipe.handle, &pipe.io_event, &mut ov, timeout_ms, cancel, "ReadFile")?
             }

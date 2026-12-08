@@ -1,0 +1,90 @@
+use super::*;
+
+#[test]
+fn crash_breaker_trips_only_on_two_restarts_within_30s_window() {
+    let mut cb = XamlCrashCircuitBreaker::default();
+    cb.mark_active_mutation(Duration::from_secs(10));
+    assert!(cb.record_restart("explorer.exe", Duration::from_secs(15)).is_none());
+    let tripped = cb.record_restart("explorer.exe", Duration::from_secs(28));
+    assert!(tripped.is_some());
+
+    cb.reset();
+    cb.mark_active_mutation(Duration::from_secs(100));
+    assert!(cb.record_restart("explorer.exe", Duration::from_secs(140)).is_none());
+}
+
+#[test]
+fn parses_build_strings_and_loads_bundled_profiles() {
+    assert_eq!(parse_windows_build_number("10.0.26300.9711"), 26300);
+    assert_eq!(parse_windows_build_number("Windows Build 26300.9711"), 26300);
+    assert_eq!(parse_windows_build_number("22631"), 22631);
+    let dir = crate::resolve_bundled_assets_dir();
+    let profiles = load_shell_style_profiles(None, dir.as_deref()).expect("profiles.json");
+    let tb = select_shell_profile(&profiles.taskbar_profiles, 26300).expect("tb");
+    assert_eq!(tb.presets.len(), 14);
+    let sm = select_shell_profile(&profiles.start_menu_profiles, 26300).expect("sm");
+    assert_eq!(sm.presets.len(), 13);
+    let sm_legacy = select_shell_profile(&profiles.start_menu_profiles, 22631).expect("sm legacy");
+    assert_eq!(sm_legacy.presets.len(), 11);
+    assert_eq!(start_menu_folder_morph_rules().len(), 3);
+}
+
+fn assert_preset_opacity_scales(preset: &ShellPresetDef, target_prop: &str, target_name: &str) {
+    let mut prev = (None::<u8>, None::<f64>, None::<f64>, None::<f64>);
+    for op in [0u8, 25, 50, 82, 100] {
+        let params = ShellTemplateParams {
+            accent_rgb: 0x38BDF8,
+            custom_tint_rgb: Some(0xBE123C),
+            opacity_pct: op,
+        };
+        let rules = expand_shell_preset_rules(preset, params);
+        let brush = &rules
+            .iter()
+            .find(|r| r.property == target_prop && r.selector.name.as_deref() == Some(target_name))
+            .unwrap_or_else(|| panic!("preset {} missing {target_name} {target_prop}", preset.id))
+            .value;
+        match brush.get("kind").and_then(Value::as_str) {
+            Some("acrylic_brush") => {
+                let tint = brush["tint_opacity"].as_f64().unwrap();
+                let lum = brush["tint_luminosity_opacity"].as_f64().unwrap();
+                let bop = brush["opacity"].as_f64().unwrap();
+                let fb = brush["fallback_color"].as_str().unwrap();
+                let alpha = u8::from_str_radix(&fb[1..3], 16).unwrap();
+                assert!(prev.0.is_none_or(|p| alpha > p), "{} fb {fb}@{op}", preset.id);
+                assert!(prev.1.is_none_or(|p| tint > p), "{} tint@{op}", preset.id);
+                assert!(prev.2.is_none_or(|p| lum > p), "{} lum@{op}", preset.id);
+                assert!(prev.3.is_none_or(|p| bop > p), "{} bop@{op}", preset.id);
+                prev = (Some(alpha), Some(tint), Some(lum), Some(bop));
+            }
+            Some("solid_color_brush") => {
+                let col = brush["color"].as_str().unwrap();
+                let alpha = u8::from_str_radix(&col[1..3], 16).unwrap();
+                assert!(prev.0.is_none_or(|p| alpha > p), "{} solid {col}@{op}", preset.id);
+                prev.0 = Some(alpha);
+            }
+            other => panic!("unexpected brush kind {other:?} on {}", preset.id),
+        }
+    }
+}
+
+#[test]
+fn opacity_scales_monotonically_across_all_opacity_capable_taskbar_presets() {
+    let dir = crate::resolve_bundled_assets_dir();
+    let profiles = load_shell_style_profiles(None, dir.as_deref()).expect("profiles.json");
+    let tb = select_shell_profile(&profiles.taskbar_profiles, 26300).expect("tb");
+    for preset in tb.presets.iter().filter(|p| p.supports_custom_opacity) {
+        assert_preset_opacity_scales(preset, "Fill", "BackgroundFill");
+    }
+}
+
+#[test]
+fn opacity_scales_monotonically_across_all_opacity_capable_start_menu_presets() {
+    let dir = crate::resolve_bundled_assets_dir();
+    let profiles = load_shell_style_profiles(None, dir.as_deref()).expect("profiles.json");
+    let sm = select_shell_profile(&profiles.start_menu_profiles, 26300).expect("sm");
+    let count = sm.presets.iter().filter(|p| p.supports_custom_opacity).count();
+    assert_eq!(count, 12);
+    for preset in sm.presets.iter().filter(|p| p.supports_custom_opacity) {
+        assert_preset_opacity_scales(preset, "Background", "AcrylicBorder");
+    }
+}

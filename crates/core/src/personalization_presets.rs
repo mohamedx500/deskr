@@ -97,6 +97,8 @@ pub enum StartMenuStylePreset {
     InitialSetting,
     /// Airy frosted HostBackdrop glass Start Menu with soft rounded corners.
     Translucent,
+    /// Apple-inspired Liquid Glass (`al1h3n/liquid-rust` aesthetic): optical clarity + Fresnel specular rim.
+    LiquidGlass,
     /// Hides the Recommended suggestions block cleanly from native Start.
     NoRecommended,
     /// Luminous Aero blue-tinted glass surface with bright specular frame.
@@ -121,10 +123,15 @@ pub enum StartMenuStylePreset {
 
 impl StartMenuStylePreset {
     /// All verified Start Menu presets supported on Windows 11 Build `26200+` (`StartBlendedFlexFrame`).
-    pub const BUILD_26200_PLUS: [Self; 8] = [
+    pub const BUILD_26200_PLUS: [Self; 13] = [
         Self::InitialSetting,
         Self::Translucent,
+        Self::LiquidGlass,
+        Self::SideBySide,
+        Self::SideBySideReversal,
+        Self::SideBySideMinimal,
         Self::NoRecommended,
+        Self::UniversityMenu,
         Self::DownAero,
         Self::Everblush,
         Self::Fluent2Inspired,
@@ -133,27 +140,35 @@ impl StartMenuStylePreset {
     ];
 
     /// Verified Start Menu presets supported on legacy Windows 11 Builds `22621..=26199`.
-    pub const BUILD_LEGACY: [Self; 4] = [
+    pub const BUILD_LEGACY: [Self; 11] = [
         Self::InitialSetting,
         Self::Translucent,
-        Self::NoRecommended,
+        Self::LiquidGlass,
         Self::SideBySide,
+        Self::SideBySideReversal,
+        Self::SideBySideMinimal,
+        Self::NoRecommended,
+        Self::UniversityMenu,
+        Self::DownAero,
+        Self::Everblush,
+        Self::Fluent2Inspired,
     ];
 
     /// Ordered list of all defined Start Menu presets.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::InitialSetting,
         Self::Translucent,
+        Self::LiquidGlass,
+        Self::SideBySide,
+        Self::SideBySideReversal,
+        Self::SideBySideMinimal,
         Self::NoRecommended,
+        Self::UniversityMenu,
         Self::DownAero,
         Self::Everblush,
         Self::Fluent2Inspired,
         Self::MinimalCompact,
         Self::CleanPinnedFocus,
-        Self::SideBySide,
-        Self::SideBySideReversal,
-        Self::SideBySideMinimal,
-        Self::UniversityMenu,
     ];
 
     /// Returns the build-gated list of genuinely working Start Menu presets for `os_build`.
@@ -178,6 +193,7 @@ impl StartMenuStylePreset {
         match self {
             Self::InitialSetting => "initial_setting",
             Self::Translucent => "translucent",
+            Self::LiquidGlass => "liquid_glass",
             Self::NoRecommended => "no_recommended",
             Self::DownAero => "down_aero",
             Self::Everblush => "everblush",

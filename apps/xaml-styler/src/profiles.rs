@@ -101,15 +101,32 @@ pub fn resolve_preset_rules(
 }
 
 fn expand_json_value(v: &serde_json::Value, p: StyleTemplateParams) -> serde_json::Value {
+    let t = f64::from(p.opacity_pct.min(100)) / 100.0;
     match v {
         serde_json::Value::String(s) => {
             if s == "{{OPACITY_FLOAT}}" {
-                let f = (f64::from(p.opacity_pct.clamp(15, 100)) / 100.0 * 0.92).clamp(0.15, 0.95);
-                return serde_json::json!(f);
+                return serde_json::json!((t * 0.92).clamp(0.0, 0.95));
             }
             if s == "{{OPACITY_FLOAT_SOFT}}" {
-                let f = (f64::from(p.opacity_pct.clamp(15, 100)) / 100.0 * 0.65).clamp(0.12, 0.78);
-                return serde_json::json!(f);
+                return serde_json::json!((t * 0.68).clamp(0.0, 0.78));
+            }
+            if s == "{{OPACITY_LIQUID}}" {
+                return serde_json::json!((t * 0.46).clamp(0.0, 0.62));
+            }
+            if s == "{{OPACITY_LUMINOSITY}}" {
+                return serde_json::json!((t * 0.85).clamp(0.0, 0.92));
+            }
+            if s == "{{OPACITY_LUMINOSITY_SOFT}}" {
+                return serde_json::json!((t * 0.62).clamp(0.0, 0.74));
+            }
+            if s == "{{OPACITY_LIQUID_LUMINOSITY}}" {
+                return serde_json::json!((t * 0.36).clamp(0.0, 0.56));
+            }
+            if s == "{{OPACITY_BRUSH}}" {
+                return serde_json::json!(t.sqrt().clamp(0.0, 1.0));
+            }
+            if s == "{{OPACITY_BRUSH_SOFT}}" {
+                return serde_json::json!((t.sqrt() * 0.92).clamp(0.0, 0.92));
             }
             serde_json::Value::String(expand_str_tokens(s, p))
         }
@@ -179,14 +196,17 @@ fn expand_str_tokens(s: &str, p: StyleTemplateParams) -> String {
     let eff_accent = p.custom_tint_rgb.unwrap_or(p.accent_rgb) & 0x00FF_FFFF;
     let accent_hex = format!("{:06X}", p.accent_rgb & 0x00FF_FFFF);
     let tint_hex = format!("{eff_accent:06X}");
-    let op_byte = ((u32::from(p.opacity_pct.clamp(15, 100)) * 255) / 100).min(255) as u8;
-    let op_soft_byte = ((u32::from(p.opacity_pct.clamp(15, 100)) * 180) / 100).min(220) as u8;
+    let pct = u32::from(p.opacity_pct.min(100));
+    let op_byte = ((pct * 255 + 50) / 100).min(255) as u8;
+    let op_soft_byte = ((pct * 215 + 50) / 100).min(215) as u8;
+    let op_liquid_byte = ((pct * 182 + 50) / 100).min(182) as u8;
 
     let mut out = s
         .replace("{{ACCENT_RGB}}", &accent_hex)
         .replace("{{TINT_RGB}}", &tint_hex)
         .replace("{{OPACITY_HEX}}", &format!("{op_byte:02X}"))
         .replace("{{OPACITY_HEX_SOFT}}", &format!("{op_soft_byte:02X}"))
+        .replace("{{OPACITY_HEX_LIQUID}}", &format!("{op_liquid_byte:02X}"))
         .replace("{{THEME_ACCENT}}", theme_for_rgb(eff_accent))
         .replace("{{STROKE_ACCENT}}", stroke_for_rgb(eff_accent));
 
@@ -238,12 +258,16 @@ mod tests {
             assert_eq!(tb.presets.len(), 14);
             let sm_26300 =
                 select_profile_for_build(&file.start_menu_profiles, 26300).expect("sm 26300");
-            assert_eq!(sm_26300.presets.len(), 8);
-            assert!(!sm_26300.presets.iter().any(|x| x.id == "side_by_side"));
+            assert_eq!(sm_26300.presets.len(), 13);
+            assert!(sm_26300.presets.iter().any(|x| x.id == "liquid_glass"));
+            assert!(sm_26300.presets.iter().any(|x| x.id == "side_by_side"));
+            assert!(sm_26300.presets.iter().any(|x| x.id == "university_menu"));
 
             let sm_22631 =
                 select_profile_for_build(&file.start_menu_profiles, 22631).expect("sm 22631");
+            assert_eq!(sm_22631.presets.len(), 11);
             assert!(sm_22631.presets.iter().any(|x| x.id == "side_by_side"));
+            assert!(sm_22631.presets.iter().any(|x| x.id == "liquid_glass"));
 
             let params = StyleTemplateParams {
                 accent_rgb: 0x38BDF8,
@@ -258,6 +282,49 @@ mod tests {
                 let rules =
                     resolve_preset_rules(sm_26300, &preset.id, params).expect("resolve sm");
                 assert!(preset.id == "initial_setting" || !rules.is_empty());
+            }
+            let lg_rules = resolve_preset_rules(sm_26300, "liquid_glass", params).expect("lg");
+            assert!(lg_rules
+                .iter()
+                .any(|r| matches!(r.value, crate::protocol::PropertyValueSpec::LinearGradientBrush { .. })));
+            let sbs_rules = resolve_preset_rules(sm_26300, "side_by_side", params).expect("sbs");
+            assert!(sbs_rules
+                .iter()
+                .any(|r| matches!(r.value, crate::protocol::PropertyValueSpec::StartSideBySideOffset { .. })));
+
+            // Verify acrylic & solid opacity expansion parity across 0..=100.
+            let mut prev_bubbles_fb = None;
+            let mut prev_bubbles_lum = None;
+            let mut prev_bubbles_op = None;
+            for op in [0u8, 25, 50, 100] {
+                let rules = resolve_preset_rules(
+                    tb,
+                    "bubbles",
+                    StyleTemplateParams {
+                        accent_rgb: 0x38BDF8,
+                        custom_tint_rgb: Some(0xBE123C),
+                        opacity_pct: op,
+                    },
+                )
+                .expect("resolve bubbles");
+                let crate::protocol::PropertyValueSpec::AcrylicBrush {
+                    tint_luminosity_opacity,
+                    fallback_color,
+                    opacity,
+                    ..
+                } = &rules[0].value
+                else {
+                    panic!("expected AcrylicBrush on bubbles[0]");
+                };
+                let fb_alpha = u8::from_str_radix(&fallback_color[1..3], 16).unwrap();
+                let lum = tint_luminosity_opacity.expect("lum");
+                let br_op = opacity.expect("opacity");
+                assert!(prev_bubbles_fb.is_none_or(|p| fb_alpha > p));
+                assert!(prev_bubbles_lum.is_none_or(|p| lum > p));
+                assert!(prev_bubbles_op.is_none_or(|p| br_op > p));
+                prev_bubbles_fb = Some(fb_alpha);
+                prev_bubbles_lum = Some(lum);
+                prev_bubbles_op = Some(br_op);
             }
         }
     }

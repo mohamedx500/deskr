@@ -46,6 +46,13 @@ pub struct ElementSelector {
     pub child_index: Option<u32>,
 }
 
+/// Single color stop inside [`PropertyValueSpec::LinearGradientBrush`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GradientStopSpec {
+    pub color: String,
+    pub offset: f64,
+}
+
 /// Structured XAML property value specification (created via `IVisualTreeService3::CreateInstance`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -59,6 +66,18 @@ pub enum PropertyValueSpec {
         tint_opacity: f64,
         tint_luminosity_opacity: Option<f64>,
         fallback_color: String,
+        #[serde(default)]
+        opacity: Option<f64>,
+    },
+    /// `Windows.UI.Xaml.Media.LinearGradientBrush` for Fresnel specular rims & optical glass sheen.
+    LinearGradientBrush {
+        #[serde(default = "default_grad_start")]
+        start_point: [f64; 2],
+        #[serde(default = "default_grad_end")]
+        end_point: [f64; 2],
+        stops: Vec<GradientStopSpec>,
+        #[serde(default)]
+        opacity: Option<f64>,
     },
     /// `Windows.UI.Xaml.CornerRadius` (e.g., `"12,12,12,12"`).
     CornerRadius { value: String },
@@ -68,8 +87,44 @@ pub enum PropertyValueSpec {
     Visibility { value: String },
     /// `Double` (e.g., `"0.85"`, `"48"`).
     Double { value: f64 },
+    /// `Int32` (e.g., `ItemsWrapGrid.MaximumRowsOrColumns`).
+    Int32 { value: i32 },
+    /// `Boolean` (e.g., `UIElement.IsHitTestVisible`).
+    Boolean { value: bool },
+    /// `Windows.UI.Xaml.HorizontalAlignment` (`"Left"`, `"Center"`, `"Right"`, `"Stretch"`).
+    HorizontalAlignment { value: String },
+    /// `Windows.UI.Xaml.VerticalAlignment` (`"Top"`, `"Center"`, `"Bottom"`, `"Stretch"`).
+    VerticalAlignment { value: String },
     /// `Windows.UI.Xaml.ElementTheme` (`"Default"`, `"Light"`, `"Dark"`).
     ElementTheme { value: String },
+    /// Dynamic negative top margin aligning Build 26200+ `AllAppsGrid > ItemsWrapGrid` alongside
+    /// `TopLevelHeader` for genuine dual-column Side-by-Side Start Menu layouts.
+    StartSideBySideOffset {
+        header_name: String,
+        left: f64,
+        right: f64,
+        bottom: f64,
+        #[serde(default)]
+        extra_top: f64,
+    },
+    /// GPU-composited `Windows.UI.Composition` implicit show/hide spring morph animation for
+    /// `StartMenu.FolderModal` card, content, and backdrop scrim (0% idle CPU, lossless revert).
+    FolderMorphAnimation {
+        #[serde(default = "default_open_scale")]
+        open_scale: f64,
+        #[serde(default = "default_close_scale")]
+        close_scale: f64,
+        #[serde(default = "default_offset_y")]
+        offset_y: f64,
+        #[serde(default = "default_damping_ratio")]
+        damping_ratio: f64,
+        #[serde(default = "default_period_ms")]
+        period_ms: u32,
+        #[serde(default = "default_fade_ms")]
+        fade_ms: u32,
+        #[serde(default)]
+        scrim_only: bool,
+    },
     /// Dynamically measured & VSync-smoothed floating capsule geometry hugging the centered icons
     /// group inside `container_name` (excluding `exclude_child_type`, e.g. left Weather widget).
     CenterIconsPillMargin {
@@ -105,6 +160,31 @@ pub enum PropertyValueSpec {
     Raw { type_name: String, value: String },
     /// Clears any local value back to style/default via `ClearProperty`.
     Clear,
+}
+
+const fn default_grad_start() -> [f64; 2] {
+    [0.0, 0.0]
+}
+const fn default_grad_end() -> [f64; 2] {
+    [1.0, 1.0]
+}
+const fn default_open_scale() -> f64 {
+    0.78
+}
+const fn default_close_scale() -> f64 {
+    0.84
+}
+const fn default_offset_y() -> f64 {
+    16.0
+}
+const fn default_damping_ratio() -> f64 {
+    0.78
+}
+const fn default_period_ms() -> u32 {
+    48
+}
+const fn default_fade_ms() -> u32 {
+    200
 }
 
 /// One declarative XAML styling rule targeting matched visual elements.

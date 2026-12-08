@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use deskr_core::{
     ShellStyleProfiles, ShellTemplateParams, XamlCrashCircuitBreaker, expand_shell_preset_rules,
     load_shell_style_profiles, resolve_bundled_assets_dir, select_shell_profile,
+    start_menu_folder_morph_rules,
 };
 use deskr_ipc::XamlStylerStatusInfo;
 use serde_json::Value;
@@ -16,12 +17,13 @@ use crate::win32_raii::OwnedEvent;
 use crate::xaml_styler_host::{PendingXamlTarget, XamlWorkerShared, wait_for_next_batch};
 use crate::xaml_styler_pipe::{
     XAML_CMD_TIMEOUT_MS, XAML_DETACH_TIMEOUT_MS, XamlPipeServer, attach_xaml_session,
-    find_session_pids_by_name, foreground_window_pid, is_pid_alive, locate_xaml_styler_dll,
-    send_xaml_json, stage_xaml_styler_dll,
+    find_session_pids_by_name, foreground_window_pid, is_pid_alive, is_xaml_error_response,
+    locate_xaml_styler_dll, send_xaml_json, stage_xaml_styler_dll, validate_apply_response,
 };
 
 const REAPPLY_DEBOUNCE: Duration = Duration::from_millis(160);
 const ATTACH_RETRY_BACKOFF: Duration = Duration::from_secs(3);
+const PENDING_RETRY_INTERVAL: Duration = Duration::from_millis(500);
 
 struct AttachedShell {
     pid: u32,
@@ -41,6 +43,7 @@ impl AttachedShell {
     }
 }
 
+#[derive(Default)]
 struct WorkerState {
     os_build_num: u32,
     staged_dll: Option<PathBuf>,
@@ -52,40 +55,31 @@ struct WorkerState {
     last_reapply_at: Option<Instant>,
     last_tb_retry_mono: Duration,
     last_sm_retry_mono: Duration,
+    tb_retry_attempts: u8,
     disabled_note: Option<String>,
 }
 
 pub(crate) fn run_xaml_worker_loop(shared: Arc<XamlWorkerShared>) {
-    let mut st = WorkerState {
-        os_build_num: shared.os_build_num,
-        staged_dll: None,
-        profiles: None,
-        taskbar: None,
-        start_menu: None,
-        crash_breaker: XamlCrashCircuitBreaker::default(),
-        last_warnings: Vec::new(),
-        last_reapply_at: None,
-        last_tb_retry_mono: Duration::ZERO,
-        last_sm_retry_mono: Duration::ZERO,
-        disabled_note: None,
-    };
+    let mut st = WorkerState { os_build_num: shared.os_build_num, ..Default::default() };
     let mut last_target: Option<PendingXamlTarget> = None;
+    let worker_boot = Instant::now();
 
     loop {
-        let cmd = wait_for_next_batch(&shared);
-        if cmd.shutdown {
-            st.detach_all();
-            break;
-        }
-        if cmd.reset_breaker {
-            st.reset_circuit_breaker();
-        }
-        if cmd.taskbar_created {
-            st.handle_taskbar_created();
-        }
+        let (cmd, timed_out) = wait_for_next_batch(&shared, st.pending_retry_delay(last_target.as_ref()));
+        if cmd.shutdown { st.detach_all(); break; }
+        if cmd.reset_breaker { st.reset_circuit_breaker(); }
+        if cmd.taskbar_created { st.handle_taskbar_created(); }
         if let Some(target) = cmd.target {
+            st.tb_retry_attempts = 0;
             last_target = Some(target.clone());
             if let Some(reason) = st.apply_target(&shared, &target) {
+                publish_snapshot(&shared, &st, Some(reason));
+                continue;
+            }
+        } else if timed_out && let Some(mut retry_target) = last_target.clone() {
+            st.tb_retry_attempts = st.tb_retry_attempts.saturating_add(1);
+            retry_target.now_mono = retry_target.now_mono.max(worker_boot.elapsed());
+            if let Some(reason) = st.apply_target(&shared, &retry_target) {
                 publish_snapshot(&shared, &st, Some(reason));
                 continue;
             }
@@ -93,9 +87,7 @@ pub(crate) fn run_xaml_worker_loop(shared: Arc<XamlWorkerShared>) {
         if cmd.shell_reapply {
             st.handle_shell_reapply(shared.cancel_event.as_ref());
             if let Some(ref target) = last_target
-                && target.want_sm
-                && st.start_menu.is_none()
-                && st.last_sm_retry_mono == Duration::ZERO
+                && target.want_sm && st.start_menu.is_none() && st.last_sm_retry_mono == Duration::ZERO
             {
                 let _ = st.apply_target(&shared, target);
             }
@@ -106,25 +98,20 @@ pub(crate) fn run_xaml_worker_loop(shared: Arc<XamlWorkerShared>) {
 
 fn publish_snapshot(shared: &XamlWorkerShared, st: &WorkerState, trip: Option<String>) {
     if let Ok(mut snap) = shared.snapshot.lock() {
+        let preset_of = |s: &Option<AttachedShell>| {
+            s.as_ref().map_or_else(|| "initial_setting".to_owned(), |a| a.active_preset.clone())
+        };
         snap.status = XamlStylerStatusInfo {
             attached_taskbar: st.taskbar.is_some(),
             attached_start_menu: st.start_menu.is_some(),
-            active_taskbar_preset: st
-                .taskbar
-                .as_ref()
-                .map_or_else(|| "initial_setting".to_owned(), |s| s.active_preset.clone()),
-            active_start_preset: st
-                .start_menu
-                .as_ref()
-                .map_or_else(|| "initial_setting".to_owned(), |s| s.active_preset.clone()),
+            active_taskbar_preset: preset_of(&st.taskbar),
+            active_start_preset: preset_of(&st.start_menu),
             safe_disabled: trip.is_some(),
             disable_reason: trip.clone().or_else(|| st.disabled_note.clone()),
             os_build_number: st.os_build_num,
             warnings: st.last_warnings.clone(),
         };
-        if trip.is_some() {
-            snap.trip_reason = trip;
-        }
+        if trip.is_some() { snap.trip_reason = trip; }
     }
 }
 
@@ -138,21 +125,36 @@ impl WorkerState {
     }
 
     fn detach_all(&mut self) {
-        if let Some(tb) = self.taskbar.take() {
-            tb.detach_cleanly();
+        if let Some(tb) = self.taskbar.take() { tb.detach_cleanly(); }
+        if let Some(sm) = self.start_menu.take() { sm.detach_cleanly(); }
+    }
+
+    fn pending_retry_delay(&self, last_target: Option<&PendingXamlTarget>) -> Option<Duration> {
+        let target = last_target?;
+        if target.safe_mode || target.safe_disabled || !target.enabled || self.tb_retry_attempts >= 8 {
+            return None;
         }
-        if let Some(sm) = self.start_menu.take() {
-            sm.detach_cleanly();
-        }
+        let tb_p = tb_params(target);
+        let sm_p = sm_params(target);
+        let tb_pending = target.want_tb
+            && self.taskbar.as_ref().is_none_or(|s| s.applied_sig != shell_sig(true, &target.tb_preset, tb_p, false));
+        let sm_pending = target.want_sm
+            && self.start_menu.as_ref().is_none_or(|s| s.applied_sig != shell_sig(false, &target.sm_preset, sm_p, target.sm_folder_morph));
+        (tb_pending || sm_pending).then_some(if self.tb_retry_attempts >= 3 {
+            ATTACH_RETRY_BACKOFF
+        } else {
+            PENDING_RETRY_INTERVAL
+        })
     }
 
     fn revert_shell_in_place(slot: &mut Option<AttachedShell>, cancel: Option<&OwnedEvent>) {
         if let Some(ref mut sess) = *slot && sess.active_preset != "initial_setting" {
-            if sess.send(&serde_json::json!({ "cmd": "revert_all" }), cancel).is_ok() {
-                sess.active_preset = "initial_setting".to_owned();
-                sess.applied_sig.clear();
-            } else {
-                *slot = None;
+            match sess.send(&serde_json::json!({ "cmd": "revert_all" }), cancel) {
+                Ok(resp) if is_xaml_error_response(&resp).is_none() => {
+                    sess.active_preset = "initial_setting".to_owned();
+                    sess.applied_sig.clear();
+                }
+                Ok(_) | Err(_) => *slot = None,
             }
         }
     }
@@ -192,11 +194,7 @@ impl WorkerState {
         }
     }
 
-    fn apply_target(
-        &mut self,
-        shared: &XamlWorkerShared,
-        target: &PendingXamlTarget,
-    ) -> Option<String> {
+    fn apply_target(&mut self, shared: &XamlWorkerShared, target: &PendingXamlTarget) -> Option<String> {
         let cancel = shared.cancel_event.as_ref();
         if let Some(reason) = self.check_attached_process_health(target.now_mono) {
             self.detach_all();
@@ -207,30 +205,19 @@ impl WorkerState {
             self.detach_all();
             return None;
         }
-        // Keep session warm in 0%-CPU idle standby on `Initial Setting` or disabled state via `RevertAll`
-        // (100% lossless native restore with zero detach/reattach race on subsequent theme clicks!).
-        if !target.enabled || !target.want_tb {
-            Self::revert_shell_in_place(&mut self.taskbar, cancel);
-        }
-        if !target.enabled || !target.want_sm {
-            Self::revert_shell_in_place(&mut self.start_menu, cancel);
-        }
+        // Keep session warm in 0%-CPU idle standby on `Initial Setting` via `RevertAll`
+        // (lossless native restore with zero detach/reattach race on subsequent clicks).
+        if !target.enabled || !target.want_tb { Self::revert_shell_in_place(&mut self.taskbar, cancel); }
+        if !target.enabled || !target.want_sm { Self::revert_shell_in_place(&mut self.start_menu, cancel); }
         if !target.enabled || (!target.want_tb && !target.want_sm) || !self.ensure_ready(&target.data_dir) {
             return None;
         }
-        if target.generation < shared.latest_gen.load(Ordering::Acquire) {
-            return None;
-        }
-        let params = ShellTemplateParams {
-            accent_rgb: target.accent_rgb,
-            custom_tint_rgb: target.custom_tint_rgb,
-            opacity_pct: target.opacity_pct,
-        };
+        if target.generation < shared.latest_gen.load(Ordering::Acquire) { return None; }
         if target.want_tb {
-            self.sync_shell(true, target.generation, &target.tb_preset, params, target.now_mono, cancel);
+            self.sync_shell(true, target.generation, &target.tb_preset, tb_params(target), false, target.now_mono, cancel);
         }
         if target.want_sm && target.generation >= shared.latest_gen.load(Ordering::Acquire) {
-            self.sync_shell(false, target.generation, &target.sm_preset, params, target.now_mono, cancel);
+            self.sync_shell(false, target.generation, &target.sm_preset, sm_params(target), target.sm_folder_morph, target.now_mono, cancel);
         }
         None
     }
@@ -277,57 +264,50 @@ impl WorkerState {
         None
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn sync_shell(
         &mut self,
         is_taskbar: bool,
         generation: u64,
         preset_id: &str,
         params: ShellTemplateParams,
+        folder_morph: bool,
         now_mono: Duration,
         cancel: Option<&OwnedEvent>,
     ) {
-        let sig = if is_taskbar {
-            format!("{preset_id}:{:06x}:{:?}:{}", params.accent_rgb, params.custom_tint_rgb, params.opacity_pct)
-        } else {
-            format!("{preset_id}:{:06x}", params.accent_rgb)
-        };
+        let sig = shell_sig(is_taskbar, preset_id, params, folder_morph);
         let already_same = if is_taskbar { &self.taskbar } else { &self.start_menu }
             .as_ref()
             .is_some_and(|s| s.applied_sig == sig);
         if already_same { return; }
-        let Some(rules) = self.build_rules(is_taskbar, preset_id, params) else { return; };
+        let Some(rules) = self.build_rules(is_taskbar, preset_id, params, folder_morph) else { return; };
         if !self.ensure_shell_attached(is_taskbar, now_mono, cancel) { return; }
         let slot = if is_taskbar { &mut self.taskbar } else { &mut self.start_menu };
         let Some(ref mut sess) = *slot else { return };
+        let rules_len = rules.as_array().map_or(0, Vec::len);
         let cmd = serde_json::json!({
-            "cmd": "apply_rules",
-            "generation": generation,
-            "preset_id": preset_id,
-            "rules": rules
+            "cmd": "apply_rules", "generation": generation, "preset_id": preset_id, "rules": rules
         });
+        let kind = if is_taskbar { "taskbar" } else { "start_menu" };
         match sess.send(&cmd, cancel) {
-            Ok(resp) => {
-                sess.applied_sig = sig;
-                sess.active_preset = preset_id.to_owned();
-                self.crash_breaker.mark_active_mutation(now_mono);
-                self.capture_warnings(&resp);
-            }
+            Ok(resp) => match validate_apply_response(&resp, rules_len) {
+                Ok(()) => {
+                    sess.applied_sig = sig;
+                    sess.active_preset = preset_id.to_owned();
+                    self.crash_breaker.mark_active_mutation(now_mono);
+                    self.capture_warnings(&resp);
+                }
+                Err(reason) => self.record_warning(format!("{kind} apply incomplete: {reason}")),
+            },
             Err(e) => {
-                let kind = if is_taskbar { "taskbar" } else { "start_menu" };
                 *slot = None;
                 self.record_warning(format!("{kind} apply failed: {e}"));
             }
         }
     }
 
-    fn ensure_shell_attached(
-        &mut self,
-        is_taskbar: bool,
-        now_mono: Duration,
-        cancel: Option<&OwnedEvent>,
-    ) -> bool {
-        let is_attached = if is_taskbar { self.taskbar.is_some() } else { self.start_menu.is_some() };
-        if is_attached {
+    fn ensure_shell_attached(&mut self, is_taskbar: bool, now_mono: Duration, cancel: Option<&OwnedEvent>) -> bool {
+        if if is_taskbar { self.taskbar.is_some() } else { self.start_menu.is_some() } {
             return true;
         }
         let last_retry = if is_taskbar { &mut self.last_tb_retry_mono } else { &mut self.last_sm_retry_mono };
@@ -336,28 +316,18 @@ impl WorkerState {
         }
         *last_retry = now_mono;
         let Some(dll) = self.staged_dll.clone() else { return false };
-        let (exe, kind) = if is_taskbar {
-            ("explorer.exe", "taskbar")
-        } else {
-            ("StartMenuExperienceHost.exe", "start_menu")
-        };
+        let (exe, kind) = if is_taskbar { ("explorer.exe", "taskbar") } else { ("StartMenuExperienceHost.exe", "start_menu") };
         let Some(&pid) = find_session_pids_by_name(exe).first() else { return false };
         match attach_xaml_session(pid, kind, &dll, cancel) {
             Ok(pipe) => {
                 self.crash_breaker.mark_active_mutation(now_mono);
                 let attached = Some(AttachedShell {
-                    pid,
-                    pipe,
-                    applied_sig: String::new(),
-                    active_preset: "initial_setting".to_owned(),
+                    pid, pipe, applied_sig: String::new(), active_preset: "initial_setting".to_owned(),
                 });
                 if is_taskbar { self.taskbar = attached; } else { self.start_menu = attached; }
                 true
             }
-            Err(e) => {
-                self.record_warning(e);
-                false
-            }
+            Err(e) => { self.record_warning(e); false }
         }
     }
 
@@ -366,29 +336,45 @@ impl WorkerState {
         is_taskbar: bool,
         preset_id: &str,
         params: ShellTemplateParams,
+        folder_morph: bool,
     ) -> Option<Value> {
         let profiles = self.profiles.as_ref()?;
         let list = if is_taskbar { &profiles.taskbar_profiles } else { &profiles.start_menu_profiles };
         let prof = select_shell_profile(list, self.os_build_num)?;
         let preset = prof.presets.iter().find(|p| p.id == preset_id)?;
-        let expanded = expand_shell_preset_rules(preset, params);
+        let mut expanded = expand_shell_preset_rules(preset, params);
+        if !is_taskbar && folder_morph && preset_id != "initial_setting" {
+            expanded.extend(start_menu_folder_morph_rules());
+        }
         serde_json::to_value(expanded).ok()
     }
 
     fn capture_warnings(&mut self, resp: &Value) {
         self.last_warnings.clear();
         if let Some(arr) = resp.get("warnings").and_then(Value::as_array) {
-            for w in arr.iter().filter_map(Value::as_str).take(12) {
-                self.last_warnings.push(w.to_owned());
-            }
+            self.last_warnings.extend(arr.iter().filter_map(Value::as_str).take(12).map(str::to_owned));
         }
     }
 
     fn record_warning(&mut self, msg: String) {
         tracing::warn!(warning = %msg, "xaml styler warning");
-        if self.last_warnings.len() >= 12 {
-            self.last_warnings.remove(0);
-        }
+        if self.last_warnings.len() >= 12 { self.last_warnings.remove(0); }
         self.last_warnings.push(msg);
+    }
+}
+
+fn tb_params(t: &PendingXamlTarget) -> ShellTemplateParams {
+    ShellTemplateParams { accent_rgb: t.accent_rgb, custom_tint_rgb: t.custom_tint_rgb, opacity_pct: t.opacity_pct }
+}
+
+fn sm_params(t: &PendingXamlTarget) -> ShellTemplateParams {
+    ShellTemplateParams { accent_rgb: t.accent_rgb, custom_tint_rgb: t.sm_custom_tint_rgb, opacity_pct: t.sm_opacity_pct }
+}
+
+fn shell_sig(is_taskbar: bool, preset_id: &str, params: ShellTemplateParams, morph: bool) -> String {
+    if is_taskbar {
+        format!("{preset_id}:{:06x}:{:?}:{}", params.accent_rgb, params.custom_tint_rgb, params.opacity_pct)
+    } else {
+        format!("{preset_id}:{:06x}:{:?}:{}:{morph}", params.accent_rgb, params.custom_tint_rgb, params.opacity_pct)
     }
 }

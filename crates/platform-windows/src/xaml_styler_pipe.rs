@@ -284,3 +284,65 @@ fn make_session_token(pid: u32) -> String {
     let mix = nanos ^ (u128::from(pid).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     format!("{mix:032x}")
 }
+
+/// Extracts the error message when `deskr_xaml_styler.dll` returns `{"resp":"error", ...}`.
+pub(crate) fn is_xaml_error_response(resp: &Value) -> Option<String> {
+    if resp.get("resp").and_then(Value::as_str) == Some("error") {
+        let msg = resp
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown XAML styler error");
+        return Some(msg.to_owned());
+    }
+    None
+}
+
+/// Validates a DLL `ApplyRules` reply, rejecting error replies and zero-match non-empty rulesets.
+pub(crate) fn validate_apply_response(resp: &Value, expected_rules: usize) -> Result<(), String> {
+    if let Some(msg) = is_xaml_error_response(resp) {
+        return Err(msg);
+    }
+    match resp.get("resp").and_then(Value::as_str) {
+        Some("apply_result") => {
+            let matched = resp.get("matched_elements").and_then(Value::as_u64).unwrap_or(0);
+            if expected_rules > 0 && matched == 0 {
+                return Err("no XAML elements matched yet".to_owned());
+            }
+            Ok(())
+        }
+        other => Err(format!("unexpected XAML response type: {other:?}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_apply_response_rejects_errors_and_zero_matches() {
+        let err_resp = serde_json::json!({
+            "resp": "error",
+            "message": "XAML UI dispatcher not yet captured"
+        });
+        assert!(validate_apply_response(&err_resp, 5).is_err());
+
+        let zero_match = serde_json::json!({
+            "resp": "apply_result",
+            "preset_id": "transparent_clear",
+            "matched_elements": 0,
+            "applied_mutations": 0,
+            "warnings": []
+        });
+        assert!(validate_apply_response(&zero_match, 5).is_err());
+        assert!(validate_apply_response(&zero_match, 0).is_ok());
+
+        let ok_resp = serde_json::json!({
+            "resp": "apply_result",
+            "preset_id": "transparent_clear",
+            "matched_elements": 13,
+            "applied_mutations": 13,
+            "warnings": []
+        });
+        assert!(validate_apply_response(&ok_resp, 5).is_ok());
+    }
+}

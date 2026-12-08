@@ -25,6 +25,14 @@ const fn default_taskbar_opacity_pct() -> u8 {
     82
 }
 
+const fn default_start_menu_opacity_pct() -> u8 {
+    82
+}
+
+const fn default_start_menu_folder_morph() -> bool {
+    true
+}
+
 fn default_start_menu_hotkey() -> String {
     "Ctrl+Alt+Space".to_owned()
 }
@@ -62,6 +70,15 @@ pub struct PersonalizationConfig {
     pub taskbar_tint_rgb: Option<u32>,
     /// Active Start Menu Styler preset (`InitialSetting` keeps native Windows Start untouched).
     pub start_menu_style: StartMenuStylePreset,
+    /// Custom opacity percentage (`0..=100`) for Start Menu surfaces (`AcrylicBorder`, folder cards).
+    #[serde(default = "default_start_menu_opacity_pct")]
+    pub start_menu_opacity_pct: u8,
+    /// Optional custom tint RGB (`0x00RRGGBB`) for Start Menu surfaces.
+    #[serde(default)]
+    pub start_menu_tint_rgb: Option<u32>,
+    /// Enables smooth GPU-composited spring morph animations when opening/closing Start folders.
+    #[serde(default = "default_start_menu_folder_morph")]
+    pub start_menu_folder_morph: bool,
     /// Global `RegisterHotKey` chord to toggle Deskr's Start Launcher (zero `WH_KEYBOARD_LL` hook).
     #[serde(default = "default_start_menu_hotkey")]
     pub start_menu_hotkey: String,
@@ -92,6 +109,9 @@ impl Default for PersonalizationConfig {
             taskbar_opacity_pct: default_taskbar_opacity_pct(),
             taskbar_tint_rgb: None,
             start_menu_style: StartMenuStylePreset::InitialSetting,
+            start_menu_opacity_pct: default_start_menu_opacity_pct(),
+            start_menu_tint_rgb: None,
+            start_menu_folder_morph: default_start_menu_folder_morph(),
             start_menu_hotkey: default_start_menu_hotkey(),
             desktop_icon_style: DesktopIconStyleConfig::default(),
             xaml_styler_safe_disabled: false,
@@ -142,6 +162,12 @@ impl PersonalizationConfig {
                 "must be within 0..=100",
             ));
         }
+        if self.start_menu_opacity_pct > 100 {
+            return Err(val_err(
+                "themes.personalization.start_menu_opacity_pct",
+                "must be within 0..=100",
+            ));
+        }
         if let Some(rgb) = self.os_accent_rgb
             && rgb > MAX_RGB_U32
         {
@@ -151,6 +177,11 @@ impl PersonalizationConfig {
             && rgb > MAX_RGB_U32
         {
             return Err(val_err("themes.personalization.taskbar_tint_rgb", "must be <= 0xFFFFFF"));
+        }
+        if let Some(rgb) = self.start_menu_tint_rgb
+            && rgb > MAX_RGB_U32
+        {
+            return Err(val_err("themes.personalization.start_menu_tint_rgb", "must be <= 0xFFFFFF"));
         }
         self.desktop_icon_style.validate()
     }

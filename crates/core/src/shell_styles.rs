@@ -162,15 +162,16 @@ pub fn expand_shell_preset_rules(
 }
 
 fn expand_json_value(v: &Value, p: ShellTemplateParams) -> Value {
+    let t = f64::from(p.opacity_pct.min(100)) / 100.0;
     match v {
-        Value::String(s) if s == "{{OPACITY_FLOAT}}" => {
-            let f = (f64::from(p.opacity_pct.clamp(15, 100)) / 100.0 * 0.92).clamp(0.15, 0.95);
-            serde_json::json!(f)
-        }
-        Value::String(s) if s == "{{OPACITY_FLOAT_SOFT}}" => {
-            let f = (f64::from(p.opacity_pct.clamp(15, 100)) / 100.0 * 0.65).clamp(0.12, 0.78);
-            serde_json::json!(f)
-        }
+        Value::String(s) if s == "{{OPACITY_FLOAT}}" => serde_json::json!((t * 0.92).clamp(0.0, 0.95)),
+        Value::String(s) if s == "{{OPACITY_FLOAT_SOFT}}" => serde_json::json!((t * 0.68).clamp(0.0, 0.78)),
+        Value::String(s) if s == "{{OPACITY_LIQUID}}" => serde_json::json!((t * 0.46).clamp(0.0, 0.62)),
+        Value::String(s) if s == "{{OPACITY_LUMINOSITY}}" => serde_json::json!((t * 0.85).clamp(0.0, 0.92)),
+        Value::String(s) if s == "{{OPACITY_LUMINOSITY_SOFT}}" => serde_json::json!((t * 0.62).clamp(0.0, 0.74)),
+        Value::String(s) if s == "{{OPACITY_LIQUID_LUMINOSITY}}" => serde_json::json!((t * 0.36).clamp(0.0, 0.56)),
+        Value::String(s) if s == "{{OPACITY_BRUSH}}" => serde_json::json!(t.sqrt().clamp(0.0, 1.0)),
+        Value::String(s) if s == "{{OPACITY_BRUSH_SOFT}}" => serde_json::json!((t.sqrt() * 0.92).clamp(0.0, 0.92)),
         Value::String(s) => Value::String(expand_str_tokens(s, p)),
         Value::Array(arr) => Value::Array(arr.iter().map(|x| expand_json_value(x, p)).collect()),
         Value::Object(map) => {
@@ -231,14 +232,17 @@ fn expand_str_tokens(s: &str, p: ShellTemplateParams) -> String {
     let eff_accent = p.custom_tint_rgb.unwrap_or(p.accent_rgb) & 0x00FF_FFFF;
     let accent_hex = format!("{:06X}", p.accent_rgb & 0x00FF_FFFF);
     let tint_hex = format!("{eff_accent:06X}");
-    let op_byte = ((u32::from(p.opacity_pct.clamp(15, 100)) * 255) / 100).min(255) as u8;
-    let op_soft = ((u32::from(p.opacity_pct.clamp(15, 100)) * 180) / 100).min(220) as u8;
+    let pct = u32::from(p.opacity_pct.min(100));
+    let op_byte = ((pct * 255 + 50) / 100).min(255) as u8;
+    let op_soft = ((pct * 215 + 50) / 100).min(215) as u8;
+    let op_liquid = ((pct * 182 + 50) / 100).min(182) as u8;
 
     let mut out = s
         .replace("{{ACCENT_RGB}}", &accent_hex)
         .replace("{{TINT_RGB}}", &tint_hex)
         .replace("{{OPACITY_HEX}}", &format!("{op_byte:02X}"))
         .replace("{{OPACITY_HEX_SOFT}}", &format!("{op_soft:02X}"))
+        .replace("{{OPACITY_HEX_LIQUID}}", &format!("{op_liquid:02X}"))
         .replace("{{THEME_ACCENT}}", theme_for_rgb(eff_accent))
         .replace("{{STROKE_ACCENT}}", stroke_for_rgb(eff_accent));
 
@@ -275,14 +279,52 @@ fn replace_hex_token(out: &mut String, prefix: &str, f: impl Fn(&str) -> String)
     }
 }
 
-/// Parses a Windows build string such as `"10.0.26300.9711"` or `"26300"` into `26300`.
+/// Builds the 3 declarative GPU-composited `StartFolderModal` morph animation rules
+/// (folder backdrop card, folder tile content, and light-dismiss scrim).
+#[must_use]
+pub fn start_menu_folder_morph_rules() -> Vec<ShellStyleRuleRaw> {
+    let anc = vec!["StartMenu.FolderModal".to_owned()];
+    let card_anim = serde_json::json!({
+        "kind": "folder_morph_animation",
+        "open_scale": 0.78, "close_scale": 0.84, "offset_y": 16.0,
+        "damping_ratio": 0.78, "period_ms": 48, "fade_ms": 210, "scrim_only": false
+    });
+    let scrim_anim = serde_json::json!({ "kind": "folder_morph_animation", "fade_ms": 190, "scrim_only": true });
+    let mk = |id: &str, sel: ShellElementSelector, val: Value| ShellStyleRuleRaw {
+        id: id.to_owned(), selector: sel, property: "FolderMorph".to_owned(), value: val,
+    };
+    vec![
+        mk("sm_folder_morph_card", ShellElementSelector {
+            type_name: Some("Border".to_owned()), parent_name: Some("Root".to_owned()),
+            ancestor_types: anc.clone(), child_index: Some(1), ..Default::default()
+        }, card_anim.clone()),
+        mk("sm_folder_morph_content", ShellElementSelector {
+            type_name: Some("ContentControl".to_owned()), name: Some("ContentControl".to_owned()),
+            parent_name: Some("Root".to_owned()), ancestor_types: anc.clone(), ..Default::default()
+        }, card_anim),
+        mk("sm_folder_morph_scrim", ShellElementSelector {
+            type_name: Some("Rectangle".to_owned()), name: Some("LightDismissLayer".to_owned()),
+            ancestor_types: anc, ..Default::default()
+        }, scrim_anim),
+    ]
+}
+
+/// Parses a Windows build string such as `"10.0.26300.9711"`, `"Windows Build 26300.9711"`, or `"26300"` into `26300`.
 #[must_use]
 pub fn parse_windows_build_number(os_build: &str) -> u32 {
-    let parts: Vec<&str> = os_build.trim().split('.').collect();
+    let trimmed = os_build.trim();
+    let parts: Vec<&str> = trimmed.split('.').collect();
     if parts.len() >= 3
         && let Ok(b) = parts[2].parse::<u32>()
     {
         return b;
+    }
+    for token in trimmed.split(|c: char| !c.is_ascii_digit()) {
+        if let Ok(n) = token.parse::<u32>()
+            && n >= 10_000
+        {
+            return n;
+        }
     }
     parts
         .first()
@@ -333,31 +375,5 @@ impl XamlCrashCircuitBreaker {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn crash_breaker_trips_only_on_two_restarts_within_30s_window() {
-        let mut cb = XamlCrashCircuitBreaker::default();
-        cb.mark_active_mutation(Duration::from_secs(10));
-        assert!(cb.record_restart("explorer.exe", Duration::from_secs(15)).is_none());
-        let tripped = cb.record_restart("explorer.exe", Duration::from_secs(28));
-        assert!(tripped.is_some());
-
-        cb.reset();
-        cb.mark_active_mutation(Duration::from_secs(100));
-        assert!(cb.record_restart("explorer.exe", Duration::from_secs(140)).is_none());
-    }
-
-    #[test]
-    fn parses_build_strings_and_loads_bundled_profiles() {
-        assert_eq!(parse_windows_build_number("10.0.26300.9711"), 26300);
-        assert_eq!(parse_windows_build_number("22631"), 22631);
-        let dir = crate::resolve_bundled_assets_dir();
-        let profiles = load_shell_style_profiles(None, dir.as_deref()).expect("profiles.json");
-        let tb = select_shell_profile(&profiles.taskbar_profiles, 26300).expect("tb");
-        assert_eq!(tb.presets.len(), 14);
-        let sm = select_shell_profile(&profiles.start_menu_profiles, 26300).expect("sm");
-        assert_eq!(sm.presets.len(), 8);
-    }
-}
+#[path = "shell_styles_tests.rs"]
+mod tests;
