@@ -5,6 +5,7 @@
 
 pub mod brush_ops;
 pub mod com_site;
+pub mod folder_canvas;
 pub mod folder_morph;
 pub mod folder_morph_anim;
 pub mod host_attach;

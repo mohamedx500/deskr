@@ -117,7 +117,7 @@ fn folder_canvas_layout_rules(
         mk_rule("sm_folder_morph_cc_cspan", cc.clone(), "Grid.ColumnSpan", serde_json::json!({ "kind": "int32", "value": 3 })),
         mk_rule("sm_folder_morph_cc_ha", cc.clone(), "HorizontalAlignment", serde_json::json!({ "kind": "horizontal_alignment", "value": "Stretch" })),
         mk_rule("sm_folder_morph_cc_va", cc.clone(), "VerticalAlignment", serde_json::json!({ "kind": "vertical_alignment", "value": "Top" })),
-        mk_rule("sm_folder_morph_cc_margin", cc.clone(), "Margin", serde_json::json!({ "kind": "thickness", "value": "32,-38,32,20" })),
+        mk_rule("sm_folder_morph_cc_margin", cc.clone(), "Margin", serde_json::json!({ "kind": "thickness", "value": "28,-38,28,16" })),
         mk_rule("sm_folder_morph_cp_ha", cp.clone(), "HorizontalAlignment", serde_json::json!({ "kind": "horizontal_alignment", "value": "Stretch" })),
         mk_rule("sm_folder_morph_cp_va", cp.clone(), "VerticalAlignment", serde_json::json!({ "kind": "vertical_alignment", "value": "Top" })),
     ]

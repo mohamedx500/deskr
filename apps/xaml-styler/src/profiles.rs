@@ -108,19 +108,19 @@ fn expand_json_value(v: &serde_json::Value, p: StyleTemplateParams) -> serde_jso
                 return serde_json::json!((t * 0.92).clamp(0.0, 0.95));
             }
             if s == "{{OPACITY_FLOAT_SOFT}}" {
-                return serde_json::json!((t * 0.68).clamp(0.0, 0.78));
+                return serde_json::json!((t * 0.42).clamp(0.0, 0.56));
             }
             if s == "{{OPACITY_LIQUID}}" {
-                return serde_json::json!((t * 0.44).clamp(0.0, 0.56));
+                return serde_json::json!((t * 0.24).clamp(0.0, 0.34));
             }
             if s == "{{OPACITY_LUMINOSITY}}" {
                 return serde_json::json!((t * 0.85).clamp(0.0, 0.92));
             }
             if s == "{{OPACITY_LUMINOSITY_SOFT}}" {
-                return serde_json::json!((t * 0.68).clamp(0.0, 0.78));
+                return serde_json::json!((t * 0.34).clamp(0.0, 0.48));
             }
             if s == "{{OPACITY_LIQUID_LUMINOSITY}}" {
-                return serde_json::json!((t * 0.64).clamp(0.0, 0.72));
+                return serde_json::json!((t * 0.22).clamp(0.0, 0.32));
             }
             if s == "{{OPACITY_BRUSH}}" {
                 return serde_json::json!(t.sqrt().clamp(0.0, 1.0));

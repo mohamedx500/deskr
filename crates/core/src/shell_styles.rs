@@ -165,11 +165,11 @@ fn expand_json_value(v: &Value, p: ShellTemplateParams) -> Value {
     let t = f64::from(p.opacity_pct.min(100)) / 100.0;
     match v {
         Value::String(s) if s == "{{OPACITY_FLOAT}}" => serde_json::json!((t * 0.92).clamp(0.0, 0.95)),
-        Value::String(s) if s == "{{OPACITY_FLOAT_SOFT}}" => serde_json::json!((t * 0.68).clamp(0.0, 0.78)),
-        Value::String(s) if s == "{{OPACITY_LIQUID}}" => serde_json::json!((t * 0.44).clamp(0.0, 0.56)),
+        Value::String(s) if s == "{{OPACITY_FLOAT_SOFT}}" => serde_json::json!((t * 0.42).clamp(0.0, 0.56)),
+        Value::String(s) if s == "{{OPACITY_LIQUID}}" => serde_json::json!((t * 0.24).clamp(0.0, 0.34)),
         Value::String(s) if s == "{{OPACITY_LUMINOSITY}}" => serde_json::json!((t * 0.85).clamp(0.0, 0.92)),
-        Value::String(s) if s == "{{OPACITY_LUMINOSITY_SOFT}}" => serde_json::json!((t * 0.68).clamp(0.0, 0.78)),
-        Value::String(s) if s == "{{OPACITY_LIQUID_LUMINOSITY}}" => serde_json::json!((t * 0.64).clamp(0.0, 0.72)),
+        Value::String(s) if s == "{{OPACITY_LUMINOSITY_SOFT}}" => serde_json::json!((t * 0.34).clamp(0.0, 0.48)),
+        Value::String(s) if s == "{{OPACITY_LIQUID_LUMINOSITY}}" => serde_json::json!((t * 0.22).clamp(0.0, 0.32)),
         Value::String(s) if s == "{{OPACITY_BRUSH}}" => serde_json::json!(t.sqrt().clamp(0.0, 1.0)),
         Value::String(s) if s == "{{OPACITY_BRUSH_BLUR}}" => serde_json::json!(if t <= 0.0 { 0.0 } else { (0.88 + 0.12 * t.sqrt()).clamp(0.0, 1.0) }),
         Value::String(s) if s == "{{OPACITY_BRUSH_SOFT}}" => serde_json::json!((t.sqrt() * 0.92).clamp(0.0, 0.92)),

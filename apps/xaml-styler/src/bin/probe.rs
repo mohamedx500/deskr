@@ -50,6 +50,7 @@ fn main() {
         "prove-start" => prove_start_apply_revert(&staged_dll),
         "prove-start-all" => prove_start_all_presets(&staged_dll),
         "diagnose-start-3" => diagnose_start_three_issues(&staged_dll),
+        "inspect-open-folder" => inspect_open_folder_live(&staged_dll),
         "prove-folder-morph" => prove_folder_morph_live(&staged_dll),
         "prove-stage2" => prove_stage2_profiles_and_disconnect(&staged_dll),
         "prove-5bugs" => prove_five_bugs(&staged_dll),
@@ -1939,7 +1940,7 @@ fn build_folder_morph_probe_rules() -> Vec<XamlStyleRule> {
         XamlStyleRule { id: "sm_folder_morph_cc_cspan".to_owned(), selector: cc_sel.clone(), property: "Grid.ColumnSpan".to_owned(), value: PropertyValueSpec::Int32 { value: 3 } },
         XamlStyleRule { id: "sm_folder_morph_cc_ha".to_owned(), selector: cc_sel.clone(), property: "HorizontalAlignment".to_owned(), value: PropertyValueSpec::HorizontalAlignment { value: "Stretch".to_owned() } },
         XamlStyleRule { id: "sm_folder_morph_cc_va".to_owned(), selector: cc_sel.clone(), property: "VerticalAlignment".to_owned(), value: PropertyValueSpec::VerticalAlignment { value: "Top".to_owned() } },
-        XamlStyleRule { id: "sm_folder_morph_cc_margin".to_owned(), selector: cc_sel, property: "Margin".to_owned(), value: PropertyValueSpec::Thickness { value: "32,-38,32,20".to_owned() } },
+        XamlStyleRule { id: "sm_folder_morph_cc_margin".to_owned(), selector: cc_sel, property: "Margin".to_owned(), value: PropertyValueSpec::Thickness { value: "28,-38,28,16".to_owned() } },
         XamlStyleRule { id: "sm_folder_morph_cp_ha".to_owned(), selector: cp_sel.clone(), property: "HorizontalAlignment".to_owned(), value: PropertyValueSpec::HorizontalAlignment { value: "Stretch".to_owned() } },
         XamlStyleRule { id: "sm_folder_morph_cp_va".to_owned(), selector: cp_sel, property: "VerticalAlignment".to_owned(), value: PropertyValueSpec::VerticalAlignment { value: "Top".to_owned() } },
         XamlStyleRule {
@@ -2673,6 +2674,46 @@ fn prove_folder_morph_live(staged_dll: &Path) {
     let box_h = nodes.iter().find(|n| n.parent == root_h && n.type_name.ends_with("Border") && n.child_index == 1).map(|n| n.handle).unwrap_or(0);
     let scrim_h = nodes.iter().find(|n| n.parent == root_h && n.name == "LightDismissLayer").map(|n| n.handle).unwrap_or(0);
     let cc_h = nodes.iter().find(|n| n.parent == root_h && n.name == "ContentControl").map(|n| n.handle).unwrap_or(0);
+    let mm_h = nodes.iter().find(|n| n.name == "MainMenu").map(|n| n.handle).unwrap_or(0);
+    let anim_h = nodes.iter().find(|n| n.name == "AnimationRoot").map(|n| n.handle).unwrap_or(0);
+    let ab_h = nodes.iter().find(|n| n.name == "AcrylicBorder").map(|n| n.handle).unwrap_or(0);
+
+    let has_anc = |mut h: u64, anc_h: u64| -> bool {
+        for _ in 0..24 {
+            let p = nodes.iter().find(|x| x.handle == h).map(|x| x.parent).unwrap_or(0);
+            if p == anc_h { return true; }
+            if p == 0 { break; }
+            h = p;
+        }
+        false
+    };
+    let has_direct_gv_anc = |mut h: u64, gv_h: u64| -> bool {
+        if gv_h == 0 { return false; }
+        for _ in 0..16 {
+            let Some(cur) = nodes.iter().find(|x| x.handle == h) else { return false };
+            let p = cur.parent;
+            if p == gv_h { return true; }
+            if p == 0 { return false; }
+            if let Some(pn) = nodes.iter().find(|x| x.handle == p)
+                && (pn.type_name.ends_with("GridViewItem") || pn.type_name.ends_with("ListViewItem") || pn.name == "PipsPager")
+            {
+                return false;
+            }
+            h = p;
+        }
+        false
+    };
+    let gvc_h = nodes.iter().find(|n| n.name == "GridViewContainer" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
+    let host_grid_h = nodes.iter().find(|n| n.parent == gvc_h && n.child_index == 1 && n.type_name.ends_with("Grid")).map(|n| n.handle).unwrap_or(0);
+    let lv1_h = nodes.iter().find(|n| n.name == "LevelOneGridView" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
+    let iwg_h = nodes.iter().find(|n| n.type_name.ends_with("ItemsWrapGrid") && has_direct_gv_anc(n.handle, lv1_h)).map(|n| n.handle).unwrap_or(0);
+    let pips_h = nodes.iter().find(|n| n.name == "PipsPager" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
+    let ftitle_h = nodes.iter().find(|n| n.name == "FolderNameTextBlock" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
+    let ip_h = nodes.iter().find(|n| n.type_name.ends_with("ItemsPresenter") && has_direct_gv_anc(n.handle, lv1_h)).map(|n| n.handle).unwrap_or(0);
+    let first_gvi_h = nodes.iter().find(|n| n.parent == iwg_h && n.type_name.ends_with("GridViewItem")).map(|n| n.handle).unwrap_or(0);
+    let logo_h = nodes.iter().find(|n| n.name == "LogoContainer" && has_anc(n.handle, first_gvi_h)).map(|n| n.handle).unwrap_or(0);
+    let img_h = nodes.iter().find(|n| n.type_name.ends_with("Image") && has_anc(n.handle, logo_h)).map(|n| n.handle).unwrap_or(0);
+    let sub_tb_h = nodes.iter().find(|n| n.type_name.ends_with("TextBlock") && n.child_index == 3 && has_anc(n.handle, first_gvi_h)).map(|n| n.handle).unwrap_or(0);
 
     let base_root_rt = prop_val(root_h, "RenderTransform");
     let base_box_vis = prop_val(box_h, "Visibility");
@@ -2681,9 +2722,24 @@ fn prove_folder_morph_live(staged_dll: &Path) {
     let base_cc_col = prop_val(cc_h, "Grid.Column");
     let base_cc_rspan = prop_val(cc_h, "Grid.RowSpan");
     let base_cc_cspan = prop_val(cc_h, "Grid.ColumnSpan");
+    let base_ab_bg = prop_val(ab_h, "Background");
+    let base_mm_h = prop_val(mm_h, "ActualHeight");
+    let base_iwg_rc = if iwg_h != 0 { prop_val(iwg_h, "MaximumRowsOrColumns") } else { String::new() };
+    let base_iwg_iw = if iwg_h != 0 { prop_val(iwg_h, "ItemWidth") } else { String::new() };
+    let base_pips_vis = if pips_h != 0 { prop_val(pips_h, "Visibility") } else { String::new() };
+    let base_ftitle_fs = if ftitle_h != 0 { prop_val(ftitle_h, "FontSize") } else { String::new() };
+    let base_logo_w = if logo_h != 0 { prop_val(logo_h, "Width") } else { String::new() };
+    let base_ip_h = if ip_h != 0 { prop_val(ip_h, "Height") } else { String::new() };
+    let base_hg_m = if host_grid_h != 0 { prop_val(host_grid_h, "Margin") } else { String::new() };
     println!(
-        "[BASELINE] Root.RT={base_root_rt} Box.Vis={base_box_vis} Scrim.Fill={base_scrim_fill} CC=R{base_cc_row}/{base_cc_rspan} C{base_cc_col}/{base_cc_cspan}"
+        "[BASELINE] MainMenu={}x{base_mm_h} AB.Bg={base_ab_bg} Root.RT={base_root_rt} Box.Vis={base_box_vis} CC=R{base_cc_row}/{base_cc_rspan} C{base_cc_col}/{base_cc_cspan}",
+        prop_val(mm_h, "ActualWidth")
     );
+    if iwg_h != 0 {
+        println!(
+            "[BASELINE FOLDER] IWG MaxRC={base_iwg_rc} IW={base_iwg_iw} Pips.Vis={base_pips_vis} Title.FS={base_ftitle_fs} Logo.W={base_logo_w} IP.H={base_ip_h} HostGrid.M=({base_hg_m})"
+        );
+    }
 
     let mut rules = match resolve_preset_rules(
         sm_profile,
@@ -2691,7 +2747,7 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         StyleTemplateParams {
             accent_rgb: 0x38BDF8,
             custom_tint_rgb: None,
-            opacity_pct: 75,
+            opacity_pct: 82,
         },
     ) {
         Ok(r) => r,
@@ -2769,7 +2825,7 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         XamlStyleRule { id: "sm_folder_morph_cc_cspan".to_owned(), selector: cc_sel.clone(), property: "Grid.ColumnSpan".to_owned(), value: PropertyValueSpec::Int32 { value: 3 } },
         XamlStyleRule { id: "sm_folder_morph_cc_ha".to_owned(), selector: cc_sel.clone(), property: "HorizontalAlignment".to_owned(), value: PropertyValueSpec::HorizontalAlignment { value: "Stretch".to_owned() } },
         XamlStyleRule { id: "sm_folder_morph_cc_va".to_owned(), selector: cc_sel.clone(), property: "VerticalAlignment".to_owned(), value: PropertyValueSpec::VerticalAlignment { value: "Top".to_owned() } },
-        XamlStyleRule { id: "sm_folder_morph_cc_margin".to_owned(), selector: cc_sel, property: "Margin".to_owned(), value: PropertyValueSpec::Thickness { value: "32,-38,32,20".to_owned() } },
+        XamlStyleRule { id: "sm_folder_morph_cc_margin".to_owned(), selector: cc_sel, property: "Margin".to_owned(), value: PropertyValueSpec::Thickness { value: "28,-38,28,16".to_owned() } },
         XamlStyleRule { id: "sm_folder_morph_cp_ha".to_owned(), selector: cp_sel.clone(), property: "HorizontalAlignment".to_owned(), value: PropertyValueSpec::HorizontalAlignment { value: "Stretch".to_owned() } },
         XamlStyleRule { id: "sm_folder_morph_cp_va".to_owned(), selector: cp_sel, property: "VerticalAlignment".to_owned(), value: PropertyValueSpec::VerticalAlignment { value: "Top".to_owned() } },
         XamlStyleRule {
@@ -2806,18 +2862,32 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         },
     );
     println!("[APPLY liquid_glass + full-canvas morph] {apply_resp:?}");
+    std::thread::sleep(Duration::from_millis(80));
     let ping1 = send_command(&pipe, &XamlCommand::Ping);
     println!("[PING AFTER APPLY] {ping1:?}");
+    let ab_bg_now = prop_val(ab_h, "Background");
+    let mut ab_brush_diag = String::new();
+    if let Ok(bh) = ab_bg_now.parse::<u64>() && bh != 0 {
+        let bp = inspect(bh);
+        let g = |k: &str| bp.iter().find(|x| !x.overridden && x.property_name == k).map(|x| x.value.clone()).unwrap_or_default();
+        ab_brush_diag = format!(
+            "Src={} TintOp={} Lum={} CompBrush={}",
+            g("Diag_BackgroundSource"), g("TintOpacity"), g("TintLuminosityOpacity"), g("Diag_CompositionBrush")
+        );
+    }
     println!(
-        "[APPLIED PROPS] Root.RT={} Box.Vis={} CC=R{}/{} C{}/{} HA={} VA={} M=({})",
+        "[APPLIED PROPS] MainMenu={}x{} Anim={}x{} AB.Th=({}) [{ab_brush_diag}] Root.RT={} Box.Vis={} CC=R{}/{} C{}/{} M=({})",
+        prop_val(mm_h, "ActualWidth"),
+        prop_val(mm_h, "ActualHeight"),
+        prop_val(anim_h, "ActualWidth"),
+        prop_val(anim_h, "ActualHeight"),
+        prop_val(ab_h, "BorderThickness"),
         prop_val(root_h, "RenderTransform"),
         prop_val(box_h, "Visibility"),
         prop_val(cc_h, "Grid.Row"),
         prop_val(cc_h, "Grid.RowSpan"),
         prop_val(cc_h, "Grid.Column"),
         prop_val(cc_h, "Grid.ColumnSpan"),
-        prop_val(cc_h, "HorizontalAlignment"),
-        prop_val(cc_h, "VerticalAlignment"),
         prop_val(cc_h, "Margin"),
     );
 
@@ -2919,7 +2989,34 @@ fn prove_folder_morph_live(staged_dll: &Path) {
             prop_val(fm_h, "IsHitTestVisible"),
             prop_val(root_h, "Visibility"),
         );
-        std::thread::sleep(Duration::from_millis(90));
+        std::thread::sleep(Duration::from_millis(120));
+        if step == 0 && iwg_h != 0 {
+            let cur_rc = prop_val(iwg_h, "MaximumRowsOrColumns");
+            let cur_iw = prop_val(iwg_h, "ItemWidth");
+            let cur_ih = prop_val(iwg_h, "ItemHeight");
+            let cur_iwg_aw = prop_val(iwg_h, "ActualWidth");
+            let cur_pips = if pips_h != 0 { prop_val(pips_h, "Visibility") } else { String::new() };
+            let cur_fs = if ftitle_h != 0 { prop_val(ftitle_h, "FontSize") } else { String::new() };
+            let cur_lw = if logo_h != 0 { prop_val(logo_h, "Width") } else { String::new() };
+            let cur_imgw = if img_h != 0 { prop_val(img_h, "Width") } else { String::new() };
+            let cur_sub = if sub_tb_h != 0 { prop_val(sub_tb_h, "Visibility") } else { String::new() };
+            let cur_iph = if ip_h != 0 { prop_val(ip_h, "Height") } else { String::new() };
+            let cur_hgm = if host_grid_h != 0 { prop_val(host_grid_h, "Margin") } else { String::new() };
+            let cur_lv1_h = if lv1_h != 0 { prop_val(lv1_h, "ActualHeight") } else { String::new() };
+            println!(
+                "  [OPEN CANVAS] IWG MaxRC={cur_rc} IW={cur_iw} IH={cur_ih} AW={cur_iwg_aw} | LV1.AH={cur_lv1_h} IP.H={cur_iph} HostGrid.M=({cur_hgm}) | Pips.Vis={cur_pips} Title.FS={cur_fs} Logo.W={cur_lw} Img.W={cur_imgw} Sub.Vis={cur_sub}"
+            );
+            assert_eq!(cur_rc, "6", "expected 6 full-width columns");
+            assert_eq!(cur_pips, "1", "expected PipsPager collapsed");
+            assert_eq!(cur_fs, "22", "expected 22px folder title");
+            assert_eq!(cur_lw, "40", "expected 40px LogoContainer");
+            if img_h != 0 {
+                assert_eq!(cur_imgw, "40", "expected 40px AllAppsTileLogo");
+            }
+            if sub_tb_h != 0 {
+                assert_eq!(cur_sub, "1", "expected System/New subtitle collapsed");
+            }
+        }
         if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
             println!(
                 "  [OPEN ] is_open={} opens={} closes={} src={:?} origin=({:.1},{:.1},{:.0}x{:.0}) target=({:.1},{:.1},{:.0}x{:.0}) dx={:.1} dy={:.1} s0={:.3} rt={:?} tl_op={:.1}",
@@ -2936,6 +3033,8 @@ fn prove_folder_morph_live(staged_dll: &Path) {
             assert!(st.is_open, "expected is_open=true");
             assert!((st.last_origin_rect[0] - ic[0]).abs() < 1.5, "origin X mismatch");
             assert!((st.last_origin_rect[1] - ic[1]).abs() < 1.5, "origin Y mismatch");
+            assert!(st.last_target_rect[0] >= -80.0 && st.last_target_rect[0] < 800.0, "target X out of canvas bounds");
+            assert!(st.last_morph_dx_dy_s0[0].abs() < 500.0, "morph dx unexpectedly clamped");
             assert!(st.top_level_opacity <= 0.01, "expected TopLevelRoot receded");
         } else {
             eprintln!("  [OPEN ] missing folder_morph status!");
@@ -2983,12 +3082,43 @@ fn prove_folder_morph_live(staged_dll: &Path) {
     let post_cc_rspan = prop_val(cc_h, "Grid.RowSpan");
     let post_cc_cspan = prop_val(cc_h, "Grid.ColumnSpan");
     println!(
-        "[POST-REVERT] Root.RT={post_root_rt} (exact={}) Box.Vis={post_box_vis} (exact={}) Scrim.Fill={post_scrim_fill} (exact={}) CC=R{post_cc_row}/{post_cc_rspan} C{post_cc_col}/{post_cc_cspan} (exact={})",
+        "[POST-REVERT] MainMenu={}x{} (exact_h={}) AB.Bg={} (exact={}) Root.RT={post_root_rt} (exact={}) Box.Vis={post_box_vis} (exact={}) Scrim.Fill={post_scrim_fill} (exact={}) CC=R{post_cc_row}/{post_cc_rspan} C{post_cc_col}/{post_cc_cspan} (exact={})",
+        prop_val(mm_h, "ActualWidth"),
+        prop_val(mm_h, "ActualHeight"),
+        prop_val(mm_h, "ActualHeight") == base_mm_h,
+        prop_val(ab_h, "Background"),
+        prop_val(ab_h, "Background") == base_ab_bg,
         post_root_rt == base_root_rt,
         post_box_vis == base_box_vis,
         post_scrim_fill == base_scrim_fill,
         post_cc_row == base_cc_row && post_cc_col == base_cc_col && post_cc_rspan == base_cc_rspan && post_cc_cspan == base_cc_cspan,
     );
+    if iwg_h != 0 {
+        let rev_rc = prop_val(iwg_h, "MaximumRowsOrColumns");
+        let rev_iw = prop_val(iwg_h, "ItemWidth");
+        let rev_pips = if pips_h != 0 { prop_val(pips_h, "Visibility") } else { String::new() };
+        let rev_fs = if ftitle_h != 0 { prop_val(ftitle_h, "FontSize") } else { String::new() };
+        let rev_lw = if logo_h != 0 { prop_val(logo_h, "Width") } else { String::new() };
+        let rev_iph = if ip_h != 0 { prop_val(ip_h, "Height") } else { String::new() };
+        let rev_hgm = if host_grid_h != 0 { prop_val(host_grid_h, "Margin") } else { String::new() };
+        println!(
+            "[POST-REVERT FOLDER] IWG MaxRC={rev_rc}(exact={}) IW={rev_iw}(exact={}) Pips.Vis={rev_pips}(exact={}) Title.FS={rev_fs}(exact={}) Logo.W={rev_lw}(exact={}) IP.H={rev_iph}(exact={}) HostGrid.M=({rev_hgm})(exact={})",
+            rev_rc == base_iwg_rc,
+            rev_iw == base_iwg_iw,
+            rev_pips == base_pips_vis,
+            rev_fs == base_ftitle_fs,
+            rev_lw == base_logo_w,
+            rev_iph == base_ip_h,
+            rev_hgm == base_hg_m,
+        );
+        assert_eq!(rev_rc, base_iwg_rc, "ItemsWrapGrid MaxRC not restored");
+        assert_eq!(rev_iw, base_iwg_iw, "ItemsWrapGrid ItemWidth not restored");
+        assert_eq!(rev_pips, base_pips_vis, "PipsPager Visibility not restored");
+        assert_eq!(rev_fs, base_ftitle_fs, "FolderNameTextBlock FontSize not restored");
+        assert_eq!(rev_lw, base_logo_w, "LogoContainer Width not restored");
+        assert_eq!(rev_iph, base_ip_h, "ItemsPresenter Height not restored");
+        assert_eq!(rev_hgm, base_hg_m, "HostGrid Margin not restored");
+    }
 
     let _ = send_command(&pipe, &XamlCommand::Detach);
     let post_pids = find_session_pids("StartMenuExperienceHost.exe");
@@ -2996,4 +3126,149 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         "[STABILITY CHECK] StartMenuExperienceHost.exe PID unchanged = {} (before={pid}, after={post_pids:?})",
         post_pids.contains(&pid)
     );
+}
+
+fn inspect_open_folder_live(staged_dll: &Path) {
+    let pids = find_session_pids("StartMenuExperienceHost.exe");
+    let Some(&pid) = pids.first() else {
+        eprintln!("StartMenuExperienceHost.exe not found");
+        std::process::exit(1);
+    };
+    let (pipe, _hello, _ep) = match attach_and_connect(pid, "start_menu", staged_dll) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("attach failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    let nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
+        Ok(XamlResponse::TreeDump { nodes }) => nodes,
+        other => {
+            eprintln!("DumpTree failed: {other:?}");
+            std::process::exit(1);
+        }
+    };
+    let inspect = |h: u64| -> Vec<deskr_xaml_styler::protocol::PropertyInfoDto> {
+        match send_command(&pipe, &XamlCommand::InspectElement { handle: h }) {
+            Ok(XamlResponse::ElementProperties { properties, .. }) => properties,
+            _ => Vec::new(),
+        }
+    };
+    let dump = |depth: usize, n: &VisualNodeDto| {
+        let props = inspect(n.handle);
+        let g = |k: &str| -> String {
+            props
+                .iter()
+                .find(|p| !p.overridden && p.property_name == k)
+                .map(|p| format!("{}({})", p.value, p.base_source))
+                .unwrap_or_default()
+        };
+        let pad = "  ".repeat(depth);
+        let extra = if n.type_name.ends_with("ItemsWrapGrid") {
+            format!(
+                " MaxRC={} IW={} IH={} Orient={}",
+                g("MaximumRowsOrColumns"),
+                g("ItemWidth"),
+                g("ItemHeight"),
+                g("Orientation")
+            )
+        } else if n.type_name.ends_with("TextBlock") {
+            format!(" Text={:?} FS={}", g("Text"), g("FontSize"))
+        } else {
+            String::new()
+        };
+        println!(
+            "{pad}[0x{:x}] {} #{:?} (idx={},ch={}) | {}x{} W={} H={} MW={} MH={} | HA={} VA={} | R={}/{} C={}/{} | M=({}) P=({}) | Vis={}{extra}",
+            n.handle,
+            n.type_name.rsplit('.').next().unwrap_or(&n.type_name),
+            n.name,
+            n.child_index,
+            n.num_children,
+            g("ActualWidth"),
+            g("ActualHeight"),
+            g("Width"),
+            g("Height"),
+            g("MaxWidth"),
+            g("MaxHeight"),
+            g("HorizontalAlignment"),
+            g("VerticalAlignment"),
+            g("Grid.Row"),
+            g("Grid.RowSpan"),
+            g("Grid.Column"),
+            g("Grid.ColumnSpan"),
+            g("Margin"),
+            g("Padding"),
+            g("Visibility"),
+        );
+    };
+    if let Some(fm) = nodes.iter().find(|n| n.name == "StartFolderModal") {
+        println!("=== FULL LIVE StartFolderModal -> GridViewItem & ItemsWrapGrid DETAILS ===");
+        if let Some(iwg) = nodes.iter().find(|n| n.type_name.ends_with("ItemsWrapGrid") && {
+            let mut cur = n.parent;
+            let mut hit = false;
+            for _ in 0..16 {
+                if cur == fm.handle { hit = true; break; }
+                cur = nodes.iter().find(|x| x.handle == cur).map(|x| x.parent).unwrap_or(0);
+                if cur == 0 { break; }
+            }
+            hit
+        }) {
+            println!("--- ItemsWrapGrid 0x{:x} properties ---", iwg.handle);
+            for p in inspect(iwg.handle).iter().filter(|p| !p.overridden && matches!(p.property_name.as_str(), "MaximumRowsOrColumns" | "ItemWidth" | "ItemHeight" | "Orientation" | "ActualWidth" | "ActualHeight" | "HorizontalAlignment" | "Width" | "Height")) {
+                println!("  IWG idx={:<4} {:<24} src={} type={:<32} val={}", p.index, p.property_name, p.base_source, p.value_type, p.value);
+            }
+            println!("\n--- First 4 GridViewItem Subtrees inside ItemsWrapGrid ---");
+            let mut kids: Vec<&VisualNodeDto> = nodes.iter().filter(|x| x.parent == iwg.handle).collect();
+            kids.sort_by_key(|x| (x.child_index, x.handle));
+            for gvi in kids.into_iter().take(4) {
+                let mut stack = vec![(0usize, gvi.handle)];
+                while let Some((d, h)) = stack.pop() {
+                    let Some(n) = nodes.iter().find(|x| x.handle == h) else { continue };
+                    dump(d, n);
+                    if d < 12 {
+                        let mut ck: Vec<&VisualNodeDto> = nodes.iter().filter(|x| x.parent == h).collect();
+                        ck.sort_by_key(|x| (x.child_index, x.handle));
+                        for k in ck.into_iter().rev() {
+                            stack.push((d + 1, k.handle));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(gvc) = nodes.iter().find(|n| n.name == "GridViewContainer") {
+            println!("\n--- GridViewContainer & Grid[idx=1] & LevelOneGridView Height props ---");
+            for target_h in [
+                gvc.handle,
+                nodes.iter().find(|n| n.parent == gvc.handle && n.child_index == 1).map(|n| n.handle).unwrap_or(0),
+                nodes.iter().find(|n| n.name == "LevelOneGridView").map(|n| n.handle).unwrap_or(0),
+                nodes.iter().find(|n| n.name == "LevelTwoGridView").map(|n| n.handle).unwrap_or(0),
+            ] {
+                if target_h == 0 { continue; }
+                let label = nodes.iter().find(|n| n.handle == target_h).map(|n| format!("{} #{:?}", n.type_name, n.name)).unwrap_or_default();
+                println!("  [0x{target_h:x} {label}]");
+                for p in inspect(target_h).iter().filter(|p| !p.overridden && matches!(p.property_name.as_str(), "Width" | "Height" | "ActualWidth" | "ActualHeight" | "MaxHeight" | "MinHeight" | "Padding" | "Margin" | "RowDefinitions" | "ColumnDefinitions")) {
+                    println!("    idx={:<4} {:<20} src={} val={}", p.index, p.property_name, p.base_source, p.value);
+                }
+            }
+            // Also inspect RowDefinition children if exposed, or check ItemsPresenter height!
+            if let Some(lv1) = nodes.iter().find(|n| n.name == "LevelOneGridView") {
+                for n in nodes.iter().filter(|x| x.type_name.ends_with("ItemsPresenter") || x.type_name.ends_with("ScrollViewer")) {
+                    let mut cur = n.parent;
+                    let mut under = false;
+                    for _ in 0..8 {
+                        if cur == lv1.handle { under = true; break; }
+                        cur = nodes.iter().find(|x| x.handle == cur).map(|x| x.parent).unwrap_or(0);
+                        if cur == 0 { break; }
+                    }
+                    if under {
+                        println!("  [UNDER LV1 0x{:x} {}]", n.handle, n.type_name);
+                        for p in inspect(n.handle).iter().filter(|p| !p.overridden && matches!(p.property_name.as_str(), "Height" | "ActualHeight" | "MaxHeight" | "VerticalScrollBarVisibility" | "VerticalScrollMode" | "HorizontalScrollMode")) {
+                            println!("    idx={:<4} {:<28} src={} val={}", p.index, p.property_name, p.base_source, p.value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let _ = send_command(&pipe, &XamlCommand::Detach);
 }

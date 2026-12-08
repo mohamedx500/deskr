@@ -164,8 +164,9 @@ impl SharedStyler {
             if is_add {
                 let is_folder_content = matches!(
                     name.as_str(),
-                    "UniversalTileContainer" | "GridViewContainer" | "LevelOneGridView"
-                );
+                    "UniversalTileContainer" | "GridViewContainer" | "LevelOneGridView" | "LogoContainer"
+                ) || (self.folder_morph.is_open()
+                    && (type_name.ends_with("GridViewItem") || type_name.ends_with("ItemsWrapGrid")));
                 let is_repeater_related = has_dynamic
                     && (name == "TaskbarFrameRepeater"
                         || st

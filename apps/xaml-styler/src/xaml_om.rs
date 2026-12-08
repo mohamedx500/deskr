@@ -58,6 +58,18 @@ pub const IID_IFOCUSMANAGERSTATICS7: GUID =
     GUID::from_u128(0x95d6fa97_f0fc_5c32_b29d_07c04ec966b0);
 /// `Windows.UI.Xaml.Controls.ITextBlock` IID (`windows.ui.xaml.controls.h`).
 pub const IID_ITEXTBLOCK: GUID = GUID::from_u128(0xae2d9271_3b4a_45fc_8468_f7949548f4d5);
+/// `Windows.UI.Xaml.Controls.IGrid` IID (`windows.ui.xaml.controls.h`).
+pub const IID_IGRID: GUID = GUID::from_u128(0xfd104460_2e15_4ba3_8b8f_fa693a4161e9);
+/// `Windows.UI.Xaml.Controls.IGrid2` IID (`windows.ui.xaml.controls.h`).
+pub const IID_IGRID2: GUID = GUID::from_u128(0xf76efa41_380e_45db_be87_9e1326ba4b57);
+/// `Windows.UI.Xaml.Controls.IRowDefinition` IID (`windows.ui.xaml.controls.h`).
+pub const IID_IROWDEFINITION: GUID = GUID::from_u128(0x4abae829_d80c_4a5e_a48c_f8b3d3b6533d);
+/// `Windows.UI.Xaml.Controls.IColumnDefinition` IID (`windows.ui.xaml.controls.h`).
+pub const IID_ICOLUMNDEFINITION: GUID = GUID::from_u128(0xf7f1b229_f024_467f_970a_7e705615db7b);
+/// `Windows.UI.Xaml.Controls.IItemsWrapGrid` IID (`windows.ui.xaml.controls.h`).
+pub const IID_IITEMSWRAPGRID: GUID = GUID::from_u128(0xddfe6b5f_ba88_4a7d_8a5b_e58caf0f4e2d);
+/// `Windows.UI.Xaml.Controls.IScrollViewer` IID (`windows.ui.xaml.controls.h`).
+pub const IID_ISCROLLVIEWER: GUID = GUID::from_u128(0x64e9be00_4dc1_493d_abe7_cbd3c577490d);
 /// `Windows.UI.Xaml.Media.ICompositeTransform` IID (`windows.ui.xaml.media.h`).
 pub const IID_ICOMPOSITETRANSFORM: GUID = GUID::from_u128(0xc8a4385b_f24a_4701_a265_a78846f142b9);
 /// `Windows.UI.Xaml.Automation.Peers.IFrameworkElementAutomationPeerStatics` IID.
@@ -258,6 +270,15 @@ pub struct WinRtThickness {
     pub top: f64,
     pub right: f64,
     pub bottom: f64,
+}
+
+/// `Windows.UI.Xaml.GridLength` (16 bytes on x64: `DOUBLE Value; GridUnitType GridUnitType;`).
+/// `unit_type`: `0 = Auto`, `1 = Pixel`, `2 = Star`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct WinRtGridLength {
+    pub value: f64,
+    pub unit_type: i32,
 }
 
 /// `Windows.UI.Color` (4 bytes: `{ A, R, G, B }`).
@@ -776,12 +797,158 @@ pub struct IFocusManagerStatics7Vtbl {
 #[repr(C)]
 pub struct ITextBlockVtbl {
     pub base: IUnknownVtbl,
-    /// Slots 3..=25.
-    pub _pad_0: [*const c_void; 23],
+    /// Slots 3..=5 (`IInspectable`).
+    pub _pad_insp: [*const c_void; 3],
+    /// Slot 6: `get_FontSize(DOUBLE*)`.
+    pub get_FontSize: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slot 7: `put_FontSize(DOUBLE)`.
+    pub put_FontSize: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slots 8..=25.
+    pub _pad_0: [*const c_void; 18],
     /// Slot 26: `get_Text(HSTRING*)`.
     pub get_Text: unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
     /// Slots 27..=49.
     pub _pad_1: [*const c_void; 23],
+}
+
+/// Generic `IVector<T>` COM pointer collection vtable (`RowDefinitions` / `ColumnDefinitions`: 18 slots).
+#[repr(C)]
+pub struct IVectorComPtrVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `GetAt(UINT32 index, T** result)`.
+    pub GetAt: unsafe extern "system" fn(
+        this: *mut c_void,
+        index: u32,
+        result: *mut *mut c_void,
+    ) -> HRESULT,
+    /// Slot 7: `get_Size(UINT32* result)`.
+    pub get_Size: unsafe extern "system" fn(this: *mut c_void, result: *mut u32) -> HRESULT,
+    /// Slots 8..=17.
+    pub _pad_tail: [*const c_void; 10],
+}
+
+/// `Windows.UI.Xaml.Controls.IGrid` vtable (`windows.ui.xaml.controls.h`: 8 slots).
+#[repr(C)]
+pub struct IGridVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `get_RowDefinitions(IVector<RowDefinition>**)`.
+    pub get_RowDefinitions:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+    /// Slot 7: `get_ColumnDefinitions(IVector<ColumnDefinition>**)`.
+    pub get_ColumnDefinitions:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Controls.IGrid2` vtable (`windows.ui.xaml.controls.h`: 14 slots).
+#[repr(C)]
+pub struct IGrid2Vtbl {
+    pub base: IUnknownVtbl,
+    /// Slots 3..=11 (`IInspectable`, `BorderBrush`, `BorderThickness`, `CornerRadius`).
+    pub _pad_0: [*const c_void; 9],
+    /// Slot 12: `get_Padding(Thickness*)`.
+    pub get_Padding:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtThickness) -> HRESULT,
+    /// Slot 13: `put_Padding(Thickness)`.
+    pub put_Padding:
+        unsafe extern "system" fn(this: *mut c_void, value: WinRtThickness) -> HRESULT,
+}
+
+/// `Windows.UI.Xaml.Controls.IRowDefinition` vtable (`windows.ui.xaml.controls.h`: 13 slots).
+#[repr(C)]
+pub struct IRowDefinitionVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `get_Height(GridLength*)`.
+    pub get_Height:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtGridLength) -> HRESULT,
+    /// Slot 7: `put_Height(GridLength)`.
+    pub put_Height:
+        unsafe extern "system" fn(this: *mut c_void, value: WinRtGridLength) -> HRESULT,
+    /// Slot 8: `get_MaxHeight(DOUBLE*)`.
+    pub get_MaxHeight: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slot 9: `put_MaxHeight(DOUBLE)`.
+    pub put_MaxHeight: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slots 10..=12 (`MinHeight`, `ActualHeight`).
+    pub _pad_tail: [*const c_void; 3],
+}
+
+/// `Windows.UI.Xaml.Controls.IColumnDefinition` vtable (`windows.ui.xaml.controls.h`: 13 slots).
+#[repr(C)]
+pub struct IColumnDefinitionVtbl {
+    pub base: IUnknownVtbl,
+    pub GetIids: *const c_void,
+    pub GetRuntimeClassName: *const c_void,
+    pub GetTrustLevel: *const c_void,
+    /// Slot 6: `get_Width(GridLength*)`.
+    pub get_Width:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtGridLength) -> HRESULT,
+    /// Slot 7: `put_Width(GridLength)`.
+    pub put_Width:
+        unsafe extern "system" fn(this: *mut c_void, value: WinRtGridLength) -> HRESULT,
+    /// Slots 8..=12 (`MaxWidth`, `MinWidth`, `ActualWidth`).
+    pub _pad_tail: [*const c_void; 5],
+}
+
+/// `Windows.UI.Xaml.Controls.IItemsWrapGrid` vtable (`windows.ui.xaml.controls.h`: 25 slots).
+#[repr(C)]
+pub struct IItemsWrapGridVtbl {
+    pub base: IUnknownVtbl,
+    /// Slots 3..=9 (`IInspectable`, `GroupPadding`, `Orientation`).
+    pub _pad_0: [*const c_void; 7],
+    /// Slot 10: `get_MaximumRowsOrColumns(INT32*)`.
+    pub get_MaximumRowsOrColumns:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut i32) -> HRESULT,
+    /// Slot 11: `put_MaximumRowsOrColumns(INT32)`.
+    pub put_MaximumRowsOrColumns:
+        unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
+    /// Slot 12: `get_ItemWidth(DOUBLE*)`.
+    pub get_ItemWidth: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slot 13: `put_ItemWidth(DOUBLE)`.
+    pub put_ItemWidth: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slot 14: `get_ItemHeight(DOUBLE*)`.
+    pub get_ItemHeight: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
+    /// Slot 15: `put_ItemHeight(DOUBLE)`.
+    pub put_ItemHeight: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
+    /// Slots 16..=24.
+    pub _pad_tail: [*const c_void; 9],
+}
+
+/// `Windows.UI.Xaml.Controls.IScrollViewer` vtable (`windows.ui.xaml.controls.h`: 66 slots).
+#[repr(C)]
+pub struct IScrollViewerVtbl {
+    pub base: IUnknownVtbl,
+    /// Slots 3..=7 (`IInspectable`, `HorizontalScrollBarVisibility`).
+    pub _pad_0: [*const c_void; 5],
+    /// Slot 8: `get_VerticalScrollBarVisibility(ScrollBarVisibility*)`.
+    pub get_VerticalScrollBarVisibility:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut i32) -> HRESULT,
+    /// Slot 9: `put_VerticalScrollBarVisibility(ScrollBarVisibility)` (`0=Disabled, 1=Auto, 2=Hidden, 3=Visible`).
+    pub put_VerticalScrollBarVisibility:
+        unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
+    /// Slots 10..=23.
+    pub _pad_1: [*const c_void; 14],
+    /// Slot 24: `get_HorizontalScrollMode(ScrollMode*)`.
+    pub get_HorizontalScrollMode:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut i32) -> HRESULT,
+    /// Slot 25: `put_HorizontalScrollMode(ScrollMode)` (`0=Disabled, 1=Enabled, 2=Auto`).
+    pub put_HorizontalScrollMode:
+        unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
+    /// Slot 26: `get_VerticalScrollMode(ScrollMode*)`.
+    pub get_VerticalScrollMode:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut i32) -> HRESULT,
+    /// Slot 27: `put_VerticalScrollMode(ScrollMode)` (`0=Disabled, 1=Enabled, 2=Auto`).
+    pub put_VerticalScrollMode:
+        unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
+    /// Slots 28..=65.
+    pub _pad_2: [*const c_void; 38],
 }
 
 /// `Windows.UI.Xaml.Media.ICompositeTransform` vtable (`windows.ui.xaml.media.h`: 24 slots).
@@ -920,7 +1087,7 @@ pub struct IFrameworkElementVtbl {
     /// Slot 16: `put_Width(DOUBLE)`.
     pub put_Width: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
     /// Slot 17: `get_Height(DOUBLE*)`.
-    pub _get_Height: *const c_void,
+    pub get_Height: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
     /// Slot 18: `put_Height(DOUBLE)`.
     pub put_Height: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
     /// Slot 19: `get_MinWidth(DOUBLE*)`.
@@ -928,7 +1095,7 @@ pub struct IFrameworkElementVtbl {
     /// Slot 20: `put_MinWidth(DOUBLE)`.
     pub put_MinWidth: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
     /// Slot 21: `get_MaxWidth(DOUBLE*)`.
-    pub _get_MaxWidth: *const c_void,
+    pub get_MaxWidth: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
     /// Slot 22: `put_MaxWidth(DOUBLE)`.
     pub put_MaxWidth: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
     /// Slot 23: `get_MinHeight(DOUBLE*)`.
@@ -936,21 +1103,24 @@ pub struct IFrameworkElementVtbl {
     /// Slot 24: `put_MinHeight(DOUBLE)`.
     pub put_MinHeight: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
     /// Slot 25: `get_MaxHeight(DOUBLE*)`.
-    pub _get_MaxHeight: *const c_void,
+    pub get_MaxHeight: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
     /// Slot 26: `put_MaxHeight(DOUBLE)`.
     pub put_MaxHeight: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
-    /// Slot 27: `get_HorizontalAlignment`.
-    pub _get_HorizontalAlignment: *const c_void,
+    /// Slot 27: `get_HorizontalAlignment(HorizontalAlignment*)`.
+    pub get_HorizontalAlignment:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut i32) -> HRESULT,
     /// Slot 28: `put_HorizontalAlignment(HorizontalAlignment)`.
     pub put_HorizontalAlignment:
         unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
-    /// Slot 29: `get_VerticalAlignment`.
-    pub _get_VerticalAlignment: *const c_void,
+    /// Slot 29: `get_VerticalAlignment(VerticalAlignment*)`.
+    pub get_VerticalAlignment:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut i32) -> HRESULT,
     /// Slot 30: `put_VerticalAlignment(VerticalAlignment)`.
     pub put_VerticalAlignment:
         unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
-    /// Slot 31: `get_Margin`.
-    pub _get_Margin: *const c_void,
+    /// Slot 31: `get_Margin(Thickness*)`.
+    pub get_Margin:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtThickness) -> HRESULT,
     /// Slot 32: `put_Margin(Thickness)`.
     pub put_Margin: unsafe extern "system" fn(this: *mut c_void, value: WinRtThickness) -> HRESULT,
     /// Slots 33..=46 (`get_Name`..`remove_Unloaded`).
@@ -1348,6 +1518,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<WinRtVector3>(), 12);
         assert_eq!(std::mem::size_of::<WinRtPoint>(), 8);
         assert_eq!(std::mem::size_of::<WinRtThickness>(), 32);
+        assert_eq!(std::mem::size_of::<WinRtGridLength>(), 16);
         assert_eq!(std::mem::size_of::<WinRtColor>(), 4);
         assert_eq!(std::mem::size_of::<EventRegistrationToken>(), 8);
         assert_eq!(
@@ -1385,6 +1556,34 @@ mod tests {
         assert_eq!(
             std::mem::size_of::<ITextBlockVtbl>(),
             50 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IVectorComPtrVtbl>(),
+            18 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IGridVtbl>(),
+            8 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IGrid2Vtbl>(),
+            14 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IRowDefinitionVtbl>(),
+            13 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IColumnDefinitionVtbl>(),
+            13 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IItemsWrapGridVtbl>(),
+            25 * std::mem::size_of::<*const c_void>()
+        );
+        assert_eq!(
+            std::mem::size_of::<IScrollViewerVtbl>(),
+            66 * std::mem::size_of::<*const c_void>()
         );
         assert_eq!(
             std::mem::size_of::<ICompositeTransformVtbl>(),

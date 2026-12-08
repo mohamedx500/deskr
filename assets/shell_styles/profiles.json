@@ -2424,6 +2424,54 @@
                                                         "supports_custom_opacity":  true,
                                                         "rules":  [
                                                                       {
+                                                                          "id":  "sm_trans_enforcer",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Rectangle",
+                                                                                           "name":  "MaxHeightEnforcer"
+                                                                                       },
+                                                                          "property":  "Visibility",
+                                                                          "value":  {
+                                                                                        "kind":  "visibility",
+                                                                                        "value":  "Collapsed"
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_trans_anim_va",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Grid",
+                                                                                           "name":  "AnimationRoot"
+                                                                                       },
+                                                                          "property":  "VerticalAlignment",
+                                                                          "value":  {
+                                                                                        "kind":  "vertical_alignment",
+                                                                                        "value":  "Bottom"
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_trans_anim_mh",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Grid",
+                                                                                           "name":  "AnimationRoot"
+                                                                                       },
+                                                                          "property":  "MaxHeight",
+                                                                          "value":  {
+                                                                                        "kind":  "double",
+                                                                                        "value":  640
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_trans_mm_mh",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Grid",
+                                                                                           "name":  "MainMenu"
+                                                                                       },
+                                                                          "property":  "MaxHeight",
+                                                                          "value":  {
+                                                                                        "kind":  "double",
+                                                                                        "value":  640
+                                                                                    }
+                                                                      },
+                                                                      {
                                                                           "id":  "sm_trans_border_bg",
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
@@ -2433,10 +2481,10 @@
                                                                           "value":  {
                                                                                         "kind":  "acrylic_brush",
                                                                                         "background_source":  "Backdrop",
-                                                                                        "tint_color":  "#FF{{TINT_OR_141A26}}",
+                                                                                        "tint_color":  "#FF{{TINT_OR_0D1320}}",
                                                                                         "tint_opacity":  "{{OPACITY_FLOAT_SOFT}}",
                                                                                         "tint_luminosity_opacity":  "{{OPACITY_LUMINOSITY_SOFT}}",
-                                                                                        "fallback_color":  "#{{OPACITY_HEX_SOFT}}{{TINT_OR_141A26}}",
+                                                                                        "fallback_color":  "#{{OPACITY_HEX_SOFT}}{{TINT_OR_0D1320}}",
                                                                                         "opacity":  "{{OPACITY_BRUSH_BLUR}}"
                                                                                     }
                                                                       },
@@ -2471,15 +2519,15 @@
                                                                                                       ],
                                                                                         "stops":  [
                                                                                                       {
-                                                                                                          "color":  "#78FFFFFF",
+                                                                                                          "color":  "#3CFFFFFF",
                                                                                                           "offset":  0
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#28FFFFFF",
+                                                                                                          "color":  "#14FFFFFF",
                                                                                                           "offset":  0.5
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#4CFFFFFF",
+                                                                                                          "color":  "#28FFFFFF",
                                                                                                           "offset":  1
                                                                                                       }
                                                                                                   ]
@@ -2519,7 +2567,7 @@
                                                                           "property":  "Background",
                                                                           "value":  {
                                                                                         "kind":  "solid_color_brush",
-                                                                                        "color":  "#22FFFFFF"
+                                                                                        "color":  "#14FFFFFF"
                                                                                     }
                                                                       },
                                                                       {
@@ -2532,7 +2580,7 @@
                                                                           "property":  "BorderBrush",
                                                                           "value":  {
                                                                                         "kind":  "solid_color_brush",
-                                                                                        "color":  "{{STROKE_OR_141A26}}"
+                                                                                        "color":  "{{STROKE_OR_0D1320}}"
                                                                                     }
                                                                       },
                                                                       {
@@ -2649,10 +2697,10 @@
                                                                           "value":  {
                                                                                         "kind":  "acrylic_brush",
                                                                                         "background_source":  "Backdrop",
-                                                                                        "tint_color":  "#FF{{TINT_OR_141A26}}",
+                                                                                        "tint_color":  "#FF{{TINT_OR_0D1320}}",
                                                                                         "tint_opacity":  "{{OPACITY_FLOAT_SOFT}}",
                                                                                         "tint_luminosity_opacity":  "{{OPACITY_LUMINOSITY_SOFT}}",
-                                                                                        "fallback_color":  "#{{OPACITY_HEX_SOFT}}{{TINT_OR_141A26}}",
+                                                                                        "fallback_color":  "#{{OPACITY_HEX_SOFT}}{{TINT_OR_0D1320}}",
                                                                                         "opacity":  "{{OPACITY_BRUSH_BLUR}}"
                                                                                     }
                                                                       },
@@ -2685,7 +2733,7 @@
                                                                           "property":  "BorderThickness",
                                                                           "value":  {
                                                                                         "kind":  "thickness",
-                                                                                        "value":  "1.25,1.25,1.25,1.25"
+                                                                                        "value":  "1,1,1,1"
                                                                                     }
                                                                       },
                                                                       {
@@ -2701,7 +2749,7 @@
                                                                           "property":  "BorderBrush",
                                                                           "value":  {
                                                                                         "kind":  "solid_color_brush",
-                                                                                        "color":  "#62FFFFFF"
+                                                                                        "color":  "#34FFFFFF"
                                                                                     }
                                                                       },
                                                                       {
@@ -2713,7 +2761,7 @@
                                                                           "property":  "RequestedTheme",
                                                                           "value":  {
                                                                                         "kind":  "element_theme",
-                                                                                        "value":  "{{THEME_OR_141A26}}"
+                                                                                        "value":  "{{THEME_OR_0D1320}}"
                                                                                     }
                                                                       }
                                                                   ]
@@ -2728,6 +2776,54 @@
                                                         "supports_custom_opacity":  true,
                                                         "rules":  [
                                                                       {
+                                                                          "id":  "sm_lg_enforcer",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Rectangle",
+                                                                                           "name":  "MaxHeightEnforcer"
+                                                                                       },
+                                                                          "property":  "Visibility",
+                                                                          "value":  {
+                                                                                        "kind":  "visibility",
+                                                                                        "value":  "Collapsed"
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_lg_anim_va",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Grid",
+                                                                                           "name":  "AnimationRoot"
+                                                                                       },
+                                                                          "property":  "VerticalAlignment",
+                                                                          "value":  {
+                                                                                        "kind":  "vertical_alignment",
+                                                                                        "value":  "Bottom"
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_lg_anim_mh",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Grid",
+                                                                                           "name":  "AnimationRoot"
+                                                                                       },
+                                                                          "property":  "MaxHeight",
+                                                                          "value":  {
+                                                                                        "kind":  "double",
+                                                                                        "value":  640
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_lg_mm_mh",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Grid",
+                                                                                           "name":  "MainMenu"
+                                                                                       },
+                                                                          "property":  "MaxHeight",
+                                                                          "value":  {
+                                                                                        "kind":  "double",
+                                                                                        "value":  640
+                                                                                    }
+                                                                      },
+                                                                      {
                                                                           "id":  "sm_lg_border_bg",
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
@@ -2737,10 +2833,10 @@
                                                                           "value":  {
                                                                                         "kind":  "acrylic_brush",
                                                                                         "background_source":  "Backdrop",
-                                                                                        "tint_color":  "#FF{{TINT_OR_182234}}",
+                                                                                        "tint_color":  "#FF{{TINT_OR_0E1524}}",
                                                                                         "tint_opacity":  "{{OPACITY_LIQUID}}",
                                                                                         "tint_luminosity_opacity":  "{{OPACITY_LIQUID_LUMINOSITY}}",
-                                                                                        "fallback_color":  "#{{OPACITY_HEX_LIQUID}}{{TINT_OR_182234}}",
+                                                                                        "fallback_color":  "#{{OPACITY_HEX_LIQUID}}{{TINT_OR_0E1524}}",
                                                                                         "opacity":  "{{OPACITY_BRUSH_BLUR}}"
                                                                                     }
                                                                       },
@@ -2765,7 +2861,7 @@
                                                                           "property":  "BorderThickness",
                                                                           "value":  {
                                                                                         "kind":  "thickness",
-                                                                                        "value":  "1.5,1.5,1.5,1.5"
+                                                                                        "value":  "1,1,1,1"
                                                                                     }
                                                                       },
                                                                       {
@@ -2787,23 +2883,23 @@
                                                                                                       ],
                                                                                         "stops":  [
                                                                                                       {
-                                                                                                          "color":  "#DDFFFFFF",
+                                                                                                          "color":  "#4AFFFFFF",
                                                                                                           "offset":  0
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#5ADCEEFF",
+                                                                                                          "color":  "#1CE0F2FF",
                                                                                                           "offset":  0.28
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#24FFFFFF",
+                                                                                                          "color":  "#10FFFFFF",
                                                                                                           "offset":  0.56
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#72{{ACCENT_RGB}}",
+                                                                                                          "color":  "#2C{{ACCENT_RGB}}",
                                                                                                           "offset":  0.84
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#A8FFFFFF",
+                                                                                                          "color":  "#38FFFFFF",
                                                                                                           "offset":  1
                                                                                                       }
                                                                                                   ]
@@ -2876,19 +2972,19 @@
                                                                                                       ],
                                                                                         "stops":  [
                                                                                                       {
-                                                                                                          "color":  "#26FFFFFF",
+                                                                                                          "color":  "#12FFFFFF",
                                                                                                           "offset":  0
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#10E2F4FF",
-                                                                                                          "offset":  0.3
+                                                                                                          "color":  "#05E2F4FF",
+                                                                                                          "offset":  0.22
                                                                                                       },
                                                                                                       {
                                                                                                           "color":  "#00FFFFFF",
-                                                                                                          "offset":  0.62
+                                                                                                          "offset":  0.52
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#0E{{ACCENT_RGB}}",
+                                                                                                          "color":  "#06{{ACCENT_RGB}}",
                                                                                                           "offset":  1
                                                                                                       }
                                                                                                   ]
@@ -2916,7 +3012,7 @@
                                                                           "property":  "Background",
                                                                           "value":  {
                                                                                         "kind":  "solid_color_brush",
-                                                                                        "color":  "#24FFFFFF"
+                                                                                        "color":  "#16FFFFFF"
                                                                                     }
                                                                       },
                                                                       {
@@ -2939,15 +3035,15 @@
                                                                                                       ],
                                                                                         "stops":  [
                                                                                                       {
-                                                                                                          "color":  "#A0FFFFFF",
+                                                                                                          "color":  "#44FFFFFF",
                                                                                                           "offset":  0
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#32FFFFFF",
+                                                                                                          "color":  "#1AFFFFFF",
                                                                                                           "offset":  0.55
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#6CFFFFFF",
+                                                                                                          "color":  "#30FFFFFF",
                                                                                                           "offset":  1
                                                                                                       }
                                                                                                   ]
@@ -3028,7 +3124,7 @@
                                                                           "property":  "BorderBrush",
                                                                           "value":  {
                                                                                         "kind":  "solid_color_brush",
-                                                                                        "color":  "#58FFFFFF"
+                                                                                        "color":  "#2EFFFFFF"
                                                                                     }
                                                                       },
                                                                       {
@@ -3132,10 +3228,10 @@
                                                                           "value":  {
                                                                                         "kind":  "acrylic_brush",
                                                                                         "background_source":  "Backdrop",
-                                                                                        "tint_color":  "#FF{{TINT_OR_182234}}",
+                                                                                        "tint_color":  "#FF{{TINT_OR_0E1524}}",
                                                                                         "tint_opacity":  "{{OPACITY_LIQUID}}",
                                                                                         "tint_luminosity_opacity":  "{{OPACITY_LIQUID_LUMINOSITY}}",
-                                                                                        "fallback_color":  "#{{OPACITY_HEX_LIQUID}}{{TINT_OR_182234}}",
+                                                                                        "fallback_color":  "#{{OPACITY_HEX_LIQUID}}{{TINT_OR_0E1524}}",
                                                                                         "opacity":  "{{OPACITY_BRUSH_BLUR}}"
                                                                                     }
                                                                       },
@@ -3168,7 +3264,7 @@
                                                                           "property":  "BorderThickness",
                                                                           "value":  {
                                                                                         "kind":  "thickness",
-                                                                                        "value":  "1.25,1.25,1.25,1.25"
+                                                                                        "value":  "1,1,1,1"
                                                                                     }
                                                                       },
                                                                       {
@@ -3194,15 +3290,15 @@
                                                                                                       ],
                                                                                         "stops":  [
                                                                                                       {
-                                                                                                          "color":  "#D0FFFFFF",
+                                                                                                          "color":  "#4AFFFFFF",
                                                                                                           "offset":  0
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#34FFFFFF",
+                                                                                                          "color":  "#14FFFFFF",
                                                                                                           "offset":  0.5
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#84{{ACCENT_RGB}}",
+                                                                                                          "color":  "#34{{ACCENT_RGB}}",
                                                                                                           "offset":  1
                                                                                                       }
                                                                                                   ]
@@ -3217,7 +3313,7 @@
                                                                           "property":  "RequestedTheme",
                                                                           "value":  {
                                                                                         "kind":  "element_theme",
-                                                                                        "value":  "{{THEME_OR_182234}}"
+                                                                                        "value":  "{{THEME_OR_0E1524}}"
                                                                                     }
                                                                       }
                                                                   ]
@@ -7134,10 +7230,10 @@
                                                                           "value":  {
                                                                                         "kind":  "acrylic_brush",
                                                                                         "background_source":  "Backdrop",
-                                                                                        "tint_color":  "#FF{{TINT_OR_141A26}}",
+                                                                                        "tint_color":  "#FF{{TINT_OR_0D1320}}",
                                                                                         "tint_opacity":  "{{OPACITY_FLOAT_SOFT}}",
                                                                                         "tint_luminosity_opacity":  "{{OPACITY_LUMINOSITY_SOFT}}",
-                                                                                        "fallback_color":  "#{{OPACITY_HEX_SOFT}}{{TINT_OR_141A26}}",
+                                                                                        "fallback_color":  "#{{OPACITY_HEX_SOFT}}{{TINT_OR_0D1320}}",
                                                                                         "opacity":  "{{OPACITY_BRUSH_BLUR}}"
                                                                                     }
                                                                       },
@@ -7186,10 +7282,10 @@
                                                                           "value":  {
                                                                                         "kind":  "acrylic_brush",
                                                                                         "background_source":  "Backdrop",
-                                                                                        "tint_color":  "#FF{{TINT_OR_182234}}",
+                                                                                        "tint_color":  "#FF{{TINT_OR_0E1524}}",
                                                                                         "tint_opacity":  "{{OPACITY_LIQUID}}",
                                                                                         "tint_luminosity_opacity":  "{{OPACITY_LIQUID_LUMINOSITY}}",
-                                                                                        "fallback_color":  "#{{OPACITY_HEX_LIQUID}}{{TINT_OR_182234}}",
+                                                                                        "fallback_color":  "#{{OPACITY_HEX_LIQUID}}{{TINT_OR_0E1524}}",
                                                                                         "opacity":  "{{OPACITY_BRUSH_BLUR}}"
                                                                                     }
                                                                       },
@@ -7224,15 +7320,15 @@
                                                                                                       ],
                                                                                         "stops":  [
                                                                                                       {
-                                                                                                          "color":  "#CCFFFFFF",
+                                                                                                          "color":  "#4AFFFFFF",
                                                                                                           "offset":  0.0
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#28FFFFFF",
+                                                                                                          "color":  "#14FFFFFF",
                                                                                                           "offset":  0.5
                                                                                                       },
                                                                                                       {
-                                                                                                          "color":  "#80{{ACCENT_RGB}}",
+                                                                                                          "color":  "#34{{ACCENT_RGB}}",
                                                                                                           "offset":  1.0
                                                                                                       }
                                                                                                   ]
