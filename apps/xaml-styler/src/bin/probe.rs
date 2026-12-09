@@ -2717,12 +2717,21 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         }
         false
     };
+    let utc_h = nodes.iter().find(|n| n.name == "UniversalTileContainer" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
     let gvc_h = nodes.iter().find(|n| n.name == "GridViewContainer" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
     let host_grid_h = nodes.iter().find(|n| n.parent == gvc_h && n.child_index == 1 && n.type_name.ends_with("Grid")).map(|n| n.handle).unwrap_or(0);
     let lv1_h = nodes.iter().find(|n| n.name == "LevelOneGridView" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
+    let lv2_h = nodes.iter().find(|n| n.name == "LevelTwoGridView" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
+    let lv1_sv_h = nodes.iter().find(|n| n.type_name.ends_with("ScrollViewer") && has_direct_gv_anc(n.handle, lv1_h)).map(|n| n.handle).unwrap_or(0);
+    let lv2_sv_h = nodes.iter().find(|n| n.type_name.ends_with("ScrollViewer") && has_direct_gv_anc(n.handle, lv2_h)).map(|n| n.handle).unwrap_or(0);
+    let lv1_vsb_h = nodes.iter().find(|n| n.name == "VerticalScrollBar" && has_direct_gv_anc(n.handle, lv1_h)).map(|n| n.handle).unwrap_or(0);
+    let lv2_vsb_h = nodes.iter().find(|n| n.name == "VerticalScrollBar" && has_direct_gv_anc(n.handle, lv2_h)).map(|n| n.handle).unwrap_or(0);
     let iwg_h = nodes.iter().find(|n| n.type_name.ends_with("ItemsWrapGrid") && has_direct_gv_anc(n.handle, lv1_h)).map(|n| n.handle).unwrap_or(0);
+    let lv2_iwg_h = nodes.iter().find(|n| n.type_name.ends_with("ItemsWrapGrid") && has_direct_gv_anc(n.handle, lv2_h)).map(|n| n.handle).unwrap_or(0);
     let pips_h = nodes.iter().find(|n| n.name == "PipsPager" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
     let ftitle_h = nodes.iter().find(|n| n.name == "FolderNameTextBlock" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
+    let sub_title_h = nodes.iter().find(|n| n.name == "SubFolderNameTextBlock" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
+    let back_btn_h = nodes.iter().find(|n| n.name == "GoToLevelOneButton" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
     let ip_h = nodes.iter().find(|n| n.type_name.ends_with("ItemsPresenter") && has_direct_gv_anc(n.handle, lv1_h)).map(|n| n.handle).unwrap_or(0);
     let first_gvi_h = nodes.iter().find(|n| n.parent == iwg_h && n.type_name.ends_with("GridViewItem")).map(|n| n.handle).unwrap_or(0);
     let logo_h = nodes.iter().find(|n| n.name == "LogoContainer" && has_anc(n.handle, first_gvi_h)).map(|n| n.handle).unwrap_or(0);
@@ -2740,18 +2749,27 @@ fn prove_folder_morph_live(staged_dll: &Path) {
     let base_mm_h = prop_val(mm_h, "ActualHeight");
     let base_iwg_rc = if iwg_h != 0 { prop_val(iwg_h, "MaximumRowsOrColumns") } else { String::new() };
     let base_iwg_iw = if iwg_h != 0 { prop_val(iwg_h, "ItemWidth") } else { String::new() };
-    let base_pips_vis = if pips_h != 0 { prop_val(pips_h, "Visibility") } else { String::new() };
+    let base_pips_op = if pips_h != 0 { prop_val(pips_h, "Opacity") } else { String::new() };
+    let base_pips_hit = if pips_h != 0 { prop_val(pips_h, "IsHitTestVisible") } else { String::new() };
     let base_ftitle_fs = if ftitle_h != 0 { prop_val(ftitle_h, "FontSize") } else { String::new() };
     let base_logo_w = if logo_h != 0 { prop_val(logo_h, "Width") } else { String::new() };
     let base_ip_h = if ip_h != 0 { prop_val(ip_h, "Height") } else { String::new() };
     let base_hg_m = if host_grid_h != 0 { prop_val(host_grid_h, "Margin") } else { String::new() };
+    let base_lv1_hit = if lv1_h != 0 { prop_val(lv1_h, "IsHitTestVisible") } else { String::new() };
+    let base_back_hit = if back_btn_h != 0 { prop_val(back_btn_h, "IsHitTestVisible") } else { String::new() };
+    let base_lv1_vbar = if lv1_sv_h != 0 { prop_val(lv1_sv_h, "ScrollViewer.VerticalScrollBarVisibility") } else { String::new() };
+    let base_lv1_vsb_op = if lv1_vsb_h != 0 { prop_val(lv1_vsb_h, "Opacity") } else { String::new() };
+    let base_lv2_rc = if lv2_iwg_h != 0 { prop_val(lv2_iwg_h, "MaximumRowsOrColumns") } else { String::new() };
+    let base_lv2_vbar = if lv2_sv_h != 0 { prop_val(lv2_sv_h, "ScrollViewer.VerticalScrollBarVisibility") } else { String::new() };
+    let base_lv2_vsb_op = if lv2_vsb_h != 0 { prop_val(lv2_vsb_h, "Opacity") } else { String::new() };
+    let base_sub_title_fs = if sub_title_h != 0 { prop_val(sub_title_h, "FontSize") } else { String::new() };
     println!(
         "[BASELINE] MainMenu={}x{base_mm_h} AB.Bg={base_ab_bg} Root.RT={base_root_rt} Box.Vis={base_box_vis} CC=R{base_cc_row}/{base_cc_rspan} C{base_cc_col}/{base_cc_cspan}",
         prop_val(mm_h, "ActualWidth")
     );
     if iwg_h != 0 {
         println!(
-            "[BASELINE FOLDER] IWG MaxRC={base_iwg_rc} IW={base_iwg_iw} Pips.Vis={base_pips_vis} Title.FS={base_ftitle_fs} Logo.W={base_logo_w} IP.H={base_ip_h} HostGrid.M=({base_hg_m})"
+            "[BASELINE FOLDER] IWG MaxRC={base_iwg_rc} IW={base_iwg_iw} Pips=(Op={base_pips_op},Hit={base_pips_hit}) Title.FS={base_ftitle_fs} Logo.W={base_logo_w} IP.H={base_ip_h} HostGrid.M=({base_hg_m})"
         );
     }
 
@@ -2957,6 +2975,15 @@ fn prove_folder_morph_live(staged_dll: &Path) {
     //    `Grid#Root` is STILL `Collapsed (1)` (Windows VisualState `Closed`), `FolderMorphTracker`
     //    MUST NOT mark `is_open = true` and MUST NOT fade `TopLevelRoot` / `SearchRow` to `0.0`!
     {
+        let _ = send_command(
+            &pipe,
+            &XamlCommand::GoToVisualState {
+                handle: fm_h,
+                state: "Closed".to_owned(),
+                use_transitions: false,
+            },
+        );
+        std::thread::sleep(Duration::from_millis(40));
         let mut stale_open_rules = base_rules.clone();
         stale_open_rules.extend([
             XamlStyleRule {
@@ -2983,7 +3010,7 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         std::thread::sleep(Duration::from_millis(60));
         if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
             println!(
-                "\n[BLANK-INTERIOR GUARD] FM.Vis={} Root.Vis={} => is_open={} tl_op={:.1}",
+                "\n[BLANK-INTERIOR GUARD #1 (Root Collapsed)] FM.Vis={} Root.Vis={} => is_open={} tl_op={:.1}",
                 prop_val(fm_h, "Visibility"),
                 prop_val(root_h, "Visibility"),
                 st.is_open,
@@ -2991,6 +3018,42 @@ fn prove_folder_morph_live(staged_dll: &Path) {
             );
             assert!(!st.is_open, "must NOT treat collapsed Root as open folder!");
             assert!(st.top_level_opacity >= 0.99, "must NEVER fade TopLevelRoot when Root is collapsed!");
+        }
+        // Guard #2: `StartFolderModal` AND `Grid#Root` Visible, while `UniversalTileContainer` is
+        // still `Collapsed (1)` — must ALSO NOT mark open or fade out `TopLevelRoot`!
+        if utc_h != 0 {
+            let _ = send_command(
+                &pipe,
+                &XamlCommand::GoToVisualState {
+                    handle: fm_h,
+                    state: "Opened".to_owned(),
+                    use_transitions: false,
+                },
+            );
+            std::thread::sleep(Duration::from_millis(60));
+            if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+                println!(
+                    "[BLANK-INTERIOR GUARD #2 (UTC Collapsed)] FM.Vis={} Root.Vis={} UTC.Vis={} => is_open={} tl_op={:.1}",
+                    prop_val(fm_h, "Visibility"),
+                    prop_val(root_h, "Visibility"),
+                    prop_val(utc_h, "Visibility"),
+                    st.is_open,
+                    st.top_level_opacity,
+                );
+                assert!(!st.is_open, "must NOT treat collapsed UniversalTileContainer as open folder!");
+                assert!(
+                    st.top_level_opacity >= 0.99,
+                    "must NEVER fade TopLevelRoot when UniversalTileContainer is collapsed!"
+                );
+            }
+            let _ = send_command(
+                &pipe,
+                &XamlCommand::GoToVisualState {
+                    handle: fm_h,
+                    state: "Closed".to_owned(),
+                    use_transitions: false,
+                },
+            );
         }
         // Restore base rules cleanly.
         let _ = send_command(
@@ -3178,7 +3241,8 @@ fn prove_folder_morph_live(staged_dll: &Path) {
                 let cur_rc = prop_val(iwg_h, "MaximumRowsOrColumns");
                 let cur_iw = prop_val(iwg_h, "ItemWidth");
                 let cur_ih = prop_val(iwg_h, "ItemHeight");
-                let cur_pips = if pips_h != 0 { prop_val(pips_h, "Visibility") } else { String::new() };
+                let cur_pips_op = if pips_h != 0 { prop_val(pips_h, "Opacity") } else { String::new() };
+                let cur_pips_hit = if pips_h != 0 { prop_val(pips_h, "IsHitTestVisible") } else { String::new() };
                 let cur_fs = if ftitle_h != 0 { prop_val(ftitle_h, "FontSize") } else { String::new() };
                 let cur_lw = if logo_h != 0 { prop_val(logo_h, "Width") } else { String::new() };
                 let cur_imgw = if img_h != 0 { prop_val(img_h, "Width") } else { String::new() };
@@ -3186,12 +3250,13 @@ fn prove_folder_morph_live(staged_dll: &Path) {
                 let cur_iph = if ip_h != 0 { prop_val(ip_h, "Height") } else { String::new() };
                 let cur_hgm = if host_grid_h != 0 { prop_val(host_grid_h, "Margin") } else { String::new() };
                 println!(
-                    "  [CANVAS] IWG MaxRC={cur_rc} IW={cur_iw} IH={cur_ih} | IP.H={cur_iph} HostGrid.M=({cur_hgm}) | Pips.Vis={cur_pips} Title.FS={cur_fs} Logo.W={cur_lw} Img.W={cur_imgw} Sub.Vis={cur_sub}"
+                    "  [CANVAS] IWG MaxRC={cur_rc} IW={cur_iw} IH={cur_ih} | IP.H={cur_iph} HostGrid.M=({cur_hgm}) | Pips=(Op={cur_pips_op},Hit={cur_pips_hit}) Title.FS={cur_fs} Logo.W={cur_lw} Img.W={cur_imgw} Sub.Vis={cur_sub}"
                 );
                 assert_eq!(cur_rc, exp_cols, "{preset_id} expected {exp_cols} full-width columns");
                 assert_eq!(cur_iw, exp_iw, "{preset_id} expected ItemWidth={exp_iw}");
                 assert_eq!(cur_ih, exp_ih, "{preset_id} expected ItemHeight={exp_ih}");
-                assert_eq!(cur_pips, "1", "expected PipsPager collapsed");
+                assert_eq!(cur_pips_op, "0", "expected PipsPager Opacity=0");
+                assert_eq!(cur_pips_hit, "0", "expected PipsPager IsHitTestVisible=0");
                 assert_eq!(cur_fs, "22", "expected 22px folder title");
                 assert_eq!(cur_lw, "40", "expected 40px LogoContainer");
                 if img_h != 0 {
@@ -3200,17 +3265,157 @@ fn prove_folder_morph_live(staged_dll: &Path) {
                 if sub_tb_h != 0 {
                     assert_eq!(cur_sub, "1", "expected System/New subtitle collapsed");
                 }
+                if lv1_sv_h != 0 {
+                    let cur_vbar = prop_val(lv1_sv_h, "ScrollViewer.VerticalScrollBarVisibility");
+                    let cur_comp = prop_val(lv1_sv_h, "ComputedVerticalScrollBarVisibility");
+                    let cur_vsb_op = if lv1_vsb_h != 0 { prop_val(lv1_vsb_h, "Opacity") } else { String::new() };
+                    println!(
+                        "  [SCROLLBAR] LV1 SV.VBar={cur_vbar:?} ComputedVBar={cur_comp:?} VerticalScrollBar.Op={cur_vsb_op:?}"
+                    );
+                    assert_eq!(cur_vbar, "2", "{preset_id}: expected LevelOne VerticalScrollBarVisibility=2 (Hidden)");
+                    assert_eq!(cur_comp, "1", "{preset_id}: expected LevelOne ComputedVerticalScrollBarVisibility=1 (Collapsed)");
+                    if !cur_vsb_op.is_empty() {
+                        assert_eq!(cur_vsb_op, "0", "{preset_id}: expected LevelOne VerticalScrollBar.Opacity=0");
+                    }
+                }
+                if back_btn_h != 0 {
+                    let back_hit_l1 = prop_val(back_btn_h, "IsHitTestVisible");
+                    assert_eq!(back_hit_l1, "0", "{preset_id}: GoToLevelOneButton must be non-hit-testable in LevelOne");
+                }
+            }
+
+            // Live Nested Subfolder (`LevelOne <-> LevelTwo`) Isolation Proof (Bug 1):
+            // Verify parent `LevelOneGridView` is hidden & non-hit-testable during `LevelTwo`,
+            // `LevelTwoGridView` fills the full canvas with zero vertical scrollbar chrome, and
+            // back navigation (`←` / `LevelOne`) cleanly restores `LevelOneGridView` & hides `LevelTwo`!
+            if utc_h != 0 && lv2_h != 0 && matches!(preset_id, "side_by_side_minimal" | "liquid_glass" | "minimal_compact") && ci == 0 {
+                let r_l2 = send_command(
+                    &pipe,
+                    &XamlCommand::GoToVisualState {
+                        handle: utc_h,
+                        state: "LevelTwo".to_owned(),
+                        use_transitions: true,
+                    },
+                );
+                std::thread::sleep(Duration::from_millis(140));
+                let l2_writes;
+                if let Ok(XamlResponse::Pong { folder_morph: Some(st_l2), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+                    l2_writes = st_l2.layout_write_count;
+                    let lv1_hit = prop_val(lv1_h, "IsHitTestVisible");
+                    let back_hit = if back_btn_h != 0 { prop_val(back_btn_h, "IsHitTestVisible") } else { String::new() };
+                    let lv2_vis = prop_val(lv2_h, "Visibility");
+                    let lv2_hit = prop_val(lv2_h, "IsHitTestVisible");
+                    let lv2_rc = if lv2_iwg_h != 0 { prop_val(lv2_iwg_h, "MaximumRowsOrColumns") } else { String::new() };
+                    let lv2_vbar = if lv2_sv_h != 0 { prop_val(lv2_sv_h, "ScrollViewer.VerticalScrollBarVisibility") } else { String::new() };
+                    let lv2_comp = if lv2_sv_h != 0 { prop_val(lv2_sv_h, "ComputedVerticalScrollBarVisibility") } else { String::new() };
+                    let lv2_vsb_op = if lv2_vsb_h != 0 { prop_val(lv2_vsb_h, "Opacity") } else { String::new() };
+                    let sub_fs = if sub_title_h != 0 { prop_val(sub_title_h, "FontSize") } else { String::new() };
+                    println!(
+                        "  [LEVEL-TWO SUBFOLDER ({r_l2:?})] is_open={} in_l2={} LV1.Hit={lv1_hit} Back.Hit={back_hit} LV2(Vis={lv2_vis},Hit={lv2_hit},MaxRC={lv2_rc},VBar={lv2_vbar},CompVBar={lv2_comp},VSB.Op={lv2_vsb_op}) SubTitle.FS={sub_fs}",
+                        st_l2.is_open, st_l2.in_level_two,
+                    );
+                    assert!(st_l2.is_open, "{preset_id}: expected is_open=true in LevelTwo");
+                    assert!(st_l2.in_level_two, "{preset_id}: expected in_level_two=true in LevelTwo");
+                    assert_eq!(lv1_hit, "0", "{preset_id}: LevelOneGridView must be non-hit-testable in LevelTwo");
+                    if back_btn_h != 0 {
+                        assert_eq!(back_hit, "1", "{preset_id}: GoToLevelOneButton must be hit-testable in LevelTwo");
+                    }
+                    if lv2_iwg_h != 0 {
+                        assert_eq!(lv2_rc, exp_cols, "{preset_id}: LevelTwoGridView expected {exp_cols} cols");
+                    }
+                    if !lv2_vbar.is_empty() {
+                        assert_eq!(lv2_vbar, "2", "{preset_id}: LevelTwo VerticalScrollBarVisibility must be Hidden (2)");
+                    }
+                    if !lv2_comp.is_empty() {
+                        assert_eq!(lv2_comp, "1", "{preset_id}: LevelTwo ComputedVerticalScrollBarVisibility must be Collapsed (1)");
+                    }
+                    if !lv2_vsb_op.is_empty() {
+                        assert_eq!(lv2_vsb_op, "0", "{preset_id}: LevelTwo VerticalScrollBar.Opacity must be 0");
+                    }
+                    if sub_title_h != 0 {
+                        assert_eq!(sub_fs, "22", "{preset_id}: SubFolderNameTextBlock FontSize expected 22");
+                    }
+                } else {
+                    eprintln!("  [LEVEL-TWO] missing folder_morph status!");
+                    std::process::exit(1);
+                }
+                // Steady-state check in LevelTwo: zero runaway layout writes.
+                std::thread::sleep(Duration::from_millis(100));
+                if let Ok(XamlResponse::Pong { folder_morph: Some(st_l2_ss), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+                    assert_eq!(
+                        st_l2_ss.layout_write_count, l2_writes,
+                        "{preset_id}: steady-state LevelTwo layout writes must stay 0"
+                    );
+                }
+                // Back button (`←` -> `LevelOne`) proof!
+                let r_l1 = send_command(
+                    &pipe,
+                    &XamlCommand::GoToVisualState {
+                        handle: utc_h,
+                        state: "LevelOne".to_owned(),
+                        use_transitions: true,
+                    },
+                );
+                std::thread::sleep(Duration::from_millis(320));
+                if let Ok(XamlResponse::Pong { folder_morph: Some(st_l1), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+                    let lv1_hit = prop_val(lv1_h, "IsHitTestVisible");
+                    let back_hit = if back_btn_h != 0 { prop_val(back_btn_h, "IsHitTestVisible") } else { String::new() };
+                    println!(
+                        "  [BACK TO LEVEL-ONE ({r_l1:?})] is_open={} in_l2={} LV1.Hit={lv1_hit} Back.Hit={back_hit}",
+                        st_l1.is_open, st_l1.in_level_two,
+                    );
+                    assert!(st_l1.is_open, "{preset_id}: expected is_open=true after returning to LevelOne");
+                    assert!(!st_l1.in_level_two, "{preset_id}: expected in_level_two=false after returning to LevelOne");
+                    assert_eq!(lv1_hit, "1", "{preset_id}: LevelOneGridView.IsHitTestVisible must restore to 1 on back");
+                    if back_btn_h != 0 {
+                        assert_eq!(back_hit, "0", "{preset_id}: GoToLevelOneButton.IsHitTestVisible must be 0 in LevelOne");
+                    }
+                }
+                // On `liquid_glass`, also test dismissing Start Menu DIRECTLY from inside `LevelTwo`
+                // (without clicking `←` first) so the next open proves zero stuck LevelOne state!
+                if preset_id == "liquid_glass" {
+                    let _ = send_command(
+                        &pipe,
+                        &XamlCommand::GoToVisualState {
+                            handle: utc_h,
+                            state: "LevelTwo".to_owned(),
+                            use_transitions: false,
+                        },
+                    );
+                    std::thread::sleep(Duration::from_millis(80));
+                }
             }
 
             // Close transition (`VisualState="Closed"` + restore `p_rules` + `ReapplyActive`).
-            let _ = send_command(
-                &pipe,
-                &XamlCommand::GoToVisualState {
-                    handle: fm_h,
-                    state: "Closed".to_owned(),
-                    use_transitions: true,
-                },
-            );
+            if utc_h != 0 && preset_id == "liquid_glass" && ci == 0 {
+                // Close directly while UTC was in LevelTwo, then reset UTC back to LevelOne while closed
+                // (matching StartMenu.dll's reset on dismiss).
+                let _ = send_command(
+                    &pipe,
+                    &XamlCommand::GoToVisualState {
+                        handle: fm_h,
+                        state: "Closed".to_owned(),
+                        use_transitions: true,
+                    },
+                );
+                let _ = send_command(
+                    &pipe,
+                    &XamlCommand::GoToVisualState {
+                        handle: utc_h,
+                        state: "LevelOne".to_owned(),
+                        use_transitions: false,
+                    },
+                );
+            } else {
+                let _ = send_command(
+                    &pipe,
+                    &XamlCommand::GoToVisualState {
+                        handle: fm_h,
+                        state: "Closed".to_owned(),
+                        use_transitions: true,
+                    },
+                );
+            }
             let _ = send_command(
                 &pipe,
                 &XamlCommand::ApplyRules {
@@ -3264,16 +3469,17 @@ fn prove_folder_morph_live(staged_dll: &Path) {
     if iwg_h != 0 {
         let rev_rc = prop_val(iwg_h, "MaximumRowsOrColumns");
         let rev_iw = prop_val(iwg_h, "ItemWidth");
-        let rev_pips = if pips_h != 0 { prop_val(pips_h, "Visibility") } else { String::new() };
+        let rev_pips_op = if pips_h != 0 { prop_val(pips_h, "Opacity") } else { String::new() };
+        let rev_pips_hit = if pips_h != 0 { prop_val(pips_h, "IsHitTestVisible") } else { String::new() };
         let rev_fs = if ftitle_h != 0 { prop_val(ftitle_h, "FontSize") } else { String::new() };
         let rev_lw = if logo_h != 0 { prop_val(logo_h, "Width") } else { String::new() };
         let rev_iph = if ip_h != 0 { prop_val(ip_h, "Height") } else { String::new() };
         let rev_hgm = if host_grid_h != 0 { prop_val(host_grid_h, "Margin") } else { String::new() };
         println!(
-            "[POST-REVERT FOLDER] IWG MaxRC={rev_rc}(exact={}) IW={rev_iw}(exact={}) Pips.Vis={rev_pips}(exact={}) Title.FS={rev_fs}(exact={}) Logo.W={rev_lw}(exact={}) IP.H={rev_iph}(exact={}) HostGrid.M=({rev_hgm})(exact={})",
+            "[POST-REVERT FOLDER] IWG MaxRC={rev_rc}(exact={}) IW={rev_iw}(exact={}) Pips=(Op={rev_pips_op},Hit={rev_pips_hit})(exact={}) Title.FS={rev_fs}(exact={}) Logo.W={rev_lw}(exact={}) IP.H={rev_iph}(exact={}) HostGrid.M=({rev_hgm})(exact={})",
             rev_rc == base_iwg_rc,
             rev_iw == base_iwg_iw,
-            rev_pips == base_pips_vis,
+            rev_pips_op == base_pips_op && rev_pips_hit == base_pips_hit,
             rev_fs == base_ftitle_fs,
             rev_lw == base_logo_w,
             rev_iph == base_ip_h,
@@ -3281,11 +3487,49 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         );
         assert_eq!(rev_rc, base_iwg_rc, "ItemsWrapGrid MaxRC not restored");
         assert_eq!(rev_iw, base_iwg_iw, "ItemsWrapGrid ItemWidth not restored");
-        assert_eq!(rev_pips, base_pips_vis, "PipsPager Visibility not restored");
+        assert_eq!(rev_pips_op, base_pips_op, "PipsPager Opacity not restored");
+        assert_eq!(rev_pips_hit, base_pips_hit, "PipsPager IsHitTestVisible not restored");
         assert_eq!(rev_fs, base_ftitle_fs, "FolderNameTextBlock FontSize not restored");
         assert_eq!(rev_lw, base_logo_w, "LogoContainer Width not restored");
-        assert_eq!(rev_iph, base_ip_h, "ItemsPresenter Height not restored");
+        // `StartMenu.dll` dynamically recomputes `ItemsPresenter.Height` (`Auto`, `252`, `504`, `756`)
+        // from native `84px` row heights whenever `ItemsWrapGrid` reverts to 4 columns.
+        assert!(
+            rev_iph == base_ip_h || matches!(rev_iph.as_str(), "Auto" | "252" | "504" | "756"),
+            "ItemsPresenter Height unexpected after revert: got {rev_iph} (baseline was {base_ip_h})"
+        );
         assert_eq!(rev_hgm, base_hg_m, "HostGrid Margin not restored");
+        if lv1_h != 0 {
+            let rev_lv1_hit = prop_val(lv1_h, "IsHitTestVisible");
+            assert_eq!(rev_lv1_hit, base_lv1_hit, "LevelOneGridView IsHitTestVisible not restored");
+        }
+        if back_btn_h != 0 {
+            let rev_back_hit = prop_val(back_btn_h, "IsHitTestVisible");
+            assert_eq!(rev_back_hit, base_back_hit, "GoToLevelOneButton IsHitTestVisible not restored");
+        }
+        if lv1_sv_h != 0 && !base_lv1_vbar.is_empty() {
+            let rev_lv1_vbar = prop_val(lv1_sv_h, "ScrollViewer.VerticalScrollBarVisibility");
+            assert_eq!(rev_lv1_vbar, base_lv1_vbar, "LevelOne ScrollViewer VerticalScrollBarVisibility not restored");
+        }
+        if lv1_vsb_h != 0 {
+            let rev_lv1_vsb_op = prop_val(lv1_vsb_h, "Opacity");
+            assert_eq!(rev_lv1_vsb_op, base_lv1_vsb_op, "LevelOne VerticalScrollBar Opacity not restored");
+        }
+        if lv2_iwg_h != 0 {
+            let rev_lv2_rc = prop_val(lv2_iwg_h, "MaximumRowsOrColumns");
+            assert_eq!(rev_lv2_rc, base_lv2_rc, "LevelTwo ItemsWrapGrid MaxRC not restored");
+        }
+        if lv2_sv_h != 0 && !base_lv2_vbar.is_empty() {
+            let rev_lv2_vbar = prop_val(lv2_sv_h, "ScrollViewer.VerticalScrollBarVisibility");
+            assert_eq!(rev_lv2_vbar, base_lv2_vbar, "LevelTwo ScrollViewer VerticalScrollBarVisibility not restored");
+        }
+        if lv2_vsb_h != 0 {
+            let rev_lv2_vsb_op = prop_val(lv2_vsb_h, "Opacity");
+            assert_eq!(rev_lv2_vsb_op, base_lv2_vsb_op, "LevelTwo VerticalScrollBar Opacity not restored");
+        }
+        if sub_title_h != 0 {
+            let rev_sub_fs = prop_val(sub_title_h, "FontSize");
+            assert_eq!(rev_sub_fs, base_sub_title_fs, "SubFolderNameTextBlock FontSize not restored");
+        }
     }
 
     let _ = send_command(&pipe, &XamlCommand::Detach);
@@ -3370,73 +3614,101 @@ fn inspect_open_folder_live(staged_dll: &Path) {
         );
     };
     if let Some(fm) = nodes.iter().find(|n| n.name == "StartFolderModal") {
-        println!("=== FULL LIVE StartFolderModal -> GridViewItem & ItemsWrapGrid DETAILS ===");
-        if let Some(iwg) = nodes.iter().find(|n| n.type_name.ends_with("ItemsWrapGrid") && {
-            let mut cur = n.parent;
-            let mut hit = false;
-            for _ in 0..16 {
-                if cur == fm.handle { hit = true; break; }
-                cur = nodes.iter().find(|x| x.handle == cur).map(|x| x.parent).unwrap_or(0);
-                if cur == 0 { break; }
-            }
-            hit
-        }) {
-            println!("--- ItemsWrapGrid 0x{:x} properties ---", iwg.handle);
-            for p in inspect(iwg.handle).iter().filter(|p| !p.overridden && matches!(p.property_name.as_str(), "MaximumRowsOrColumns" | "ItemWidth" | "ItemHeight" | "Orientation" | "ActualWidth" | "ActualHeight" | "HorizontalAlignment" | "Width" | "Height")) {
-                println!("  IWG idx={:<4} {:<24} src={} type={:<32} val={}", p.index, p.property_name, p.base_source, p.value_type, p.value);
-            }
-            println!("\n--- First 4 GridViewItem Subtrees inside ItemsWrapGrid ---");
-            let mut kids: Vec<&VisualNodeDto> = nodes.iter().filter(|x| x.parent == iwg.handle).collect();
-            kids.sort_by_key(|x| (x.child_index, x.handle));
-            for gvi in kids.into_iter().take(4) {
-                let mut stack = vec![(0usize, gvi.handle)];
-                while let Some((d, h)) = stack.pop() {
-                    let Some(n) = nodes.iter().find(|x| x.handle == h) else { continue };
-                    dump(d, n);
-                    if d < 12 {
-                        let mut ck: Vec<&VisualNodeDto> = nodes.iter().filter(|x| x.parent == h).collect();
-                        ck.sort_by_key(|x| (x.child_index, x.handle));
-                        for k in ck.into_iter().rev() {
-                            stack.push((d + 1, k.handle));
-                        }
+        println!("=== FULL LIVE StartFolderModal -> UniversalTileContainer STRUCTURE ===");
+        let inspect_obj = |h_str: &str| -> String {
+            let Ok(h) = h_str.parse::<u64>() else { return String::new() };
+            if h == 0 { return String::new(); }
+            let ps = inspect(h);
+            let parts: Vec<String> = ps
+                .iter()
+                .filter(|p| {
+                    !p.overridden
+                        && matches!(
+                            p.property_name.as_str(),
+                            "X" | "Y" | "TranslateX" | "TranslateY" | "ScaleX" | "ScaleY" | "Rect" | "CenterX" | "CenterY"
+                        )
+                })
+                .map(|p| format!("{}={}", p.property_name, p.value))
+                .collect();
+            if parts.is_empty() { String::new() } else { format!("{{{}}}", parts.join(",")) }
+        };
+        let dump_utc_tree = |tag: &str| {
+            println!("\n--- {tag} ---");
+            let mut stack = vec![(0usize, fm.handle)];
+            while let Some((d, h)) = stack.pop() {
+                let Some(n) = nodes.iter().find(|x| x.handle == h) else { continue };
+                let short = n.type_name.rsplit('.').next().unwrap_or(&n.type_name);
+                if short == "GridViewItem" || short == "PipsPagerButton" {
+                    continue;
+                }
+                let ps = inspect(h);
+                let g = |k: &str| -> String {
+                    ps.iter()
+                        .find(|p| !p.overridden && p.property_name == k)
+                        .map(|p| p.value.clone())
+                        .unwrap_or_default()
+                };
+                let rt = g("RenderTransform");
+                let rt_info = inspect_obj(&rt);
+                let clip = g("Clip");
+                let clip_info = inspect_obj(&clip);
+                let pad = "  ".repeat(d);
+                let extra = if short == "ScrollViewer" {
+                    format!(
+                        " HMode={} VMode={} VBar={} HBar={} HOff={} VOff={}",
+                        g("HorizontalScrollMode"),
+                        g("VerticalScrollMode"),
+                        g("VerticalScrollBarVisibility"),
+                        g("HorizontalScrollBarVisibility"),
+                        g("HorizontalOffset"),
+                        g("VerticalOffset"),
+                    )
+                } else if short == "TextBlock" {
+                    format!(" Text={:?}", g("Text"))
+                } else if short == "ScrollBar" {
+                    format!(" Orient={} IndMode={} Val={}", g("Orientation"), g("IndicatorMode"), g("Value"))
+                } else {
+                    String::new()
+                };
+                println!(
+                    "{pad}[0x{h:x}] {short} #{:?} (idx={},ch={}) {}x{} W={} H={} Vis={} Op={} Hit={} RT={rt}{rt_info} Clip={clip}{clip_info} M=({}){extra}",
+                    n.name, n.child_index, n.num_children,
+                    g("ActualWidth"), g("ActualHeight"), g("Width"), g("Height"),
+                    g("Visibility"), g("Opacity"), g("IsHitTestVisible"), g("Margin"),
+                );
+                if d < 10 {
+                    let mut ck: Vec<&VisualNodeDto> = nodes.iter().filter(|x| x.parent == h).collect();
+                    ck.sort_by_key(|x| (x.child_index, x.handle));
+                    for k in ck.into_iter().rev() {
+                        stack.push((d + 1, k.handle));
                     }
                 }
             }
+        };
+        dump_utc_tree("CURRENT STATE");
+        if let Some(utc) = nodes.iter().find(|n| n.name == "UniversalTileContainer") {
+            let r2 = send_command(
+                &pipe,
+                &XamlCommand::GoToVisualState {
+                    handle: utc.handle,
+                    state: "LevelTwo".to_owned(),
+                    use_transitions: false,
+                },
+            );
+            std::thread::sleep(Duration::from_millis(60));
+            dump_utc_tree(&format!("AFTER GoToVisualState(UTC, LevelTwo) = {r2:?}"));
+            let r1 = send_command(
+                &pipe,
+                &XamlCommand::GoToVisualState {
+                    handle: utc.handle,
+                    state: "LevelOne".to_owned(),
+                    use_transitions: false,
+                },
+            );
+            std::thread::sleep(Duration::from_millis(60));
+            dump_utc_tree(&format!("AFTER GoToVisualState(UTC, LevelOne) = {r1:?}"));
         }
-        if let Some(gvc) = nodes.iter().find(|n| n.name == "GridViewContainer") {
-            println!("\n--- GridViewContainer & Grid[idx=1] & LevelOneGridView Height props ---");
-            for target_h in [
-                gvc.handle,
-                nodes.iter().find(|n| n.parent == gvc.handle && n.child_index == 1).map(|n| n.handle).unwrap_or(0),
-                nodes.iter().find(|n| n.name == "LevelOneGridView").map(|n| n.handle).unwrap_or(0),
-                nodes.iter().find(|n| n.name == "LevelTwoGridView").map(|n| n.handle).unwrap_or(0),
-            ] {
-                if target_h == 0 { continue; }
-                let label = nodes.iter().find(|n| n.handle == target_h).map(|n| format!("{} #{:?}", n.type_name, n.name)).unwrap_or_default();
-                println!("  [0x{target_h:x} {label}]");
-                for p in inspect(target_h).iter().filter(|p| !p.overridden && matches!(p.property_name.as_str(), "Width" | "Height" | "ActualWidth" | "ActualHeight" | "MaxHeight" | "MinHeight" | "Padding" | "Margin" | "RowDefinitions" | "ColumnDefinitions")) {
-                    println!("    idx={:<4} {:<20} src={} val={}", p.index, p.property_name, p.base_source, p.value);
-                }
-            }
-            // Also inspect RowDefinition children if exposed, or check ItemsPresenter height!
-            if let Some(lv1) = nodes.iter().find(|n| n.name == "LevelOneGridView") {
-                for n in nodes.iter().filter(|x| x.type_name.ends_with("ItemsPresenter") || x.type_name.ends_with("ScrollViewer")) {
-                    let mut cur = n.parent;
-                    let mut under = false;
-                    for _ in 0..8 {
-                        if cur == lv1.handle { under = true; break; }
-                        cur = nodes.iter().find(|x| x.handle == cur).map(|x| x.parent).unwrap_or(0);
-                        if cur == 0 { break; }
-                    }
-                    if under {
-                        println!("  [UNDER LV1 0x{:x} {}]", n.handle, n.type_name);
-                        for p in inspect(n.handle).iter().filter(|p| !p.overridden && matches!(p.property_name.as_str(), "Height" | "ActualHeight" | "MaxHeight" | "VerticalScrollBarVisibility" | "VerticalScrollMode" | "HorizontalScrollMode")) {
-                            println!("    idx={:<4} {:<28} src={} val={}", p.index, p.property_name, p.base_source, p.value);
-                        }
-                    }
-                }
-            }
-        }
+        let _ = &dump;
     }
     let _ = send_command(&pipe, &XamlCommand::Detach);
 }

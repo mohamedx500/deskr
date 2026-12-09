@@ -120,6 +120,11 @@ pub const IID_IELEMENTCOMPOSITIONPREVIEWSTATICS: GUID =
 /// `Windows.UI.Xaml.Hosting.IElementCompositionPreviewStatics2` IID (`windows.ui.xaml.hosting.h`).
 pub const IID_IELEMENTCOMPOSITIONPREVIEWSTATICS2: GUID =
     GUID::from_u128(0x24148fbb_23d6_4f37_ba0c_0733e799722d);
+/// `Windows.UI.Xaml.IDependencyObject2` IID (`windows.ui.xaml.h` 10.0.26100.0).
+pub const IID_IDEPENDENCYOBJECT2: GUID = GUID::from_u128(0x29fed85d_3d22_43a1_add0_17027c08b212);
+/// `Windows.UI.Xaml.IDependencyPropertyChangedCallback` IID (`windows.ui.xaml.h` 10.0.26100.0).
+pub const IID_IDEPENDENCYPROPERTYCHANGEDCALLBACK: GUID =
+    GUID::from_u128(0x45883d16_27bf_4bc1_ac26_94c1601f3a49);
 
 /// Deskr XAML Diagnostics TAP CLSID (`{D5E4C91A-7B2F-4F4E-9A1D-8E3B5C7F2041}`).
 pub const CLSID_DESKR_XAML_TAP: GUID = GUID::from_u128(0xd5e4c91a_7b2f_4f4e_9a1d_8e3b5c7f2041);
@@ -724,6 +729,22 @@ pub struct IUIElementVtbl {
     pub UpdateLayout: unsafe extern "system" fn(this: *mut c_void) -> HRESULT,
 }
 
+/// `Windows.UI.Xaml.IDependencyObject2` vtable (`windows.ui.xaml.h` 10.0.26100.0: 8 slots).
+#[repr(C)]
+pub struct IDependencyObject2Vtbl {
+    pub base: IInspectableVtbl,
+    /// Slot 6: `RegisterPropertyChangedCallback(IDependencyProperty*, IDependencyPropertyChangedCallback*, INT64*)`.
+    pub RegisterPropertyChangedCallback: unsafe extern "system" fn(
+        this: *mut c_void,
+        dp: *mut c_void,
+        callback: *mut c_void,
+        result: *mut i64,
+    ) -> HRESULT,
+    /// Slot 7: `UnregisterPropertyChangedCallback(IDependencyProperty*, INT64)`.
+    pub UnregisterPropertyChangedCallback:
+        unsafe extern "system" fn(this: *mut c_void, dp: *mut c_void, token: i64) -> HRESULT,
+}
+
 /// `Windows.UI.Xaml.IUIElementStatics` vtable (`windows.ui.xaml.h` 10.0.26100.0: 46 slots total).
 #[repr(C)]
 pub struct IUIElementStaticsVtbl {
@@ -733,8 +754,16 @@ pub struct IUIElementStaticsVtbl {
     /// Slot 9: `get_PointerPressedEvent(IRoutedEvent**)`.
     pub get_PointerPressedEvent:
         unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
-    /// Slots 10..=45.
-    pub _pad_1: [*const c_void; 36],
+    /// Slots 10..=34 (`get_PointerMovedEvent`..`get_RenderTransformOriginProperty`).
+    pub _pad_1: [*const c_void; 25],
+    /// Slot 35: `get_IsHitTestVisibleProperty(IDependencyProperty**)`.
+    pub get_IsHitTestVisibleProperty:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+    /// Slot 36: `get_VisibilityProperty(IDependencyProperty**)`.
+    pub get_VisibilityProperty:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+    /// Slots 37..=45.
+    pub _pad_2: [*const c_void; 9],
 }
 
 /// `Windows.UI.Xaml.Input.IPointerRoutedEventArgs` vtable (`windows.ui.xaml.input.h`: 12 slots).

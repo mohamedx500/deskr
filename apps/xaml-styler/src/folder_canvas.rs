@@ -54,6 +54,14 @@ struct SavedVisibility {
     orig: i32,
 }
 
+struct SavedHitTest {
+    orig: bool,
+}
+
+struct SavedOpacity {
+    orig: f64,
+}
+
 struct SavedFeState {
     orig_w: f64,
     orig_h: f64,
@@ -83,6 +91,8 @@ pub struct FolderCanvasRestorer {
     grid_paddings: HashMap<InstanceHandle, SavedGridPadding>,
     font_sizes: HashMap<InstanceHandle, SavedFontSize>,
     visibilities: HashMap<InstanceHandle, SavedVisibility>,
+    hit_tests: HashMap<InstanceHandle, SavedHitTest>,
+    opacities: HashMap<InstanceHandle, SavedOpacity>,
     /// Tracks already-styled `GridViewItem` handles mapped to their applied `(tile_w, tile_h)` DIPs
     /// so `enforce_while_open` never re-mutates already-styled items inside `LayoutUpdated`.
     styled_items: HashMap<InstanceHandle, (i32, i32)>,
@@ -116,10 +126,38 @@ pub fn compute_folder_grid_metrics(avail_w: f64, avail_h: f64) -> (i32, f64, f64
 }
 
 impl FolderCanvasRestorer {
-    /// Clears per-open-session item styling cache on folder close so recycled `GridViewItem`
-    /// containers are verified once on the next folder open while preserving first-touch baselines.
+    /// Clears per-open-session item styling cache on folder close or `LevelTwo` subfolder switch so
+    /// recycled `GridViewItem` containers are verified once while preserving first-touch baselines.
     pub fn clear_open_session_cache(&mut self) {
         self.styled_items.clear();
+    }
+
+    /// Strictly read-before-write `UIElement.IsHitTestVisible` override with exact first-touch
+    /// baseline preservation (used to isolate `LevelOneGridView` while inside a `LevelTwo` subfolder).
+    pub fn set_hit_test_visible(
+        &mut self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        handle: InstanceHandle,
+        visible: bool,
+    ) -> bool {
+        let Some(ui) = query_ui(diag, handle) else {
+            return false;
+        };
+        let mut cur = 1u8;
+        // SAFETY: Reads live `UIElement.IsHitTestVisible` (slot 19) on XAML UI thread.
+        let read_ok = unsafe { (ui.vtbl().get_IsHitTestVisible)(ui.as_raw(), &raw mut cur) }.is_ok();
+        let cur_bool = cur != 0;
+        if read_ok {
+            self.hit_tests
+                .entry(handle)
+                .or_insert(SavedHitTest { orig: cur_bool });
+        }
+        if read_ok && cur_bool == visible {
+            return false;
+        }
+        // SAFETY: Writes `UIElement.IsHitTestVisible` (slot 20) only when value changed.
+        let _ = unsafe { (ui.vtbl().put_IsHitTestVisible)(ui.as_raw(), u8::from(visible)) };
+        true
     }
 
     /// Applies full-width symmetric 5–6 column layout, unlocks the 252px 3-row viewport cap,
@@ -185,6 +223,9 @@ impl FolderCanvasRestorer {
             mutated |= self.set_fe_align_and_margin(diag, title_tb, Some(0), None, None);
             mutated |= self.set_text_font_size(diag, title_tb, 22.0);
         }
+        if let Some(sub_title_tb) = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", nodes) {
+            mutated |= self.set_text_font_size(diag, sub_title_tb, 22.0);
+        }
         if let Some(edit_tb) = find_descendant_by_name(modal_h, "MutableFolderNameTextBox", nodes) {
             mutated |= self.set_fe_align_and_margin(diag, edit_tb, Some(0), None, None);
         }
@@ -207,9 +248,13 @@ impl FolderCanvasRestorer {
             mutated |= self.collapse_trailing_grid_columns(diag, host_grid, 1);
         }
 
-        // 4. Hide stray floating `PipsPager` dots cleanly.
+        // 4. Hide stray floating `PipsPager` dots cleanly via `Opacity = 0` + `IsHitTestVisible = false`
+        //    (paired with the `0px` collapsed column above) rather than `Visibility = Collapsed`, because
+        //    `StartMenu.dll` actively resets `PipsPager.Visibility = Visible` on every multi-page layout
+        //    pass while NEVER touching `Opacity` or `IsHitTestVisible` — zero layout-cycle tug-of-war!
         if let Some(pips) = find_descendant_by_name(modal_h, "PipsPager", nodes) {
-            mutated |= self.hide_element(diag, pips);
+            mutated |= self.set_element_opacity(diag, pips, 0.0);
+            mutated |= self.set_hit_test_visible(diag, pips, false);
         }
 
         // 5. Expand `LevelOneGridView` / `LevelTwoGridView`, unlock `ItemsPresenter` (`H=756` -> Auto),
@@ -225,9 +270,14 @@ impl FolderCanvasRestorer {
             };
             mutated |= self.set_fe_stretch_top(diag, gv, f64::NAN, max_grid_h, None);
 
-            // Unlock `ScrollViewer` vertical scroll with clean auto-hidden scrollbar.
+            // Unlock `ScrollViewer` vertical wheel/touch scroll with scrollbar completely hidden
+            // (both `VerticalScrollBarVisibility = Hidden (2)` AND `VerticalScrollBar` opacity 0).
             if let Some(sv_h) = find_direct_gridview_part(gv, "ScrollViewer", nodes) {
                 mutated |= self.configure_scroll_viewer(diag, sv_h);
+            }
+            if let Some(vsb_h) = find_direct_gridview_named(gv, "VerticalScrollBar", nodes) {
+                mutated |= self.set_element_opacity(diag, vsb_h, 0.0);
+                mutated |= self.set_hit_test_visible(diag, vsb_h, false);
             }
 
             // Clear hardcoded `ItemsPresenter.Height = 756` -> `Auto (NaN)` (only if not already `NaN`!).
@@ -270,15 +320,23 @@ impl FolderCanvasRestorer {
             );
         }
         if let Some(pips) = find_descendant_by_name(modal_h, "PipsPager", nodes) {
-            mutated |= self.hide_element(diag, pips);
+            mutated |= self.set_element_opacity(diag, pips, 0.0);
+            mutated |= self.set_hit_test_visible(diag, pips, false);
+        }
+        if let Some(sub_title_tb) = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", nodes) {
+            mutated |= self.set_text_font_size(diag, sub_title_tb, 22.0);
         }
         for gv_name in ["LevelOneGridView", "LevelTwoGridView"] {
             let Some(gv) = find_descendant_by_name(modal_h, gv_name, nodes) else {
                 continue;
             };
             mutated |= self.set_fe_stretch_top(diag, gv, f64::NAN, max_grid_h, None);
-            if let Some(ip_h) = find_direct_gridview_part(gv, "ItemsPresenter", nodes) {
-                mutated |= self.set_fe_height_auto(diag, ip_h);
+            if let Some(sv_h) = find_direct_gridview_part(gv, "ScrollViewer", nodes) {
+                mutated |= self.configure_scroll_viewer(diag, sv_h);
+            }
+            if let Some(vsb_h) = find_direct_gridview_named(gv, "VerticalScrollBar", nodes) {
+                mutated |= self.set_element_opacity(diag, vsb_h, 0.0);
+                mutated |= self.set_hit_test_visible(diag, vsb_h, false);
             }
             if let Some(iwg_h) = find_direct_gridview_part(gv, "ItemsWrapGrid", nodes) {
                 mutated |= self.configure_items_wrap_grid(diag, iwg_h, cols, item_w, item_h);
@@ -350,6 +408,20 @@ impl FolderCanvasRestorer {
             if let Some(ui) = query_ui(diag, saved.handle) {
                 // SAFETY: Restores original `UIElement.Visibility`.
                 let _ = unsafe { (ui.vtbl().put_Visibility)(ui.as_raw(), saved.orig) };
+            }
+        }
+
+        for (h, saved) in self.hit_tests.drain() {
+            if let Some(ui) = query_ui(diag, h) {
+                // SAFETY: Restores exact first-touch `UIElement.IsHitTestVisible`.
+                let _ = unsafe { (ui.vtbl().put_IsHitTestVisible)(ui.as_raw(), u8::from(saved.orig)) };
+            }
+        }
+
+        for (h, saved) in self.opacities.drain() {
+            if let Some(ui) = query_ui(diag, h) {
+                // SAFETY: Restores exact first-touch `UIElement.Opacity`.
+                let _ = unsafe { (ui.vtbl().put_Opacity)(ui.as_raw(), saved.orig) };
             }
         }
 
@@ -429,7 +501,9 @@ impl FolderCanvasRestorer {
             orig_v_bar: cur_bar,
         });
         let mut mutated = false;
-        // SAFETY: Enables smooth vertical wheel scroll (`1`) and auto-hidden scrollbar (`1`) only if changed.
+        // SAFETY: Enables smooth vertical wheel/touch scroll (`1`) and hides the vertical scrollbar
+        // chrome (`2 = ScrollBarVisibility::Hidden`) so it never cuts across open-folder or nested
+        // subfolder tiles — strictly read-before-write.
         unsafe {
             if cur_h != 0 {
                 let _ = (sv.vtbl().put_HorizontalScrollMode)(sv.as_raw(), 0);
@@ -439,8 +513,8 @@ impl FolderCanvasRestorer {
                 let _ = (sv.vtbl().put_VerticalScrollMode)(sv.as_raw(), 1);
                 mutated = true;
             }
-            if cur_bar != 1 {
-                let _ = (sv.vtbl().put_VerticalScrollBarVisibility)(sv.as_raw(), 1);
+            if cur_bar != 2 {
+                let _ = (sv.vtbl().put_VerticalScrollBarVisibility)(sv.as_raw(), 2);
                 mutated = true;
             }
         }
@@ -920,6 +994,29 @@ impl FolderCanvasRestorer {
         true
     }
 
+    fn set_element_opacity(
+        &mut self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        handle: InstanceHandle,
+        opacity: f64,
+    ) -> bool {
+        let Some(ui) = query_ui(diag, handle) else {
+            return false;
+        };
+        let mut cur = 1.0f64;
+        // SAFETY: Reads live `UIElement.Opacity` (slot 9) before mutating.
+        let read_ok = unsafe { (ui.vtbl().get_Opacity)(ui.as_raw(), &raw mut cur) }.is_ok();
+        if read_ok {
+            self.opacities.entry(handle).or_insert(SavedOpacity { orig: cur });
+        }
+        if read_ok && (cur - opacity).abs() < 0.005 {
+            return false;
+        }
+        // SAFETY: Sets `UIElement.Opacity` (slot 10) without triggering XAML Measure/Arrange.
+        let _ = unsafe { (ui.vtbl().put_Opacity)(ui.as_raw(), opacity) };
+        true
+    }
+
     fn hide_element(&mut self, diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) -> bool {
         let Some(ui) = query_ui(diag, handle) else {
             return false;
@@ -991,6 +1088,39 @@ fn query_text_block(
     let insp = pin_inspectable_handle(diag, handle)?;
     // SAFETY: Standard COM `QueryInterface` for `ITextBlock`.
     unsafe { query_interface::<ITextBlockVtbl>(insp.as_raw(), &IID_ITEXTBLOCK) }.ok()
+}
+
+fn find_direct_gridview_named(
+    gv_h: InstanceHandle,
+    name: &str,
+    nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+) -> Option<InstanceHandle> {
+    nodes
+        .values()
+        .find(|n| {
+            if n.name != name {
+                return false;
+            }
+            let mut cur = n.parent;
+            for _ in 0..16 {
+                if cur == gv_h {
+                    return true;
+                }
+                let Some(p) = nodes.get(&cur) else {
+                    return false;
+                };
+                if p.type_name.ends_with("GridViewItem")
+                    || p.type_name.ends_with("ListViewItem")
+                    || p.name == "PipsPager"
+                    || p.parent == 0
+                {
+                    return false;
+                }
+                cur = p.parent;
+            }
+            false
+        })
+        .map(|n| n.handle)
 }
 
 fn find_direct_gridview_part(

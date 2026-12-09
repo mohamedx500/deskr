@@ -301,6 +301,8 @@ pub struct FolderMorphStatusDto {
     pub layout_tick_count: u64,
     #[serde(default)]
     pub layout_write_count: u64,
+    #[serde(default)]
+    pub in_level_two: bool,
 }
 
 /// Structured response from `deskr-xaml-styler.dll` back to host.

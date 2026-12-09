@@ -9,16 +9,17 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows::Foundation::TimeSpan;
 use windows::UI::Composition::{
-    AnimationIterationBehavior, CompositionAnimationGroup, CompositionEasingFunction, Compositor,
-    Visual,
+    AnimationIterationBehavior, AnimationStopBehavior, CompositionAnimationGroup,
+    CompositionEasingFunction, Compositor, Visual,
 };
 use windows::core::{GUID, HRESULT, HSTRING, Interface};
 use windows_numerics::{Vector2, Vector3};
 
 use crate::xaml_om::{
-    ComPtr, IID_IAGILEOBJECT, IID_IEVENTHANDLER_INSPECTABLE, IID_IINSPECTABLE,
-    IID_IPOINTEREVENTHANDLER, IID_IREFERENCE_POINTEREVENTHANDLER, IID_IUNKNOWN,
-    IInspectableVtbl, IReferenceDelegateVtbl, IUnknownVtbl, WinRtDelegateVtbl,
+    ComPtr, IID_IAGILEOBJECT, IID_IDEPENDENCYPROPERTYCHANGEDCALLBACK,
+    IID_IEVENTHANDLER_INSPECTABLE, IID_IINSPECTABLE, IID_IPOINTEREVENTHANDLER,
+    IID_IREFERENCE_POINTEREVENTHANDLER, IID_IUNKNOWN, IInspectableVtbl, IReferenceDelegateVtbl,
+    IUnknownVtbl, WinRtDelegateVtbl,
 };
 
 const S_OK: HRESULT = HRESULT(0);
@@ -163,6 +164,7 @@ pub fn start_folder_open_morph(
     scale_anim
         .SetDuration(timespan_ms(dur_ms))
         .map_err(|e| format!("open scale dur: {e}"))?;
+    let _ = scale_anim.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
 
     let trans_anim = compositor
         .CreateVector3KeyFrameAnimation()
@@ -170,6 +172,7 @@ pub fn start_folder_open_morph(
     trans_anim
         .SetDuration(timespan_ms(dur_ms))
         .map_err(|e| format!("open trans dur: {e}"))?;
+    let _ = trans_anim.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
 
     let s0 = f64::from(tf.s0);
     let dx = f64::from(tf.dx);
@@ -192,7 +195,7 @@ pub fn start_folder_open_morph(
         .CreateScalarKeyFrameAnimation()
         .map_err(|e| format!("open fade anim: {e}"))?;
     fade_anim
-        .InsertKeyFrame(0.0, 0.0)
+        .InsertKeyFrame(0.0, 0.12)
         .map_err(|e| format!("open fade k0: {e}"))?;
     fade_anim
         .InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease_fade)
@@ -201,6 +204,7 @@ pub fn start_folder_open_morph(
         .SetDuration(timespan_ms(fade_ms))
         .map_err(|e| format!("open fade dur: {e}"))?;
     let _ = fade_anim.SetIterationBehavior(AnimationIterationBehavior::Count);
+    let _ = fade_anim.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
 
     // Lock safe visible static base properties BEFORE starting the keyframe animation so an
     // interrupted or suspended Composition pass can NEVER leave the open folder invisible (`0.0`).
@@ -327,8 +331,8 @@ pub fn start_folder_reverse_close_now(
 }
 
 /// Builds a hold-visible `ImplicitHideAnimation` for nested `Grid#Root` / `UniversalTileContainer`
-/// so DWM keeps their rendered folder icons alive for the full duration of `StartFolderModal`'s
-/// reverse morph back into the parent tile.
+/// so DWM keeps their rendered folder icons alive at `Opacity = 1.0` for the full duration of
+/// `StartFolderModal`'s reverse morph back into the parent tile (never capturing a stale `0.0`).
 pub fn build_hold_visible_hide_group(
     compositor: &Compositor,
     hold_ms: u32,
@@ -340,14 +344,109 @@ pub fn build_hold_visible_hide_group(
         .CreateScalarKeyFrameAnimation()
         .map_err(|e| format!("hold anim: {e}"))?;
     hold.SetTarget(&HSTRING::from("Opacity")).map_err(|e| format!("hold target: {e}"))?;
-    hold.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"))
+    hold.InsertKeyFrame(0.0, 1.0)
         .map_err(|e| format!("hold k0: {e}"))?;
-    hold.InsertExpressionKeyFrame(1.0, &HSTRING::from("this.StartingValue"))
+    hold.InsertKeyFrame(1.0, 1.0)
         .map_err(|e| format!("hold k1: {e}"))?;
     hold.SetDuration(timespan_ms(hold_ms.clamp(160, 420)))
         .map_err(|e| format!("hold dur: {e}"))?;
+    let _ = hold.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
     group.Add(&hold).map_err(|e| format!("group.Add(hold): {e}"))?;
     Ok(group)
+}
+
+/// Builds a paired `ImplicitShowAnimation` safety group guaranteeing DWM ALWAYS restores
+/// `Opacity = 1.0`, `Scale = (1, 1, 1)`, and `Translation = (0, 0, 0)` whenever an element flips
+/// `Collapsed -> Visible`, preventing a previous `ImplicitHideAnimation` from ever stranding it blank!
+pub fn build_folder_show_safety_group(
+    compositor: &Compositor,
+    include_translation: bool,
+) -> Result<CompositionAnimationGroup, String> {
+    let group = compositor
+        .CreateAnimationGroup()
+        .map_err(|e| format!("CreateAnimationGroup(show safety): {e}"))?;
+    let op = compositor
+        .CreateScalarKeyFrameAnimation()
+        .map_err(|e| format!("show op: {e}"))?;
+    op.SetTarget(&HSTRING::from("Opacity")).map_err(|e| format!("show op target: {e}"))?;
+    op.InsertKeyFrame(1.0, 1.0).map_err(|e| format!("show op k1: {e}"))?;
+    op.SetDuration(timespan_ms(16)).map_err(|e| format!("show op dur: {e}"))?;
+    let _ = op.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
+    group.Add(&op).map_err(|e| format!("group.Add(show op): {e}"))?;
+
+    let sc = compositor
+        .CreateVector3KeyFrameAnimation()
+        .map_err(|e| format!("show scale: {e}"))?;
+    sc.SetTarget(&HSTRING::from("Scale")).map_err(|e| format!("show scale target: {e}"))?;
+    sc.InsertKeyFrame(1.0, Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })
+        .map_err(|e| format!("show scale k1: {e}"))?;
+    sc.SetDuration(timespan_ms(16)).map_err(|e| format!("show scale dur: {e}"))?;
+    let _ = sc.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
+    group.Add(&sc).map_err(|e| format!("group.Add(show scale): {e}"))?;
+
+    if include_translation {
+        let tr = compositor
+            .CreateVector3KeyFrameAnimation()
+            .map_err(|e| format!("show trans: {e}"))?;
+        tr.SetTarget(&HSTRING::from("Translation"))
+            .map_err(|e| format!("show trans target: {e}"))?;
+        tr.InsertKeyFrame(1.0, Vector3 { X: 0.0, Y: 0.0, Z: 0.0 })
+            .map_err(|e| format!("show trans k1: {e}"))?;
+        tr.SetDuration(timespan_ms(16)).map_err(|e| format!("show trans dur: {e}"))?;
+        let _ = tr.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
+        group.Add(&tr).map_err(|e| format!("group.Add(show trans): {e}"))?;
+    }
+    Ok(group)
+}
+
+/// Completely isolates a hidden folder depth layer (`LevelOneGridView`/`FolderNameTextBlock` while
+/// in `LevelTwo`, or `LevelTwoGridView`/`SubFolderNameTextBlock`/`GoToLevelOneButton` while in
+/// `LevelOne`).
+///
+/// Windows natively only slides `LevelOne` / `LevelTwo` by hardcoded `±448px` (its narrow default
+/// width), leaving `328px` of the inactive layer bleeding across our full-width (`776px`) canvas.
+/// Setting `Visual.Opacity = 0.0` + signed `shift_x` (`-` for left `LevelOne`, `+` for right
+/// `LevelTwo`) hides the inactive layer instantaneously on the GPU with zero XAML layout dirtying!
+pub fn apply_level_one_hide(visual: &Visual, shift_x: f32) {
+    let _ = visual.StopAnimation(&HSTRING::from("Opacity"));
+    let _ = visual.StopAnimation(&HSTRING::from("Translation"));
+    let _ = visual.SetOpacity(0.0);
+    if shift_x.abs() > 1.0
+        && let Ok(props) = visual.Properties()
+    {
+        let _ = props.InsertVector3(
+            &HSTRING::from("Translation"),
+            Vector3 {
+                X: shift_x,
+                Y: 0.0,
+                Z: 0.0,
+            },
+        );
+    }
+}
+
+/// Smoothly reveals `LevelOneGridView` / `FolderNameTextBlock` when navigating back (`←`) from
+/// a nested `LevelTwo` subfolder to `LevelOne` (committing visible base state + `SetToFinalValue`).
+pub fn apply_level_one_show(visual: &Visual, compositor: &Compositor, dur_ms: u32) {
+    let _ = visual.StopAnimation(&HSTRING::from("Opacity"));
+    let _ = visual.StopAnimation(&HSTRING::from("Translation"));
+    let _ = visual.SetOpacity(1.0);
+    if let Ok(props) = visual.Properties() {
+        let _ = props.InsertVector3(
+            &HSTRING::from("Translation"),
+            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+        );
+    }
+    let Ok(ease) = make_bezier(compositor, 0.16, 1.0, 0.30, 1.0) else {
+        return;
+    };
+    if let Ok(fade) = compositor.CreateScalarKeyFrameAnimation() {
+        let _ = fade.InsertKeyFrame(0.0, 0.0);
+        let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease);
+        let _ = fade.SetDuration(timespan_ms(dur_ms.clamp(80, 180)));
+        let _ = fade.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
+        let _ = visual.StartAnimation(&HSTRING::from("Opacity"), &fade);
+    }
 }
 
 /// Smoothly recedes a background surface (`TopLevelRoot` or Search Row) with depth scale & fade.
@@ -420,13 +519,15 @@ pub fn start_background_return(
     let _ = visual.StopAnimation(&HSTRING::from("CenterPoint"));
     let _ = visual.SetCenterPoint(center);
 
-    // Snapshot current visual properties before committing safe visible static base values.
-    let start_scale = visual.Scale().unwrap_or(Vector3 {
+    // Use smooth explicit start values (since `Visual.Scale()` / `Visual.Opacity()` only return
+    // CPU static base scalars, not DWM's live GPU-animated recede values) while committing 100%
+    // visible static base state FIRST so aborted animations fall back to visible.
+    let start_scale = Vector3 {
         X: 0.94,
         Y: 0.94,
         Z: 1.0,
-    });
-    let start_op = visual.Opacity().unwrap_or(0.0).clamp(0.0, 0.85);
+    };
+    let start_op = 0.10f32;
     let start_ty = if animate_translation { -8.0f32 } else { 0.0f32 };
 
     // Always commit 100% visible static base state FIRST so aborted animations fall back to visible.
@@ -452,6 +553,7 @@ pub fn start_background_return(
             &ease_ret,
         );
         let _ = scale.SetDuration(timespan_ms(scale_ms));
+        let _ = scale.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         let _ = visual.StartAnimation(&HSTRING::from("Scale"), &scale);
     }
     if animate_translation
@@ -464,12 +566,14 @@ pub fn start_background_return(
             &ease_ret,
         );
         let _ = trans.SetDuration(timespan_ms(scale_ms));
+        let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
     }
     if let Ok(fade) = compositor.CreateScalarKeyFrameAnimation() {
         let _ = fade.InsertKeyFrame(0.0, start_op);
         let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease_ret);
         let _ = fade.SetDuration(timespan_ms(fade_ms));
+        let _ = fade.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         let _ = visual.StartAnimation(&HSTRING::from("Opacity"), &fade);
     }
 }
@@ -490,15 +594,17 @@ pub fn start_title_reveal(visual: &Visual, compositor: &Compositor, delay_ms: u3
         let _ = trans.InsertKeyFrame(0.0, Vector3 { X: 0.0, Y: 10.0, Z: 0.0 });
         let _ = trans.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 0.0, Y: 0.0, Z: 0.0 }, &ease);
         let _ = trans.SetDuration(timespan_ms(dur_ms));
+        let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         if delay_ms > 0 {
             let _ = trans.SetDelayTime(timespan_ms(delay_ms));
         }
         let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
     }
     if let Ok(fade) = compositor.CreateScalarKeyFrameAnimation() {
-        let _ = fade.InsertKeyFrame(0.0, 0.0);
+        let _ = fade.InsertKeyFrame(0.0, 0.12);
         let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease);
         let _ = fade.SetDuration(timespan_ms(dur_ms.saturating_sub(20).max(120)));
+        let _ = fade.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         if delay_ms > 0 {
             let _ = fade.SetDelayTime(timespan_ms(delay_ms));
         }
@@ -547,6 +653,7 @@ pub fn start_icon_micro_spread(
             &ease,
         );
         let _ = trans.SetDuration(timespan_ms(245));
+        let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         if delay_ms > 0 {
             let _ = trans.SetDelayTime(timespan_ms(delay_ms));
         }
@@ -560,20 +667,12 @@ pub fn start_icon_micro_spread(
             &ease,
         );
         let _ = scale.SetDuration(timespan_ms(245));
+        let _ = scale.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         if delay_ms > 0 {
             let _ = scale.SetDelayTime(timespan_ms(delay_ms));
         }
         let _ = visual.StartAnimation(&HSTRING::from("Scale"), &scale);
     }
-}
-
-/// Returns `true` if `visual` is stuck faded out or scaled away from identity `(1, 1, 1)`.
-pub fn visual_needs_visibility_heal(visual: &Visual) -> bool {
-    let op_stuck = visual.Opacity().is_ok_and(|o| o < 0.99);
-    let scale_stuck = visual
-        .Scale()
-        .is_ok_and(|s| (s.X - 1.0).abs() > 0.01 || (s.Y - 1.0).abs() > 0.01);
-    op_stuck || scale_stuck
 }
 
 /// Stops all morph animations on `visual` and restores exact native identity state (`100%` lossless).
@@ -910,6 +1009,104 @@ unsafe extern "system" fn lay_invoke(
     S_OK
 }
 
+/// Lightweight COM `Windows.UI.Xaml.IDependencyPropertyChangedCallback` delegate for instant,
+/// zero-polling notification of `Visibility` / `IsHitTestVisible` state changes even when XAML
+/// skips `LayoutUpdated` (e.g. `LevelTwo -> LevelOne` back navigation).
+#[repr(C)]
+pub struct DependencyPropertyChangedDelegate {
+    vtbl: &'static WinRtDelegateVtbl,
+    refs: AtomicU32,
+    on_notify: SimpleNotifyCallback,
+}
+
+static DP_CHANGED_VTBL: WinRtDelegateVtbl = WinRtDelegateVtbl {
+    base: IUnknownVtbl {
+        QueryInterface: dp_qi,
+        AddRef: dp_add_ref,
+        Release: dp_release,
+    },
+    Invoke: dp_invoke,
+};
+
+impl DependencyPropertyChangedDelegate {
+    pub fn create(on_notify: SimpleNotifyCallback) -> ComPtr<WinRtDelegateVtbl> {
+        let boxed = Box::new(Self {
+            vtbl: &DP_CHANGED_VTBL,
+            refs: AtomicU32::new(1),
+            on_notify,
+        });
+        let raw = Box::into_raw(boxed).cast::<c_void>();
+        // SAFETY: Newly allocated valid `DependencyPropertyChangedDelegate` with `refs == 1`.
+        unsafe { ComPtr::from_raw(raw) }.unwrap_or_else(|| unreachable!())
+    }
+}
+
+unsafe extern "system" fn dp_qi(
+    this: *mut c_void,
+    riid: *const GUID,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    if this.is_null() || riid.is_null() || ppv.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: Valid COM pointer and out-pointers.
+    unsafe {
+        *ppv = std::ptr::null_mut();
+        let iid = *riid;
+        if iid == IID_IUNKNOWN
+            || iid == IID_IDEPENDENCYPROPERTYCHANGEDCALLBACK
+            || iid == IID_IAGILEOBJECT
+        {
+            dp_add_ref(this);
+            *ppv = this;
+            S_OK
+        } else {
+            E_NOINTERFACE
+        }
+    }
+}
+
+unsafe extern "system" fn dp_add_ref(this: *mut c_void) -> u32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` points to a live `DependencyPropertyChangedDelegate`.
+    let me = unsafe { &*(this.cast::<DependencyPropertyChangedDelegate>()) };
+    me.refs.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+unsafe extern "system" fn dp_release(this: *mut c_void) -> u32 {
+    if this.is_null() {
+        return 0;
+    }
+    // SAFETY: `this` points to a live `DependencyPropertyChangedDelegate`.
+    unsafe {
+        let me = &*(this.cast::<DependencyPropertyChangedDelegate>());
+        let prev = me.refs.fetch_sub(1, Ordering::AcqRel);
+        if prev == 1 {
+            std::sync::atomic::fence(Ordering::Acquire);
+            drop(Box::from_raw(this.cast::<DependencyPropertyChangedDelegate>()));
+            0
+        } else {
+            prev.saturating_sub(1)
+        }
+    }
+}
+
+unsafe extern "system" fn dp_invoke(
+    this: *mut c_void,
+    _sender: *mut c_void,
+    _dp: *mut c_void,
+) -> HRESULT {
+    if this.is_null() {
+        return S_OK;
+    }
+    // SAFETY: `this` is alive while WinRT invokes it.
+    let cb = unsafe { Arc::clone(&(*this.cast::<DependencyPropertyChangedDelegate>()).on_notify) };
+    let _ = catch_unwind(AssertUnwindSafe(move || cb()));
+    S_OK
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -968,6 +1165,26 @@ mod tests {
             assert!(((*hvtbl).Invoke)(hptr, std::ptr::null_mut(), std::ptr::null_mut()).is_ok());
             assert_eq!(count.load(Ordering::Relaxed), 1);
             assert_eq!(((*hvtbl).base.Release)(hptr), 1);
+        }
+        drop(deleg);
+    }
+
+    #[test]
+    fn dp_changed_delegate_supports_callback_qi_and_invoke() {
+        let count = Arc::new(AtomicU32::new(0));
+        let c = Arc::clone(&count);
+        let deleg = DependencyPropertyChangedDelegate::create(Arc::new(move || {
+            c.fetch_add(1, Ordering::Relaxed);
+        }));
+        // SAFETY: Exercises COM QI for `IDependencyPropertyChangedCallback` and Invoke.
+        unsafe {
+            let iid = IID_IDEPENDENCYPROPERTYCHANGEDCALLBACK;
+            let mut ptr: *mut c_void = std::ptr::null_mut();
+            let hr = (deleg.vtbl().base.QueryInterface)(deleg.as_raw(), &raw const iid, &raw mut ptr);
+            assert!(hr.is_ok() && ptr == deleg.as_raw());
+            assert!((deleg.vtbl().Invoke)(ptr, std::ptr::null_mut(), std::ptr::null_mut()).is_ok());
+            assert_eq!(count.load(Ordering::Relaxed), 1);
+            assert_eq!((deleg.vtbl().base.Release)(ptr), 1);
         }
         drop(deleg);
     }

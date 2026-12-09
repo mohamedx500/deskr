@@ -164,7 +164,11 @@ impl SharedStyler {
             if is_add {
                 let is_folder_content = matches!(
                     name.as_str(),
-                    "UniversalTileContainer" | "GridViewContainer" | "LevelOneGridView" | "LogoContainer"
+                    "UniversalTileContainer"
+                        | "GridViewContainer"
+                        | "LevelOneGridView"
+                        | "LevelTwoGridView"
+                        | "LogoContainer"
                 ) || (self.folder_morph.is_open()
                     && (type_name.ends_with("GridViewItem") || type_name.ends_with("ItemsWrapGrid")));
                 let is_repeater_related = has_dynamic
@@ -199,7 +203,10 @@ impl SharedStyler {
                 let was_folder_content = st.nodes.get(&handle).is_some_and(|n| {
                     matches!(
                         n.name.as_str(),
-                        "UniversalTileContainer" | "GridViewContainer" | "LevelOneGridView"
+                        "UniversalTileContainer"
+                            | "GridViewContainer"
+                            | "LevelOneGridView"
+                            | "LevelTwoGridView"
                     )
                 });
                 let was_repeater_related = has_dynamic
