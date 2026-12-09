@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows::Foundation::TimeSpan;
 use windows::UI::Composition::{
-    AnimationIterationBehavior, AnimationStopBehavior, CompositionAnimationGroup,
-    CompositionEasingFunction, Compositor, Visual,
+    AnimationDelayBehavior, AnimationIterationBehavior, AnimationStopBehavior,
+    CompositionAnimationGroup, CompositionClip, CompositionEasingFunction, Compositor, Visual,
 };
 use windows::core::{GUID, HRESULT, HSTRING, Interface};
 use windows_numerics::{Vector2, Vector3};
@@ -72,7 +72,8 @@ pub struct MorphTransform {
     pub s0: f32,
 }
 
-/// Computes exact origin-anchored morph parameters from `origin` tile rect to `target` canvas rect.
+/// Computes exact origin-anchored morph parameters from `origin` tile rect to `target` canvas rect
+/// when animating `StartFolderModal` directly (`PageRoot`-space `CenterPoint`).
 pub fn compute_origin_morph(origin: RectF, target: RectF) -> MorphTransform {
     let tw = target.w.max(120.0);
     let th = target.h.max(120.0);
@@ -80,8 +81,8 @@ pub fn compute_origin_morph(origin: RectF, target: RectF) -> MorphTransform {
     let oh = origin.h.clamp(44.0, 260.0);
     let ratio_x = ow / tw;
     let ratio_y = oh / th;
-    // Blend horizontal and vertical fit ratios, clamped to `[0.20, 0.50]` so icons stay crisp.
-    let s0 = (ratio_x * 0.65 + ratio_y * 0.35).clamp(0.20, 0.50);
+    // Blend horizontal and vertical fit ratios, clamped to `[0.22, 0.50]` so icons stay crisp.
+    let s0 = (ratio_x * 0.65 + ratio_y * 0.35).clamp(0.22, 0.50);
     let tcx = target.x + tw * 0.5;
     let tcy = target.y + th * 0.5;
     let dx = (origin.cx() - tcx).clamp(-900.0, 900.0);
@@ -93,6 +94,64 @@ pub fn compute_origin_morph(origin: RectF, target: RectF) -> MorphTransform {
         dy: dy as f32,
         s0: s0 as f32,
     }
+}
+
+/// Computes exact origin-anchored morph parameters when animating `ContentControl` inside a
+/// stationary, GPU-clipped `StartFolderModal` (`ContentControl`-local `CenterPoint` at `(w/2, h/2)`,
+/// with `(dx, dy)` still mapping `target.center` exactly onto `origin.center` in `PageRoot` space).
+pub fn compute_content_origin_morph(origin: RectF, target: RectF) -> MorphTransform {
+    let mut tf = compute_origin_morph(origin, target);
+    tf.center_x = (target.w.max(120.0) * 0.5) as f32;
+    tf.center_y = (target.h.max(120.0) * 0.5) as f32;
+    tf
+}
+
+/// Installs a stationary GPU `CompositionGeometricClip` (`CompositionRoundedRectangleGeometry`) on
+/// `StartFolderModal`'s `Visual`, confining all expanding/collapsing folder icons and titles strictly
+/// inside the main Start Menu glass area (`y = -search_h .. page_h - 8px`), so nothing can EVER
+/// bleed over the bottom footer (`MOHAMMAD RABIE`, Places, Power) or outside rounded outer corners!
+pub fn apply_folder_canvas_clip(
+    modal_visual: &Visual,
+    compositor: &Compositor,
+    page_w: f64,
+    page_h: f64,
+    search_h: f64,
+    corner_radius: f32,
+) -> Result<(), String> {
+    let geom = compositor
+        .CreateRoundedRectangleGeometry()
+        .map_err(|e| format!("CreateRoundedRectangleGeometry: {e}"))?;
+    let clip_top = -search_h.clamp(0.0, 96.0);
+    let clip_bottom = (page_h - 8.0).max(120.0);
+    let clip_w = page_w.max(120.0);
+    let clip_h = (clip_bottom - clip_top).max(120.0);
+    geom.SetOffset(Vector2 {
+        X: 0.0,
+        Y: clip_top as f32,
+    })
+    .map_err(|e| format!("clip SetOffset: {e}"))?;
+    geom.SetSize(Vector2 {
+        X: clip_w as f32,
+        Y: clip_h as f32,
+    })
+    .map_err(|e| format!("clip SetSize: {e}"))?;
+    geom.SetCornerRadius(Vector2 {
+        X: corner_radius.clamp(0.0, 28.0),
+        Y: corner_radius.clamp(0.0, 28.0),
+    })
+    .map_err(|e| format!("clip SetCornerRadius: {e}"))?;
+    let clip = compositor
+        .CreateGeometricClipWithGeometry(&geom)
+        .map_err(|e| format!("CreateGeometricClipWithGeometry: {e}"))?;
+    modal_visual
+        .SetClip(&clip)
+        .map_err(|e| format!("Visual::SetClip: {e}"))?;
+    Ok(())
+}
+
+/// Clears any GPU `CompositionClip` installed on `visual` (`100%` lossless revert).
+pub fn clear_visual_clip(visual: &Visual) {
+    let _ = visual.SetClip(None::<&CompositionClip>);
 }
 
 pub fn timespan_ms(ms: u32) -> TimeSpan {
@@ -137,7 +196,8 @@ fn make_bezier(compositor: &Compositor, x1: f32, y1: f32, x2: f32, y2: f32) -> R
         .map_err(|e| format!("cast easing: {e}"))
 }
 
-/// Starts the origin-anchored full-canvas spring expansion directly on `StartFolderModal`'s `Visual`.
+/// Starts the origin-anchored full-canvas spring expansion directly on `ContentControl`'s `Visual`
+/// (clipped strictly above the bottom footer by `StartFolderModal`'s stationary GPU clip).
 pub fn start_folder_open_morph(
     visual: &Visual,
     compositor: &Compositor,
@@ -146,7 +206,8 @@ pub fn start_folder_open_morph(
     damping_ratio: f64,
 ) -> Result<(), String> {
     let dur_ms = open_ms.clamp(180, 420);
-    let fade_ms = (dur_ms * 38 / 100).clamp(85, 145);
+    let fade_ms = (dur_ms * 46 / 100).clamp(105, 145);
+    let zeta = damping_ratio.clamp(0.88, 1.0);
     let _ = visual.StopAnimation(&HSTRING::from("CenterPoint"));
     let _ = visual.SetCenterPoint(Vector3 {
         X: tf.center_x,
@@ -154,7 +215,7 @@ pub fn start_folder_open_morph(
         Z: 0.0,
     });
 
-    // 12-knot analytical spring curve evaluated directly by DWM at native 60–165 Hz!
+    // 12-knot analytical critically-damped spring curve evaluated directly by DWM at 60–165 Hz!
     const KNOTS: [f32; 12] = [
         0.0, 0.06, 0.13, 0.21, 0.30, 0.40, 0.51, 0.62, 0.73, 0.83, 0.92, 1.0,
     ];
@@ -178,7 +239,7 @@ pub fn start_folder_open_morph(
     let dx = f64::from(tf.dx);
     let dy = f64::from(tf.dy);
     for &k in &KNOTS {
-        let p = spring_progress(f64::from(k), damping_ratio);
+        let p = spring_progress(f64::from(k), zeta);
         let s = (s0 + (1.0 - s0) * p) as f32;
         let tx = (dx * (1.0 - p)) as f32;
         let ty = (dy * (1.0 - p)) as f32;
@@ -195,19 +256,25 @@ pub fn start_folder_open_morph(
         .CreateScalarKeyFrameAnimation()
         .map_err(|e| format!("open fade anim: {e}"))?;
     fade_anim
-        .InsertKeyFrame(0.0, 0.12)
+        .InsertKeyFrame(0.0, 0.0)
         .map_err(|e| format!("open fade k0: {e}"))?;
+    fade_anim
+        .InsertKeyFrame(0.42, 0.58)
+        .map_err(|e| format!("open fade kmid: {e}"))?;
     fade_anim
         .InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease_fade)
         .map_err(|e| format!("open fade k1: {e}"))?;
     fade_anim
         .SetDuration(timespan_ms(fade_ms))
         .map_err(|e| format!("open fade dur: {e}"))?;
+    let _ = fade_anim.SetDelayTime(timespan_ms(14));
+    let _ = fade_anim.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay);
     let _ = fade_anim.SetIterationBehavior(AnimationIterationBehavior::Count);
     let _ = fade_anim.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
 
-    // Lock safe visible static base properties BEFORE starting the keyframe animation so an
-    // interrupted or suspended Composition pass can NEVER leave the open folder invisible (`0.0`).
+    // Lock safe visible static base properties BEFORE starting the keyframe animations (`SetInitialValueBeforeDelay`
+    // holds `0.0` during the 14ms head-start while `SetToFinalValue` guarantees the open folder can NEVER
+    // strand invisible if stopped or suspended!).
     let _ = visual.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
     let _ = visual.SetOpacity(1.0);
     if let Ok(props) = visual.Properties() {
@@ -265,6 +332,7 @@ pub fn build_folder_reverse_hide_group(
     scale
         .SetDuration(timespan_ms(dur_ms))
         .map_err(|e| format!("hide scale dur: {e}"))?;
+    let _ = scale.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
     group.Add(&scale).map_err(|e| format!("group.Add(scale): {e}"))?;
 
     let trans = compositor
@@ -290,22 +358,24 @@ pub fn build_folder_reverse_hide_group(
     trans
         .SetDuration(timespan_ms(dur_ms))
         .map_err(|e| format!("hide trans dur: {e}"))?;
+    let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
     group.Add(&trans).map_err(|e| format!("group.Add(trans): {e}"))?;
 
-    // Hold full legibility through 52% of the return flight so the eye tracks icons arriving back
-    // inside their parent folder tile before softly dissolving into the tile.
+    // Track icons cleanly back toward their parent folder tile, then dissolve smoothly before the
+    // returning Start grid reaches full opacity (zero mid-flight double-exposure collision).
     let fade = compositor
         .CreateScalarKeyFrameAnimation()
         .map_err(|e| format!("hide fade: {e}"))?;
     fade.SetTarget(&HSTRING::from("Opacity")).map_err(|e| format!("hide fade target: {e}"))?;
     fade.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"))
         .map_err(|e| format!("hide fade k0: {e}"))?;
-    fade.InsertKeyFrame(0.52, 0.92)
+    fade.InsertKeyFrame(0.38, 0.88)
         .map_err(|e| format!("hide fade k_mid: {e}"))?;
     fade.InsertKeyFrameWithEasingFunction(1.0, 0.0, &ease_out)
         .map_err(|e| format!("hide fade k1: {e}"))?;
-    fade.SetDuration(timespan_ms(dur_ms.saturating_sub(8).max(140)))
+    fade.SetDuration(timespan_ms(dur_ms.saturating_sub(16).max(140)))
         .map_err(|e| format!("hide fade dur: {e}"))?;
+    let _ = fade.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
     group.Add(&fade).map_err(|e| format!("group.Add(fade): {e}"))?;
 
     Ok(group)
@@ -449,7 +519,8 @@ pub fn apply_level_one_show(visual: &Visual, compositor: &Compositor, dur_ms: u3
     }
 }
 
-/// Smoothly recedes a background surface (`TopLevelRoot` or Search Row) with depth scale & fade.
+/// Smoothly recedes a background surface (`TopLevelRoot` or Search Row) with crisp depth scale
+/// & fast ease-out fade from `this.StartingValue` (zero single-frame snap even if interrupting a close!).
 pub fn start_background_recede(
     visual: &Visual,
     compositor: &Compositor,
@@ -464,6 +535,9 @@ pub fn start_background_recede(
     let Ok(ease_depth) = make_bezier(compositor, 0.22, 1.0, 0.36, 1.0) else {
         return;
     };
+    let Ok(ease_fade) = make_bezier(compositor, 0.18, 0.90, 0.30, 1.0) else {
+        return;
+    };
     if let Ok(scale) = compositor.CreateVector3KeyFrameAnimation() {
         let _ = scale.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
         let _ = scale.InsertKeyFrameWithEasingFunction(
@@ -476,6 +550,7 @@ pub fn start_background_recede(
             &ease_depth,
         );
         let _ = scale.SetDuration(timespan_ms(scale_ms));
+        let _ = scale.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         let _ = visual.StartAnimation(&HSTRING::from("Scale"), &scale);
     }
     if target_trans_y.abs() > 0.1
@@ -492,21 +567,21 @@ pub fn start_background_recede(
             &ease_depth,
         );
         let _ = trans.SetDuration(timespan_ms(scale_ms));
+        let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
     }
     if let Ok(fade) = compositor.CreateScalarKeyFrameAnimation() {
         let _ = fade.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
-        let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 0.0, &ease_depth);
+        let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 0.0, &ease_fade);
         let _ = fade.SetDuration(timespan_ms(fade_ms));
+        let _ = fade.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         let _ = visual.StartAnimation(&HSTRING::from("Opacity"), &fade);
     }
 }
 
-/// Smoothly returns a receded background surface (`TopLevelRoot` or Search Row) to full scale & opacity.
-///
-/// Commits safe static base values (`Opacity = 1.0`, `Scale = (1, 1, 1)`, `Translation = (0, 0, 0)`)
-/// BEFORE starting the keyframe animations so UWP suspension or Start Menu dismissal mid-flight can
-/// NEVER strand `TopLevelRoot` or `SearchRow` at `Opacity = 0.0` (blank interior).
+/// Smoothly returns a receded background surface (`TopLevelRoot` or Search Row) to full scale & opacity
+/// directly from its live GPU `this.StartingValue` with `SetToFinalValue` (never pre-setting static
+/// `Opacity = 1.0` mid-batch, which could snap on interrupt, while guaranteeing `1.0` on stop/complete!).
 pub fn start_background_return(
     visual: &Visual,
     compositor: &Compositor,
@@ -514,39 +589,16 @@ pub fn start_background_return(
     animate_translation: bool,
     scale_ms: u32,
     fade_ms: u32,
-    _fade_delay_ms: u32,
+    fade_delay_ms: u32,
 ) {
     let _ = visual.StopAnimation(&HSTRING::from("CenterPoint"));
     let _ = visual.SetCenterPoint(center);
-
-    // Use smooth explicit start values (since `Visual.Scale()` / `Visual.Opacity()` only return
-    // CPU static base scalars, not DWM's live GPU-animated recede values) while committing 100%
-    // visible static base state FIRST so aborted animations fall back to visible.
-    let start_scale = Vector3 {
-        X: 0.94,
-        Y: 0.94,
-        Z: 1.0,
-    };
-    let start_op = 0.10f32;
-    let start_ty = if animate_translation { -8.0f32 } else { 0.0f32 };
-
-    // Always commit 100% visible static base state FIRST so aborted animations fall back to visible.
-    let _ = visual.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
-    let _ = visual.SetOpacity(1.0);
-    if animate_translation
-        && let Ok(props) = visual.Properties()
-    {
-        let _ = props.InsertVector3(
-            &HSTRING::from("Translation"),
-            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
-        );
-    }
 
     let Ok(ease_ret) = make_bezier(compositor, 0.22, 1.0, 0.36, 1.0) else {
         return;
     };
     if let Ok(scale) = compositor.CreateVector3KeyFrameAnimation() {
-        let _ = scale.InsertKeyFrame(0.0, start_scale);
+        let _ = scale.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
         let _ = scale.InsertKeyFrameWithEasingFunction(
             1.0,
             Vector3 { X: 1.0, Y: 1.0, Z: 1.0 },
@@ -559,7 +611,7 @@ pub fn start_background_return(
     if animate_translation
         && let Ok(trans) = compositor.CreateVector3KeyFrameAnimation()
     {
-        let _ = trans.InsertKeyFrame(0.0, Vector3 { X: 0.0, Y: start_ty, Z: 0.0 });
+        let _ = trans.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
         let _ = trans.InsertKeyFrameWithEasingFunction(
             1.0,
             Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
@@ -570,15 +622,22 @@ pub fn start_background_return(
         let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
     }
     if let Ok(fade) = compositor.CreateScalarKeyFrameAnimation() {
-        let _ = fade.InsertKeyFrame(0.0, start_op);
+        let _ = fade.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
         let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease_ret);
         let _ = fade.SetDuration(timespan_ms(fade_ms));
+        if fade_delay_ms > 0 {
+            let _ = fade.SetDelayTime(timespan_ms(fade_delay_ms));
+            let _ = fade.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay);
+        }
         let _ = fade.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         let _ = visual.StartAnimation(&HSTRING::from("Opacity"), &fade);
     }
 }
 
 /// Editorial top-left folder title fade & gentle vertical rise reveal.
+///
+/// Uses `AnimationDelayBehavior::SetInitialValueBeforeDelay` so the title stays cleanly at
+/// `Opacity = 0.0` while the underlying category label fades out (zero 1.0 flash or title doubling!).
 pub fn start_title_reveal(visual: &Visual, compositor: &Compositor, delay_ms: u32, dur_ms: u32) {
     let _ = visual.SetOpacity(1.0);
     if let Ok(props) = visual.Properties() {
@@ -591,29 +650,31 @@ pub fn start_title_reveal(visual: &Visual, compositor: &Compositor, delay_ms: u3
         return;
     };
     if let Ok(trans) = compositor.CreateVector3KeyFrameAnimation() {
-        let _ = trans.InsertKeyFrame(0.0, Vector3 { X: 0.0, Y: 10.0, Z: 0.0 });
+        let _ = trans.InsertKeyFrame(0.0, Vector3 { X: 0.0, Y: 6.0, Z: 0.0 });
         let _ = trans.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 0.0, Y: 0.0, Z: 0.0 }, &ease);
         let _ = trans.SetDuration(timespan_ms(dur_ms));
         let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         if delay_ms > 0 {
             let _ = trans.SetDelayTime(timespan_ms(delay_ms));
+            let _ = trans.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay);
         }
         let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
     }
     if let Ok(fade) = compositor.CreateScalarKeyFrameAnimation() {
-        let _ = fade.InsertKeyFrame(0.0, 0.12);
+        let _ = fade.InsertKeyFrame(0.0, 0.0);
         let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease);
-        let _ = fade.SetDuration(timespan_ms(dur_ms.saturating_sub(20).max(120)));
+        let _ = fade.SetDuration(timespan_ms(dur_ms.saturating_sub(15).max(115)));
         let _ = fade.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         if delay_ms > 0 {
             let _ = fade.SetDelayTime(timespan_ms(delay_ms));
+            let _ = fade.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay);
         }
         let _ = visual.StartAnimation(&HSTRING::from("Opacity"), &fade);
     }
 }
 
-/// Subtle per-icon radial petal micro-spread so open folder app tiles fan out organically from
-/// the clicked folder direction rather than stretching like a flat bitmap.
+/// Subtle per-icon radial petal micro-spread using `SetInitialValueBeforeDelay` so delayed icons
+/// start seamlessly at their pulled-in origin rather than flashing at `(1.0, 0)` and snapping back!
 pub fn start_icon_micro_spread(
     visual: &Visual,
     compositor: &Compositor,
@@ -641,7 +702,7 @@ pub fn start_icon_micro_spread(
     let vx = icon_rect.cx() - origin_cx;
     let vy = icon_rect.cy() - origin_cy;
     let dist = (vx * vx + vy * vy).sqrt().max(1.0);
-    let pull = (dist * 0.04).clamp(6.0, 18.0);
+    let pull = (dist * 0.025).clamp(3.0, 10.0);
     let start_tx = (-vx / dist * pull) as f32;
     let start_ty = (-vy / dist * pull) as f32;
 
@@ -652,24 +713,26 @@ pub fn start_icon_micro_spread(
             Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
             &ease,
         );
-        let _ = trans.SetDuration(timespan_ms(245));
+        let _ = trans.SetDuration(timespan_ms(225));
         let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         if delay_ms > 0 {
             let _ = trans.SetDelayTime(timespan_ms(delay_ms));
+            let _ = trans.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay);
         }
         let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
     }
     if let Ok(scale) = compositor.CreateVector3KeyFrameAnimation() {
-        let _ = scale.InsertKeyFrame(0.0, Vector3 { X: 0.86, Y: 0.86, Z: 1.0 });
+        let _ = scale.InsertKeyFrame(0.0, Vector3 { X: 0.92, Y: 0.92, Z: 1.0 });
         let _ = scale.InsertKeyFrameWithEasingFunction(
             1.0,
             Vector3 { X: 1.0, Y: 1.0, Z: 1.0 },
             &ease,
         );
-        let _ = scale.SetDuration(timespan_ms(245));
+        let _ = scale.SetDuration(timespan_ms(225));
         let _ = scale.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         if delay_ms > 0 {
             let _ = scale.SetDelayTime(timespan_ms(delay_ms));
+            let _ = scale.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay);
         }
         let _ = visual.StartAnimation(&HSTRING::from("Scale"), &scale);
     }
@@ -1131,7 +1194,14 @@ mod tests {
         assert!((f64::from(tf_br.center_y + tf_br.dy) - bottom_right.cy()).abs() < 0.01);
         assert!(tf_tl.dx < -200.0 && tf_br.dx > 200.0);
         assert!(tf_br.dy > 250.0);
-        assert!((0.20..=0.50).contains(&tf_tl.s0));
+        assert!((0.22..=0.50).contains(&tf_tl.s0));
+
+        // ContentControl-local morph keeps CenterPoint at `(w/2, h/2)` so `(target.x + cx + dx, target.y + cy + dy) == origin.center`.
+        let ctf = compute_content_origin_morph(bottom_right, target);
+        assert!((f64::from(ctf.center_x) - target.w * 0.5).abs() < 0.01);
+        assert!((f64::from(ctf.center_y) - target.h * 0.5).abs() < 0.01);
+        assert!((target.x + f64::from(ctf.center_x + ctf.dx) - bottom_right.cx()).abs() < 0.01);
+        assert!((target.y + f64::from(ctf.center_y + ctf.dy) - bottom_right.cy()).abs() < 0.01);
     }
 
     #[test]

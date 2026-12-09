@@ -2453,6 +2453,18 @@
                                                                                     }
                                                                       },
                                                                       {
+                                                                          "id":  "sm_translucent_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "16,16,16,16"
+                                                                                    }
+                                                                      },
+                                                                      {
                                                                           "id":  "sm_trans_border_rim",
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
@@ -2749,6 +2761,18 @@
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
                                                                                            "name":  "AcrylicBorder"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "22,22,22,22"
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_liquid_glass_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
                                                                                        },
                                                                           "property":  "CornerRadius",
                                                                           "value":  {
@@ -3261,6 +3285,18 @@
                                                                                     }
                                                                       },
                                                                       {
+                                                                          "id":  "sm_side_by_side_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "16,16,16,16"
+                                                                                    }
+                                                                      },
+                                                                      {
                                                                           "id":  "sm_sbs_rim",
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
@@ -3664,6 +3700,18 @@
                                                                                     }
                                                                       },
                                                                       {
+                                                                          "id":  "sm_side_by_side_reversal_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "16,16,16,16"
+                                                                                    }
+                                                                      },
+                                                                      {
                                                                           "id":  "sm_sbsr_rim",
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
@@ -4059,6 +4107,18 @@
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
                                                                                            "name":  "AcrylicBorder"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "16,16,16,16"
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_side_by_side_minimal_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
                                                                                        },
                                                                           "property":  "CornerRadius",
                                                                           "value":  {
@@ -4510,6 +4570,18 @@
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
                                                                                            "name":  "AcrylicBorder"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "14,14,14,14"
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_no_recommended_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
                                                                                        },
                                                                           "property":  "CornerRadius",
                                                                           "value":  {
@@ -5269,6 +5341,18 @@
                                                                                     }
                                                                       },
                                                                       {
+                                                                          "id":  "sm_down_aero_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "12,12,12,12"
+                                                                                    }
+                                                                      },
+                                                                      {
                                                                           "id":  "sm_aero_overlay_vis",
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
@@ -5684,6 +5768,18 @@
                                                                                     }
                                                                       },
                                                                       {
+                                                                          "id":  "sm_everblush_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "14,14,14,14"
+                                                                                    }
+                                                                      },
+                                                                      {
                                                                           "id":  "sm_eb_overlay",
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
@@ -6032,6 +6128,18 @@
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
                                                                                            "name":  "AcrylicBorder"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "18,18,18,18"
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_fluent2_inspired_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
                                                                                        },
                                                                           "property":  "CornerRadius",
                                                                           "value":  {
@@ -6433,6 +6541,18 @@
                                                                                     }
                                                                       },
                                                                       {
+                                                                          "id":  "sm_minimal_compact_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "16,16,16,16"
+                                                                                    }
+                                                                      },
+                                                                      {
                                                                           "id":  "sm_min_rim",
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
@@ -6794,6 +6914,18 @@
                                                                                     }
                                                                       },
                                                                       {
+                                                                          "id":  "sm_clean_pinned_focus_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "18,18,18,18"
+                                                                                    }
+                                                                      },
+                                                                      {
                                                                           "id":  "sm_pin_rim",
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
@@ -7058,6 +7190,18 @@
                                                                                     }
                                                                       },
                                                                       {
+                                                                          "id":  "sm_translucent_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "16,16,16,16"
+                                                                                    }
+                                                                      },
+                                                                      {
                                                                           "id":  "sm24_trans_overlay",
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
@@ -7102,6 +7246,18 @@
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
                                                                                            "name":  "AcrylicBorder"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "22,22,22,22"
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_liquid_glass_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
                                                                                        },
                                                                           "property":  "CornerRadius",
                                                                           "value":  {
@@ -7527,6 +7683,18 @@
                                                                           "selector":  {
                                                                                            "type_name":  "Border",
                                                                                            "name":  "AcrylicBorder"
+                                                                                       },
+                                                                          "property":  "CornerRadius",
+                                                                          "value":  {
+                                                                                        "kind":  "corner_radius",
+                                                                                        "value":  "18,18,18,18"
+                                                                                    }
+                                                                      },
+                                                                      {
+                                                                          "id":  "sm_fluent2_inspired_shadow_rad",
+                                                                          "selector":  {
+                                                                                           "type_name":  "Border",
+                                                                                           "name":  "StartDropShadow"
                                                                                        },
                                                                           "property":  "CornerRadius",
                                                                           "value":  {

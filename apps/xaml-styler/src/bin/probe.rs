@@ -3204,8 +3204,9 @@ fn prove_folder_morph_live(staged_dll: &Path) {
             if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
                 writes_after_open = st.layout_write_count;
                 println!(
-                    "  [OPEN {label:?} ({open_apply_ms}ms, vsm={vsm_open:?}) FM.Vis={fm_v} Root.Vis={root_v}] is_open={} opens={} closes={} ticks={} writes={} src={:?} origin=({:.1},{:.1}) target=({:.1},{:.1},{:.0}x{:.0}) dx={:.1} dy={:.1} rt=({:.2},{:.2}) tl_op={:.1}",
+                    "  [OPEN {label:?} ({open_apply_ms}ms, vsm={vsm_open:?}) FM.Vis={fm_v} Root.Vis={root_v}] is_open={} clip={} opens={} closes={} ticks={} writes={} src={:?} origin=({:.1},{:.1}) target=({:.1},{:.1},{:.0}x{:.0}) dx={:.1} dy={:.1} rt=({:.2},{:.2}) tl_op={:.1}",
                     st.is_open,
+                    st.modal_clip_active,
                     st.open_count,
                     st.close_count,
                     st.layout_tick_count,
@@ -3218,6 +3219,12 @@ fn prove_folder_morph_live(staged_dll: &Path) {
                     st.top_level_opacity,
                 );
                 assert!(st.is_open, "{preset_id}/{label}: expected is_open=true");
+                assert!(st.modal_clip_active, "{preset_id}/{label}: expected stationary GPU footer/corner clip active");
+                assert!(
+                    (st.last_target_rect[0] - 28.0).abs() < 0.5 && st.last_target_rect[1] <= 20.0,
+                    "{preset_id}/{label}: target_rect drifted from deterministic canvas bounds: {:?}",
+                    st.last_target_rect
+                );
                 assert_eq!(st.open_count, expected_opens, "{preset_id}/{label}: open_count mismatch");
                 assert!((st.root_rt_scale[0] - 1.0).abs() < 0.01 && (st.root_rt_scale[1] - 1.0).abs() < 0.01, "{preset_id}/{label}: Grid#Root CompositeTransform must be neutralized to (1,1)");
                 assert!(st.last_morph_dx_dy_s0[0].abs() < 500.0, "{preset_id}: morph dx clamped");

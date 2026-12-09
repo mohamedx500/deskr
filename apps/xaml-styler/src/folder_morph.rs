@@ -16,11 +16,12 @@ use crate::brush_ops::pin_inspectable_handle;
 use crate::folder_canvas::{FolderCanvasRestorer, thickness_eq};
 use crate::folder_morph_anim::{
     DependencyPropertyChangedDelegate, MorphLayoutDelegate, MorphTransform,
-    PointerPressedDelegate, RectF, SimpleNotifyCallback, apply_level_one_hide,
-    apply_level_one_show, build_folder_reverse_hide_group, build_folder_show_safety_group,
-    build_hold_visible_hide_group, compute_origin_morph, reset_visual_clean,
-    start_background_recede, start_background_return, start_folder_open_morph,
-    start_folder_reverse_close_now, start_icon_micro_spread, start_title_reveal,
+    PointerPressedDelegate, RectF, SimpleNotifyCallback, apply_folder_canvas_clip,
+    apply_level_one_hide, apply_level_one_show, build_folder_show_safety_group,
+    build_hold_visible_hide_group, clear_visual_clip, compute_content_origin_morph,
+    compute_origin_morph, reset_visual_clean, start_background_recede, start_background_return,
+    start_folder_open_morph, start_folder_reverse_close_now, start_icon_micro_spread,
+    start_title_reveal,
 };
 use crate::protocol::{FolderMorphStatusDto, VisualNodeDto};
 use crate::xaml_om::{
@@ -92,6 +93,7 @@ struct CoordinatorState {
     nodes_fn: Option<NodesSnapshotFn>,
     is_open: bool,
     in_level_two: bool,
+    modal_clip_active: bool,
     top_level_receded: bool,
     canvas_styled_for_open: bool,
     icons_animated_for_open: bool,
@@ -142,6 +144,7 @@ impl Default for CoordinatorState {
             nodes_fn: None,
             is_open: false,
             in_level_two: false,
+            modal_clip_active: false,
             top_level_receded: false,
             canvas_styled_for_open: false,
             icons_animated_for_open: false,
@@ -263,10 +266,15 @@ impl FolderMorphTracker {
         let modal_fe = query_fe(diag, modal_handle)
             .ok_or_else(|| "QI(IFrameworkElement) failed on StartFolderModal".to_owned())?;
 
-        // Enable `Translation` composition property on `StartFolderModal` and `SearchRow` up front.
+        // Enable `Translation` composition property on `ContentControl` (morph target), `StartFolderModal`,
+        // and `SearchRow` up front so the stationary `StartFolderModal` clip & `ContentControl` morph
+        // are ready on open #1.
         let mut touched = HashSet::new();
         if let Some((_, s2)) = get_element_composition_preview_statics() {
             enable_translation_for_handle(diag, &s2, modal_handle, &mut touched);
+            if let Some(ch) = content_handle {
+                enable_translation_for_handle(diag, &s2, ch, &mut touched);
+            }
             if let Some(sh) = search_row_handle {
                 enable_translation_for_handle(diag, &s2, sh, &mut touched);
             }
@@ -278,9 +286,6 @@ impl FolderMorphTracker {
             }
             if let Some(bh) = box_handle {
                 touched.insert(bh);
-            }
-            if let Some(ch) = content_handle {
-                touched.insert(ch);
             }
         }
 
@@ -415,6 +420,8 @@ impl FolderMorphTracker {
             cached_back_btn,
             is_open,
             in_level_two,
+            close_started_at,
+            close_ms,
         ) = {
             let Ok(st) = self.state.lock() else { return };
             let (Some(d), Some(nf), Some(h)) = (st.diag.as_ref(), st.nodes_fn.as_ref(), st.hooks.as_ref()) else {
@@ -438,6 +445,8 @@ impl FolderMorphTracker {
                 st.cached_back_btn_handle,
                 st.is_open,
                 st.in_level_two,
+                st.close_started_at,
+                st.params.as_ref().map_or(255, |p| p.close_ms),
             )
         };
         let mut nodes_opt: Option<HashMap<InstanceHandle, VisualNodeDto>> = None;
@@ -457,6 +466,13 @@ impl FolderMorphTracker {
         let back_h = resolve(cached_back_btn, "GoToLevelOneButton", &mut nodes_opt);
 
         if !is_open {
+            // Never abort an active smooth close/return animation on `ReapplyActive` — wait until
+            // the close window completes naturally so `TopLevelRoot` NEVER snaps in 1 frame!
+            let closing_in_flight = close_started_at
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(u64::from(close_ms) + 50));
+            if closing_in_flight {
+                return;
+            }
             reset_visuals_clean(
                 &diag,
                 &[
@@ -583,6 +599,7 @@ impl FolderMorphTracker {
             layout_hook_ok: hooks.layout_token.value != 0,
             is_open: st.is_open,
             in_level_two: st.in_level_two,
+            modal_clip_active: st.modal_clip_active,
             open_count: st.open_count,
             close_count: st.close_count,
             last_origin_source: st.last_origin_source.clone(),
@@ -617,6 +634,7 @@ impl FolderMorphTracker {
             st.params = None;
             st.is_open = false;
             st.in_level_two = false;
+            st.modal_clip_active = false;
             st.top_level_receded = false;
             st.canvas_styled_for_open = false;
             st.icons_animated_for_open = false;
@@ -680,6 +698,7 @@ impl FolderMorphTracker {
                             );
                         }
                         if let Some(vis) = get_element_visual(&s1, &ui) {
+                            clear_visual_clip(&vis);
                             reset_visual_clean(&vis);
                         }
                         // SAFETY: Restores `SetIsTranslationEnabled(false)` cleanly.
@@ -1132,15 +1151,19 @@ fn run_layout_tick(
                     if need_enforce && let Ok(mut c) = canvas_arc.lock() {
                         mutated = c.enforce_while_open(&diag, modal_h, canvas_w, max_canvas_h, &nodes);
                     }
-                    if needs_reverse_hide_refresh {
+                    if needs_reverse_hide_refresh || size_changed {
                         refresh_reverse_hide_bounds(
                             state_arc,
                             &diag,
                             &params,
                             modal_h,
-                            ph,
+                            content_h,
                             page_w,
                             page_h_px,
+                            search_h_px,
+                            top_m,
+                            canvas_w,
+                            max_canvas_h,
                             &nodes,
                         );
                     }
@@ -1228,6 +1251,9 @@ fn run_layout_tick(
             }
         }
     } else if was_open {
+        if let Some(rh) = root_h {
+            let _ = neutralize_root_composite_transform(&diag, rh);
+        }
         handle_folder_close(
             state_arc,
             canvas_arc,
@@ -1235,10 +1261,10 @@ fn run_layout_tick(
             &diag,
             &params,
             modal_h,
+            content_h,
             page_h,
             top_h,
             search_h,
-            modal_vis == 0,
             was_level_two,
             cached_lv1,
             cached_title,
@@ -1247,11 +1273,17 @@ fn run_layout_tick(
             cached_back_btn,
         );
     } else if was_receded || close_started_at.is_some() {
+        // Keep `Grid#Root.CompositeTransform` pinned at `(1, 1)` during the close flight so
+        // Windows' `StoryboardToClosedState` never shrinks the folder toward screen center while
+        // `ContentControl` smoothly glides back into the clicked tile!
+        if let Some(rh) = root_h {
+            let _ = neutralize_root_composite_transform(&diag, rh);
+        }
         // Post-close self-heal invariant: once the close animation window finishes (or on first
         // Start Menu reopen after suspend), unconditionally reset GPU Composition animations on
         // background + folder visuals ONCE and clear `close_started_at` so idle ticks run in <3 µs!
         let close_window_done = close_started_at
-            .is_none_or(|t| t.elapsed() >= Duration::from_millis(u64::from(params.close_ms) + 60));
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(u64::from(params.close_ms) + 70));
         if close_window_done {
             let utc_h = cached_utc.or_else(|| {
                 let nodes = nodes_opt.get_or_insert_with(&*nodes_fn);
@@ -1309,65 +1341,64 @@ fn record_layout_write(st: &mut CoordinatorState) {
     }
 }
 
-/// Refreshes pre-baked Composition reverse-hide bounds (`SetCenterPoint` + `SetImplicitHideAnimation`)
-/// ONCE after XAML's natural post-open layout pass completes — pure GPU Composition, zero XAML layout dirtying!
+/// Refreshes the stationary GPU footer/corner clip on `StartFolderModal` and updates the settled
+/// `ContentControl` reverse-morph transform (`active_target` / `active_tf`) deterministically from
+/// layout dimensions (never polluted by in-flight `TransformToVisual`!).
 #[allow(clippy::too_many_arguments)]
 fn refresh_reverse_hide_bounds(
     state_arc: &Arc<Mutex<CoordinatorState>>,
     diag: &ComPtr<IXamlDiagnosticsVtbl>,
     params: &FolderMorphParams,
     modal_h: InstanceHandle,
-    page_h: InstanceHandle,
+    content_h: Option<InstanceHandle>,
     page_w: f64,
     page_h_px: f64,
+    search_h_px: f64,
+    top_m: f64,
+    canvas_w: f64,
+    max_canvas_h: f64,
     nodes: &HashMap<InstanceHandle, VisualNodeDto>,
 ) {
-    let Some(page_ui) = query_ui(diag, page_h) else {
-        return;
+    let gvc_h = find_descendant_by_name(modal_h, "GridViewContainer", nodes);
+    let settled_h = gvc_h
+        .and_then(|h| query_actual_size(diag, h))
+        .map(|(_, h)| h.clamp(220.0, max_canvas_h))
+        .unwrap_or_else(|| (page_h_px * 0.56).clamp(240.0, 420.0));
+    let r = if params.full_canvas {
+        RectF {
+            x: 28.0,
+            y: top_m,
+            w: canvas_w,
+            h: settled_h,
+        }
+    } else {
+        RectF {
+            x: ((page_w - 448.0) * 0.5).max(16.0),
+            y: ((page_h_px - settled_h) * 0.5).max(16.0),
+            w: 448.0,
+            h: settled_h,
+        }
     };
-    let Some(gvc) = find_descendant_by_name(modal_h, "GridViewContainer", nodes) else {
-        return;
-    };
-    let Some(r) = measure_in_root(diag, gvc, &page_ui) else {
-        return;
-    };
-    if !(r.w > 80.0
-        && r.h > 60.0
-        && r.x >= -80.0
-        && r.x < page_w - 40.0
-        && r.y >= -80.0
-        && r.y < page_h_px - 40.0)
-    {
-        return;
-    }
     let origin_rect = state_arc.lock().ok().map(|s| s.active_origin).unwrap_or_default();
-    let tf = compute_origin_morph(origin_rect, r);
-    if let Some((s1, s2)) = get_element_composition_preview_statics()
+    let tf = if content_h.is_some() {
+        compute_content_origin_morph(origin_rect, r)
+    } else {
+        compute_origin_morph(origin_rect, r)
+    };
+    let mut clip_ok = false;
+    if let Some((s1, _)) = get_element_composition_preview_statics()
         && let Some(modal_ui) = query_ui(diag, modal_h)
         && let Some(modal_vis) = get_element_visual(&s1, &modal_ui)
         && let Ok(compositor) = modal_vis.Compositor()
     {
-        let _ = modal_vis.SetCenterPoint(Vector3 {
-            X: tf.center_x,
-            Y: tf.center_y,
-            Z: 0.0,
-        });
-        if let Ok(hide_group) = build_folder_reverse_hide_group(&compositor, tf, params.close_ms)
-            && let Ok(hide_base) = hide_group.cast::<ICompositionAnimationBase>()
-        {
-            // SAFETY: Updates GPU-composited reverse hide animation with exact post-layout rect.
-            let _ = unsafe {
-                (s2.vtbl().SetImplicitHideAnimation)(
-                    s2.as_raw(),
-                    modal_ui.as_raw(),
-                    hide_base.as_raw(),
-                )
-            };
-        }
+        clip_ok = apply_folder_canvas_clip(&modal_vis, &compositor, page_w, page_h_px, search_h_px, 20.0).is_ok();
     }
     if let Ok(mut st) = state_arc.lock() {
         st.active_target = r;
         st.active_tf = tf;
+        if clip_ok {
+            st.modal_clip_active = true;
+        }
     }
 }
 
@@ -1474,38 +1505,29 @@ fn handle_folder_open(
         ],
     );
 
-    // 2. Compute the open folder's full-canvas target rect in `PageRoot` coordinates without
-    //    calling reentrant `UpdateLayout()` inside `LayoutUpdated` (XAML's natural next layout
-    //    pass refreshes the final `GridViewContainer` rect onto `SetImplicitHideAnimation`).
-    let is_in_page_bounds = |r: &RectF| -> bool {
-        r.w > 80.0
-            && r.h > 60.0
-            && r.x >= -80.0
-            && r.x < page_w - 40.0
-            && r.y >= -80.0
-            && r.y < page_h_px - 40.0
-    };
+    // 2. Compute the open folder's target rect deterministically from `ContentControl`'s settled
+    //    layout coordinates (`(28, top_m, canvas_w, gvc_h)` in `PageRoot` space) — NEVER polluted by
+    //    stale/in-flight `TransformToVisual` transforms from prior closes or `StoryboardToOpenedState`!
     let grid_container_h = find_descendant_by_name(modal_h, "GridViewContainer", &nodes);
-    let target_rect = grid_container_h
-        .and_then(|h| measure_in_root(diag, h, &page_ui))
-        .filter(is_in_page_bounds)
-        .or_else(|| {
-            content_h
-                .and_then(|h| measure_in_root(diag, h, &page_ui))
-                .filter(is_in_page_bounds)
-        })
-        .map(|mut r| {
-            if params.full_canvas {
-                r.w = r.w.max(canvas_w);
-            }
-            r
-        })
-        .unwrap_or(RectF {
+    let measured_h = grid_container_h
+        .and_then(|h| query_actual_size(diag, h))
+        .map(|(_, h)| h.clamp(220.0, max_canvas_h))
+        .unwrap_or_else(|| (page_h_px * 0.56).clamp(240.0, 420.0));
+    let target_rect = if params.full_canvas {
+        RectF {
             x: 28.0,
             y: top_m,
             w: canvas_w,
-            h: (page_h_px * 0.58).clamp(240.0, 420.0),
-        });
+            h: measured_h,
+        }
+    } else {
+        RectF {
+            x: ((page_w - 448.0) * 0.5).max(16.0),
+            y: ((page_h_px - measured_h) * 0.5).max(16.0),
+            w: 448.0,
+            h: measured_h,
+        }
+    };
 
     // 3. Resolve exact clicked folder tile origin via 3-tier resolver (Pointer -> Focus -> Title).
     let (origin_rect, origin_source) = resolve_origin_tile_rect(
@@ -1518,9 +1540,15 @@ fn handle_folder_open(
         page_w,
         page_h_px,
     );
-    let tf = compute_origin_morph(origin_rect, target_rect);
+    let tf = if content_h.is_some() {
+        compute_content_origin_morph(origin_rect, target_rect)
+    } else {
+        compute_origin_morph(origin_rect, target_rect)
+    };
 
-    // 4. Fire synchronized GPU `Windows.UI.Composition` Open animations + paired Show/Hide safety!
+    // 4. Fire synchronized GPU `Windows.UI.Composition` Open animations on `ContentControl` inside a
+    //    stationary GPU-clipped `StartFolderModal` (strictly confined above the bottom footer and
+    //    inside the rounded outer corners on EVERY frame of open & close!).
     let mut newly_touched = Vec::new();
     for h in [gvc_pre, labels_pre, lv1_pre, lv2_pre, title_pre, sub_title_pre, back_pre]
         .into_iter()
@@ -1529,6 +1557,7 @@ fn handle_folder_open(
         newly_touched.push(h);
     }
     let mut animated_icons = 0usize;
+    let mut clip_active = false;
     let initial_level_two = lv2_pre
         .and_then(|h| read_vis_and_hit_opt(diag, h))
         .is_some_and(|(v, hit)| v == 0 && hit);
@@ -1548,74 +1577,75 @@ fn handle_folder_open(
         back_pre,
         &mut newly_touched,
     );
+    let morph_h = content_h.unwrap_or(modal_h);
     if let Some((s1, s2)) = get_element_composition_preview_statics()
         && let Some(modal_ui) = query_ui(diag, modal_h)
         && let Some(modal_vis) = get_element_visual(&s1, &modal_ui)
         && let Ok(compositor) = modal_vis.Compositor()
     {
-        // SAFETY: Ensures `Translation` channel is enabled on `StartFolderModal`.
-        let _ = unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), modal_ui.as_raw(), true) };
         newly_touched.push(modal_h);
-
-        // Install paired `SetImplicitShowAnimation` safety groups on `StartFolderModal`,
-        // `Grid#Root`, and `UniversalTileContainer` so any `Collapsed -> Visible` flicker ALWAYS
-        // drives `Opacity -> 1.0`, `Scale -> (1,1,1)`, `Translation -> (0,0,0)` in DWM!
-        install_show_safety_animation(&s2, &compositor, &modal_ui, true);
-        for child_h in [root_h, utc_pre].into_iter().flatten() {
-            if let Some(cui) = query_ui(diag, child_h) {
-                install_show_safety_animation(&s2, &compositor, &cui, false);
-                newly_touched.push(child_h);
-            }
-        }
-
-        // Expand folder smoothly from clicked tile's exact `(ox, oy, ow, oh)` to full canvas!
-        let _ = start_folder_open_morph(
+        // Hard stationary GPU clip wall on `StartFolderModal` (`y = -search_h .. page_h - 8px`,
+        // rounded outer corners): guarantees ZERO pixels can ever bleed onto `MOHAMMAD RABIE`,
+        // Places, Power, or past the outer corners during open or close!
+        clip_active = apply_folder_canvas_clip(
             &modal_vis,
             &compositor,
-            tf,
-            params.open_ms,
-            params.damping_ratio,
-        );
+            page_w,
+            page_h_px,
+            search_h_px,
+            20.0,
+        )
+        .is_ok();
 
-        // Pre-bake exact reverse collapse `SetImplicitHideAnimation` onto `StartFolderModal` AND
-        // hold-visible `ImplicitHideAnimation` onto `Grid#Root` & `UniversalTileContainer` so
-        // DWM keeps the folder icons alive across the full return trajectory on dismiss!
-        if let Ok(hide_group) = build_folder_reverse_hide_group(&compositor, tf, params.close_ms)
-            && let Ok(hide_base) = hide_group.cast::<ICompositionAnimationBase>()
-        {
-            // SAFETY: Installs GPU-composited reverse morph hide animation on `StartFolderModal`.
-            let _ = unsafe {
-                (s2.vtbl().SetImplicitHideAnimation)(
-                    s2.as_raw(),
-                    modal_ui.as_raw(),
-                    hide_base.as_raw(),
-                )
-            };
-        }
-        let hold_ms = params.close_ms.saturating_add(16);
-        for child_h in [root_h, utc_pre].into_iter().flatten() {
-            if let Some(cui) = query_ui(diag, child_h)
-                && let Ok(hold_grp) = build_hold_visible_hide_group(&compositor, hold_ms)
-                && let Ok(hold_base) = hold_grp.cast::<ICompositionAnimationBase>()
-            {
-                // SAFETY: Keeps child visuals painted while `StartFolderModal` flies back to origin.
-                let _ = unsafe {
-                    (s2.vtbl().SetImplicitHideAnimation)(
-                        s2.as_raw(),
-                        cui.as_raw(),
-                        hold_base.as_raw(),
-                    )
-                };
-                newly_touched.push(child_h);
+        // Install paired `SetImplicitShowAnimation` safety groups AND hold-visible `ImplicitHideAnimation`
+        // (`Opacity 1.0 -> 1.0`) on `StartFolderModal`, `Grid#Root`, and `UniversalTileContainer` so:
+        //  1. Any `Collapsed -> Visible` flicker ALWAYS restores `Opacity = 1.0` (zero blank pages!)
+        //  2. On close, DWM keeps the folder icons painted while `ContentControl` runs its single
+        //     unbroken reverse glide back to the clicked tile (zero double-firing hide animations!).
+        let hold_ms = params.close_ms.saturating_add(24);
+        for shell_h in [Some(modal_h), root_h, utc_pre].into_iter().flatten() {
+            if let Some(sui) = query_ui(diag, shell_h) {
+                install_show_safety_animation(&s2, &compositor, &sui, false);
+                if let Ok(hold_grp) = build_hold_visible_hide_group(&compositor, hold_ms)
+                    && let Ok(hold_base) = hold_grp.cast::<ICompositionAnimationBase>()
+                {
+                    // SAFETY: Keeps shell containers painted cleanly while `ContentControl` closes.
+                    let _ = unsafe {
+                        (s2.vtbl().SetImplicitHideAnimation)(
+                            s2.as_raw(),
+                            sui.as_raw(),
+                            hold_base.as_raw(),
+                        )
+                    };
+                }
+                newly_touched.push(shell_h);
             }
         }
 
-        // Recede `TopLevelRoot` (Pinned / Recent / All) with soft depth scale-down & fade.
+        // Expand `ContentControl` smoothly from the clicked tile's exact `(ox, oy, ow, oh)` to full canvas!
+        if let Some(morph_ui) = query_ui(diag, morph_h)
+            && let Some(morph_vis) = get_element_visual(&s1, &morph_ui)
+        {
+            // SAFETY: Ensures `Translation` channel is enabled on `ContentControl`.
+            let _ = unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), morph_ui.as_raw(), true) };
+            install_show_safety_animation(&s2, &compositor, &morph_ui, true);
+            let _ = start_folder_open_morph(
+                &morph_vis,
+                &compositor,
+                tf,
+                params.open_ms,
+                params.damping_ratio.max(0.92),
+            );
+            newly_touched.push(morph_h);
+        }
+
+        // Recede `TopLevelRoot` (Pinned / Recent / All) quickly & smoothly (95ms fade-out so the
+        // background clears cleanly BEFORE the open folder title/icons reach full opacity!).
         if let Some(tl_h) = top_h
             && let Some(tl_ui) = query_ui(diag, tl_h)
             && let Some(tl_vis) = get_element_visual(&s1, &tl_ui)
         {
-            let rec_scale = params.recede_scale.clamp(0.86, 0.98) as f32;
+            let rec_scale = params.recede_scale.clamp(0.90, 0.97) as f32;
             start_background_recede(
                 &tl_vis,
                 &compositor,
@@ -1626,13 +1656,13 @@ fn handle_folder_open(
                 },
                 rec_scale,
                 0.0,
-                (params.open_ms * 82 / 100).clamp(170, 260),
-                (params.open_ms * 62 / 100).clamp(130, 210),
+                185,
+                95,
             );
             newly_touched.push(tl_h);
         }
 
-        // Recede Search Row softly upward & fade out so folder title claims the clean top-left space.
+        // Recede Search Row softly upward & fade out quickly so folder title claims top-left cleanly.
         if let Some(sr_h) = search_h
             && let Some(sr_ui) = query_ui(diag, sr_h)
             && let Some(sr_vis) = get_element_visual(&s1, &sr_ui)
@@ -1649,25 +1679,26 @@ fn handle_folder_open(
                     Z: 0.0,
                 },
                 0.96,
-                -10.0,
-                (params.open_ms * 74 / 100).clamp(160, 240),
-                (params.open_ms * 56 / 100).clamp(120, 190),
+                -8.0,
+                170,
+                90,
             );
             newly_touched.push(sr_h);
         }
 
-        // Editorial top-left folder title reveal (`FolderLabels`).
+        // Editorial top-left folder title reveal (`FolderLabels`) held cleanly at `Opacity = 0.0`
+        // for 65ms via `SetInitialValueBeforeDelay` while background category labels clear!
         if let Some(lbl_h) = find_descendant_by_name(modal_h, "FolderLabels", &nodes)
             && let Some(lbl_ui) = query_ui(diag, lbl_h)
             && let Some(lbl_vis) = get_element_visual(&s1, &lbl_ui)
         {
             // SAFETY: Enables `Translation` channel on `FolderLabels`.
             let _ = unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), lbl_ui.as_raw(), true) };
-            start_title_reveal(&lbl_vis, &compositor, 35, 195);
+            start_title_reveal(&lbl_vis, &compositor, 65, 155);
             newly_touched.push(lbl_h);
         }
 
-        // Organic per-icon micro-spread on visible `LevelOneGridView` `GridViewItem`s.
+        // Subtle organic per-icon micro-spread on visible `LevelOneGridView` `GridViewItem`s.
         animated_icons = animate_open_folder_icons(
             diag,
             &s1,
@@ -1698,6 +1729,7 @@ fn handle_folder_open(
     if let Ok(mut st) = state_arc.lock() {
         st.is_open = true;
         st.in_level_two = initial_level_two;
+        st.modal_clip_active = clip_active;
         st.top_level_receded = true;
         st.canvas_styled_for_open = has_canvas;
         st.icons_animated_for_open = animated_icons > 0;
@@ -1791,16 +1823,35 @@ fn catch_up_deferred_folder_mount(
             applied_dims = Some((canvas_w.round() as i32, max_canvas_h.round() as i32));
         }
 
-        if let Some(gvc) = find_descendant_by_name(modal_h, "GridViewContainer", &nodes)
-            && let Some(r) = measure_in_root(diag, gvc, &page_ui)
-            && r.w > 80.0
-            && r.h > 60.0
-            && r.x >= -80.0
-            && r.x < page_w - 40.0
-            && r.y >= -80.0
-            && r.y < page_h_px - 40.0
-        {
-            let tf = compute_origin_morph(origin_rect, r);
+        if let Some(gvc) = find_descendant_by_name(modal_h, "GridViewContainer", &nodes) {
+            let settled_h = query_actual_size(diag, gvc)
+                .map(|(_, h)| h.clamp(220.0, max_canvas_h))
+                .unwrap_or_else(|| (page_h_px * 0.56).clamp(240.0, 420.0));
+            let r = if params.full_canvas {
+                RectF {
+                    x: 28.0,
+                    y: top_m,
+                    w: canvas_w,
+                    h: settled_h,
+                }
+            } else {
+                RectF {
+                    x: ((page_w - 448.0) * 0.5).max(16.0),
+                    y: ((page_h_px - settled_h) * 0.5).max(16.0),
+                    w: 448.0,
+                    h: settled_h,
+                }
+            };
+            let has_content = state_arc
+                .lock()
+                .ok()
+                .and_then(|s| s.hooks.as_ref().and_then(|h| h.content_handle))
+                .is_some();
+            let tf = if has_content {
+                compute_content_origin_morph(origin_rect, r)
+            } else {
+                compute_origin_morph(origin_rect, r)
+            };
             new_target = Some(r);
             new_tf = Some(tf);
             if let Some((s1, s2)) = get_element_composition_preview_statics()
@@ -1808,28 +1859,19 @@ fn catch_up_deferred_folder_mount(
                 && let Some(modal_vis) = get_element_visual(&s1, &modal_ui)
                 && let Ok(compositor) = modal_vis.Compositor()
             {
-                let _ = modal_vis.SetCenterPoint(Vector3 {
-                    X: tf.center_x,
-                    Y: tf.center_y,
-                    Z: 0.0,
-                });
-                if let Ok(hide_group) = build_folder_reverse_hide_group(&compositor, tf, params.close_ms)
-                    && let Ok(hide_base) = hide_group.cast::<ICompositionAnimationBase>()
-                {
-                    // SAFETY: Refreshes pre-baked reverse morph with exact mounted `GridViewContainer` rect.
-                    let _ = unsafe {
-                        (s2.vtbl().SetImplicitHideAnimation)(
-                            s2.as_raw(),
-                            modal_ui.as_raw(),
-                            hide_base.as_raw(),
-                        )
-                    };
-                }
+                let _ = apply_folder_canvas_clip(
+                    &modal_vis,
+                    &compositor,
+                    page_w,
+                    page_h_px,
+                    search_h_px,
+                    20.0,
+                );
                 if let Some(utc) = find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes)
                     && let Some(uui) = query_ui(diag, utc)
                 {
                     install_show_safety_animation(&s2, &compositor, &uui, false);
-                    if let Ok(hold_grp) = build_hold_visible_hide_group(&compositor, params.close_ms.saturating_add(16))
+                    if let Ok(hold_grp) = build_hold_visible_hide_group(&compositor, params.close_ms.saturating_add(24))
                         && let Ok(hold_base) = hold_grp.cast::<ICompositionAnimationBase>()
                     {
                         // SAFETY: Keeps `UniversalTileContainer` painted during reverse morph collapse.
@@ -1849,7 +1891,7 @@ fn catch_up_deferred_folder_mount(
                 {
                     // SAFETY: Enables `Translation` on `FolderLabels` for title reveal.
                     let _ = unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), lbl_ui.as_raw(), true) };
-                    start_title_reveal(&lbl_vis, &compositor, 20, 190);
+                    start_title_reveal(&lbl_vis, &compositor, 45, 155);
                     newly_touched.push(lbl_h);
                 }
             }
@@ -1959,10 +2001,10 @@ fn handle_folder_close(
     diag: &ComPtr<IXamlDiagnosticsVtbl>,
     params: &FolderMorphParams,
     modal_h: InstanceHandle,
+    content_h: Option<InstanceHandle>,
     page_h: Option<InstanceHandle>,
     top_h: Option<InstanceHandle>,
     search_h: Option<InstanceHandle>,
-    modal_still_visible: bool,
     was_level_two: bool,
     lv1_h: Option<InstanceHandle>,
     title_h: Option<InstanceHandle>,
@@ -1985,18 +2027,21 @@ fn handle_folder_close(
     // restore both layers cleanly!
     let _ = (was_level_two, lv1_h, title_h, lv2_h, sub_title_h, back_h);
 
+    let morph_h = content_h.unwrap_or(modal_h);
     if let Some((s1, _s2)) = get_element_composition_preview_statics() {
-        // If `IsHitTestVisible` flipped false BEFORE `Visibility` collapsed, begin our exact reverse
-        // morph immediately (and `SetImplicitHideAnimation` continues smoothly from `StartingValue`).
-        if modal_still_visible
-            && let Some(modal_ui) = query_ui(diag, modal_h)
-            && let Some(modal_vis) = get_element_visual(&s1, &modal_ui)
-            && let Ok(compositor) = modal_vis.Compositor()
+        // Fire our single unbroken reverse-morph glide back into the clicked tile on `ContentControl`
+        // (clipped strictly above the bottom footer by `StartFolderModal`'s stationary GPU clip;
+        // `StartFolderModal`, `Grid#Root`, and `UniversalTileContainer` hold visible via their
+        // `ImplicitHideAnimation` so the glide never cuts off or double-fires!).
+        if let Some(morph_ui) = query_ui(diag, morph_h)
+            && let Some(morph_vis) = get_element_visual(&s1, &morph_ui)
+            && let Ok(compositor) = morph_vis.Compositor()
         {
-            let _ = start_folder_reverse_close_now(&modal_vis, &compositor, tf, params.close_ms);
+            let _ = start_folder_reverse_close_now(&morph_vis, &compositor, tf, params.close_ms);
         }
 
-        // Simultaneously return `TopLevelRoot` (Pinned / Recent / All) smoothly into place.
+        // Simultaneously return `TopLevelRoot` (Pinned / Recent / All) smoothly from `this.StartingValue`
+        // (30ms gentle delay so the folder pulls away first — zero single-frame snap or collision!).
         if let Some(tl_h) = top_h
             && let Some(tl_ui) = query_ui(diag, tl_h)
             && let Some(tl_vis) = get_element_visual(&s1, &tl_ui)
@@ -2011,9 +2056,9 @@ fn handle_folder_close(
                     Z: 0.0,
                 },
                 false,
-                params.close_ms.clamp(180, 320),
-                (params.close_ms * 84 / 100).clamp(150, 260),
-                24,
+                params.close_ms.clamp(190, 260),
+                (params.close_ms * 76 / 100).clamp(155, 210),
+                30,
             );
         }
 
@@ -2033,9 +2078,9 @@ fn handle_folder_close(
                     Z: 0.0,
                 },
                 true,
-                (params.close_ms * 92 / 100).clamp(170, 290),
-                (params.close_ms * 80 / 100).clamp(140, 240),
-                30,
+                (params.close_ms * 90 / 100).clamp(180, 245),
+                (params.close_ms * 72 / 100).clamp(145, 200),
+                35,
             );
         }
     }
@@ -2430,7 +2475,7 @@ fn animate_open_folder_icons(
         {
             // SAFETY: Enables `Translation` channel on visible folder `GridViewItem` for micro-spread.
             let _ = unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), ui.as_raw(), true) };
-            let delay_ms = ((idx as u32) * 4).min(36);
+            let delay_ms = ((idx as u32) * 3).min(20);
             start_icon_micro_spread(&vis, compositor, rect, origin.cx(), origin.cy(), delay_ms);
             touched.push(handle);
             count += 1;
