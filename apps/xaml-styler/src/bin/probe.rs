@@ -2733,6 +2733,13 @@ fn prove_folder_morph_live(staged_dll: &Path) {
     let sub_title_h = nodes.iter().find(|n| n.name == "SubFolderNameTextBlock" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
     let back_btn_h = nodes.iter().find(|n| n.name == "GoToLevelOneButton" && has_anc(n.handle, fm_h)).map(|n| n.handle).unwrap_or(0);
     let ip_h = nodes.iter().find(|n| n.type_name.ends_with("ItemsPresenter") && has_direct_gv_anc(n.handle, lv1_h)).map(|n| n.handle).unwrap_or(0);
+    let lv2_ip_h = nodes.iter().find(|n| n.type_name.ends_with("ItemsPresenter") && has_direct_gv_anc(n.handle, lv2_h)).map(|n| n.handle).unwrap_or(0);
+    let base_logos: Vec<(u64, String, String, String)> = nodes
+        .iter()
+        .filter(|n| n.name == "LogosRepeater")
+        .flat_map(|lr| nodes.iter().filter(move |k| k.parent == lr.handle))
+        .map(|k| (k.handle, prop_val(k.handle, "Width"), prop_val(k.handle, "Height"), prop_val(k.handle, "Visibility")))
+        .collect();
     let first_gvi_h = nodes.iter().find(|n| n.parent == iwg_h && n.type_name.ends_with("GridViewItem")).map(|n| n.handle).unwrap_or(0);
     let logo_h = nodes.iter().find(|n| n.name == "LogoContainer" && has_anc(n.handle, first_gvi_h)).map(|n| n.handle).unwrap_or(0);
     let img_h = nodes.iter().find(|n| n.type_name.ends_with("Image") && has_anc(n.handle, logo_h)).map(|n| n.handle).unwrap_or(0);
@@ -3330,6 +3337,10 @@ fn prove_folder_morph_live(staged_dll: &Path) {
                     if lv2_iwg_h != 0 {
                         assert_eq!(lv2_rc, exp_cols, "{preset_id}: LevelTwoGridView expected {exp_cols} cols");
                     }
+                    if lv2_ip_h != 0 {
+                        let lv2_iph = prop_val(lv2_ip_h, "Height");
+                        assert_eq!(lv2_iph, "Auto", "{preset_id}: LevelTwo ItemsPresenter.Height must unlock to Auto");
+                    }
                     if !lv2_vbar.is_empty() {
                         assert_eq!(lv2_vbar, "2", "{preset_id}: LevelTwo VerticalScrollBarVisibility must be Hidden (2)");
                     }
@@ -3378,19 +3389,35 @@ fn prove_folder_morph_live(staged_dll: &Path) {
                         assert_eq!(back_hit, "0", "{preset_id}: GoToLevelOneButton.IsHitTestVisible must be 0 in LevelOne");
                     }
                 }
-                // On `liquid_glass`, also test dismissing Start Menu DIRECTLY from inside `LevelTwo`
-                // (without clicking `←` first) so the next open proves zero stuck LevelOne state!
-                if preset_id == "liquid_glass" {
+                // Rapid immediate re-entry into `LevelTwo` right after back navigation (verifies
+                // `DP_KIND_VISIBILITY` + `DP_KIND_HIT_TEST` + `recheck_pending` never drop re-entry!).
+                let _ = send_command(
+                    &pipe,
+                    &XamlCommand::GoToVisualState {
+                        handle: utc_h,
+                        state: "LevelTwo".to_owned(),
+                        use_transitions: true,
+                    },
+                );
+                std::thread::sleep(Duration::from_millis(80));
+                if let Ok(XamlResponse::Pong { folder_morph: Some(st_l2_re), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+                    assert!(st_l2_re.in_level_two, "{preset_id}: expected in_level_two=true on rapid re-entry");
+                    assert_eq!(prop_val(lv2_h, "Visibility"), "0", "{preset_id}: LevelTwo must be Visible on re-entry");
+                    assert_eq!(prop_val(lv2_h, "IsHitTestVisible"), "1", "{preset_id}: LevelTwo must be hit-testable on re-entry");
+                }
+                if preset_id != "liquid_glass" {
                     let _ = send_command(
                         &pipe,
                         &XamlCommand::GoToVisualState {
                             handle: utc_h,
-                            state: "LevelTwo".to_owned(),
+                            state: "LevelOne".to_owned(),
                             use_transitions: false,
                         },
                     );
-                    std::thread::sleep(Duration::from_millis(80));
+                    std::thread::sleep(Duration::from_millis(40));
                 }
+                // On `liquid_glass`, stay inside `LevelTwo` and dismiss Start Menu DIRECTLY from
+                // inside `LevelTwo` (without clicking `←` first) to prove zero stuck state!
             }
 
             // Close transition (`VisualState="Closed"` + restore `p_rules` + `ReapplyActive`).
@@ -3452,6 +3479,12 @@ fn prove_folder_morph_live(staged_dll: &Path) {
 
     let rev = send_command(&pipe, &XamlCommand::RevertAll);
     println!("\n[REVERT ALL] {rev:?}");
+    for (lh, bw, bh, bv) in &base_logos {
+        assert_eq!(prop_val(*lh, "Width"), *bw, "LogosRepeater child 0x{lh:x} Width mutated across open/close/revert!");
+        assert_eq!(prop_val(*lh, "Height"), *bh, "LogosRepeater child 0x{lh:x} Height mutated across open/close/revert!");
+        assert_eq!(prop_val(*lh, "Visibility"), *bv, "LogosRepeater child 0x{lh:x} Visibility mutated across open/close/revert!");
+    }
+    println!("[CATEGORY LOGOS INTEGRITY] Verified {} LogosRepeater child tiles 100% untouched.", base_logos.len());
     let pong_rev = send_command(&pipe, &XamlCommand::Ping);
     println!("[PING AFTER REVERT] {pong_rev:?}");
     let post_root_rt = prop_val(root_h, "RenderTransform");

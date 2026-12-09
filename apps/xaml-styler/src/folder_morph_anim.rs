@@ -296,16 +296,37 @@ pub fn start_folder_open_morph(
     Ok(())
 }
 
-/// Builds the exact reverse-morph `CompositionAnimationGroup` gliding the open folder back into
-/// its parent folder tile's exact `(dx, dy, s0)` coordinates.
+/// Returns the fast early-dissolve duration (`90..=112ms`) for closing an open folder canvas so
+/// the wide 6-column icon grid becomes completely transparent BEFORE scaling down onto the `156×156`
+/// category card or overlapping neighboring tiles and the returning `TopLevelRoot` grid.
+pub fn folder_close_fade_ms(close_ms: u32) -> u32 {
+    (close_ms.clamp(170, 360) * 41 / 100).clamp(90, 112)
+}
+
+/// Computes the gentle proportional directional close target `(end_dx, end_dy, end_scale)` for
+/// `ContentControl`: pulls smoothly ~36% toward the parent tile while keeping scale `>= 0.68` so
+/// the eye reads cohesive return motion WITHOUT crushing 18–28 icons & text into tiny opaque clutter
+/// colliding over or spilling past the `156×156` category card!
+pub fn compute_close_recede_target(tf: MorphTransform) -> (f32, f32, f32) {
+    let end_dx = (tf.dx * 0.36).clamp(-220.0, 220.0);
+    let end_dy = (tf.dy * 0.36).clamp(-180.0, 180.0);
+    (end_dx, end_dy, 0.68)
+}
+
+/// Builds the crisp Apple Launchpad-style reverse-dissolve `CompositionAnimationGroup`: pulls the
+/// open folder proportionally toward its parent tile `(end_dx, end_dy, 0.68)` while dissolving to
+/// `Opacity = 0.0` within `~104ms` — zero shrunken full-grid ghost spilling onto neighboring cards!
 pub fn build_folder_reverse_hide_group(
     compositor: &Compositor,
     tf: MorphTransform,
     close_ms: u32,
 ) -> Result<CompositionAnimationGroup, String> {
     let dur_ms = close_ms.clamp(170, 360);
-    let ease_glide = make_bezier(compositor, 0.22, 1.0, 0.36, 1.0)?;
-    let ease_out = make_bezier(compositor, 0.30, 0.0, 0.20, 1.0)?;
+    let glide_ms = (dur_ms * 64 / 100).clamp(135, 175);
+    let fade_ms = folder_close_fade_ms(dur_ms);
+    let (end_dx, end_dy, end_scale) = compute_close_recede_target(tf);
+    let ease_glide = make_bezier(compositor, 0.36, 0.0, 0.62, 1.0)?;
+    let ease_fade = make_bezier(compositor, 0.40, 0.0, 0.22, 1.0)?;
 
     let group = compositor
         .CreateAnimationGroup()
@@ -322,15 +343,15 @@ pub fn build_folder_reverse_hide_group(
         .InsertKeyFrameWithEasingFunction(
             1.0,
             Vector3 {
-                X: tf.s0,
-                Y: tf.s0,
+                X: end_scale,
+                Y: end_scale,
                 Z: 1.0,
             },
             &ease_glide,
         )
         .map_err(|e| format!("hide scale k1: {e}"))?;
     scale
-        .SetDuration(timespan_ms(dur_ms))
+        .SetDuration(timespan_ms(glide_ms))
         .map_err(|e| format!("hide scale dur: {e}"))?;
     let _ = scale.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
     group.Add(&scale).map_err(|e| format!("group.Add(scale): {e}"))?;
@@ -348,37 +369,65 @@ pub fn build_folder_reverse_hide_group(
         .InsertKeyFrameWithEasingFunction(
             1.0,
             Vector3 {
-                X: tf.dx,
-                Y: tf.dy,
+                X: end_dx,
+                Y: end_dy,
                 Z: 0.0,
             },
             &ease_glide,
         )
         .map_err(|e| format!("hide trans k1: {e}"))?;
     trans
-        .SetDuration(timespan_ms(dur_ms))
+        .SetDuration(timespan_ms(glide_ms))
         .map_err(|e| format!("hide trans dur: {e}"))?;
     let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
     group.Add(&trans).map_err(|e| format!("group.Add(trans): {e}"))?;
 
-    // Track icons cleanly back toward their parent folder tile, then dissolve smoothly before the
-    // returning Start grid reaches full opacity (zero mid-flight double-exposure collision).
+    // Dissolve the full-width icon grid rapidly (`0.0 -> 0.42 @ 45% -> 0.0 @ 100%` over `~104ms`)
+    // so it disappears completely BEFORE `TopLevelRoot` returns past ~30% opacity and long before
+    // reaching the `156×156` category card or neighboring cards!
     let fade = compositor
         .CreateScalarKeyFrameAnimation()
         .map_err(|e| format!("hide fade: {e}"))?;
     fade.SetTarget(&HSTRING::from("Opacity")).map_err(|e| format!("hide fade target: {e}"))?;
     fade.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"))
         .map_err(|e| format!("hide fade k0: {e}"))?;
-    fade.InsertKeyFrame(0.38, 0.88)
+    fade.InsertKeyFrame(0.45, 0.42)
         .map_err(|e| format!("hide fade k_mid: {e}"))?;
-    fade.InsertKeyFrameWithEasingFunction(1.0, 0.0, &ease_out)
+    fade.InsertKeyFrameWithEasingFunction(1.0, 0.0, &ease_fade)
         .map_err(|e| format!("hide fade k1: {e}"))?;
-    fade.SetDuration(timespan_ms(dur_ms.saturating_sub(16).max(140)))
+    fade.SetDuration(timespan_ms(fade_ms))
         .map_err(|e| format!("hide fade dur: {e}"))?;
     let _ = fade.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
     group.Add(&fade).map_err(|e| format!("group.Add(fade): {e}"))?;
 
     Ok(group)
+}
+
+/// Rapidly dissolves `FolderLabels` (`Productivity` / `← Subfolder` header) in `~60ms` on close
+/// so the header vanishes cleanly near the top before anything can approach the `"All"` label.
+pub fn start_title_close_fade(visual: &Visual, compositor: &Compositor, dur_ms: u32) {
+    let d = dur_ms.clamp(45, 75);
+    let Ok(ease) = make_bezier(compositor, 0.40, 0.0, 0.25, 1.0) else {
+        return;
+    };
+    if let Ok(fade) = compositor.CreateScalarKeyFrameAnimation() {
+        let _ = fade.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
+        let _ = fade.InsertKeyFrameWithEasingFunction(1.0, 0.0, &ease);
+        let _ = fade.SetDuration(timespan_ms(d));
+        let _ = fade.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
+        let _ = visual.StartAnimation(&HSTRING::from("Opacity"), &fade);
+    }
+    if let Ok(trans) = compositor.CreateVector3KeyFrameAnimation() {
+        let _ = trans.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
+        let _ = trans.InsertKeyFrameWithEasingFunction(
+            1.0,
+            Vector3 { X: 0.0, Y: 4.0, Z: 0.0 },
+            &ease,
+        );
+        let _ = trans.SetDuration(timespan_ms(d));
+        let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
+        let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
+    }
 }
 
 /// Starts the exact reverse-morph immediately on `visual` (used when `IsHitTestVisible` flips off
@@ -418,7 +467,7 @@ pub fn build_hold_visible_hide_group(
         .map_err(|e| format!("hold k0: {e}"))?;
     hold.InsertKeyFrame(1.0, 1.0)
         .map_err(|e| format!("hold k1: {e}"))?;
-    hold.SetDuration(timespan_ms(hold_ms.clamp(160, 420)))
+    hold.SetDuration(timespan_ms(hold_ms.clamp(110, 420)))
         .map_err(|e| format!("hold dur: {e}"))?;
     let _ = hold.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
     group.Add(&hold).map_err(|e| format!("group.Add(hold): {e}"))?;
@@ -582,19 +631,21 @@ pub fn start_background_recede(
 /// Smoothly returns a receded background surface (`TopLevelRoot` or Search Row) to full scale & opacity
 /// directly from its live GPU `this.StartingValue` with `SetToFinalValue` (never pre-setting static
 /// `Opacity = 1.0` mid-batch, which could snap on interrupt, while guaranteeing `1.0` on stop/complete!).
+#[allow(clippy::too_many_arguments)]
 pub fn start_background_return(
     visual: &Visual,
     compositor: &Compositor,
     center: Vector3,
     animate_translation: bool,
     scale_ms: u32,
+    scale_delay_ms: u32,
     fade_ms: u32,
     fade_delay_ms: u32,
 ) {
     let _ = visual.StopAnimation(&HSTRING::from("CenterPoint"));
     let _ = visual.SetCenterPoint(center);
 
-    let Ok(ease_ret) = make_bezier(compositor, 0.22, 1.0, 0.36, 1.0) else {
+    let Ok(ease_ret) = make_bezier(compositor, 0.20, 1.0, 0.34, 1.0) else {
         return;
     };
     if let Ok(scale) = compositor.CreateVector3KeyFrameAnimation() {
@@ -605,6 +656,10 @@ pub fn start_background_return(
             &ease_ret,
         );
         let _ = scale.SetDuration(timespan_ms(scale_ms));
+        if scale_delay_ms > 0 {
+            let _ = scale.SetDelayTime(timespan_ms(scale_delay_ms));
+            let _ = scale.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay);
+        }
         let _ = scale.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         let _ = visual.StartAnimation(&HSTRING::from("Scale"), &scale);
     }
@@ -618,6 +673,10 @@ pub fn start_background_return(
             &ease_ret,
         );
         let _ = trans.SetDuration(timespan_ms(scale_ms));
+        if scale_delay_ms > 0 {
+            let _ = trans.SetDelayTime(timespan_ms(scale_delay_ms));
+            let _ = trans.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay);
+        }
         let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
     }
@@ -1212,6 +1271,20 @@ mod tests {
             .map(|i| spring_progress(f64::from(i) / 100.0, 0.90))
             .fold(0.0_f64, f64::max);
         assert!((0.999..1.01).contains(&peak), "zeta=0.90 peak={peak}");
+    }
+
+    #[test]
+    fn close_recede_dissolves_before_colliding_with_category_card() {
+        // Productivity tile (48, 434, 156x156) closing from full-width (28, -40, 776x401).
+        let origin = RectF { x: 48.0, y: 434.0, w: 156.0, h: 156.0 };
+        let target = RectF { x: 28.0, y: -40.0, w: 776.0, h: 401.0 };
+        let ctf = compute_content_origin_morph(origin, target);
+        let (end_dx, end_dy, end_scale) = compute_close_recede_target(ctf);
+        assert!((0.65..=0.78).contains(&end_scale), "avoid noisy miniature shrink: {end_scale}");
+        assert!(end_dx < 0.0 && end_dx.abs() < ctf.dx.abs() * 0.40);
+        assert!(end_dy > 0.0 && end_dy.abs() < ctf.dy.abs() * 0.40);
+        let fade_ms = folder_close_fade_ms(255);
+        assert!((90..=112).contains(&fade_ms), "close fade_ms={fade_ms}");
     }
 
     #[test]

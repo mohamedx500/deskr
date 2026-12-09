@@ -132,6 +132,22 @@ impl FolderCanvasRestorer {
         self.styled_items.clear();
     }
 
+    /// Synchronously evicts a removed XAML element's `InstanceHandle` on `OnVisualTreeChange(Remove)`
+    /// BEFORE Windows frees and recycles its heap address into unrelated elements (such as
+    /// `CategoryControl > FolderPlate > LogosRepeater` or newly realized `LevelTwoGridView` items!).
+    pub fn evict_handle(&mut self, handle: InstanceHandle) {
+        self.fe_states.remove(&handle);
+        self.scroll_viewers.remove(&handle);
+        self.unlocked_grids.remove(&handle);
+        self.wrap_grids.remove(&handle);
+        self.grid_paddings.remove(&handle);
+        self.font_sizes.remove(&handle);
+        self.visibilities.remove(&handle);
+        self.hit_tests.remove(&handle);
+        self.opacities.remove(&handle);
+        self.styled_items.remove(&handle);
+    }
+
     /// Strictly read-before-write `UIElement.IsHitTestVisible` override with exact first-touch
     /// baseline preservation (used to isolate `LevelOneGridView` while inside a `LevelTwo` subfolder).
     pub fn set_hit_test_visible(
@@ -338,6 +354,9 @@ impl FolderCanvasRestorer {
                 mutated |= self.set_element_opacity(diag, vsb_h, 0.0);
                 mutated |= self.set_hit_test_visible(diag, vsb_h, false);
             }
+            if let Some(ip_h) = find_direct_gridview_part(gv, "ItemsPresenter", nodes) {
+                mutated |= self.set_fe_height_auto(diag, ip_h);
+            }
             if let Some(iwg_h) = find_direct_gridview_part(gv, "ItemsWrapGrid", nodes) {
                 mutated |= self.configure_items_wrap_grid(diag, iwg_h, cols, item_w, item_h);
                 mutated |= self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes);
@@ -346,12 +365,19 @@ impl FolderCanvasRestorer {
         mutated
     }
 
-    /// Restores EVERY mutated open-folder canvas property back to its exact first-touch baseline.
+    /// Restores EVERY mutated open-folder canvas property back to its exact first-touch baseline,
+    /// strictly restricted to elements still live inside `modal_h`'s visual subtree (never touching
+    /// recycled heap addresses owned by `CategoryControl` or other Start Menu regions!).
     pub fn restore_all(
         &mut self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         _vts: &ComPtr<IVisualTreeService3Vtbl>,
+        modal_h: InstanceHandle,
+        live_nodes: &HashMap<InstanceHandle, VisualNodeDto>,
     ) {
+        let is_live_in_modal = |h: InstanceHandle| -> bool {
+            h == modal_h || (live_nodes.contains_key(&h) && has_ancestor(h, modal_h, live_nodes))
+        };
         for r in self.row_defs.drain(..) {
             if let Some(orig) = r.orig_height {
                 // SAFETY: Restores original `RowDefinition.Height` `GridLength` on XAML UI thread.
@@ -369,7 +395,9 @@ impl FolderCanvasRestorer {
         self.unlocked_grids.clear();
 
         for (_, saved) in self.wrap_grids.drain() {
-            if let Some(iwg) = query_items_wrap_grid(diag, saved.handle) {
+            if is_live_in_modal(saved.handle)
+                && let Some(iwg) = query_items_wrap_grid(diag, saved.handle)
+            {
                 // SAFETY: Restores original `MaximumRowsOrColumns`, `ItemWidth`, `ItemHeight`.
                 unsafe {
                     let _ = (iwg.vtbl().put_MaximumRowsOrColumns)(iwg.as_raw(), saved.orig_max_rc);
@@ -380,7 +408,9 @@ impl FolderCanvasRestorer {
         }
 
         for (h, saved) in self.scroll_viewers.drain() {
-            if let Some(sv) = query_scroll_viewer(diag, h) {
+            if is_live_in_modal(h)
+                && let Some(sv) = query_scroll_viewer(diag, h)
+            {
                 // SAFETY: Restores original `ScrollViewer` modes & scrollbar visibility.
                 unsafe {
                     let _ = (sv.vtbl().put_HorizontalScrollMode)(sv.as_raw(), saved.orig_h_mode);
@@ -391,42 +421,54 @@ impl FolderCanvasRestorer {
         }
 
         for (_, saved) in self.grid_paddings.drain() {
-            if let Some(g2) = query_grid2(diag, saved.handle) {
+            if is_live_in_modal(saved.handle)
+                && let Some(g2) = query_grid2(diag, saved.handle)
+            {
                 // SAFETY: Restores original `Grid.Padding` thickness.
                 let _ = unsafe { (g2.vtbl().put_Padding)(g2.as_raw(), saved.orig) };
             }
         }
 
         for (_, saved) in self.font_sizes.drain() {
-            if let Some(tb) = query_text_block(diag, saved.handle) {
+            if is_live_in_modal(saved.handle)
+                && let Some(tb) = query_text_block(diag, saved.handle)
+            {
                 // SAFETY: Restores original `TextBlock.FontSize`.
                 let _ = unsafe { (tb.vtbl().put_FontSize)(tb.as_raw(), saved.orig) };
             }
         }
 
         for (_, saved) in self.visibilities.drain() {
-            if let Some(ui) = query_ui(diag, saved.handle) {
+            if is_live_in_modal(saved.handle)
+                && let Some(ui) = query_ui(diag, saved.handle)
+            {
                 // SAFETY: Restores original `UIElement.Visibility`.
                 let _ = unsafe { (ui.vtbl().put_Visibility)(ui.as_raw(), saved.orig) };
             }
         }
 
         for (h, saved) in self.hit_tests.drain() {
-            if let Some(ui) = query_ui(diag, h) {
+            if is_live_in_modal(h)
+                && let Some(ui) = query_ui(diag, h)
+            {
                 // SAFETY: Restores exact first-touch `UIElement.IsHitTestVisible`.
                 let _ = unsafe { (ui.vtbl().put_IsHitTestVisible)(ui.as_raw(), u8::from(saved.orig)) };
             }
         }
 
         for (h, saved) in self.opacities.drain() {
-            if let Some(ui) = query_ui(diag, h) {
+            if is_live_in_modal(h)
+                && let Some(ui) = query_ui(diag, h)
+            {
                 // SAFETY: Restores exact first-touch `UIElement.Opacity`.
                 let _ = unsafe { (ui.vtbl().put_Opacity)(ui.as_raw(), saved.orig) };
             }
         }
 
         for (h, s) in self.fe_states.drain() {
-            if let Some(fe) = query_fe(diag, h) {
+            if is_live_in_modal(h)
+                && let Some(fe) = query_fe(diag, h)
+            {
                 // SAFETY: Restores exact first-touch `FrameworkElement` layout properties on XAML UI thread.
                 unsafe {
                     let _ = (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), s.orig_ha);
@@ -754,16 +796,25 @@ impl FolderCanvasRestorer {
                 },
             );
 
-            // Upgrade `LogoContainer` & its inner `Image` from cramped `32x32` -> crisp `40x40`!
+            // Upgrade `LogoContainer` & its single app `Image` from cramped `32x32` -> crisp `40x40`,
+            // while leaving nested subfolder mini-grid previews (`LogosRepeater` / `FolderPlate` or
+            // multi-image tiles) strictly untouched so their 2×2 sub-icons never distort or clip!
             if let Some(logo) = nodes
                 .values()
                 .find(|n| n.parent == tile_grid.handle && n.name == "LogoContainer")
             {
-                mutated |= self.set_fe_size_and_align(diag, logo.handle, 40.0, 40.0, None);
-                if let Some(img) = nodes.values().find(|n| {
-                    n.type_name.ends_with("Image") && has_ancestor(n.handle, logo.handle, nodes)
-                }) {
-                    mutated |= self.set_fe_size_and_align(diag, img.handle, 40.0, 40.0, None);
+                let has_mini_folder = nodes.values().any(|n| {
+                    (n.name == "LogosRepeater" || n.name == "FolderPlate")
+                        && has_ancestor(n.handle, logo.handle, nodes)
+                });
+                if !has_mini_folder {
+                    mutated |= self.set_fe_size_and_align(diag, logo.handle, 40.0, 40.0, None);
+                    let mut imgs = nodes.values().filter(|n| {
+                        n.type_name.ends_with("Image") && has_ancestor(n.handle, logo.handle, nodes)
+                    });
+                    if let (Some(only_img), None) = (imgs.next(), imgs.next()) {
+                        mutated |= self.set_fe_size_and_align(diag, only_img.handle, 40.0, 40.0, None);
+                    }
                 }
             }
 
@@ -1235,5 +1286,49 @@ mod tests {
             WinRtThickness::default(),
             WinRtThickness { left: 28.0, top: 0.0, right: 0.0, bottom: 0.0 },
         ));
+    }
+
+    #[test]
+    fn evict_handle_clears_all_saved_maps_preventing_pointer_reuse_corruption() {
+        let mut r = FolderCanvasRestorer::default();
+        let h: InstanceHandle = 0x013c_9bf4_bb78;
+        let keep: InstanceHandle = 0x013c_9000_0001;
+        r.fe_states.insert(
+            h,
+            SavedFeState {
+                orig_w: 96.0,
+                orig_h: 84.0,
+                orig_mw: f64::INFINITY,
+                orig_mh: f64::INFINITY,
+                orig_ha: 1,
+                orig_va: 0,
+                orig_margin: WinRtThickness::default(),
+            },
+        );
+        r.fe_states.insert(
+            keep,
+            SavedFeState {
+                orig_w: 32.0,
+                orig_h: 32.0,
+                orig_mw: f64::INFINITY,
+                orig_mh: f64::INFINITY,
+                orig_ha: 1,
+                orig_va: 1,
+                orig_margin: WinRtThickness::default(),
+            },
+        );
+        r.visibilities.insert(h, SavedVisibility { handle: h, orig: 1 });
+        r.hit_tests.insert(h, SavedHitTest { orig: true });
+        r.opacities.insert(h, SavedOpacity { orig: 1.0 });
+        r.styled_items.insert(h, (121, 102));
+        r.unlocked_grids.insert(h);
+        r.evict_handle(h);
+        assert!(!r.fe_states.contains_key(&h));
+        assert!(!r.visibilities.contains_key(&h));
+        assert!(!r.hit_tests.contains_key(&h));
+        assert!(!r.opacities.contains_key(&h));
+        assert!(!r.styled_items.contains_key(&h));
+        assert!(!r.unlocked_grids.contains(&h));
+        assert!(r.fe_states.contains_key(&keep));
     }
 }

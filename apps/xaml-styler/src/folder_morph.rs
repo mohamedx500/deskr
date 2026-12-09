@@ -19,9 +19,9 @@ use crate::folder_morph_anim::{
     PointerPressedDelegate, RectF, SimpleNotifyCallback, apply_folder_canvas_clip,
     apply_level_one_hide, apply_level_one_show, build_folder_show_safety_group,
     build_hold_visible_hide_group, clear_visual_clip, compute_content_origin_morph,
-    compute_origin_morph, reset_visual_clean, start_background_recede, start_background_return,
-    start_folder_open_morph, start_folder_reverse_close_now, start_icon_micro_spread,
-    start_title_reveal,
+    compute_origin_morph, folder_close_fade_ms, reset_visual_clean, start_background_recede,
+    start_background_return, start_folder_open_morph, start_folder_reverse_close_now,
+    start_icon_micro_spread, start_title_close_fade, start_title_reveal,
 };
 use crate::protocol::{FolderMorphStatusDto, VisualNodeDto};
 use crate::xaml_om::{
@@ -74,6 +74,7 @@ struct HookHandles {
 }
 
 struct PropertyChangedSub {
+    handle: InstanceHandle,
     obj: ComPtr<IDependencyObject2Vtbl>,
     dp: ComPtr<IUnknownVtbl>,
     token: i64,
@@ -93,6 +94,8 @@ struct CoordinatorState {
     nodes_fn: Option<NodesSnapshotFn>,
     is_open: bool,
     in_level_two: bool,
+    lv2_visual_hidden: bool,
+    level_two_healed_once: bool,
     modal_clip_active: bool,
     top_level_receded: bool,
     canvas_styled_for_open: bool,
@@ -115,6 +118,7 @@ struct CoordinatorState {
     layout_tick_count: u64,
     layout_write_count: u64,
     open_started_at: Option<Instant>,
+    level_two_entered_at: Option<Instant>,
     close_started_at: Option<Instant>,
     open_count: u64,
     close_count: u64,
@@ -144,6 +148,8 @@ impl Default for CoordinatorState {
             nodes_fn: None,
             is_open: false,
             in_level_two: false,
+            lv2_visual_hidden: false,
+            level_two_healed_once: false,
             modal_clip_active: false,
             top_level_receded: false,
             canvas_styled_for_open: false,
@@ -166,6 +172,7 @@ impl Default for CoordinatorState {
             layout_tick_count: 0,
             layout_write_count: 0,
             open_started_at: None,
+            level_two_entered_at: None,
             close_started_at: None,
             open_count: 0,
             close_count: 0,
@@ -190,6 +197,7 @@ pub struct FolderMorphTracker {
     state: Arc<Mutex<CoordinatorState>>,
     canvas: Arc<Mutex<FolderCanvasRestorer>>,
     in_tick: Arc<AtomicBool>,
+    recheck_pending: Arc<AtomicBool>,
     is_open_flag: Arc<AtomicBool>,
     tree_dirty: Arc<AtomicBool>,
 }
@@ -303,6 +311,7 @@ impl FolderMorphTracker {
         let state_for_lay = Arc::clone(&self.state);
         let canvas_for_lay = Arc::clone(&self.canvas);
         let tick_for_lay = Arc::clone(&self.in_tick);
+        let recheck_for_lay = Arc::clone(&self.recheck_pending);
         let open_flag_for_lay = Arc::clone(&self.is_open_flag);
         let dirty_for_lay = Arc::clone(&self.tree_dirty);
         let tick_cb: SimpleNotifyCallback = Arc::new(move || {
@@ -310,6 +319,7 @@ impl FolderMorphTracker {
                 &state_for_lay,
                 &canvas_for_lay,
                 &tick_for_lay,
+                &recheck_for_lay,
                 &open_flag_for_lay,
                 &dirty_for_lay,
             );
@@ -382,9 +392,14 @@ impl FolderMorphTracker {
         if let Some(uh) = initial_utc {
             ensure_dp_callback(&self.state, diag, uh, DP_KIND_VISIBILITY, &tick_cb);
         }
-        if let Some(l2) = initial_lv2 {
-            ensure_dp_callback(&self.state, diag, l2, DP_KIND_HIT_TEST, &tick_cb);
-        }
+        subscribe_level_two_dp_callbacks(
+            &self.state,
+            diag,
+            initial_lv2,
+            initial_sub_title,
+            initial_back_btn,
+            &tick_cb,
+        );
 
         // Sync immediately & guarantee clean visibility if closed when the preset is applied.
         self.ensure_visible_if_closed();
@@ -399,6 +414,7 @@ impl FolderMorphTracker {
             &self.state,
             &self.canvas,
             &self.in_tick,
+            &self.recheck_pending,
             &self.is_open_flag,
             &self.tree_dirty,
         );
@@ -504,7 +520,10 @@ impl FolderMorphTracker {
                 st.top_level_receded = false;
                 st.top_level_opacity = 1.0;
                 st.close_started_at = None;
+                st.level_two_entered_at = None;
                 st.in_level_two = false;
+                st.lv2_visual_hidden = false;
+                st.level_two_healed_once = false;
                 st.cached_utc_handle = utc_h;
                 st.cached_gvc_handle = gvc_h;
                 st.cached_folder_labels_handle = labels_h;
@@ -554,6 +573,69 @@ impl FolderMorphTracker {
     /// `LayoutUpdated` tick instead of mutating XAML mid-Measure!
     pub fn mark_tree_dirty(&self) {
         self.tree_dirty.store(true, Ordering::Release);
+    }
+
+    /// Synchronously evicts a removed `InstanceHandle` on `OnVisualTreeChange(Remove)` BEFORE
+    /// XAML frees and recycles its heap address into unrelated live elements (such as
+    /// `CategoryControl > FolderPlate > LogosRepeater` or newly realized `LevelTwoGridView` items).
+    pub fn evict_removed_handle(&self, handle: InstanceHandle) {
+        let mut stale_subs = Vec::new();
+        if let Ok(mut st) = self.state.lock() {
+            st.touched_visuals.remove(&handle);
+            if st.cached_utc_handle == Some(handle) {
+                st.cached_utc_handle = None;
+            }
+            if st.cached_gvc_handle == Some(handle) {
+                st.cached_gvc_handle = None;
+            }
+            if st.cached_folder_labels_handle == Some(handle) {
+                st.cached_folder_labels_handle = None;
+            }
+            if st.cached_lv1_handle == Some(handle) {
+                st.cached_lv1_handle = None;
+            }
+            if st.cached_lv2_handle == Some(handle) {
+                st.cached_lv2_handle = None;
+                st.in_level_two = false;
+                st.lv2_visual_hidden = false;
+                st.level_two_healed_once = false;
+                st.level_two_entered_at = None;
+            }
+            if st.cached_folder_title_handle == Some(handle) {
+                st.cached_folder_title_handle = None;
+            }
+            if st.cached_sub_title_handle == Some(handle) {
+                st.cached_sub_title_handle = None;
+            }
+            if st.cached_back_btn_handle == Some(handle) {
+                st.cached_back_btn_handle = None;
+            }
+            let had_vis = st.dp_subscribed.remove(&(handle, DP_KIND_VISIBILITY));
+            let had_hit = st.dp_subscribed.remove(&(handle, DP_KIND_HIT_TEST));
+            if had_vis || had_hit {
+                let mut i = 0;
+                while i < st.dp_subs.len() {
+                    if st.dp_subs[i].handle == handle {
+                        stale_subs.push(st.dp_subs.swap_remove(i));
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+        }
+        if let Ok(mut c) = self.canvas.lock() {
+            c.evict_handle(handle);
+        }
+        for sub in stale_subs {
+            // SAFETY: Unregisters dead `IDependencyObject2` property callback cleanly outside lock.
+            let _ = unsafe {
+                (sub.obj.vtbl().UnregisterPropertyChangedCallback)(
+                    sub.obj.as_raw(),
+                    sub.dp.as_raw(),
+                    sub.token,
+                )
+            };
+        }
     }
 
     /// Records a pointer coordinate in `PageRoot` DIPs (used by live probe verification).
@@ -623,17 +705,20 @@ impl FolderMorphTracker {
     pub fn revert_all(&self) {
         self.is_open_flag.store(false, Ordering::Release);
         self.tree_dirty.store(false, Ordering::Release);
-        let (hooks, diag, vts, touched, dp_subs) = {
+        self.recheck_pending.store(false, Ordering::Release);
+        let (hooks, diag, vts, nodes_fn, touched, dp_subs) = {
             let Ok(mut st) = self.state.lock() else {
                 return;
             };
             let h = st.hooks.take();
             let d = st.diag.take();
             let v = st.vts.take();
-            st.nodes_fn = None;
+            let nf = st.nodes_fn.take();
             st.params = None;
             st.is_open = false;
             st.in_level_two = false;
+            st.lv2_visual_hidden = false;
+            st.level_two_healed_once = false;
             st.modal_clip_active = false;
             st.top_level_receded = false;
             st.canvas_styled_for_open = false;
@@ -654,11 +739,12 @@ impl FolderMorphTracker {
             st.burst_window_start = None;
             st.burst_layout_writes = 0;
             st.open_started_at = None;
+            st.level_two_entered_at = None;
             st.close_started_at = None;
             let touched = std::mem::take(&mut st.touched_visuals);
             let dp_subs = std::mem::take(&mut st.dp_subs);
             st.dp_subscribed.clear();
-            (h, d, v, touched, dp_subs)
+            (h, d, v, nf, touched, dp_subs)
         };
 
         for sub in dp_subs {
@@ -672,6 +758,11 @@ impl FolderMorphTracker {
             };
         }
 
+        let (modal_h, top_h, search_h) = hooks
+            .as_ref()
+            .map(|h| (h.modal_handle, h.top_level_handle, h.search_row_handle))
+            .unwrap_or((0, None, None));
+
         if let Some(h) = hooks {
             // SAFETY: Unregisters the single `LayoutUpdated` token on XAML UI thread.
             let _ = unsafe { (h.layout_fe.vtbl().remove_LayoutUpdated)(h.layout_fe.as_raw(), h.layout_token) };
@@ -680,10 +771,23 @@ impl FolderMorphTracker {
             }
         }
 
+        let live_nodes = nodes_fn.map(|nf| nf()).unwrap_or_default();
+        let is_live_owned_visual = |handle: InstanceHandle| -> bool {
+            if live_nodes.is_empty() || modal_h == 0 {
+                return false;
+            }
+            handle == modal_h
+                || Some(handle) == top_h
+                || Some(handle) == search_h
+                || (live_nodes.contains_key(&handle) && has_ancestor(handle, modal_h, &live_nodes))
+        };
+
         if let Some(ref d) = diag {
             if let Some((s1, s2)) = get_element_composition_preview_statics() {
                 for handle in touched {
-                    if let Some(ui) = query_ui(d, handle) {
+                    if is_live_owned_visual(handle)
+                        && let Some(ui) = query_ui(d, handle)
+                    {
                         // SAFETY: Clears implicit show/hide animations & resets Visual to native identity.
                         unsafe {
                             let _ = (s2.vtbl().SetImplicitShowAnimation)(
@@ -711,7 +815,7 @@ impl FolderMorphTracker {
             if let Some(ref v) = vts
                 && let Ok(mut c) = self.canvas.lock()
             {
-                c.restore_all(d, v);
+                c.restore_all(d, v, modal_h, &live_nodes);
             }
         }
     }
@@ -865,7 +969,12 @@ fn ensure_dp_callback(
         && let Ok(mut st) = state_arc.lock()
     {
         if st.dp_subscribed.insert((handle, dp_kind)) {
-            st.dp_subs.push(PropertyChangedSub { obj, dp, token });
+            st.dp_subs.push(PropertyChangedSub {
+                handle,
+                obj,
+                dp,
+                token,
+            });
         } else {
             // Lost a race (never expected on single UI thread); clean up cleanly.
             let _ = unsafe {
@@ -875,13 +984,37 @@ fn ensure_dp_callback(
     }
 }
 
+/// Subscribes deduplicated `Visibility` + `IsHitTestVisible` callbacks on `LevelTwoGridView` and
+/// `Visibility` callbacks on `SubFolderNameTextBlock` / `GoToLevelOneButton` so entering or leaving
+/// a nested subfolder is caught immediately regardless of the order Windows updates properties!
+fn subscribe_level_two_dp_callbacks(
+    state_arc: &Arc<Mutex<CoordinatorState>>,
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    lv2_h: Option<InstanceHandle>,
+    sub_title_h: Option<InstanceHandle>,
+    back_h: Option<InstanceHandle>,
+    notify: &SimpleNotifyCallback,
+) {
+    if let Some(l2) = lv2_h {
+        ensure_dp_callback(state_arc, diag, l2, DP_KIND_VISIBILITY, notify);
+        ensure_dp_callback(state_arc, diag, l2, DP_KIND_HIT_TEST, notify);
+    }
+    if let Some(sub) = sub_title_h {
+        ensure_dp_callback(state_arc, diag, sub, DP_KIND_VISIBILITY, notify);
+    }
+    if let Some(btn) = back_h {
+        ensure_dp_callback(state_arc, diag, btn, DP_KIND_VISIBILITY, notify);
+    }
+}
+
 /// Core zero-polling, strictly idempotent UI-thread transition state machine invoked from our
-/// single `LayoutUpdated` hook. Never calls `UpdateLayout()` reentrantly and guarantees zero
-/// property writes in steady state (eliminating `AG_E_LAYOUT_CYCLE` `0x88000FA8` & hover lag).
+/// single `LayoutUpdated` hook and `RegisterPropertyChangedCallback` hooks. Uses `recheck_pending`
+/// (bounded to 3 passes) so synchronous re-entrant property changes are NEVER silently dropped!
 fn run_layout_tick(
     state_arc: &Arc<Mutex<CoordinatorState>>,
     canvas_arc: &Arc<Mutex<FolderCanvasRestorer>>,
     in_tick: &Arc<AtomicBool>,
+    recheck_pending: &Arc<AtomicBool>,
     is_open_flag: &Arc<AtomicBool>,
     tree_dirty: &Arc<AtomicBool>,
 ) {
@@ -889,9 +1022,25 @@ fn run_layout_tick(
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
+        recheck_pending.store(true, Ordering::Release);
         return;
     }
     let _guard = TickGuard(Arc::clone(in_tick));
+    for _pass in 0..3 {
+        recheck_pending.store(false, Ordering::Release);
+        run_layout_tick_once(state_arc, canvas_arc, is_open_flag, tree_dirty);
+        if !recheck_pending.swap(false, Ordering::AcqRel) {
+            break;
+        }
+    }
+}
+
+fn run_layout_tick_once(
+    state_arc: &Arc<Mutex<CoordinatorState>>,
+    canvas_arc: &Arc<Mutex<FolderCanvasRestorer>>,
+    is_open_flag: &Arc<AtomicBool>,
+    tree_dirty: &Arc<AtomicBool>,
+) {
 
     let (
         diag,
@@ -906,6 +1055,8 @@ fn run_layout_tick(
         search_h,
         was_open,
         was_level_two,
+        was_lv2_visual_hidden,
+        level_two_healed_once,
         was_receded,
         canvas_styled,
         icons_animated,
@@ -923,8 +1074,10 @@ fn run_layout_tick(
         cached_back_btn,
         last_dims,
         open_started_at,
+        level_two_entered_at,
         close_started_at,
         last_ptr,
+        dp_notify,
         allow_layout_write,
     ) = {
         let Ok(mut st) = state_arc.lock() else { return };
@@ -962,6 +1115,8 @@ fn run_layout_tick(
             h.search_row_handle,
             st.is_open,
             st.in_level_two,
+            st.lv2_visual_hidden,
+            st.level_two_healed_once,
             st.top_level_receded,
             st.canvas_styled_for_open,
             st.icons_animated_for_open,
@@ -979,8 +1134,10 @@ fn run_layout_tick(
             st.cached_back_btn_handle,
             st.last_applied_canvas_dims,
             st.open_started_at,
+            st.level_two_entered_at,
             st.close_started_at,
             st.last_pointer,
+            Arc::clone(&h.dp_notify),
             allow,
         )
     };
@@ -1053,16 +1210,44 @@ fn run_layout_tick(
             let mut title_h = cached_title;
             let mut sub_title_h = cached_sub_title;
             let mut back_h = cached_back_btn;
-            let lv2_state = match lv2_h.and_then(|h| read_vis_and_hit_opt(&diag, h)) {
-                Some(vh) => Some(vh),
-                None => {
-                    let nodes = nodes_opt.get_or_insert_with(&*nodes_fn);
-                    lv1_h = find_descendant_by_name(modal_h, "LevelOneGridView", nodes);
-                    lv2_h = find_descendant_by_name(modal_h, "LevelTwoGridView", nodes);
-                    title_h = find_descendant_by_name(modal_h, "FolderNameTextBlock", nodes);
-                    sub_title_h = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", nodes);
-                    back_h = find_descendant_by_name(modal_h, "GoToLevelOneButton", nodes);
-                    lv2_h.and_then(|h| read_vis_and_hit_opt(&diag, h))
+            let need_l2_lookup = lv2_h.is_none()
+                || (was_tree_dirty && (lv1_h.is_none() || sub_title_h.is_none() || back_h.is_none()));
+            let lv2_state = if need_l2_lookup {
+                let nodes = nodes_opt.get_or_insert_with(&*nodes_fn);
+                lv1_h = find_descendant_by_name(modal_h, "LevelOneGridView", nodes);
+                lv2_h = find_descendant_by_name(modal_h, "LevelTwoGridView", nodes);
+                title_h = find_descendant_by_name(modal_h, "FolderNameTextBlock", nodes);
+                sub_title_h = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", nodes);
+                back_h = find_descendant_by_name(modal_h, "GoToLevelOneButton", nodes);
+                subscribe_level_two_dp_callbacks(
+                    state_arc,
+                    &diag,
+                    lv2_h,
+                    sub_title_h,
+                    back_h,
+                    &dp_notify,
+                );
+                lv2_h.and_then(|h| read_vis_and_hit_opt(&diag, h))
+            } else {
+                match lv2_h.and_then(|h| read_vis_and_hit_opt(&diag, h)) {
+                    Some(vh) => Some(vh),
+                    None => {
+                        let nodes = nodes_opt.get_or_insert_with(&*nodes_fn);
+                        lv1_h = find_descendant_by_name(modal_h, "LevelOneGridView", nodes);
+                        lv2_h = find_descendant_by_name(modal_h, "LevelTwoGridView", nodes);
+                        title_h = find_descendant_by_name(modal_h, "FolderNameTextBlock", nodes);
+                        sub_title_h = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", nodes);
+                        back_h = find_descendant_by_name(modal_h, "GoToLevelOneButton", nodes);
+                        subscribe_level_two_dp_callbacks(
+                            state_arc,
+                            &diag,
+                            lv2_h,
+                            sub_title_h,
+                            back_h,
+                            &dp_notify,
+                        );
+                        lv2_h.and_then(|h| read_vis_and_hit_opt(&diag, h))
+                    }
                 }
             };
             let now_level_two = lv2_state.is_some_and(|(v, hit)| v == 0 && hit);
@@ -1073,7 +1258,7 @@ fn run_layout_tick(
                     .unwrap_or((832.0, 736.0));
                 let canvas_w = (page_w - 56.0).max(360.0);
                 let mut l2_touched = Vec::new();
-                apply_level_two_transition(
+                let lv2_hidden = apply_level_two_transition(
                     &diag,
                     canvas_arc,
                     now_level_two,
@@ -1091,6 +1276,9 @@ fn run_layout_tick(
                 }
                 if let Ok(mut st) = state_arc.lock() {
                     st.in_level_two = now_level_two;
+                    st.lv2_visual_hidden = lv2_hidden;
+                    st.level_two_healed_once = false;
+                    st.level_two_entered_at = now_level_two.then(Instant::now);
                     st.cached_utc_handle = resolved_utc.or(st.cached_utc_handle);
                     st.cached_lv1_handle = lv1_h.or(st.cached_lv1_handle);
                     st.cached_lv2_handle = lv2_h.or(st.cached_lv2_handle);
@@ -1098,6 +1286,18 @@ fn run_layout_tick(
                     st.cached_sub_title_handle = sub_title_h.or(st.cached_sub_title_handle);
                     st.cached_back_btn_handle = back_h.or(st.cached_back_btn_handle);
                     st.touched_visuals.extend(l2_touched);
+                }
+            } else if !now_level_two && was_lv2_visual_hidden {
+                // As soon as Windows collapses `LevelTwoGridView` / `SubFolderNameTextBlock` /
+                // `GoToLevelOneButton` back to `Visibility = Collapsed (1)` after the `LevelTwo ->
+                // LevelOne` slide-out ends, immediately release their GPU `Visual`s back to clean
+                // identity `(Opacity = 1.0, Translation = 0)` so the next nested subfolder click
+                // starts 100% visible by default on frame 0!
+                let still_vis = release_collapsed_level_two_visuals(&diag, lv2_h, sub_title_h, back_h);
+                if !still_vis
+                    && let Ok(mut st) = state_arc.lock()
+                {
+                    st.lv2_visual_hidden = false;
                 }
             }
 
@@ -1134,9 +1334,14 @@ fn run_layout_tick(
                 let size_changed = last_dims.is_none_or(|(pw, ph_i)| {
                     (pw - cur_dims.0).abs() >= 2 || (ph_i - cur_dims.1).abs() >= 2
                 });
-                let need_enforce = params.full_canvas
-                    && (was_tree_dirty || size_changed || open_settle_ticks < 1 || entered_level_two)
-                    && allow_layout_write;
+                let want_enforce = params.full_canvas
+                    && (was_tree_dirty || size_changed || open_settle_ticks < 1 || entered_level_two);
+                if want_enforce && !allow_layout_write {
+                    // Never lose a pending `LevelTwo` or newly realized `GridViewItem` enforcement
+                    // pass to the 50ms burst limiter — retry on the very next layout tick!
+                    tree_dirty.store(true, Ordering::Release);
+                }
+                let need_enforce = want_enforce && allow_layout_write;
                 let need_icon_anim = !icons_animated && icon_anim_attempts < 3 && !now_level_two;
 
                 if need_enforce || need_icon_anim || needs_reverse_hide_refresh {
@@ -1147,6 +1352,19 @@ fn run_layout_tick(
                     let lv1_now = find_descendant_by_name(modal_h, "LevelOneGridView", &nodes);
                     let lv2_now = find_descendant_by_name(modal_h, "LevelTwoGridView", &nodes);
                     let title_now = find_descendant_by_name(modal_h, "FolderNameTextBlock", &nodes);
+                    let sub_title_now = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", &nodes);
+                    let back_now = find_descendant_by_name(modal_h, "GoToLevelOneButton", &nodes);
+                    if let Some(uh) = utc_now {
+                        ensure_dp_callback(state_arc, &diag, uh, DP_KIND_VISIBILITY, &dp_notify);
+                    }
+                    subscribe_level_two_dp_callbacks(
+                        state_arc,
+                        &diag,
+                        lv2_now,
+                        sub_title_now,
+                        back_now,
+                        &dp_notify,
+                    );
                     let mut mutated = false;
                     if need_enforce && let Ok(mut c) = canvas_arc.lock() {
                         mutated = c.enforce_while_open(&diag, modal_h, canvas_w, max_canvas_h, &nodes);
@@ -1196,6 +1414,8 @@ fn run_layout_tick(
                         st.cached_lv1_handle = lv1_now.or(st.cached_lv1_handle);
                         st.cached_lv2_handle = lv2_now.or(st.cached_lv2_handle);
                         st.cached_folder_title_handle = title_now.or(st.cached_folder_title_handle);
+                        st.cached_sub_title_handle = sub_title_now.or(st.cached_sub_title_handle);
+                        st.cached_back_btn_handle = back_now.or(st.cached_back_btn_handle);
                         if need_enforce {
                             st.last_applied_canvas_dims = Some(cur_dims);
                             st.open_settle_ticks = st.open_settle_ticks.saturating_add(1);
@@ -1246,6 +1466,17 @@ fn run_layout_tick(
                     st.open_healed_once = true;
                 }
             }
+            // One-shot self-heal after entering a nested `LevelTwo` subfolder so DWM can never
+            // strand `LevelTwoGridView`, `SubFolderNameTextBlock`, or `GoToLevelOneButton` hidden!
+            let l2_done = now_level_two
+                && !level_two_healed_once
+                && level_two_entered_at.is_some_and(|t| t.elapsed() >= Duration::from_millis(170));
+            if l2_done {
+                reset_visuals_clean(&diag, &[lv2_h, sub_title_h, back_h]);
+                if let Ok(mut st) = state_arc.lock() {
+                    st.level_two_healed_once = true;
+                }
+            }
             if let Ok(mut st) = state_arc.lock() {
                 st.root_rt_scale = rt_scale;
             }
@@ -1262,6 +1493,7 @@ fn run_layout_tick(
             &params,
             modal_h,
             content_h,
+            cached_labels,
             page_h,
             top_h,
             search_h,
@@ -1320,7 +1552,10 @@ fn run_layout_tick(
                 st.top_level_receded = false;
                 st.top_level_opacity = 1.0;
                 st.close_started_at = None;
+                st.level_two_entered_at = None;
                 st.in_level_two = false;
+                st.lv2_visual_hidden = false;
+                st.level_two_healed_once = false;
                 st.cached_utc_handle = utc_h;
             }
         }
@@ -1561,10 +1796,10 @@ fn handle_folder_open(
     let initial_level_two = lv2_pre
         .and_then(|h| read_vis_and_hit_opt(diag, h))
         .is_some_and(|(v, hit)| v == 0 && hit);
-    // Always isolate the inactive depth layer on open (`LevelTwo` hidden at +canvas_w+64 during
-    // `LevelOne`, OR `LevelOne` hidden at -canvas_w-64 if already in `LevelTwo`) so Windows'
-    // hardcoded ±448px slide can NEVER bleed icons/headers across our 776px full-width canvas!
-    apply_level_two_transition(
+    // Always isolate the inactive depth layer on open (`LevelTwo` hidden ONLY if currently
+    // `Visibility == Visible (0)` while resting `Collapsed (1)` stays clean at `Opacity = 1.0` so
+    // nested subfolders start 100% visible by default on click!).
+    let initial_lv2_hidden = apply_level_two_transition(
         diag,
         canvas_arc,
         initial_level_two,
@@ -1602,7 +1837,9 @@ fn handle_folder_open(
         //  1. Any `Collapsed -> Visible` flicker ALWAYS restores `Opacity = 1.0` (zero blank pages!)
         //  2. On close, DWM keeps the folder icons painted while `ContentControl` runs its single
         //     unbroken reverse glide back to the clicked tile (zero double-firing hide animations!).
-        let hold_ms = params.close_ms.saturating_add(24);
+        // Hold shell containers painted just past `ContentControl`'s crisp early-dissolve fade
+        // (`~104ms + 36ms = 140ms`) so close dissolve never cuts off early and drops immediately!
+        let hold_ms = folder_close_fade_ms(params.close_ms).saturating_add(36);
         for shell_h in [Some(modal_h), root_h, utc_pre].into_iter().flatten() {
             if let Some(sui) = query_ui(diag, shell_h) {
                 install_show_safety_animation(&s2, &compositor, &sui, false);
@@ -1720,15 +1957,16 @@ fn handle_folder_open(
         if let Some(uh) = utc_pre {
             ensure_dp_callback(state_arc, diag, uh, DP_KIND_VISIBILITY, cb);
         }
-        if let Some(l2) = lv2_pre {
-            ensure_dp_callback(state_arc, diag, l2, DP_KIND_HIT_TEST, cb);
-        }
+        subscribe_level_two_dp_callbacks(state_arc, diag, lv2_pre, sub_title_pre, back_pre, cb);
     }
 
     is_open_flag.store(true, Ordering::Release);
     if let Ok(mut st) = state_arc.lock() {
         st.is_open = true;
         st.in_level_two = initial_level_two;
+        st.lv2_visual_hidden = initial_lv2_hidden;
+        st.level_two_healed_once = false;
+        st.level_two_entered_at = initial_level_two.then(Instant::now);
         st.modal_clip_active = clip_active;
         st.top_level_receded = true;
         st.canvas_styled_for_open = has_canvas;
@@ -1871,7 +2109,10 @@ fn catch_up_deferred_folder_mount(
                     && let Some(uui) = query_ui(diag, utc)
                 {
                     install_show_safety_animation(&s2, &compositor, &uui, false);
-                    if let Ok(hold_grp) = build_hold_visible_hide_group(&compositor, params.close_ms.saturating_add(24))
+                    if let Ok(hold_grp) = build_hold_visible_hide_group(
+                        &compositor,
+                        folder_close_fade_ms(params.close_ms).saturating_add(36),
+                    )
                         && let Ok(hold_base) = hold_grp.cast::<ICompositionAnimationBase>()
                     {
                         // SAFETY: Keeps `UniversalTileContainer` painted during reverse morph collapse.
@@ -1928,12 +2169,13 @@ fn catch_up_deferred_folder_mount(
     let title_now = find_descendant_by_name(modal_h, "FolderNameTextBlock", &nodes);
     let sub_title_now = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", &nodes);
     let back_now = find_descendant_by_name(modal_h, "GoToLevelOneButton", &nodes);
+    let mut deferred_l2_state: Option<(bool, bool)> = None;
     if now_canvas_styled {
         let initial_l2 = lv2_now
             .and_then(|h| read_vis_and_hit_opt(diag, h))
             .is_some_and(|(v, hit)| v == 0 && hit);
         let canvas_w = (page_w - 56.0).max(360.0);
-        apply_level_two_transition(
+        let lv2_hidden = apply_level_two_transition(
             diag,
             canvas_arc,
             initial_l2,
@@ -1946,6 +2188,7 @@ fn catch_up_deferred_folder_mount(
             back_now,
             &mut newly_touched,
         );
+        deferred_l2_state = Some((initial_l2, lv2_hidden));
     }
     let dp_notify = state_arc
         .lock()
@@ -1955,11 +2198,15 @@ fn catch_up_deferred_folder_mount(
         if let Some(uh) = utc_now {
             ensure_dp_callback(state_arc, diag, uh, DP_KIND_VISIBILITY, cb);
         }
-        if let Some(l2) = lv2_now {
-            ensure_dp_callback(state_arc, diag, l2, DP_KIND_HIT_TEST, cb);
-        }
+        subscribe_level_two_dp_callbacks(state_arc, diag, lv2_now, sub_title_now, back_now, cb);
     }
     if let Ok(mut st) = state_arc.lock() {
+        if let Some((is_l2, l2_hidden)) = deferred_l2_state {
+            st.in_level_two = is_l2;
+            st.lv2_visual_hidden = l2_hidden;
+            st.level_two_healed_once = false;
+            st.level_two_entered_at = is_l2.then(Instant::now);
+        }
         st.canvas_styled_for_open = now_canvas_styled;
         st.icons_animated_for_open = now_icons_animated;
         if !now_icons_animated {
@@ -2002,6 +2249,7 @@ fn handle_folder_close(
     params: &FolderMorphParams,
     modal_h: InstanceHandle,
     content_h: Option<InstanceHandle>,
+    labels_h: Option<InstanceHandle>,
     page_h: Option<InstanceHandle>,
     top_h: Option<InstanceHandle>,
     search_h: Option<InstanceHandle>,
@@ -2022,17 +2270,26 @@ fn handle_folder_close(
         .unwrap_or((832.0, 736.0));
 
     // Keep whichever layer was hidden (`LevelTwo` when closing from `LevelOne`, or `LevelOne` when
-    // closing directly from `LevelTwo`) hidden across the brief 240ms reverse-morph flight so the
+    // closing directly from `LevelTwo`) hidden across the brief early-dissolve flight so the
     // inactive layer NEVER flashes on screen during close; `close_window_done` and next open
     // restore both layers cleanly!
     let _ = (was_level_two, lv1_h, title_h, lv2_h, sub_title_h, back_h);
 
     let morph_h = content_h.unwrap_or(modal_h);
     if let Some((s1, _s2)) = get_element_composition_preview_statics() {
-        // Fire our single unbroken reverse-morph glide back into the clicked tile on `ContentControl`
-        // (clipped strictly above the bottom footer by `StartFolderModal`'s stationary GPU clip;
-        // `StartFolderModal`, `Grid#Root`, and `UniversalTileContainer` hold visible via their
-        // `ImplicitHideAnimation` so the glide never cuts off or double-fires!).
+        // 1. Dissolve `FolderLabels` header first (~60ms) while still near the top of the frame so
+        //    the folder name NEVER drops down to overlap the `"All"` heading above category cards.
+        if let Some(lh) = labels_h
+            && let Some(lui) = query_ui(diag, lh)
+            && let Some(lvis) = get_element_visual(&s1, &lui)
+            && let Ok(compositor) = lvis.Compositor()
+        {
+            start_title_close_fade(&lvis, &compositor, 60);
+        }
+
+        // 2. Pull `ContentControl` proportionally toward the clicked tile (`0.36×`, `scale 1.0->0.68`)
+        //    and dissolve completely to `Opacity = 0.0` within `~104ms` — zero shrunken 28-icon
+        //    miniature slab colliding over the `156×156` category card or spilling onto neighbors!
         if let Some(morph_ui) = query_ui(diag, morph_h)
             && let Some(morph_vis) = get_element_visual(&s1, &morph_ui)
             && let Ok(compositor) = morph_vis.Compositor()
@@ -2040,8 +2297,9 @@ fn handle_folder_close(
             let _ = start_folder_reverse_close_now(&morph_vis, &compositor, tf, params.close_ms);
         }
 
-        // Simultaneously return `TopLevelRoot` (Pinned / Recent / All) smoothly from `this.StartingValue`
-        // (30ms gentle delay so the folder pulls away first — zero single-frame snap or collision!).
+        // 3. Return `TopLevelRoot` smoothly once the open folder has already dissolved below ~28%
+        //    opacity (`fade_delay = 66ms`, `scale_delay = 26ms`) — seamless crossfade with zero
+        //    double-exposure clash between open icons and resting category cards!
         if let Some(tl_h) = top_h
             && let Some(tl_ui) = query_ui(diag, tl_h)
             && let Some(tl_vis) = get_element_visual(&s1, &tl_ui)
@@ -2056,13 +2314,14 @@ fn handle_folder_close(
                     Z: 0.0,
                 },
                 false,
-                params.close_ms.clamp(190, 260),
-                (params.close_ms * 76 / 100).clamp(155, 210),
-                30,
+                (params.close_ms * 88 / 100).clamp(190, 235),
+                26,
+                (params.close_ms * 62 / 100).clamp(140, 170),
+                66,
             );
         }
 
-        // Simultaneously return Search Row cleanly into place.
+        // 4. Return Search Row right after `FolderLabels` finishes clearing (`fade_delay = 70ms`).
         if let Some(sr_h) = search_h
             && let Some(sr_ui) = query_ui(diag, sr_h)
             && let Some(sr_vis) = get_element_visual(&s1, &sr_ui)
@@ -2078,9 +2337,10 @@ fn handle_folder_close(
                     Z: 0.0,
                 },
                 true,
-                (params.close_ms * 90 / 100).clamp(180, 245),
-                (params.close_ms * 72 / 100).clamp(145, 200),
-                35,
+                (params.close_ms * 82 / 100).clamp(180, 225),
+                28,
+                (params.close_ms * 59 / 100).clamp(135, 165),
+                70,
             );
         }
     }
@@ -2092,6 +2352,8 @@ fn handle_folder_close(
     if let Ok(mut st) = state_arc.lock() {
         st.is_open = false;
         st.in_level_two = false;
+        st.lv2_visual_hidden = false;
+        st.level_two_healed_once = false;
         st.top_level_receded = false;
         st.canvas_styled_for_open = false;
         st.icons_animated_for_open = false;
@@ -2101,16 +2363,49 @@ fn handle_folder_close(
         st.icon_anim_attempts = 0;
         st.last_applied_canvas_dims = None;
         st.open_started_at = None;
+        st.level_two_entered_at = None;
         st.close_started_at = Some(Instant::now());
         st.close_count = st.close_count.saturating_add(1);
         st.top_level_opacity = 1.0;
     }
 }
 
+/// Releases any `LevelTwo` element whose XAML `Visibility` has finished returning to `Collapsed (1)`
+/// back to clean GPU identity `(Opacity = 1.0, Translation = 0)` so the next nested subfolder open
+/// starts 100% visible by default. Returns `true` if any element is still `Visible (0)` sliding out.
+fn release_collapsed_level_two_visuals(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    lv2_h: Option<InstanceHandle>,
+    sub_title_h: Option<InstanceHandle>,
+    back_h: Option<InstanceHandle>,
+) -> bool {
+    let Some((s1, _)) = get_element_composition_preview_statics() else {
+        return false;
+    };
+    let mut any_still_visible = false;
+    for h in [lv2_h, sub_title_h, back_h].into_iter().flatten() {
+        if let Some((vis, _)) = read_vis_and_hit_opt(diag, h) {
+            if vis == 0 {
+                any_still_visible = true;
+            } else if let Some(ui) = query_ui(diag, h)
+                && let Some(v) = get_element_visual(&s1, &ui)
+            {
+                reset_visual_clean(&v);
+            }
+        }
+    }
+    any_still_visible
+}
+
 /// Applies symmetric GPU-composited isolation between `LevelOne` (`LevelOneGridView` +
 /// `FolderNameTextBlock`) and `LevelTwo` (`LevelTwoGridView` + `SubFolderNameTextBlock` +
 /// `GoToLevelOneButton`) so Windows' hardcoded `±448px` slide NEVER bleeds either layer across
 /// our full-width (`602..776px`) canvas in either direction!
+///
+/// While in `LevelOne`, any `LevelTwo` element already natively `Visibility = Collapsed (1)` is
+/// kept at clean identity `(Opacity = 1.0, Translation = 0)` instead of hidden off-canvas, so
+/// clicking into a nested subfolder ALWAYS starts 100% visible even before reveal callbacks run.
+/// Returns `true` when at least one `LevelTwo` element is actively GPU-hidden during slide-out.
 #[allow(clippy::too_many_arguments)]
 fn apply_level_two_transition(
     diag: &ComPtr<IXamlDiagnosticsVtbl>,
@@ -2124,9 +2419,9 @@ fn apply_level_two_transition(
     sub_title_h: Option<InstanceHandle>,
     back_h: Option<InstanceHandle>,
     touched: &mut Vec<InstanceHandle>,
-) {
+) -> bool {
     let Some((s1, s2)) = get_element_composition_preview_statics() else {
-        return;
+        return false;
     };
     let shift = (canvas_w + 64.0) as f32;
     let hide_handle = |h: InstanceHandle, shift_x: f32, touched: &mut Vec<InstanceHandle>| {
@@ -2173,40 +2468,56 @@ fn apply_level_two_transition(
             if let Ok(mut c) = canvas_arc.lock() {
                 let _ = c.set_hit_test_visible(diag, h, true);
             }
-            show_handle(h, 120, touched);
+            show_handle(h, 115, touched);
         }
         if let Some(h) = sub_title_h {
-            show_handle(h, 120, touched);
+            show_handle(h, 115, touched);
         }
         if let Some(h) = lv2_h {
-            show_handle(h, 135, touched);
+            show_handle(h, 125, touched);
         }
+        false
     } else {
-        // Hide `LevelTwo` layer completely (far right, Opacity 0, back button non-hit-testable)
-        // so returning from a nested subfolder NEVER leaves `← SubFolder` or LevelTwo icons
-        // bleeding onto the right half (`x = 448..776`) of `LevelOneGridView`!
+        // Keep `GoToLevelOneButton` non-hit-testable in `LevelOne`. For GPU `Visual` hiding,
+        // ONLY hide `LevelTwo` elements that are STILL `Visibility == Visible (0)` (actively
+        // sliding out from `LevelTwo -> LevelOne`); elements already `Collapsed (1)` reset to
+        // clean identity `(Opacity = 1.0, Translation = 0)` so they can NEVER strand invisible!
+        let mut any_lv2_hidden = false;
+        let isolate_if_visible = |h: InstanceHandle, touched: &mut Vec<InstanceHandle>, flag: &mut bool| {
+            let is_vis = read_vis_and_hit_opt(diag, h).is_some_and(|(v, _)| v == 0);
+            if is_vis {
+                hide_handle(h, shift, touched);
+                *flag = true;
+            } else if let Some(ui) = query_ui(diag, h)
+                && let Some(vis) = get_element_visual(&s1, &ui)
+            {
+                reset_visual_clean(&vis);
+                touched.push(h);
+            }
+        };
         if let Some(h) = back_h {
             if let Ok(mut c) = canvas_arc.lock() {
                 let _ = c.set_hit_test_visible(diag, h, false);
             }
-            hide_handle(h, shift, touched);
+            isolate_if_visible(h, touched, &mut any_lv2_hidden);
         }
         if let Some(h) = sub_title_h {
-            hide_handle(h, shift, touched);
+            isolate_if_visible(h, touched, &mut any_lv2_hidden);
         }
         if let Some(h) = lv2_h {
-            hide_handle(h, shift, touched);
+            isolate_if_visible(h, touched, &mut any_lv2_hidden);
         }
         // Reveal `LevelOne` layer cleanly.
         if let Some(h) = lv1_h {
             if let Ok(mut c) = canvas_arc.lock() {
                 let _ = c.set_hit_test_visible(diag, h, true);
             }
-            show_handle(h, 135, touched);
+            show_handle(h, 125, touched);
         }
         if let Some(h) = title_h {
-            show_handle(h, 120, touched);
+            show_handle(h, 115, touched);
         }
+        any_lv2_hidden
     }
 }
 

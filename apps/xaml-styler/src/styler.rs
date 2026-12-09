@@ -168,6 +168,8 @@ impl SharedStyler {
                         | "GridViewContainer"
                         | "LevelOneGridView"
                         | "LevelTwoGridView"
+                        | "SubFolderNameTextBlock"
+                        | "GoToLevelOneButton"
                         | "LogoContainer"
                 ) || (self.folder_morph.is_open()
                     && (type_name.ends_with("GridViewItem") || type_name.ends_with("ItemsWrapGrid")));
@@ -207,6 +209,8 @@ impl SharedStyler {
                             | "GridViewContainer"
                             | "LevelOneGridView"
                             | "LevelTwoGridView"
+                            | "SubFolderNameTextBlock"
+                            | "GoToLevelOneButton"
                     )
                 });
                 let was_repeater_related = has_dynamic
@@ -236,6 +240,12 @@ impl SharedStyler {
                     should_wake = true;
                 }
             }
+        }
+        // Synchronously evict removed handles from `FolderMorphTracker` & `FolderCanvasRestorer`
+        // BEFORE XAML frees the address back to the heap (prevents recycled pointer corruption on
+        // `CategoryControl > FolderPlate > LogosRepeater` and lazy `LevelTwoGridView` items!).
+        if !is_add {
+            self.folder_morph.evict_removed_handle(handle);
         }
         // Mark folder morph tree dirty lock-free so the end-of-frame `LayoutUpdated` pass
         // processes all newly realized `GridViewItem`s in one batched pass (never mid-Measure!).
