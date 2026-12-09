@@ -96,6 +96,7 @@ struct CoordinatorState {
     in_level_two: bool,
     lv2_visual_hidden: bool,
     level_two_healed_once: bool,
+    pending_level_two_enforce: bool,
     modal_clip_active: bool,
     top_level_receded: bool,
     canvas_styled_for_open: bool,
@@ -150,6 +151,7 @@ impl Default for CoordinatorState {
             in_level_two: false,
             lv2_visual_hidden: false,
             level_two_healed_once: false,
+            pending_level_two_enforce: false,
             modal_clip_active: false,
             top_level_receded: false,
             canvas_styled_for_open: false,
@@ -196,6 +198,11 @@ impl Default for CoordinatorState {
 pub struct FolderMorphTracker {
     state: Arc<Mutex<CoordinatorState>>,
     canvas: Arc<Mutex<FolderCanvasRestorer>>,
+    /// Dedicated leaf queue for `OnVisualTreeChange(Remove)` handle evictions — NEVER locked while
+    /// holding `state` or `canvas`, and NEVER held across WinRT calls (eliminates re-entrant
+    /// self-deadlock on the XAML UI thread AND batches teardown removals into a single fast flush!).
+    evict_queue: Arc<Mutex<Vec<InstanceHandle>>>,
+    is_active_flag: Arc<AtomicBool>,
     in_tick: Arc<AtomicBool>,
     recheck_pending: Arc<AtomicBool>,
     is_open_flag: Arc<AtomicBool>,
@@ -310,21 +317,47 @@ impl FolderMorphTracker {
             .unwrap_or(modal_fe);
         let state_for_lay = Arc::clone(&self.state);
         let canvas_for_lay = Arc::clone(&self.canvas);
+        let evict_for_lay = Arc::clone(&self.evict_queue);
         let tick_for_lay = Arc::clone(&self.in_tick);
         let recheck_for_lay = Arc::clone(&self.recheck_pending);
         let open_flag_for_lay = Arc::clone(&self.is_open_flag);
         let dirty_for_lay = Arc::clone(&self.tree_dirty);
-        let tick_cb: SimpleNotifyCallback = Arc::new(move || {
+        // `LayoutUpdated` hook (`is_dp_callback = false`): never queues synchronous re-entrant
+        // re-check loops when our own layout setters trigger a nested layout pass.
+        let layout_cb: SimpleNotifyCallback = Arc::new(move || {
             run_layout_tick(
                 &state_for_lay,
                 &canvas_for_lay,
+                &evict_for_lay,
                 &tick_for_lay,
                 &recheck_for_lay,
                 &open_flag_for_lay,
                 &dirty_for_lay,
+                false,
             );
         });
-        let layout_delegate = MorphLayoutDelegate::create(Arc::clone(&tick_cb));
+        let state_for_dp = Arc::clone(&self.state);
+        let canvas_for_dp = Arc::clone(&self.canvas);
+        let evict_for_dp = Arc::clone(&self.evict_queue);
+        let tick_for_dp = Arc::clone(&self.in_tick);
+        let recheck_for_dp = Arc::clone(&self.recheck_pending);
+        let open_flag_for_dp = Arc::clone(&self.is_open_flag);
+        let dirty_for_dp = Arc::clone(&self.tree_dirty);
+        // `RegisterPropertyChangedCallback` hook (`is_dp_callback = true`): queues at most one
+        // immediate follow-up pass if a `Visibility`/`IsHitTestVisible` flip arrives mid-tick.
+        let tick_cb: SimpleNotifyCallback = Arc::new(move || {
+            run_layout_tick(
+                &state_for_dp,
+                &canvas_for_dp,
+                &evict_for_dp,
+                &tick_for_dp,
+                &recheck_for_dp,
+                &open_flag_for_dp,
+                &dirty_for_dp,
+                true,
+            );
+        });
+        let layout_delegate = MorphLayoutDelegate::create(layout_cb);
         let mut layout_token = EventRegistrationToken::default();
         // SAFETY: Registers a single `IFrameworkElement::add_LayoutUpdated` (slot 49) on XAML UI thread.
         let hr = unsafe {
@@ -401,6 +434,7 @@ impl FolderMorphTracker {
             &tick_cb,
         );
 
+        self.is_active_flag.store(true, Ordering::Release);
         // Sync immediately & guarantee clean visibility if closed when the preset is applied.
         self.ensure_visible_if_closed();
         Ok(true)
@@ -410,13 +444,16 @@ impl FolderMorphTracker {
     /// `Opacity` / `Scale` / `Translation` on background (`TopLevelRoot`, `SearchRow`) or open
     /// folder ancestor visuals (called on preset switches and `ReapplyActive` foreground wakes).
     pub fn ensure_visible_if_closed(&self) {
+        flush_evictions(&self.state, &self.canvas, &self.evict_queue);
         run_layout_tick(
             &self.state,
             &self.canvas,
+            &self.evict_queue,
             &self.in_tick,
             &self.recheck_pending,
             &self.is_open_flag,
             &self.tree_dirty,
+            false,
         );
         let (
             diag,
@@ -575,66 +612,24 @@ impl FolderMorphTracker {
         self.tree_dirty.store(true, Ordering::Release);
     }
 
-    /// Synchronously evicts a removed `InstanceHandle` on `OnVisualTreeChange(Remove)` BEFORE
-    /// XAML frees and recycles its heap address into unrelated live elements (such as
-    /// `CategoryControl > FolderPlate > LogosRepeater` or newly realized `LevelTwoGridView` items).
+    /// Deadlock-free `O(1)` removal hook invoked from `OnVisualTreeChange(Remove)`.
+    ///
+    /// Pushes `handle` into a dedicated leaf queue (`~10 ns`, never touching `state` or `canvas`
+    /// while WinRT setters may hold them on the exact same UI thread — eliminating re-entrant
+    /// `SRWLOCK` self-deadlock!). All queued handles are batch-drained before any layout read/write
+    /// or `restore_all`, and eagerly via non-blocking `try_lock` once the batch reaches 128 entries.
     pub fn evict_removed_handle(&self, handle: InstanceHandle) {
-        let mut stale_subs = Vec::new();
-        if let Ok(mut st) = self.state.lock() {
-            st.touched_visuals.remove(&handle);
-            if st.cached_utc_handle == Some(handle) {
-                st.cached_utc_handle = None;
-            }
-            if st.cached_gvc_handle == Some(handle) {
-                st.cached_gvc_handle = None;
-            }
-            if st.cached_folder_labels_handle == Some(handle) {
-                st.cached_folder_labels_handle = None;
-            }
-            if st.cached_lv1_handle == Some(handle) {
-                st.cached_lv1_handle = None;
-            }
-            if st.cached_lv2_handle == Some(handle) {
-                st.cached_lv2_handle = None;
-                st.in_level_two = false;
-                st.lv2_visual_hidden = false;
-                st.level_two_healed_once = false;
-                st.level_two_entered_at = None;
-            }
-            if st.cached_folder_title_handle == Some(handle) {
-                st.cached_folder_title_handle = None;
-            }
-            if st.cached_sub_title_handle == Some(handle) {
-                st.cached_sub_title_handle = None;
-            }
-            if st.cached_back_btn_handle == Some(handle) {
-                st.cached_back_btn_handle = None;
-            }
-            let had_vis = st.dp_subscribed.remove(&(handle, DP_KIND_VISIBILITY));
-            let had_hit = st.dp_subscribed.remove(&(handle, DP_KIND_HIT_TEST));
-            if had_vis || had_hit {
-                let mut i = 0;
-                while i < st.dp_subs.len() {
-                    if st.dp_subs[i].handle == handle {
-                        stale_subs.push(st.dp_subs.swap_remove(i));
-                    } else {
-                        i += 1;
-                    }
-                }
-            }
+        if !self.is_active_flag.load(Ordering::Relaxed) {
+            return;
         }
-        if let Ok(mut c) = self.canvas.lock() {
-            c.evict_handle(handle);
-        }
-        for sub in stale_subs {
-            // SAFETY: Unregisters dead `IDependencyObject2` property callback cleanly outside lock.
-            let _ = unsafe {
-                (sub.obj.vtbl().UnregisterPropertyChangedCallback)(
-                    sub.obj.as_raw(),
-                    sub.dp.as_raw(),
-                    sub.token,
-                )
-            };
+        let should_try_flush = if let Ok(mut q) = self.evict_queue.lock() {
+            q.push(handle);
+            q.len() >= 128
+        } else {
+            false
+        };
+        if should_try_flush && !self.in_tick.load(Ordering::Acquire) {
+            try_flush_evictions(&self.state, &self.canvas, &self.evict_queue);
         }
     }
 
@@ -703,9 +698,11 @@ impl FolderMorphTracker {
     /// Unhooks every event handler, stops every Composition animation, clears implicit animations,
     /// and restores every dynamic open-folder layout property (`100%` lossless revert).
     pub fn revert_all(&self) {
+        self.is_active_flag.store(false, Ordering::Release);
         self.is_open_flag.store(false, Ordering::Release);
         self.tree_dirty.store(false, Ordering::Release);
         self.recheck_pending.store(false, Ordering::Release);
+        flush_evictions(&self.state, &self.canvas, &self.evict_queue);
         let (hooks, diag, vts, nodes_fn, touched, dp_subs) = {
             let Ok(mut st) = self.state.lock() else {
                 return;
@@ -719,6 +716,7 @@ impl FolderMorphTracker {
             st.in_level_two = false;
             st.lv2_visual_hidden = false;
             st.level_two_healed_once = false;
+            st.pending_level_two_enforce = false;
             st.modal_clip_active = false;
             st.top_level_receded = false;
             st.canvas_styled_for_open = false;
@@ -1007,28 +1005,151 @@ fn subscribe_level_two_dp_callbacks(
     }
 }
 
+/// Batch-drains queued removed handles from `evict_queue` into `state` and `canvas` (called before
+/// any read/write or `restore_all`, never while either lock is held on the current thread).
+fn flush_evictions(
+    state_arc: &Arc<Mutex<CoordinatorState>>,
+    canvas_arc: &Arc<Mutex<FolderCanvasRestorer>>,
+    evict_queue: &Arc<Mutex<Vec<InstanceHandle>>>,
+) {
+    let batch = {
+        let Ok(mut q) = evict_queue.lock() else { return };
+        if q.is_empty() {
+            return;
+        }
+        std::mem::take(&mut *q)
+    };
+    let mut stale_subs = Vec::new();
+    if let Ok(mut st) = state_arc.lock() {
+        apply_evictions_to_state(&mut st, &batch, &mut stale_subs);
+    }
+    if let Ok(mut c) = canvas_arc.lock() {
+        for &h in &batch {
+            c.evict_handle(h);
+        }
+    }
+    unregister_stale_dp_subs(stale_subs);
+}
+
+/// Non-blocking variant called during large XAML teardown bursts (>128 removals) outside `in_tick`.
+fn try_flush_evictions(
+    state_arc: &Arc<Mutex<CoordinatorState>>,
+    canvas_arc: &Arc<Mutex<FolderCanvasRestorer>>,
+    evict_queue: &Arc<Mutex<Vec<InstanceHandle>>>,
+) {
+    let Ok(mut st) = state_arc.try_lock() else { return };
+    let Ok(mut c) = canvas_arc.try_lock() else { return };
+    let batch = {
+        let Ok(mut q) = evict_queue.lock() else { return };
+        if q.is_empty() {
+            return;
+        }
+        std::mem::take(&mut *q)
+    };
+    let mut stale_subs = Vec::new();
+    apply_evictions_to_state(&mut st, &batch, &mut stale_subs);
+    for &h in &batch {
+        c.evict_handle(h);
+    }
+    drop(c);
+    drop(st);
+    unregister_stale_dp_subs(stale_subs);
+}
+
+fn apply_evictions_to_state(
+    st: &mut CoordinatorState,
+    batch: &[InstanceHandle],
+    stale_subs: &mut Vec<PropertyChangedSub>,
+) {
+    for &handle in batch {
+        st.touched_visuals.remove(&handle);
+        if st.cached_utc_handle == Some(handle) {
+            st.cached_utc_handle = None;
+        }
+        if st.cached_gvc_handle == Some(handle) {
+            st.cached_gvc_handle = None;
+        }
+        if st.cached_folder_labels_handle == Some(handle) {
+            st.cached_folder_labels_handle = None;
+        }
+        if st.cached_lv1_handle == Some(handle) {
+            st.cached_lv1_handle = None;
+        }
+        if st.cached_lv2_handle == Some(handle) {
+            st.cached_lv2_handle = None;
+            st.in_level_two = false;
+            st.lv2_visual_hidden = false;
+            st.level_two_healed_once = false;
+            st.pending_level_two_enforce = false;
+            st.level_two_entered_at = None;
+        }
+        if st.cached_folder_title_handle == Some(handle) {
+            st.cached_folder_title_handle = None;
+        }
+        if st.cached_sub_title_handle == Some(handle) {
+            st.cached_sub_title_handle = None;
+        }
+        if st.cached_back_btn_handle == Some(handle) {
+            st.cached_back_btn_handle = None;
+        }
+        let had_vis = st.dp_subscribed.remove(&(handle, DP_KIND_VISIBILITY));
+        let had_hit = st.dp_subscribed.remove(&(handle, DP_KIND_HIT_TEST));
+        if had_vis || had_hit {
+            let mut i = 0;
+            while i < st.dp_subs.len() {
+                if st.dp_subs[i].handle == handle {
+                    stale_subs.push(st.dp_subs.swap_remove(i));
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+}
+
+fn unregister_stale_dp_subs(stale_subs: Vec<PropertyChangedSub>) {
+    for sub in stale_subs {
+        // SAFETY: Unregisters dead `IDependencyObject2` property callback cleanly outside lock.
+        let _ = unsafe {
+            (sub.obj.vtbl().UnregisterPropertyChangedCallback)(
+                sub.obj.as_raw(),
+                sub.dp.as_raw(),
+                sub.token,
+            )
+        };
+    }
+}
+
 /// Core zero-polling, strictly idempotent UI-thread transition state machine invoked from our
-/// single `LayoutUpdated` hook and `RegisterPropertyChangedCallback` hooks. Uses `recheck_pending`
-/// (bounded to 3 passes) so synchronous re-entrant property changes are NEVER silently dropped!
+/// single `LayoutUpdated` hook (`is_dp_callback = false`) and `RegisterPropertyChangedCallback`
+/// hooks (`is_dp_callback = true`). Only DP callbacks queue a follow-up pass (at most 1 re-check),
+/// so nested `LayoutUpdated` passes never spin synchronously inside a click frame!
+#[allow(clippy::too_many_arguments)]
 fn run_layout_tick(
     state_arc: &Arc<Mutex<CoordinatorState>>,
     canvas_arc: &Arc<Mutex<FolderCanvasRestorer>>,
+    evict_queue: &Arc<Mutex<Vec<InstanceHandle>>>,
     in_tick: &Arc<AtomicBool>,
     recheck_pending: &Arc<AtomicBool>,
     is_open_flag: &Arc<AtomicBool>,
     tree_dirty: &Arc<AtomicBool>,
+    is_dp_callback: bool,
 ) {
     if in_tick
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
-        recheck_pending.store(true, Ordering::Release);
+        if is_dp_callback {
+            recheck_pending.store(true, Ordering::Release);
+        }
         return;
     }
     let _guard = TickGuard(Arc::clone(in_tick));
-    for _pass in 0..3 {
+    for _pass in 0..2 {
         recheck_pending.store(false, Ordering::Release);
+        flush_evictions(state_arc, canvas_arc, evict_queue);
         run_layout_tick_once(state_arc, canvas_arc, is_open_flag, tree_dirty);
+        flush_evictions(state_arc, canvas_arc, evict_queue);
         if !recheck_pending.swap(false, Ordering::AcqRel) {
             break;
         }
@@ -1057,6 +1178,7 @@ fn run_layout_tick_once(
         was_level_two,
         was_lv2_visual_hidden,
         level_two_healed_once,
+        pending_l2_enforce,
         was_receded,
         canvas_styled,
         icons_animated,
@@ -1117,6 +1239,7 @@ fn run_layout_tick_once(
             st.in_level_two,
             st.lv2_visual_hidden,
             st.level_two_healed_once,
+            st.pending_level_two_enforce,
             st.top_level_receded,
             st.canvas_styled_for_open,
             st.icons_animated_for_open,
@@ -1335,11 +1458,17 @@ fn run_layout_tick_once(
                     (pw - cur_dims.0).abs() >= 2 || (ph_i - cur_dims.1).abs() >= 2
                 });
                 let want_enforce = params.full_canvas
-                    && (was_tree_dirty || size_changed || open_settle_ticks < 1 || entered_level_two);
-                if want_enforce && !allow_layout_write {
-                    // Never lose a pending `LevelTwo` or newly realized `GridViewItem` enforcement
-                    // pass to the 50ms burst limiter — retry on the very next layout tick!
-                    tree_dirty.store(true, Ordering::Release);
+                    && (was_tree_dirty
+                        || size_changed
+                        || open_settle_ticks < 1
+                        || entered_level_two
+                        || pending_l2_enforce);
+                if entered_level_two && !allow_layout_write
+                    && let Ok(mut st) = state_arc.lock()
+                {
+                    // Retry ONLY a throttled `LevelTwo` entry once; NEVER re-arm `tree_dirty`
+                    // (which would defeat the 50ms burst breaker on `LevelOne` layout storms!).
+                    st.pending_level_two_enforce = true;
                 }
                 let need_enforce = want_enforce && allow_layout_write;
                 let need_icon_anim = !icons_animated && icon_anim_attempts < 3 && !now_level_two;
@@ -1419,6 +1548,7 @@ fn run_layout_tick_once(
                         if need_enforce {
                             st.last_applied_canvas_dims = Some(cur_dims);
                             st.open_settle_ticks = st.open_settle_ticks.saturating_add(1);
+                            st.pending_level_two_enforce = false;
                         }
                         if needs_reverse_hide_refresh {
                             st.needs_reverse_hide_refresh = false;
@@ -2354,6 +2484,7 @@ fn handle_folder_close(
         st.in_level_two = false;
         st.lv2_visual_hidden = false;
         st.level_two_healed_once = false;
+        st.pending_level_two_enforce = false;
         st.top_level_receded = false;
         st.canvas_styled_for_open = false;
         st.icons_animated_for_open = false;
@@ -3106,4 +3237,32 @@ fn has_ancestor(
         cur = n.parent;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evict_removed_handle_is_deadlock_free_when_state_and_canvas_are_held_on_same_thread() {
+        let tracker = FolderMorphTracker::default();
+        tracker.is_active_flag.store(true, Ordering::Release);
+        let h: InstanceHandle = 0x013c_9bf4_bb78;
+        {
+            let mut st = tracker.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.touched_visuals.insert(h);
+            st.cached_lv2_handle = Some(h);
+            let _canvas_guard = tracker.canvas.lock().unwrap_or_else(|e| e.into_inner());
+            // Simulates synchronous `OnVisualTreeChange(Remove)` firing on the XAML UI thread
+            // while `state` AND `canvas` mutexes are already locked during a WinRT setter!
+            tracker.evict_removed_handle(h);
+            for i in 0..140u64 {
+                tracker.evict_removed_handle(0x1000 + i);
+            }
+        }
+        flush_evictions(&tracker.state, &tracker.canvas, &tracker.evict_queue);
+        let st = tracker.state.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!st.touched_visuals.contains(&h));
+        assert_eq!(st.cached_lv2_handle, None);
+    }
 }

@@ -191,15 +191,29 @@ impl SharedStyler {
                     },
                 );
                 if !st.active_rules.is_empty() {
-                    st.dirty_new_handles.push(handle);
+                    let node_ref = st.nodes.get(&handle);
+                    let maybe_matches_rule = node_ref.is_some_and(|nr| {
+                        st.active_rules.iter().any(|r| {
+                            r.selector
+                                .type_name
+                                .as_deref()
+                                .is_none_or(|t| type_matches(t, &nr.type_name))
+                                && r.selector.name.as_deref().is_none_or(|n| nr.name == n)
+                                && r.selector.child_index.is_none_or(|idx| nr.child_index == idx)
+                        })
+                    });
+                    if maybe_matches_rule {
+                        st.dirty_new_handles.push(handle);
+                        should_wake = true;
+                    }
                     if is_repeater_related {
                         st.dynamic_pill_dirty = true;
                         fire_vsync_now = true;
+                        should_wake = true;
                     }
                     if is_folder_content {
                         notify_folder_morph = true;
                     }
-                    should_wake = true;
                 }
             } else {
                 let was_folder_content = st.nodes.get(&handle).is_some_and(|n| {
@@ -532,7 +546,7 @@ impl SharedStyler {
         diag: &Arc<ComPtr<IXamlDiagnosticsVtbl>>,
         vts: &Arc<ComPtr<IVisualTreeService3Vtbl>>,
     ) {
-        let (pending, pill_dirty, rules, snapshot_nodes) = {
+        let (matched_pairs, pill_dirty, rules, snapshot_nodes) = {
             let Ok(mut st) = self.inner.lock() else {
                 return;
             };
@@ -543,31 +557,46 @@ impl SharedStyler {
             }
             let pending = std::mem::take(&mut st.dirty_new_handles);
             let pill_dirty = std::mem::take(&mut st.dynamic_pill_dirty);
-            (pending, pill_dirty, st.active_rules.clone(), st.nodes.clone())
+            let mut matched_pairs: Vec<(InstanceHandle, usize)> = Vec::new();
+            for handle in pending {
+                let Some(node) = st.nodes.get(&handle) else {
+                    continue;
+                };
+                for (ri, rule) in st.active_rules.iter().enumerate() {
+                    if selector_matches(&rule.selector, node, &st.nodes) {
+                        matched_pairs.push((handle, ri));
+                    }
+                }
+            }
+            if matched_pairs.is_empty() && !pill_dirty {
+                return;
+            }
+            (
+                matched_pairs,
+                pill_dirty,
+                st.active_rules.clone(),
+                st.nodes.clone(),
+            )
         };
         let mut warnings = Vec::new();
         let mut inspected_cache = HashMap::new();
-        for handle in pending {
-            let Some(node) = snapshot_nodes.get(&handle) else {
+        for (handle, ri) in matched_pairs {
+            let Some(rule) = rules.get(ri) else {
                 continue;
             };
-            for rule in &rules {
-                if selector_matches(&rule.selector, node, &snapshot_nodes) {
-                    if matches!(rule.value, PropertyValueSpec::FolderMorphAnimation { .. }) {
-                        let _ = self.apply_folder_morph_rule(diag, vts, handle, &rule.value);
-                    } else {
-                        let _ = self.apply_single_rule(
-                            diag,
-                            vts,
-                            handle,
-                            rule,
-                            &snapshot_nodes,
-                            true,
-                            &mut inspected_cache,
-                            &mut warnings,
-                        );
-                    }
-                }
+            if matches!(rule.value, PropertyValueSpec::FolderMorphAnimation { .. }) {
+                let _ = self.apply_folder_morph_rule(diag, vts, handle, &rule.value);
+            } else {
+                let _ = self.apply_single_rule(
+                    diag,
+                    vts,
+                    handle,
+                    rule,
+                    &snapshot_nodes,
+                    true,
+                    &mut inspected_cache,
+                    &mut warnings,
+                );
             }
         }
         if pill_dirty {

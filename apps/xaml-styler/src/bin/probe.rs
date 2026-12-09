@@ -2661,13 +2661,41 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         }
     };
     println!("Connected ep={ep}");
-    let nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
+    let mut nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
         Ok(XamlResponse::TreeDump { nodes }) => nodes,
         other => {
             eprintln!("DumpTree failed: {other:?}");
             std::process::exit(1);
         }
     };
+    // On a fresh `StartMenuExperienceHost.exe` where no folder has ever been clicked yet, invoke
+    // a real `Button#FolderPlate` once and close so `UniversalTileContainer` / `LevelOneGridView` /
+    // `LevelTwoGridView` are mounted natively before capturing baseline properties!
+    if !nodes.iter().any(|n| n.name == "UniversalTileContainer")
+        && let Some((fp_h, fp_name)) = nodes
+            .iter()
+            .find(|n| matches!(n.name.as_str(), "SeeAllButton" | "FolderPlate") && n.type_name.ends_with("Button"))
+            .map(|n| (n.handle, n.name.clone()))
+    {
+        let inv_w = send_command(&pipe, &XamlCommand::InvokeElement { handle: fp_h });
+        std::thread::sleep(Duration::from_millis(320));
+        if let Some(fm) = nodes.iter().find(|n| n.name == "StartFolderModal") {
+            let _ = send_command(
+                &pipe,
+                &XamlCommand::GoToVisualState {
+                    handle: fm.handle,
+                    state: "Closed".to_owned(),
+                    use_transitions: false,
+                },
+            );
+            std::thread::sleep(Duration::from_millis(120));
+        }
+        if let Ok(XamlResponse::TreeDump { nodes: refreshed }) = send_command(&pipe, &XamlCommand::DumpTree) {
+            nodes = refreshed;
+            let has_utc = nodes.iter().any(|n| n.name == "UniversalTileContainer");
+            println!("[WARM-UP] Invoked {fp_name} (res={inv_w:?}) -> has_utc={has_utc} nodes={}.", nodes.len());
+        }
+    }
 
     let inspect = |h: u64| -> Vec<deskr_xaml_styler::protocol::PropertyInfoDto> {
         match send_command(&pipe, &XamlCommand::InspectElement { handle: h }) {
@@ -3474,6 +3502,67 @@ fn prove_folder_morph_live(staged_dll: &Path) {
                 eprintln!("  [CLOSE {label:?}] missing folder_morph status!");
                 std::process::exit(1);
             }
+        }
+    }
+
+    // 3. Real UIA `InvokeElement` stress-test on `Button#FolderPlate` across multiple categories
+    //    (triggers real `ItemsSource` swap, hundreds of `OnVisualTreeChange(Remove/Add)` events,
+    //    `ItemsPresenter.Height` computation, and `GridViewItem` materialization — directly testing
+    //    for re-entrant deadlock, layout-cycle lag, and stale handle reuse!).
+    {
+        let _ = send_command(
+            &pipe,
+            &XamlCommand::ApplyRules {
+                generation: 0,
+                preset_id: "liquid_glass".to_owned(),
+                rules: base_rules.clone(),
+            },
+        );
+        std::thread::sleep(Duration::from_millis(80));
+        let plates: Vec<u64> = nodes
+            .iter()
+            .filter(|n| n.name == "SeeAllButton" && n.type_name.ends_with("Button"))
+            .take(4)
+            .map(|n| n.handle)
+            .collect();
+        println!("\n--- Real FolderPlate UIA Invoke Stress-Test ({} categories) ---", plates.len());
+        for (idx, &ph) in plates.iter().enumerate() {
+            let t0 = std::time::Instant::now();
+            let inv = send_command(&pipe, &XamlCommand::InvokeElement { handle: ph });
+            let inv_ms = t0.elapsed().as_millis();
+            std::thread::sleep(Duration::from_millis(120));
+            let w1 = match send_command(&pipe, &XamlCommand::Ping) {
+                Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) => {
+                    println!(
+                        "  [REAL CLICK #{idx} 0x{ph:x} ({inv_ms}ms, inv={inv:?})] is_open={} ticks={} writes={} src={:?}",
+                        st.is_open, st.layout_tick_count, st.layout_write_count, st.last_origin_source,
+                    );
+                    assert!(inv_ms < 250, "real FolderPlate invoke #{idx} lagged ({inv_ms}ms)!");
+                    st.layout_write_count
+                }
+                other => {
+                    eprintln!("  [REAL CLICK #{idx}] Ping failed (possible UI deadlock!): {other:?}");
+                    std::process::exit(1);
+                }
+            };
+            // Wait 180ms (>3 burst windows!) and verify ZERO runaway `put_Height(NaN) <-> 636px` writes!
+            std::thread::sleep(Duration::from_millis(180));
+            if let Ok(XamlResponse::Pong { folder_morph: Some(st_after), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+                assert_eq!(
+                    st_after.layout_write_count, w1,
+                    "real FolderPlate click #{idx} triggered runaway layout writes ({w1} -> {})!",
+                    st_after.layout_write_count
+                );
+            }
+            let _ = send_command(
+                &pipe,
+                &XamlCommand::GoToVisualState {
+                    handle: fm_h,
+                    state: "Closed".to_owned(),
+                    use_transitions: false,
+                },
+            );
+            std::thread::sleep(Duration::from_millis(80));
         }
     }
 

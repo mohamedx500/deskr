@@ -87,6 +87,10 @@ pub struct FolderCanvasRestorer {
     row_defs: Vec<SavedRowDef>,
     col_defs: Vec<SavedColDef>,
     unlocked_grids: HashSet<InstanceHandle>,
+    /// `ItemsPresenter` handles already unlocked from Windows' fixed `252`/`504`/`756` height lock
+    /// ONCE per handle lifetime so we never fight `StartMenu.dll` when it writes computed heights
+    /// (`636px`/`600px`) during Measure (prevents `put_Height(NaN) <-> 636px` layout loops!).
+    unlocked_presenters: HashSet<InstanceHandle>,
     wrap_grids: HashMap<InstanceHandle, SavedItemsWrapGrid>,
     grid_paddings: HashMap<InstanceHandle, SavedGridPadding>,
     font_sizes: HashMap<InstanceHandle, SavedFontSize>,
@@ -96,6 +100,8 @@ pub struct FolderCanvasRestorer {
     /// Tracks already-styled `GridViewItem` handles mapped to their applied `(tile_w, tile_h)` DIPs
     /// so `enforce_while_open` never re-mutates already-styled items inside `LayoutUpdated`.
     styled_items: HashMap<InstanceHandle, (i32, i32)>,
+    /// Fast O(1) membership gate so `evict_handle` skips all 11 inner maps for untracked handles.
+    tracked: HashSet<InstanceHandle>,
 }
 
 /// NaN- and infinity-safe XAML `Double` equality check (`NaN == NaN` -> `true`) so setters never
@@ -132,13 +138,16 @@ impl FolderCanvasRestorer {
         self.styled_items.clear();
     }
 
-    /// Synchronously evicts a removed XAML element's `InstanceHandle` on `OnVisualTreeChange(Remove)`
-    /// BEFORE Windows frees and recycles its heap address into unrelated elements (such as
-    /// `CategoryControl > FolderPlate > LogosRepeater` or newly realized `LevelTwoGridView` items!).
+    /// Evicts a removed XAML element's `InstanceHandle` so recycled heap addresses can never
+    /// inherit stale saved baselines (`O(1)` fast bail when `handle` was never touched!).
     pub fn evict_handle(&mut self, handle: InstanceHandle) {
+        if !self.tracked.remove(&handle) {
+            return;
+        }
         self.fe_states.remove(&handle);
         self.scroll_viewers.remove(&handle);
         self.unlocked_grids.remove(&handle);
+        self.unlocked_presenters.remove(&handle);
         self.wrap_grids.remove(&handle);
         self.grid_paddings.remove(&handle);
         self.font_sizes.remove(&handle);
@@ -164,6 +173,7 @@ impl FolderCanvasRestorer {
         let read_ok = unsafe { (ui.vtbl().get_IsHitTestVisible)(ui.as_raw(), &raw mut cur) }.is_ok();
         let cur_bool = cur != 0;
         if read_ok {
+            self.tracked.insert(handle);
             self.hit_tests
                 .entry(handle)
                 .or_insert(SavedHitTest { orig: cur_bool });
@@ -190,7 +200,8 @@ impl FolderCanvasRestorer {
         max_canvas_h: f64,
         nodes: &HashMap<InstanceHandle, VisualNodeDto>,
     ) -> (bool, bool) {
-        let Some(gvc_h) = find_descendant_by_name(modal_h, "GridViewContainer", nodes) else {
+        let children = build_children_index(nodes);
+        let Some(gvc_h) = find_descendant_by_name_idx(modal_h, "GridViewContainer", nodes, &children) else {
             return (false, false);
         };
         // Re-check recycled `GridViewItem` containers once on each newly opened folder.
@@ -198,7 +209,7 @@ impl FolderCanvasRestorer {
         let mut mutated = false;
 
         // 1. Stretch `UniversalTileContainer` & `GridViewContainer` across full glass width.
-        if let Some(utc) = find_descendant_by_name(modal_h, "UniversalTileContainer", nodes) {
+        if let Some(utc) = find_descendant_by_name_idx(modal_h, "UniversalTileContainer", nodes, &children) {
             mutated |= self.set_fe_stretch_top(diag, utc, f64::NAN, f64::INFINITY, None);
         }
         mutated |= self.set_fe_stretch_top(
@@ -221,7 +232,7 @@ impl FolderCanvasRestorer {
         mutated |= self.unlock_grid_rows(diag, gvc_h, 1);
 
         // 2. Clean editorial left-aligned folder header (`FolderLabels` & `FolderNameTextBlock`).
-        if let Some(lbl) = find_descendant_by_name(modal_h, "FolderLabels", nodes) {
+        if let Some(lbl) = find_descendant_by_name_idx(gvc_h, "FolderLabels", nodes, &children) {
             mutated |= self.set_fe_align_and_margin(
                 diag,
                 lbl,
@@ -235,23 +246,26 @@ impl FolderCanvasRestorer {
                 }),
             );
         }
-        if let Some(title_tb) = find_descendant_by_name(modal_h, "FolderNameTextBlock", nodes) {
+        if let Some(title_tb) = find_descendant_by_name_idx(gvc_h, "FolderNameTextBlock", nodes, &children) {
             mutated |= self.set_fe_align_and_margin(diag, title_tb, Some(0), None, None);
             mutated |= self.set_text_font_size(diag, title_tb, 22.0);
         }
-        if let Some(sub_title_tb) = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", nodes) {
+        if let Some(sub_title_tb) = find_descendant_by_name_idx(gvc_h, "SubFolderNameTextBlock", nodes, &children) {
             mutated |= self.set_text_font_size(diag, sub_title_tb, 22.0);
         }
-        if let Some(edit_tb) = find_descendant_by_name(modal_h, "MutableFolderNameTextBox", nodes) {
+        if let Some(edit_tb) = find_descendant_by_name_idx(gvc_h, "MutableFolderNameTextBox", nodes, &children) {
             mutated |= self.set_fe_align_and_margin(diag, edit_tb, Some(0), None, None);
         }
 
         // 3. Reclaim inner host `Grid[idx=1]` full width (remove left-only `Margin=28,0,0,0` &
         //    right `PipsPager` column, and unlock its 252px row cap!).
-        if let Some(host_grid) = nodes
-            .values()
-            .find(|n| n.parent == gvc_h && n.child_index == 1 && n.type_name.ends_with("Grid"))
-            .map(|n| n.handle)
+        if let Some(host_grid) = children
+            .get(&gvc_h)
+            .and_then(|kids| {
+                kids.iter()
+                    .copied()
+                    .find(|kh| nodes.get(kh).is_some_and(|n| n.child_index == 1 && n.type_name.ends_with("Grid")))
+            })
         {
             mutated |= self.set_fe_align_and_margin(
                 diag,
@@ -268,12 +282,13 @@ impl FolderCanvasRestorer {
         //    (paired with the `0px` collapsed column above) rather than `Visibility = Collapsed`, because
         //    `StartMenu.dll` actively resets `PipsPager.Visibility = Visible` on every multi-page layout
         //    pass while NEVER touching `Opacity` or `IsHitTestVisible` — zero layout-cycle tug-of-war!
-        if let Some(pips) = find_descendant_by_name(modal_h, "PipsPager", nodes) {
+        if let Some(pips) = find_descendant_by_name_idx(gvc_h, "PipsPager", nodes, &children) {
             mutated |= self.set_element_opacity(diag, pips, 0.0);
             mutated |= self.set_hit_test_visible(diag, pips, false);
         }
 
-        // 5. Expand `LevelOneGridView` / `LevelTwoGridView`, unlock `ItemsPresenter` (`H=756` -> Auto),
+        // 5. Expand `LevelOneGridView` / `LevelTwoGridView`, unlock each `ItemsPresenter` ONCE per
+        //    handle lifetime (never fighting `StartMenu.dll`'s computed `636px`/`600px` height!),
         //    enable clean vertical wheel scrolling on `ScrollViewer`, and set symmetric `IItemsWrapGrid`
         //    columns (`MaximumRowsOrColumns = 5..6`, `ItemWidth`, `ItemHeight`) adapting cleanly to
         //    BOTH full-size (`834×866`) and compact (`660×640` / `680×620` / `700×620` / `834×400`) themes!
@@ -281,31 +296,32 @@ impl FolderCanvasRestorer {
         let max_grid_h = (max_canvas_h - 72.0).clamp(180.0, 720.0);
 
         for gv_name in ["LevelOneGridView", "LevelTwoGridView"] {
-            let Some(gv) = find_descendant_by_name(modal_h, gv_name, nodes) else {
+            let Some(gv) = find_descendant_by_name_idx(gvc_h, gv_name, nodes, &children) else {
                 continue;
             };
             mutated |= self.set_fe_stretch_top(diag, gv, f64::NAN, max_grid_h, None);
 
             // Unlock `ScrollViewer` vertical wheel/touch scroll with scrollbar completely hidden
             // (both `VerticalScrollBarVisibility = Hidden (2)` AND `VerticalScrollBar` opacity 0).
-            if let Some(sv_h) = find_direct_gridview_part(gv, "ScrollViewer", nodes) {
+            if let Some(sv_h) = find_direct_gridview_part_idx(gv, "ScrollViewer", nodes, &children) {
                 mutated |= self.configure_scroll_viewer(diag, sv_h);
             }
-            if let Some(vsb_h) = find_direct_gridview_named(gv, "VerticalScrollBar", nodes) {
+            if let Some(vsb_h) = find_direct_gridview_named_idx(gv, "VerticalScrollBar", nodes, &children) {
                 mutated |= self.set_element_opacity(diag, vsb_h, 0.0);
                 mutated |= self.set_hit_test_visible(diag, vsb_h, false);
             }
 
-            // Clear hardcoded `ItemsPresenter.Height = 756` -> `Auto (NaN)` (only if not already `NaN`!).
-            if let Some(ip_h) = find_direct_gridview_part(gv, "ItemsPresenter", nodes) {
-                mutated |= self.set_fe_height_auto(diag, ip_h);
+            // Clear hardcoded `ItemsPresenter.Height` (`252`/`504`/`756`) -> `Auto (NaN)` ONCE per
+            // handle lifetime so `StartMenu.dll`'s computed `636px`/`600px` height never loops!
+            if let Some(ip_h) = find_direct_gridview_part_idx(gv, "ItemsPresenter", nodes, &children) {
+                mutated |= self.unlock_items_presenter_once(diag, ip_h);
             }
 
             // Directly configure `IItemsWrapGrid` (`MaximumRowsOrColumns`, `ItemWidth`, `ItemHeight`)!
-            if let Some(iwg_h) = find_direct_gridview_part(gv, "ItemsWrapGrid", nodes) {
+            if let Some(iwg_h) = find_direct_gridview_part_idx(gv, "ItemsWrapGrid", nodes, &children) {
                 mutated |= self.configure_items_wrap_grid(diag, iwg_h, cols, item_w, item_h);
-                // Refine every materialized top-level `GridViewItem` inside this `ItemsWrapGrid`.
-                mutated |= self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes);
+                // Refine every materialized top-level `GridViewItem` inside this `ItemsWrapGrid` in O(items).
+                mutated |= self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes, &children);
             }
         }
 
@@ -313,8 +329,8 @@ impl FolderCanvasRestorer {
     }
 
     /// Strictly idempotent re-enforcement called ONLY when virtualized items materialize or canvas
-    /// bounds actually change while open: every setter reads live state first and skips unchanged
-    /// values (including NaN-safe `Width`/`Height` checks), guaranteeing zero `LayoutUpdated` loops!
+    /// bounds actually change while open: every setter reads live state first, unlocks each
+    /// `ItemsPresenter` at most once per handle lifetime, and indexes direct children in O(N) once.
     pub fn enforce_while_open(
         &mut self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
@@ -323,43 +339,45 @@ impl FolderCanvasRestorer {
         max_canvas_h: f64,
         nodes: &HashMap<InstanceHandle, VisualNodeDto>,
     ) -> bool {
+        let children = build_children_index(nodes);
+        let Some(gvc_h) = find_descendant_by_name_idx(modal_h, "GridViewContainer", nodes, &children) else {
+            return false;
+        };
         let mut mutated = false;
         let (cols, item_w, item_h) = compute_folder_grid_metrics(canvas_w, max_canvas_h);
         let max_grid_h = (max_canvas_h - 72.0).clamp(180.0, 720.0);
-        if let Some(gvc_h) = find_descendant_by_name(modal_h, "GridViewContainer", nodes) {
-            mutated |= self.set_fe_stretch_top(
-                diag,
-                gvc_h,
-                f64::NAN,
-                max_canvas_h,
-                Some(WinRtThickness::default()),
-            );
-        }
-        if let Some(pips) = find_descendant_by_name(modal_h, "PipsPager", nodes) {
+        mutated |= self.set_fe_stretch_top(
+            diag,
+            gvc_h,
+            f64::NAN,
+            max_canvas_h,
+            Some(WinRtThickness::default()),
+        );
+        if let Some(pips) = find_descendant_by_name_idx(gvc_h, "PipsPager", nodes, &children) {
             mutated |= self.set_element_opacity(diag, pips, 0.0);
             mutated |= self.set_hit_test_visible(diag, pips, false);
         }
-        if let Some(sub_title_tb) = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", nodes) {
+        if let Some(sub_title_tb) = find_descendant_by_name_idx(gvc_h, "SubFolderNameTextBlock", nodes, &children) {
             mutated |= self.set_text_font_size(diag, sub_title_tb, 22.0);
         }
         for gv_name in ["LevelOneGridView", "LevelTwoGridView"] {
-            let Some(gv) = find_descendant_by_name(modal_h, gv_name, nodes) else {
+            let Some(gv) = find_descendant_by_name_idx(gvc_h, gv_name, nodes, &children) else {
                 continue;
             };
             mutated |= self.set_fe_stretch_top(diag, gv, f64::NAN, max_grid_h, None);
-            if let Some(sv_h) = find_direct_gridview_part(gv, "ScrollViewer", nodes) {
+            if let Some(sv_h) = find_direct_gridview_part_idx(gv, "ScrollViewer", nodes, &children) {
                 mutated |= self.configure_scroll_viewer(diag, sv_h);
             }
-            if let Some(vsb_h) = find_direct_gridview_named(gv, "VerticalScrollBar", nodes) {
+            if let Some(vsb_h) = find_direct_gridview_named_idx(gv, "VerticalScrollBar", nodes, &children) {
                 mutated |= self.set_element_opacity(diag, vsb_h, 0.0);
                 mutated |= self.set_hit_test_visible(diag, vsb_h, false);
             }
-            if let Some(ip_h) = find_direct_gridview_part(gv, "ItemsPresenter", nodes) {
-                mutated |= self.set_fe_height_auto(diag, ip_h);
+            if let Some(ip_h) = find_direct_gridview_part_idx(gv, "ItemsPresenter", nodes, &children) {
+                mutated |= self.unlock_items_presenter_once(diag, ip_h);
             }
-            if let Some(iwg_h) = find_direct_gridview_part(gv, "ItemsWrapGrid", nodes) {
+            if let Some(iwg_h) = find_direct_gridview_part_idx(gv, "ItemsWrapGrid", nodes, &children) {
                 mutated |= self.configure_items_wrap_grid(diag, iwg_h, cols, item_w, item_h);
-                mutated |= self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes);
+                mutated |= self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes, &children);
             }
         }
         mutated
@@ -393,6 +411,7 @@ impl FolderCanvasRestorer {
             let _ = unsafe { (c.def.vtbl().put_Width)(c.def.as_raw(), c.orig) };
         }
         self.unlocked_grids.clear();
+        self.unlocked_presenters.clear();
 
         for (_, saved) in self.wrap_grids.drain() {
             if is_live_in_modal(saved.handle)
@@ -482,6 +501,7 @@ impl FolderCanvasRestorer {
             }
         }
         self.styled_items.clear();
+        self.tracked.clear();
     }
 
     fn read_and_capture_fe(
@@ -508,6 +528,7 @@ impl FolderCanvasRestorer {
             let _ = (fe.vtbl().get_VerticalAlignment)(fe.as_raw(), &raw mut cur.orig_va);
             let _ = (fe.vtbl().get_Margin)(fe.as_raw(), &raw mut cur.orig_margin);
         }
+        self.tracked.insert(handle);
         self.fe_states.entry(handle).or_insert(SavedFeState {
             orig_w: cur.orig_w,
             orig_h: cur.orig_h,
@@ -537,6 +558,7 @@ impl FolderCanvasRestorer {
             let _ = (sv.vtbl().get_VerticalScrollMode)(sv.as_raw(), &raw mut cur_v);
             let _ = (sv.vtbl().get_VerticalScrollBarVisibility)(sv.as_raw(), &raw mut cur_bar);
         }
+        self.tracked.insert(handle);
         self.scroll_viewers.entry(handle).or_insert(SavedScrollViewer {
             orig_h_mode: cur_h,
             orig_v_mode: cur_v,
@@ -611,6 +633,18 @@ impl FolderCanvasRestorer {
             }
         }
         mutated
+    }
+
+    fn unlock_items_presenter_once(
+        &mut self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        handle: InstanceHandle,
+    ) -> bool {
+        if !self.unlocked_presenters.insert(handle) {
+            return false;
+        }
+        self.tracked.insert(handle);
+        self.set_fe_height_auto(diag, handle)
     }
 
     fn set_fe_height_auto(
@@ -720,6 +754,7 @@ impl FolderCanvasRestorer {
             let _ = (iwg.vtbl().get_ItemWidth)(iwg.as_raw(), &raw mut cur_iw);
             let _ = (iwg.vtbl().get_ItemHeight)(iwg.as_raw(), &raw mut cur_ih);
         }
+        self.tracked.insert(iwg_h);
         self.wrap_grids.entry(iwg_h).or_insert(SavedItemsWrapGrid {
             handle: iwg_h,
             orig_max_rc: cur_rc,
@@ -752,42 +787,48 @@ impl FolderCanvasRestorer {
         item_w: f64,
         item_h: f64,
         nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+        children: &HashMap<InstanceHandle, Vec<InstanceHandle>>,
     ) -> bool {
+        let Some(iwg_kids) = children.get(&iwg_h) else {
+            return false;
+        };
         let tile_w = (item_w - 8.0).clamp(96.0, 122.0);
         let tile_h = (item_h - 4.0).clamp(88.0, 98.0);
         let dims = (tile_w.round() as i32, tile_h.round() as i32);
         let mut mutated = false;
 
-        for gvi in nodes
-            .values()
-            .filter(|n| n.parent == iwg_h && n.type_name.ends_with("GridViewItem"))
-        {
-            // Fast O(1) skip: never re-touch items already styled for the current `(tile_w, tile_h)`!
-            if self.styled_items.get(&gvi.handle) == Some(&dims) {
-                continue;
-            }
-            // Find inner tile `Grid` (child of `ContentPresenter` inside this `GridViewItem`).
-            let Some(cp) = nodes.values().find(|n| {
-                n.type_name.ends_with("ContentPresenter") && has_ancestor(n.handle, gvi.handle, nodes)
-            }) else {
+        for &gvi_h in iwg_kids {
+            let Some(gvi) = nodes.get(&gvi_h) else {
                 continue;
             };
-            let Some(tile_grid) = nodes
-                .values()
-                .find(|n| n.parent == cp.handle && n.child_index == 0 && n.type_name.ends_with("Grid"))
-            else {
+            if !gvi.type_name.ends_with("GridViewItem") {
+                continue;
+            }
+            // Fast O(1) skip: never re-touch items already styled for the current `(tile_w, tile_h)`!
+            if self.styled_items.get(&gvi_h) == Some(&dims) {
+                continue;
+            }
+            // Walk ONLY inside this `GridViewItem`'s tiny (~8-node) subtree — O(1) vs full-tree scan!
+            let Some(cp_h) = find_descendant_by_type_idx(gvi_h, "ContentPresenter", nodes, children) else {
+                continue;
+            };
+            let Some(tile_grid_h) = children.get(&cp_h).and_then(|kids| {
+                kids.iter()
+                    .copied()
+                    .find(|kh| nodes.get(kh).is_some_and(|n| n.child_index == 0 && n.type_name.ends_with("Grid")))
+            }) else {
                 continue;
             };
 
             // Center `ContentPresenter` horizontally inside the expanded `item_w` cell.
-            mutated |= self.set_fe_align_and_margin(diag, cp.handle, Some(1), None, None);
+            mutated |= self.set_fe_align_and_margin(diag, cp_h, Some(1), None, None);
 
             // Expand inner tile `Grid` (`96x84` -> `tile_w x tile_h`) with clean vertical breathing room.
-            mutated |= self.unlock_grid_rows(diag, tile_grid.handle, 0);
-            mutated |= self.set_fe_size_and_align(diag, tile_grid.handle, tile_w, tile_h, Some(1));
+            mutated |= self.unlock_grid_rows(diag, tile_grid_h, 0);
+            mutated |= self.set_fe_size_and_align(diag, tile_grid_h, tile_w, tile_h, Some(1));
             mutated |= self.set_grid_padding(
                 diag,
-                tile_grid.handle,
+                tile_grid_h,
                 WinRtThickness {
                     left: 6.0,
                     top: 10.0,
@@ -796,54 +837,40 @@ impl FolderCanvasRestorer {
                 },
             );
 
-            // Upgrade `LogoContainer` & its single app `Image` from cramped `32x32` -> crisp `40x40`,
-            // while leaving nested subfolder mini-grid previews (`LogosRepeater` / `FolderPlate` or
-            // multi-image tiles) strictly untouched so their 2×2 sub-icons never distort or clip!
-            if let Some(logo) = nodes
-                .values()
-                .find(|n| n.parent == tile_grid.handle && n.name == "LogoContainer")
-            {
-                let has_mini_folder = nodes.values().any(|n| {
-                    (n.name == "LogosRepeater" || n.name == "FolderPlate")
-                        && has_ancestor(n.handle, logo.handle, nodes)
-                });
-                if !has_mini_folder {
-                    mutated |= self.set_fe_size_and_align(diag, logo.handle, 40.0, 40.0, None);
-                    let mut imgs = nodes.values().filter(|n| {
-                        n.type_name.ends_with("Image") && has_ancestor(n.handle, logo.handle, nodes)
-                    });
-                    if let (Some(only_img), None) = (imgs.next(), imgs.next()) {
-                        mutated |= self.set_fe_size_and_align(diag, only_img.handle, 40.0, 40.0, None);
+            if let Some(tg_kids) = children.get(&tile_grid_h) {
+                for &kh in tg_kids {
+                    let Some(kn) = nodes.get(&kh) else { continue };
+                    if kn.name == "LogoContainer" {
+                        // Scale single app icons (`32x32` -> `40x40`) while leaving nested subfolder
+                        // 2×2 mini-grid previews (`LogosRepeater` / `FolderPlate` / multi-`Image`)
+                        // strictly untouched — inspecting only `LogoContainer`'s ~2–5 descendants!
+                        if let Some(only_img) = find_single_app_logo_image(kh, nodes, children) {
+                            mutated |= self.set_fe_size_and_align(diag, kh, 40.0, 40.0, None);
+                            mutated |= self.set_fe_size_and_align(diag, only_img, 40.0, 40.0, None);
+                        }
+                    } else if kn.child_index == 1 && kn.type_name.ends_with("TextBlock") {
+                        // Crisp breathing room between 40px icon and main app title.
+                        mutated |= self.set_fe_align_and_margin(
+                            diag,
+                            kh,
+                            None,
+                            None,
+                            Some(WinRtThickness {
+                                left: 4.0,
+                                top: 7.0,
+                                right: 4.0,
+                                bottom: 0.0,
+                            }),
+                        );
+                    } else if kn.child_index == 3 && kn.type_name.ends_with("TextBlock") {
+                        // Collapse repetitive `System` / `New` subtitle `TextBlock` (Row 2).
+                        mutated |= self.hide_element(diag, kh);
                     }
                 }
             }
 
-            // Give the main app title `TextBlock` (`child_index == 1`) crisp breathing room below the 40px icon.
-            if let Some(title) = nodes.values().find(|n| {
-                n.parent == tile_grid.handle && n.child_index == 1 && n.type_name.ends_with("TextBlock")
-            }) {
-                mutated |= self.set_fe_align_and_margin(
-                    diag,
-                    title.handle,
-                    None,
-                    None,
-                    Some(WinRtThickness {
-                        left: 4.0,
-                        top: 7.0,
-                        right: 4.0,
-                        bottom: 0.0,
-                    }),
-                );
-            }
-
-            // Collapse repetitive `System` / `New` subtitle `TextBlock` (`child_index == 3`, Row 2)!
-            if let Some(sub) = nodes.values().find(|n| {
-                n.parent == tile_grid.handle && n.child_index == 3 && n.type_name.ends_with("TextBlock")
-            }) {
-                mutated |= self.hide_element(diag, sub.handle);
-            }
-
-            self.styled_items.insert(gvi.handle, dims);
+            self.tracked.insert(gvi_h);
+            self.styled_items.insert(gvi_h, dims);
         }
         mutated
     }
@@ -857,6 +884,7 @@ impl FolderCanvasRestorer {
         if !self.unlocked_grids.insert(grid_h) {
             return false;
         }
+        self.tracked.insert(grid_h);
         let Some(grid) = query_grid(diag, grid_h) else {
             return false;
         };
@@ -1006,6 +1034,7 @@ impl FolderCanvasRestorer {
         // SAFETY: Reads live `Grid.Padding` (slot 12) before mutating.
         let read_ok = unsafe { (g2.vtbl().get_Padding)(g2.as_raw(), &raw mut cur) }.is_ok();
         if read_ok && let Entry::Vacant(e) = self.grid_paddings.entry(grid_h) {
+            self.tracked.insert(grid_h);
             e.insert(SavedGridPadding {
                 handle: grid_h,
                 orig: cur,
@@ -1032,6 +1061,7 @@ impl FolderCanvasRestorer {
         // SAFETY: Reads live `TextBlock.FontSize` (slot 6) before mutating.
         let read_ok = unsafe { (tb.vtbl().get_FontSize)(tb.as_raw(), &raw mut cur) }.is_ok();
         if read_ok && let Entry::Vacant(e) = self.font_sizes.entry(tb_h) {
+            self.tracked.insert(tb_h);
             e.insert(SavedFontSize {
                 handle: tb_h,
                 orig: cur,
@@ -1058,6 +1088,7 @@ impl FolderCanvasRestorer {
         // SAFETY: Reads live `UIElement.Opacity` (slot 9) before mutating.
         let read_ok = unsafe { (ui.vtbl().get_Opacity)(ui.as_raw(), &raw mut cur) }.is_ok();
         if read_ok {
+            self.tracked.insert(handle);
             self.opacities.entry(handle).or_insert(SavedOpacity { orig: cur });
         }
         if read_ok && (cur - opacity).abs() < 0.005 {
@@ -1076,6 +1107,7 @@ impl FolderCanvasRestorer {
         // SAFETY: Reads live `UIElement.Visibility` (slot 21) before mutating.
         let read_ok = unsafe { (ui.vtbl().get_Visibility)(ui.as_raw(), &raw mut cur) }.is_ok();
         if read_ok && let Entry::Vacant(e) = self.visibilities.entry(handle) {
+            self.tracked.insert(handle);
             e.insert(SavedVisibility { handle, orig: cur });
         }
         if read_ok && cur == 1 {
@@ -1141,84 +1173,147 @@ fn query_text_block(
     unsafe { query_interface::<ITextBlockVtbl>(insp.as_raw(), &IID_ITEXTBLOCK) }.ok()
 }
 
-fn find_direct_gridview_named(
-    gv_h: InstanceHandle,
-    name: &str,
+fn build_children_index(
     nodes: &HashMap<InstanceHandle, VisualNodeDto>,
-) -> Option<InstanceHandle> {
-    nodes
-        .values()
-        .find(|n| {
-            if n.name != name {
-                return false;
-            }
-            let mut cur = n.parent;
-            for _ in 0..16 {
-                if cur == gv_h {
-                    return true;
-                }
-                let Some(p) = nodes.get(&cur) else {
-                    return false;
-                };
-                if p.type_name.ends_with("GridViewItem")
-                    || p.type_name.ends_with("ListViewItem")
-                    || p.name == "PipsPager"
-                    || p.parent == 0
-                {
-                    return false;
-                }
-                cur = p.parent;
-            }
-            false
-        })
-        .map(|n| n.handle)
+) -> HashMap<InstanceHandle, Vec<InstanceHandle>> {
+    let mut map: HashMap<InstanceHandle, Vec<InstanceHandle>> =
+        HashMap::with_capacity(nodes.len() / 2);
+    for n in nodes.values() {
+        if n.parent != 0 && n.parent != n.handle {
+            map.entry(n.parent).or_default().push(n.handle);
+        }
+    }
+    map
 }
 
-fn find_direct_gridview_part(
-    gv_h: InstanceHandle,
-    type_suffix: &str,
-    nodes: &HashMap<InstanceHandle, VisualNodeDto>,
-) -> Option<InstanceHandle> {
-    nodes
-        .values()
-        .find(|n| {
-            if !n.type_name.ends_with(type_suffix) {
-                return false;
-            }
-            let mut cur = n.parent;
-            for _ in 0..16 {
-                if cur == gv_h {
-                    return true;
-                }
-                let Some(p) = nodes.get(&cur) else {
-                    return false;
-                };
-                // Reject nested mini-folder previews inside items or `PipsPager`.
-                if p.type_name.ends_with("GridViewItem")
-                    || p.type_name.ends_with("ListViewItem")
-                    || p.name == "PipsPager"
-                {
-                    return false;
-                }
-                if p.parent == 0 {
-                    return false;
-                }
-                cur = p.parent;
-            }
-            false
-        })
-        .map(|n| n.handle)
-}
-
-fn find_descendant_by_name(
+fn find_descendant_by_name_idx(
     root: InstanceHandle,
     name: &str,
     nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+    children: &HashMap<InstanceHandle, Vec<InstanceHandle>>,
 ) -> Option<InstanceHandle> {
-    nodes
-        .values()
-        .find(|n| n.name == name && has_ancestor(n.handle, root, nodes))
-        .map(|n| n.handle)
+    let mut stack = Vec::with_capacity(32);
+    if let Some(kids) = children.get(&root) {
+        stack.extend_from_slice(kids);
+    }
+    while let Some(h) = stack.pop() {
+        let Some(n) = nodes.get(&h) else { continue };
+        if n.name == name {
+            return Some(h);
+        }
+        if let Some(kids) = children.get(&h) {
+            stack.extend_from_slice(kids);
+        }
+    }
+    None
+}
+
+fn find_descendant_by_type_idx(
+    root: InstanceHandle,
+    type_suffix: &str,
+    nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+    children: &HashMap<InstanceHandle, Vec<InstanceHandle>>,
+) -> Option<InstanceHandle> {
+    let mut stack = Vec::with_capacity(16);
+    if let Some(kids) = children.get(&root) {
+        stack.extend_from_slice(kids);
+    }
+    while let Some(h) = stack.pop() {
+        let Some(n) = nodes.get(&h) else { continue };
+        if n.type_name.ends_with(type_suffix) {
+            return Some(h);
+        }
+        if let Some(kids) = children.get(&h) {
+            stack.extend_from_slice(kids);
+        }
+    }
+    None
+}
+
+fn find_direct_gridview_named_idx(
+    gv_h: InstanceHandle,
+    name: &str,
+    nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+    children: &HashMap<InstanceHandle, Vec<InstanceHandle>>,
+) -> Option<InstanceHandle> {
+    let mut stack = Vec::with_capacity(24);
+    if let Some(kids) = children.get(&gv_h) {
+        stack.extend_from_slice(kids);
+    }
+    while let Some(h) = stack.pop() {
+        let Some(n) = nodes.get(&h) else { continue };
+        if n.name == name {
+            return Some(h);
+        }
+        if n.type_name.ends_with("GridViewItem")
+            || n.type_name.ends_with("ListViewItem")
+            || n.name == "PipsPager"
+        {
+            continue;
+        }
+        if let Some(kids) = children.get(&h) {
+            stack.extend_from_slice(kids);
+        }
+    }
+    None
+}
+
+fn find_direct_gridview_part_idx(
+    gv_h: InstanceHandle,
+    type_suffix: &str,
+    nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+    children: &HashMap<InstanceHandle, Vec<InstanceHandle>>,
+) -> Option<InstanceHandle> {
+    let mut stack = Vec::with_capacity(24);
+    if let Some(kids) = children.get(&gv_h) {
+        stack.extend_from_slice(kids);
+    }
+    while let Some(h) = stack.pop() {
+        let Some(n) = nodes.get(&h) else { continue };
+        if n.type_name.ends_with(type_suffix) {
+            return Some(h);
+        }
+        if n.type_name.ends_with("GridViewItem")
+            || n.type_name.ends_with("ListViewItem")
+            || n.name == "PipsPager"
+        {
+            continue;
+        }
+        if let Some(kids) = children.get(&h) {
+            stack.extend_from_slice(kids);
+        }
+    }
+    None
+}
+
+/// Returns `Some(img_handle)` if `logo_h` contains a single standard app `Image` and NO nested
+/// subfolder mini-grid preview (`LogosRepeater` / `FolderPlate` / multiple `Image`s).
+fn find_single_app_logo_image(
+    logo_h: InstanceHandle,
+    nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+    children: &HashMap<InstanceHandle, Vec<InstanceHandle>>,
+) -> Option<InstanceHandle> {
+    let mut found_img: Option<InstanceHandle> = None;
+    let mut stack = Vec::with_capacity(8);
+    if let Some(kids) = children.get(&logo_h) {
+        stack.extend_from_slice(kids);
+    }
+    while let Some(h) = stack.pop() {
+        let Some(n) = nodes.get(&h) else { continue };
+        if n.name == "LogosRepeater" || n.name == "FolderPlate" {
+            return None;
+        }
+        if n.type_name.ends_with("Image") {
+            if found_img.is_some() {
+                return None;
+            }
+            found_img = Some(h);
+        }
+        if let Some(kids) = children.get(&h) {
+            stack.extend_from_slice(kids);
+        }
+    }
+    found_img
 }
 
 fn has_ancestor(
@@ -1317,12 +1412,17 @@ mod tests {
                 orig_margin: WinRtThickness::default(),
             },
         );
+        r.tracked.insert(h);
+        r.tracked.insert(keep);
+        r.unlocked_presenters.insert(h);
         r.visibilities.insert(h, SavedVisibility { handle: h, orig: 1 });
         r.hit_tests.insert(h, SavedHitTest { orig: true });
         r.opacities.insert(h, SavedOpacity { orig: 1.0 });
         r.styled_items.insert(h, (121, 102));
         r.unlocked_grids.insert(h);
         r.evict_handle(h);
+        assert!(!r.tracked.contains(&h));
+        assert!(!r.unlocked_presenters.contains(&h));
         assert!(!r.fe_states.contains_key(&h));
         assert!(!r.visibilities.contains_key(&h));
         assert!(!r.hit_tests.contains_key(&h));
@@ -1330,5 +1430,6 @@ mod tests {
         assert!(!r.styled_items.contains_key(&h));
         assert!(!r.unlocked_grids.contains(&h));
         assert!(r.fe_states.contains_key(&keep));
+        assert!(r.tracked.contains(&keep));
     }
 }
