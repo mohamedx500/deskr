@@ -233,6 +233,12 @@ pub enum XamlCommand {
     ReapplyActive,
     /// Invokes a UIElement's UI Automation `InvokePattern` on the XAML UI thread (probe testing).
     InvokeElement { handle: u64 },
+    /// Transitions a `Control` to a named `VisualState` via `VisualStateManager::GoToState` (probe testing).
+    GoToVisualState {
+        handle: u64,
+        state: String,
+        use_transitions: bool,
+    },
     /// Simulates a pointer press coordinate in `PageRoot` DIPs for live folder-morph verification.
     RecordMorphPointer { x: f64, y: f64 },
     /// Lists live measured folder/category tiles in `PageRoot` coordinates (probe diagnostic).
@@ -291,6 +297,10 @@ pub struct FolderMorphStatusDto {
     pub last_animated_icons: usize,
     pub root_rt_scale: [f64; 2],
     pub top_level_opacity: f64,
+    #[serde(default)]
+    pub layout_tick_count: u64,
+    #[serde(default)]
+    pub layout_write_count: u64,
 }
 
 /// Structured response from `deskr-xaml-styler.dll` back to host.

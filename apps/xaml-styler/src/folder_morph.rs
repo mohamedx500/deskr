@@ -13,7 +13,7 @@ use windows::core::{HSTRING, Interface};
 use windows_numerics::Vector3;
 
 use crate::brush_ops::pin_inspectable_handle;
-use crate::folder_canvas::FolderCanvasRestorer;
+use crate::folder_canvas::{FolderCanvasRestorer, thickness_eq};
 use crate::folder_morph_anim::{
     MorphLayoutDelegate, MorphTransform, PointerPressedDelegate, RectF,
     build_folder_reverse_hide_group, build_hold_visible_hide_group, compute_origin_morph,
@@ -61,10 +61,9 @@ struct HookHandles {
     page_root_handle: Option<InstanceHandle>,
     top_level_handle: Option<InstanceHandle>,
     search_row_handle: Option<InstanceHandle>,
-    modal_fe: ComPtr<IFrameworkElementVtbl>,
+    /// Single global `LayoutUpdated` registration (on `PageRoot`, falling back to `StartFolderModal`).
+    layout_fe: ComPtr<IFrameworkElementVtbl>,
     layout_token: EventRegistrationToken,
-    page_fe: Option<ComPtr<IFrameworkElementVtbl>>,
-    page_layout_token: EventRegistrationToken,
     pointer_hook: Option<PointerHook>,
 }
 
@@ -84,6 +83,16 @@ struct CoordinatorState {
     top_level_receded: bool,
     canvas_styled_for_open: bool,
     icons_animated_for_open: bool,
+    open_healed_once: bool,
+    needs_reverse_hide_refresh: bool,
+    open_settle_ticks: u8,
+    icon_anim_attempts: u8,
+    cached_utc_handle: Option<InstanceHandle>,
+    last_applied_canvas_dims: Option<(i32, i32)>,
+    burst_window_start: Option<Instant>,
+    burst_layout_writes: u32,
+    layout_tick_count: u64,
+    layout_write_count: u64,
     open_started_at: Option<Instant>,
     close_started_at: Option<Instant>,
     open_count: u64,
@@ -112,6 +121,16 @@ impl Default for CoordinatorState {
             top_level_receded: false,
             canvas_styled_for_open: false,
             icons_animated_for_open: false,
+            open_healed_once: false,
+            needs_reverse_hide_refresh: false,
+            open_settle_ticks: 0,
+            icon_anim_attempts: 0,
+            cached_utc_handle: None,
+            last_applied_canvas_dims: None,
+            burst_window_start: None,
+            burst_layout_writes: 0,
+            layout_tick_count: 0,
+            layout_write_count: 0,
             open_started_at: None,
             close_started_at: None,
             open_count: 0,
@@ -135,6 +154,8 @@ pub struct FolderMorphTracker {
     state: Arc<Mutex<CoordinatorState>>,
     canvas: Arc<Mutex<FolderCanvasRestorer>>,
     in_tick: Arc<AtomicBool>,
+    is_open_flag: Arc<AtomicBool>,
+    tree_dirty: Arc<AtomicBool>,
 }
 
 struct TickGuard(Arc<AtomicBool>);
@@ -235,18 +256,31 @@ impl FolderMorphTracker {
         let pointer_hook = page_root_handle
             .and_then(|pr| register_pointer_hook(diag, pr, state_for_ptr));
 
-        // Hook `LayoutUpdated` on `StartFolderModal` (zero polling, wakes synchronously on open/close).
+        // Hook ONE single global `LayoutUpdated` listener (preferring `PageRoot`, which is always
+        // live even while `StartFolderModal` is `Collapsed`, falling back to `StartFolderModal`).
+        // Subscribing on both elements previously fired `run_layout_tick` TWICE per layout pass!
+        let layout_fe = page_root_handle
+            .and_then(|pr| query_fe(diag, pr))
+            .unwrap_or(modal_fe);
         let state_for_lay = Arc::clone(&self.state);
         let canvas_for_lay = Arc::clone(&self.canvas);
         let tick_for_lay = Arc::clone(&self.in_tick);
+        let open_flag_for_lay = Arc::clone(&self.is_open_flag);
+        let dirty_for_lay = Arc::clone(&self.tree_dirty);
         let layout_delegate = MorphLayoutDelegate::create(Arc::new(move || {
-            run_layout_tick(&state_for_lay, &canvas_for_lay, &tick_for_lay);
+            run_layout_tick(
+                &state_for_lay,
+                &canvas_for_lay,
+                &tick_for_lay,
+                &open_flag_for_lay,
+                &dirty_for_lay,
+            );
         }));
         let mut layout_token = EventRegistrationToken::default();
-        // SAFETY: Registers `IFrameworkElement::add_LayoutUpdated` (slot 49) on XAML UI thread.
+        // SAFETY: Registers a single `IFrameworkElement::add_LayoutUpdated` (slot 49) on XAML UI thread.
         let hr = unsafe {
-            (modal_fe.vtbl().add_LayoutUpdated)(
-                modal_fe.as_raw(),
+            (layout_fe.vtbl().add_LayoutUpdated)(
+                layout_fe.as_raw(),
                 layout_delegate.as_raw(),
                 &raw mut layout_token,
             )
@@ -259,40 +293,14 @@ impl FolderMorphTracker {
             return Err(format!("add_LayoutUpdated hr=0x{:08X}", hr.0 as u32));
         }
 
-        // Also hook `LayoutUpdated` on `PageRoot` so Start Menu open/close/resume/resize ticks
-        // ALWAYS fire even while `StartFolderModal` is `Collapsed`, preventing any stuck blank state!
-        let mut page_fe_opt = None;
-        let mut page_layout_token = EventRegistrationToken::default();
-        if let Some(pr) = page_root_handle
-            && let Some(pfe) = query_fe(diag, pr)
-        {
-            let state_for_page = Arc::clone(&self.state);
-            let canvas_for_page = Arc::clone(&self.canvas);
-            let tick_for_page = Arc::clone(&self.in_tick);
-            let page_delegate = MorphLayoutDelegate::create(Arc::new(move || {
-                run_layout_tick(&state_for_page, &canvas_for_page, &tick_for_page);
-            }));
-            // SAFETY: Registers `IFrameworkElement::add_LayoutUpdated` on `PageRoot`.
-            let phr = unsafe {
-                (pfe.vtbl().add_LayoutUpdated)(
-                    pfe.as_raw(),
-                    page_delegate.as_raw(),
-                    &raw mut page_layout_token,
-                )
-            };
-            drop(page_delegate);
-            if phr.is_ok() && page_layout_token.value != 0 {
-                page_fe_opt = Some(pfe);
-            } else {
-                page_layout_token = EventRegistrationToken::default();
-            }
-        }
+        let initial_utc = find_descendant_by_name(modal_handle, "UniversalTileContainer", &nodes);
 
         if let Ok(mut st) = self.state.lock() {
             st.params = Some(params.clone());
             st.diag = Some(Arc::clone(diag));
             st.vts = Some(Arc::clone(vts));
             st.nodes_fn = Some(nodes_fn);
+            st.cached_utc_handle = initial_utc;
             st.touched_visuals = touched;
             st.hooks = Some(HookHandles {
                 modal_handle,
@@ -302,10 +310,8 @@ impl FolderMorphTracker {
                 page_root_handle,
                 top_level_handle,
                 search_row_handle,
-                modal_fe,
+                layout_fe,
                 layout_token,
-                page_fe: page_fe_opt,
-                page_layout_token,
                 pointer_hook,
             });
         }
@@ -319,8 +325,14 @@ impl FolderMorphTracker {
     /// `Scale` on `TopLevelRoot` & `SearchRow` whenever no folder is open (called on preset
     /// switches and `ReapplyActive` / Start Menu foreground wakes).
     pub fn ensure_visible_if_closed(&self) {
-        run_layout_tick(&self.state, &self.canvas, &self.in_tick);
-        let (diag, nodes_fn, modal_h, root_h, top_h, search_h, is_open) = {
+        run_layout_tick(
+            &self.state,
+            &self.canvas,
+            &self.in_tick,
+            &self.is_open_flag,
+            &self.tree_dirty,
+        );
+        let (diag, nodes_fn, modal_h, root_h, top_h, search_h, cached_utc, is_open) = {
             let Ok(st) = self.state.lock() else { return };
             let (Some(d), Some(nf), Some(h)) = (st.diag.as_ref(), st.nodes_fn.as_ref(), st.hooks.as_ref()) else {
                 return;
@@ -332,25 +344,29 @@ impl FolderMorphTracker {
                 h.root_handle,
                 h.top_level_handle,
                 h.search_row_handle,
+                st.cached_utc_handle,
                 st.is_open,
             )
         };
         if !is_open {
-            let nodes = nodes_fn();
-            let utc_h = find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes);
+            let utc_h = cached_utc.or_else(|| {
+                let nodes = nodes_fn();
+                find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes)
+            });
             restore_background_immediately(&diag, top_h, search_h);
             clear_stale_hide_animations(&diag, &[Some(modal_h), root_h, utc_h]);
             if let Ok(mut st) = self.state.lock() {
                 st.top_level_receded = false;
                 st.top_level_opacity = 1.0;
                 st.close_started_at = None;
+                st.cached_utc_handle = utc_h;
             }
         }
     }
 
-    /// Returns `true` when the Start Menu folder view is currently open.
+    /// Lock-free check returning `true` when the Start Menu folder view is currently open.
     pub fn is_open(&self) -> bool {
-        self.state.lock().ok().is_some_and(|st| st.is_open)
+        self.is_open_flag.load(Ordering::Acquire)
     }
 
     /// Retains active coordinator only when its `StartFolderModal` handle is in `keep_handles`.
@@ -366,13 +382,11 @@ impl FolderMorphTracker {
         }
     }
 
-    /// Called on the XAML UI thread when `OnVisualTreeChange` adds/removes children inside
-    /// `StartFolderModal` (ensuring first-ever folder open styles & animates with 0ms delay!).
-    pub fn notify_tree_changed(&self) {
-        let active = self.state.lock().ok().is_some_and(|st| st.hooks.is_some());
-        if active {
-            run_layout_tick(&self.state, &self.canvas, &self.in_tick);
-        }
+    /// Lock-free notification called from `OnVisualTreeChange` when folder content mounts or
+    /// virtualized `GridViewItem`s materialize — defers work cleanly to the single end-of-frame
+    /// `LayoutUpdated` tick instead of mutating XAML mid-Measure!
+    pub fn mark_tree_dirty(&self) {
+        self.tree_dirty.store(true, Ordering::Release);
     }
 
     /// Records a pointer coordinate in `PageRoot` DIPs (used by live probe verification).
@@ -430,12 +444,16 @@ impl FolderMorphTracker {
             last_animated_icons: st.last_animated_icons,
             root_rt_scale: st.root_rt_scale,
             top_level_opacity: st.top_level_opacity,
+            layout_tick_count: st.layout_tick_count,
+            layout_write_count: st.layout_write_count,
         })
     }
 
     /// Unhooks every event handler, stops every Composition animation, clears implicit animations,
     /// and restores every dynamic open-folder layout property (`100%` lossless revert).
     pub fn revert_all(&self) {
+        self.is_open_flag.store(false, Ordering::Release);
+        self.tree_dirty.store(false, Ordering::Release);
         let (hooks, diag, vts, touched) = {
             let Ok(mut st) = self.state.lock() else {
                 return;
@@ -449,6 +467,14 @@ impl FolderMorphTracker {
             st.top_level_receded = false;
             st.canvas_styled_for_open = false;
             st.icons_animated_for_open = false;
+            st.open_healed_once = false;
+            st.needs_reverse_hide_refresh = false;
+            st.open_settle_ticks = 0;
+            st.icon_anim_attempts = 0;
+            st.cached_utc_handle = None;
+            st.last_applied_canvas_dims = None;
+            st.burst_window_start = None;
+            st.burst_layout_writes = 0;
             st.open_started_at = None;
             st.close_started_at = None;
             let touched = std::mem::take(&mut st.touched_visuals);
@@ -456,13 +482,8 @@ impl FolderMorphTracker {
         };
 
         if let Some(h) = hooks {
-            // SAFETY: Unregisters both `StartFolderModal` and `PageRoot` `LayoutUpdated` tokens.
-            let _ = unsafe { (h.modal_fe.vtbl().remove_LayoutUpdated)(h.modal_fe.as_raw(), h.layout_token) };
-            if let Some(pfe) = h.page_fe
-                && h.page_layout_token.value != 0
-            {
-                let _ = unsafe { (pfe.vtbl().remove_LayoutUpdated)(pfe.as_raw(), h.page_layout_token) };
-            }
+            // SAFETY: Unregisters the single `LayoutUpdated` token on XAML UI thread.
+            let _ = unsafe { (h.layout_fe.vtbl().remove_LayoutUpdated)(h.layout_fe.as_raw(), h.layout_token) };
             if let Some(ph) = h.pointer_hook {
                 unregister_pointer_hook(ph);
             }
@@ -591,12 +612,15 @@ fn unregister_pointer_hook(hook: PointerHook) {
     };
 }
 
-/// Core zero-polling UI-thread transition state machine invoked from `StartFolderModal.LayoutUpdated`
-/// and `OnVisualTreeChange`.
+/// Core zero-polling, strictly idempotent UI-thread transition state machine invoked from our
+/// single `LayoutUpdated` hook. Never calls `UpdateLayout()` reentrantly and guarantees zero
+/// property writes in steady state (eliminating `AG_E_LAYOUT_CYCLE` `0x88000FA8` & hover lag).
 fn run_layout_tick(
     state_arc: &Arc<Mutex<CoordinatorState>>,
     canvas_arc: &Arc<Mutex<FolderCanvasRestorer>>,
     in_tick: &Arc<AtomicBool>,
+    is_open_flag: &Arc<AtomicBool>,
+    tree_dirty: &Arc<AtomicBool>,
 ) {
     if in_tick
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -621,11 +645,31 @@ fn run_layout_tick(
         was_receded,
         canvas_styled,
         icons_animated,
+        open_healed_once,
+        needs_reverse_hide_refresh,
+        open_settle_ticks,
+        icon_anim_attempts,
+        cached_utc,
+        last_dims,
         open_started_at,
         close_started_at,
         last_ptr,
+        allow_layout_write,
     ) = {
-        let Ok(st) = state_arc.lock() else { return };
+        let Ok(mut st) = state_arc.lock() else { return };
+        if st.diag.is_none() || st.nodes_fn.is_none() || st.params.is_none() || st.hooks.is_none() {
+            return;
+        }
+        st.layout_tick_count = st.layout_tick_count.saturating_add(1);
+        let now = Instant::now();
+        let allow = match st.burst_window_start {
+            Some(ws) if now.duration_since(ws) < Duration::from_millis(50) => st.burst_layout_writes < 4,
+            _ => {
+                st.burst_window_start = None;
+                st.burst_layout_writes = 0;
+                true
+            }
+        };
         let (Some(d), Some(nf), Some(p), Some(h)) = (
             st.diag.as_ref(),
             st.nodes_fn.as_ref(),
@@ -649,47 +693,53 @@ fn run_layout_tick(
             st.top_level_receded,
             st.canvas_styled_for_open,
             st.icons_animated_for_open,
+            st.open_healed_once,
+            st.needs_reverse_hide_refresh,
+            st.open_settle_ticks,
+            st.icon_anim_attempts,
+            st.cached_utc_handle,
+            st.last_applied_canvas_dims,
             st.open_started_at,
             st.close_started_at,
             st.last_pointer,
+            allow,
         )
     };
 
+    // Fast path #1: single COM read on `StartFolderModal` (avoids all tree cloning while closed!).
+    // Require `StartFolderModal` visible & hit-testable AND its sole child `Grid#Root` visible
+    // (`0 = Visible`) so a collapsed `Grid#Root` (`VisualState="Closed"`) can NEVER fade out
+    // `TopLevelRoot` & `SearchRow` into a blank Start Menu!
     let (modal_vis, modal_hit) = read_vis_and_hit(&diag, modal_h);
-    let root_visible = root_h.is_none_or(|rh| read_vis_and_hit(&diag, rh).0 == 0);
-    let nodes_opt = if modal_vis == 0 && modal_hit {
-        Some(nodes_fn())
-    } else {
-        None
-    };
-    let utc_h = nodes_opt
-        .as_ref()
-        .and_then(|ns| find_descendant_by_name(modal_h, "UniversalTileContainer", ns));
-    let utc_visible = utc_h.is_some_and(|uh| read_vis_and_hit(&diag, uh).0 == 0);
-    // Require `StartFolderModal` visible & hit-testable AND actual visible folder content
-    // (`Grid#Root` visible OR mounted `UniversalTileContainer` visible) before ever receding
-    // `TopLevelRoot` & `SearchRow` (prevents blank-interior fade when modal content is collapsed).
-    let currently_open = modal_vis == 0 && modal_hit && (root_visible || utc_visible);
+    let mut nodes_opt: Option<HashMap<InstanceHandle, VisualNodeDto>> = None;
+    let currently_open = modal_vis == 0
+        && modal_hit
+        && root_h.is_none_or(|rh| read_vis_and_hit(&diag, rh).0 == 0);
 
     if currently_open {
         // Keep `Grid#Root`'s `CompositeTransform` pinned at identity `(1, 1)` and keep Windows'
-        // floating modal box hidden even if a `VisualState` attempts to reveal it.
+        // floating modal box hidden ONLY if it is currently visible (strict read-before-write!).
         let rt_scale = root_h.map_or([1.0, 1.0], |rh| neutralize_root_composite_transform(&diag, rh));
         if params.full_canvas
             && let Some(bh) = box_h
             && let Some(bui) = query_ui(&diag, bh)
         {
-            // SAFETY: Ensures Windows' floating box stays invisible throughout full-canvas open.
-            unsafe {
-                let _ = (bui.vtbl().put_Visibility)(bui.as_raw(), 1);
+            let mut cur_vis = 1i32;
+            // SAFETY: Reads `Visibility` before writing so steady-state ticks never dirty layout.
+            let ok = unsafe { (bui.vtbl().get_Visibility)(bui.as_raw(), &raw mut cur_vis) }.is_ok();
+            if !ok || cur_vis != 1 {
+                let _ = unsafe { (bui.vtbl().put_Visibility)(bui.as_raw(), 1) };
             }
         }
         if !was_open {
+            tree_dirty.store(false, Ordering::Release);
             handle_folder_open(
                 state_arc,
                 canvas_arc,
+                is_open_flag,
                 &diag,
                 &nodes_fn,
+                nodes_opt,
                 &params,
                 modal_h,
                 root_h,
@@ -701,24 +751,24 @@ fn run_layout_tick(
                 rt_scale,
             );
         } else {
-            if !canvas_styled || !icons_animated {
-                catch_up_deferred_folder_mount(
-                    state_arc,
-                    canvas_arc,
-                    &diag,
-                    &nodes_fn,
-                    &params,
-                    modal_h,
-                    content_h,
-                    page_h,
-                    search_h,
-                    canvas_styled,
-                    icons_animated,
-                );
-            } else if params.full_canvas
-                && let Some(ph) = page_h
-                && let Ok(mut c) = canvas_arc.lock()
-            {
+            let was_tree_dirty = tree_dirty.swap(false, Ordering::AcqRel);
+            if !canvas_styled {
+                if allow_layout_write {
+                    catch_up_deferred_folder_mount(
+                        state_arc,
+                        canvas_arc,
+                        &diag,
+                        &nodes_fn,
+                        nodes_opt,
+                        &params,
+                        modal_h,
+                        page_h,
+                        search_h,
+                        canvas_styled,
+                        icons_animated,
+                    );
+                }
+            } else if let Some(ph) = page_h {
                 let (page_w, page_h_px) = query_actual_size(&diag, ph).unwrap_or((832.0, 736.0));
                 let search_h_px = search_h
                     .and_then(|sh| query_actual_size(&diag, sh))
@@ -731,15 +781,89 @@ fn run_layout_tick(
                 };
                 let canvas_w = (page_w - 56.0).max(360.0);
                 let max_canvas_h = (page_h_px + (-top_m).max(0.0) - 24.0).max(240.0);
-                let nodes = nodes_opt.unwrap_or_else(|| nodes_fn());
-                c.enforce_while_open(&diag, modal_h, canvas_w, max_canvas_h, &nodes);
+                let cur_dims = (canvas_w.round() as i32, max_canvas_h.round() as i32);
+                let size_changed = last_dims.is_none_or(|(pw, ph_i)| {
+                    (pw - cur_dims.0).abs() >= 2 || (ph_i - cur_dims.1).abs() >= 2
+                });
+                let need_enforce = params.full_canvas
+                    && (was_tree_dirty || size_changed || open_settle_ticks < 1)
+                    && allow_layout_write;
+                let need_icon_anim = !icons_animated && icon_anim_attempts < 3;
+
+                if need_enforce || need_icon_anim || needs_reverse_hide_refresh {
+                    let nodes = nodes_opt.take().unwrap_or_else(&*nodes_fn);
+                    let utc_now = find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes);
+                    let mut mutated = false;
+                    if need_enforce && let Ok(mut c) = canvas_arc.lock() {
+                        mutated = c.enforce_while_open(&diag, modal_h, canvas_w, max_canvas_h, &nodes);
+                    }
+                    if needs_reverse_hide_refresh {
+                        refresh_reverse_hide_bounds(
+                            state_arc,
+                            &diag,
+                            &params,
+                            modal_h,
+                            ph,
+                            page_w,
+                            page_h_px,
+                            &nodes,
+                        );
+                    }
+                    let mut anim_count = 0usize;
+                    let mut anim_touched = Vec::new();
+                    if need_icon_anim
+                        && let Some(page_ui) = query_ui(&diag, ph)
+                        && let Some((s1, s2)) = get_element_composition_preview_statics()
+                        && let Some(modal_ui) = query_ui(&diag, modal_h)
+                        && let Some(modal_vis) = get_element_visual(&s1, &modal_ui)
+                        && let Ok(compositor) = modal_vis.Compositor()
+                    {
+                        let origin_rect = state_arc.lock().ok().map(|s| s.active_origin).unwrap_or_default();
+                        anim_count = animate_open_folder_icons(
+                            &diag,
+                            &s1,
+                            &s2,
+                            &compositor,
+                            modal_h,
+                            &page_ui,
+                            origin_rect,
+                            &nodes,
+                            &mut anim_touched,
+                        );
+                    }
+                    if let Ok(mut st) = state_arc.lock() {
+                        st.cached_utc_handle = utc_now.or(st.cached_utc_handle);
+                        if need_enforce {
+                            st.last_applied_canvas_dims = Some(cur_dims);
+                            st.open_settle_ticks = st.open_settle_ticks.saturating_add(1);
+                        }
+                        if needs_reverse_hide_refresh {
+                            st.needs_reverse_hide_refresh = false;
+                        }
+                        if need_icon_anim {
+                            if anim_count > 0 {
+                                st.icons_animated_for_open = true;
+                                st.last_animated_icons = anim_count;
+                                st.touched_visuals.extend(anim_touched);
+                            } else {
+                                st.icon_anim_attempts = st.icon_anim_attempts.saturating_add(1);
+                            }
+                        }
+                        if mutated {
+                            record_layout_write(&mut st);
+                        }
+                    }
+                }
             }
-            // Self-heal guard: if open animation finished and folder visual is stuck transparent,
-            // force it cleanly visible immediately.
-            let open_done = open_started_at
-                .is_some_and(|t| t.elapsed() >= Duration::from_millis(u64::from(params.open_ms) + 80));
+            // One-shot self-heal guard after the open animation window finishes (never runs per hover!).
+            let open_done = !open_healed_once
+                && open_started_at
+                    .is_some_and(|t| t.elapsed() >= Duration::from_millis(u64::from(params.open_ms) + 80));
             if open_done {
                 heal_visuals_if_stuck(&diag, &[Some(modal_h), root_h]);
+                if let Ok(mut st) = state_arc.lock() {
+                    st.open_healed_once = true;
+                }
             }
             if let Ok(mut st) = state_arc.lock() {
                 st.root_rt_scale = rt_scale;
@@ -748,6 +872,8 @@ fn run_layout_tick(
     } else if was_open {
         handle_folder_close(
             state_arc,
+            canvas_arc,
+            is_open_flag,
             &diag,
             &params,
             modal_h,
@@ -756,28 +882,102 @@ fn run_layout_tick(
             search_h,
             modal_vis == 0,
         );
-    } else {
-        // Closed self-heal invariant: once past the close animation window (or after suspend/reopen),
-        // `TopLevelRoot` and `SearchRow` MUST NEVER remain stuck faded out (`Opacity < 0.99`)!
+    } else if was_receded || close_started_at.is_some() {
+        // Post-close self-heal invariant: once the close animation window finishes (or on first
+        // Start Menu reopen after suspend), heal `TopLevelRoot`/`SearchRow` ONCE and clear
+        // `close_started_at` so idle hover/scroll/focus ticks execute in < 3 µs!
         let close_window_done = close_started_at
             .is_none_or(|t| t.elapsed() >= Duration::from_millis(u64::from(params.close_ms) + 60));
-        if was_receded || close_window_done {
-            let healed = heal_visuals_if_stuck(&diag, &[top_h, search_h]);
-            if close_window_done && close_started_at.is_some() {
+        if close_window_done {
+            let _healed = heal_visuals_if_stuck(&diag, &[top_h, search_h]);
+            let utc_h = cached_utc.or_else(|| {
                 let nodes = nodes_fn();
-                let utc_h = find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes);
-                clear_stale_hide_animations(&diag, &[Some(modal_h), root_h, utc_h]);
-            }
-            if (healed || was_receded || (close_window_done && close_started_at.is_some()))
-                && let Ok(mut st) = state_arc.lock()
-            {
+                find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes)
+            });
+            clear_stale_hide_animations(&diag, &[Some(modal_h), root_h, utc_h]);
+            if let Ok(mut st) = state_arc.lock() {
                 st.top_level_receded = false;
                 st.top_level_opacity = 1.0;
-                if close_window_done {
-                    st.close_started_at = None;
-                }
+                st.close_started_at = None;
+                st.cached_utc_handle = utc_h;
             }
         }
+    }
+}
+
+fn record_layout_write(st: &mut CoordinatorState) {
+    let now = Instant::now();
+    st.layout_write_count = st.layout_write_count.saturating_add(1);
+    match st.burst_window_start {
+        Some(ws) if now.duration_since(ws) < Duration::from_millis(50) => {
+            st.burst_layout_writes = st.burst_layout_writes.saturating_add(1);
+        }
+        _ => {
+            st.burst_window_start = Some(now);
+            st.burst_layout_writes = 1;
+        }
+    }
+}
+
+/// Refreshes pre-baked Composition reverse-hide bounds (`SetCenterPoint` + `SetImplicitHideAnimation`)
+/// ONCE after XAML's natural post-open layout pass completes — pure GPU Composition, zero XAML layout dirtying!
+#[allow(clippy::too_many_arguments)]
+fn refresh_reverse_hide_bounds(
+    state_arc: &Arc<Mutex<CoordinatorState>>,
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    params: &FolderMorphParams,
+    modal_h: InstanceHandle,
+    page_h: InstanceHandle,
+    page_w: f64,
+    page_h_px: f64,
+    nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+) {
+    let Some(page_ui) = query_ui(diag, page_h) else {
+        return;
+    };
+    let Some(gvc) = find_descendant_by_name(modal_h, "GridViewContainer", nodes) else {
+        return;
+    };
+    let Some(r) = measure_in_root(diag, gvc, &page_ui) else {
+        return;
+    };
+    if !(r.w > 80.0
+        && r.h > 60.0
+        && r.x >= -80.0
+        && r.x < page_w - 40.0
+        && r.y >= -80.0
+        && r.y < page_h_px - 40.0)
+    {
+        return;
+    }
+    let origin_rect = state_arc.lock().ok().map(|s| s.active_origin).unwrap_or_default();
+    let tf = compute_origin_morph(origin_rect, r);
+    if let Some((s1, s2)) = get_element_composition_preview_statics()
+        && let Some(modal_ui) = query_ui(diag, modal_h)
+        && let Some(modal_vis) = get_element_visual(&s1, &modal_ui)
+        && let Ok(compositor) = modal_vis.Compositor()
+    {
+        let _ = modal_vis.SetCenterPoint(Vector3 {
+            X: tf.center_x,
+            Y: tf.center_y,
+            Z: 0.0,
+        });
+        if let Ok(hide_group) = build_folder_reverse_hide_group(&compositor, tf, params.close_ms)
+            && let Ok(hide_base) = hide_group.cast::<ICompositionAnimationBase>()
+        {
+            // SAFETY: Updates GPU-composited reverse hide animation with exact post-layout rect.
+            let _ = unsafe {
+                (s2.vtbl().SetImplicitHideAnimation)(
+                    s2.as_raw(),
+                    modal_ui.as_raw(),
+                    hide_base.as_raw(),
+                )
+            };
+        }
+    }
+    if let Ok(mut st) = state_arc.lock() {
+        st.active_target = r;
+        st.active_tf = tf;
     }
 }
 
@@ -785,8 +985,10 @@ fn run_layout_tick(
 fn handle_folder_open(
     state_arc: &Arc<Mutex<CoordinatorState>>,
     canvas_arc: &Arc<Mutex<FolderCanvasRestorer>>,
+    is_open_flag: &Arc<AtomicBool>,
     diag: &ComPtr<IXamlDiagnosticsVtbl>,
     nodes_fn: &NodesSnapshotFn,
+    nodes_opt: Option<HashMap<InstanceHandle, VisualNodeDto>>,
     params: &FolderMorphParams,
     modal_h: InstanceHandle,
     root_h: Option<InstanceHandle>,
@@ -797,47 +999,52 @@ fn handle_folder_open(
     last_ptr: Option<(f64, f64, Instant)>,
     rt_scale: [f64; 2],
 ) {
-    let nodes = nodes_fn();
+    let nodes = nodes_opt.unwrap_or_else(&**nodes_fn);
     let Some(page_h) = page_h else { return };
     let Some(page_ui) = query_ui(diag, page_h) else { return };
     let (page_w, page_h_px) = query_actual_size(diag, page_h).unwrap_or((832.0, 580.0));
 
     // 1. Apply full-width symmetric 5–6 column layout, unlock 252px row cap, hide `PipsPager`,
-    //    scale icons to 40x40, and collapse `System`/`New` subtitles BEFORE measuring target rect!
+    //    scale icons to 40x40, and collapse `System`/`New` subtitles (strictly idempotent,
+    //    ZERO reentrant `UpdateLayout()` inside `LayoutUpdated`!).
     let canvas_w = (page_w - 56.0).max(360.0);
     let search_h_px = search_h
         .and_then(|sh| query_actual_size(diag, sh))
         .map(|(_, h)| h)
         .unwrap_or(64.0);
     let mut has_canvas = false;
+    let mut any_layout_mutated = false;
     let top_m = if search_h_px >= 48.0 {
         -(search_h_px - 24.0)
     } else {
         16.0
     };
+    let max_canvas_h = (page_h_px + (-top_m).max(0.0) - 24.0).max(260.0);
     if params.full_canvas {
         if let Some(ch) = content_h
             && let Some(fe) = query_fe(diag, ch)
         {
-            // SAFETY: Keeps open folder evenly padded 28px L/R and 24px below the top glass rim.
-            let _ = unsafe {
-                (fe.vtbl().put_Margin)(
-                    fe.as_raw(),
-                    WinRtThickness {
-                        left: 28.0,
-                        top: top_m,
-                        right: 28.0,
-                        bottom: 16.0,
-                    },
-                )
+            let want_m = WinRtThickness {
+                left: 28.0,
+                top: top_m,
+                right: 28.0,
+                bottom: 16.0,
             };
+            let mut cur_m = WinRtThickness::default();
+            // SAFETY: Read-before-write `ContentControl.Margin` so unchanged margins never dirty layout.
+            let ok = unsafe { (fe.vtbl().get_Margin)(fe.as_raw(), &raw mut cur_m) }.is_ok();
+            if !ok || !thickness_eq(cur_m, want_m) {
+                let _ = unsafe { (fe.vtbl().put_Margin)(fe.as_raw(), want_m) };
+                any_layout_mutated = true;
+            }
         }
-        let max_canvas_h = (page_h_px + (-top_m).max(0.0) - 24.0).max(260.0);
         if let Some(gvc) = find_descendant_by_name(modal_h, "GridViewContainer", &nodes) {
             let _ = neutralize_root_composite_transform(diag, gvc);
         }
         if let Ok(mut c) = canvas_arc.lock() {
-            has_canvas = c.apply_open_canvas(diag, modal_h, canvas_w, max_canvas_h, &nodes);
+            let (found, mutated) = c.apply_open_canvas(diag, modal_h, canvas_w, max_canvas_h, &nodes);
+            has_canvas = found;
+            any_layout_mutated |= mutated;
         }
     }
     // Clear any lingering reverse-hide Composition transform on `StartFolderModal`, `Grid#Root`,
@@ -853,13 +1060,10 @@ fn handle_folder_open(
             }
         }
     }
-    if let Some(ch) = content_h {
-        update_layout_now(diag, ch);
-    }
-    update_layout_now(diag, modal_h);
 
-    // 2. Measure the open folder's true full-canvas target rect in `PageRoot` coordinates,
-    //    rejecting stale/off-canvas collapsed measurements outside `PageRoot`.
+    // 2. Compute the open folder's full-canvas target rect in `PageRoot` coordinates without
+    //    calling reentrant `UpdateLayout()` inside `LayoutUpdated` (XAML's natural next layout
+    //    pass refreshes the final `GridViewContainer` rect onto `SetImplicitHideAnimation`).
     let is_in_page_bounds = |r: &RectF| -> bool {
         r.w > 80.0
             && r.h > 60.0
@@ -876,6 +1080,12 @@ fn handle_folder_open(
             content_h
                 .and_then(|h| measure_in_root(diag, h, &page_ui))
                 .filter(is_in_page_bounds)
+        })
+        .map(|mut r| {
+            if params.full_canvas {
+                r.w = r.w.max(canvas_w);
+            }
+            r
         })
         .unwrap_or(RectF {
             x: 28.0,
@@ -1023,11 +1233,21 @@ fn handle_folder_open(
         );
     }
 
+    is_open_flag.store(true, Ordering::Release);
     if let Ok(mut st) = state_arc.lock() {
         st.is_open = true;
         st.top_level_receded = true;
         st.canvas_styled_for_open = has_canvas;
         st.icons_animated_for_open = animated_icons > 0;
+        st.open_healed_once = false;
+        st.needs_reverse_hide_refresh = params.full_canvas;
+        st.open_settle_ticks = 0;
+        st.icon_anim_attempts = 0;
+        st.cached_utc_handle = utc_pre.or(st.cached_utc_handle);
+        st.last_applied_canvas_dims = has_canvas.then_some((canvas_w.round() as i32, max_canvas_h.round() as i32));
+        if any_layout_mutated {
+            record_layout_write(&mut st);
+        }
         st.open_started_at = Some(Instant::now());
         st.close_started_at = None;
         st.open_count = st.open_count.saturating_add(1);
@@ -1051,21 +1271,23 @@ fn catch_up_deferred_folder_mount(
     canvas_arc: &Arc<Mutex<FolderCanvasRestorer>>,
     diag: &ComPtr<IXamlDiagnosticsVtbl>,
     nodes_fn: &NodesSnapshotFn,
+    nodes_opt: Option<HashMap<InstanceHandle, VisualNodeDto>>,
     params: &FolderMorphParams,
     modal_h: InstanceHandle,
-    content_h: Option<InstanceHandle>,
     page_h: Option<InstanceHandle>,
     search_h: Option<InstanceHandle>,
     canvas_styled: bool,
     icons_animated: bool,
 ) {
-    let nodes = nodes_fn();
+    let nodes = nodes_opt.unwrap_or_else(&**nodes_fn);
     let Some(page_h) = page_h else { return };
     let Some(page_ui) = query_ui(diag, page_h) else { return };
     let (page_w, page_h_px) = query_actual_size(diag, page_h).unwrap_or((832.0, 580.0));
     let mut newly_touched = Vec::new();
     let mut now_canvas_styled = canvas_styled;
     let mut now_icons_animated = icons_animated;
+    let mut any_layout_mutated = false;
+    let mut applied_dims = None;
     let mut new_target: Option<RectF> = None;
     let mut new_tf: Option<MorphTransform> = None;
     let mut animated_icons = 0usize;
@@ -1089,15 +1311,16 @@ fn catch_up_deferred_folder_mount(
                 let _ = neutralize_root_composite_transform(diag, gvc);
             }
             if let Ok(mut c) = canvas_arc.lock() {
-                now_canvas_styled = c.apply_open_canvas(diag, modal_h, canvas_w, max_canvas_h, &nodes);
+                let (found, mutated) = c.apply_open_canvas(diag, modal_h, canvas_w, max_canvas_h, &nodes);
+                now_canvas_styled = found;
+                any_layout_mutated |= mutated;
             }
         } else {
             now_canvas_styled = true;
         }
-        if let Some(ch) = content_h {
-            update_layout_now(diag, ch);
+        if now_canvas_styled {
+            applied_dims = Some((canvas_w.round() as i32, max_canvas_h.round() as i32));
         }
-        update_layout_now(diag, modal_h);
 
         if let Some(gvc) = find_descendant_by_name(modal_h, "GridViewContainer", &nodes)
             && let Some(r) = measure_in_root(diag, gvc, &page_ui)
@@ -1183,9 +1406,21 @@ fn catch_up_deferred_folder_mount(
         }
     }
 
+    let utc_now = find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes);
     if let Ok(mut st) = state_arc.lock() {
         st.canvas_styled_for_open = now_canvas_styled;
         st.icons_animated_for_open = now_icons_animated;
+        if !now_icons_animated {
+            st.icon_anim_attempts = st.icon_anim_attempts.saturating_add(1);
+        }
+        st.cached_utc_handle = utc_now.or(st.cached_utc_handle);
+        if let Some(d) = applied_dims {
+            st.last_applied_canvas_dims = Some(d);
+            st.needs_reverse_hide_refresh = params.full_canvas;
+        }
+        if any_layout_mutated {
+            record_layout_write(&mut st);
+        }
         if let Some(t) = new_target {
             st.active_target = t;
         }
@@ -1202,6 +1437,8 @@ fn catch_up_deferred_folder_mount(
 #[allow(clippy::too_many_arguments)]
 fn handle_folder_close(
     state_arc: &Arc<Mutex<CoordinatorState>>,
+    canvas_arc: &Arc<Mutex<FolderCanvasRestorer>>,
+    is_open_flag: &Arc<AtomicBool>,
     diag: &ComPtr<IXamlDiagnosticsVtbl>,
     params: &FolderMorphParams,
     modal_h: InstanceHandle,
@@ -1274,11 +1511,20 @@ fn handle_folder_close(
         }
     }
 
+    if let Ok(mut c) = canvas_arc.lock() {
+        c.clear_open_session_cache();
+    }
+    is_open_flag.store(false, Ordering::Release);
     if let Ok(mut st) = state_arc.lock() {
         st.is_open = false;
         st.top_level_receded = false;
         st.canvas_styled_for_open = false;
         st.icons_animated_for_open = false;
+        st.open_healed_once = false;
+        st.needs_reverse_hide_refresh = false;
+        st.open_settle_ticks = 0;
+        st.icon_anim_attempts = 0;
+        st.last_applied_canvas_dims = None;
         st.open_started_at = None;
         st.close_started_at = Some(Instant::now());
         st.close_count = st.close_count.saturating_add(1);
@@ -1721,17 +1967,6 @@ fn query_actual_size(diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle
     let ok_w = unsafe { (fe.vtbl().get_ActualWidth)(fe.as_raw(), &raw mut w) }.is_ok();
     let ok_h = unsafe { (fe.vtbl().get_ActualHeight)(fe.as_raw(), &raw mut h) }.is_ok();
     (ok_w && ok_h && w.is_finite() && h.is_finite() && w > 0.5 && h > 0.5).then_some((w, h))
-}
-
-fn update_layout_now(diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) {
-    if let Some(ui) = query_ui(diag, handle) {
-        // SAFETY: Forces synchronous XAML measure/arrange before reading final full-canvas rect.
-        unsafe {
-            let _ = (ui.vtbl().InvalidateMeasure)(ui.as_raw());
-            let _ = (ui.vtbl().InvalidateArrange)(ui.as_raw());
-            let _ = (ui.vtbl().UpdateLayout)(ui.as_raw());
-        }
-    }
 }
 
 fn measure_in_root(

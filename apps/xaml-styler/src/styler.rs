@@ -230,9 +230,10 @@ impl SharedStyler {
                 }
             }
         }
-        // Wake folder morph coordinator synchronously on the UI thread when folder content mounts.
+        // Mark folder morph tree dirty lock-free so the end-of-frame `LayoutUpdated` pass
+        // processes all newly realized `GridViewItem`s in one batched pass (never mid-Measure!).
         if notify_folder_morph {
-            self.folder_morph.notify_tree_changed();
+            self.folder_morph.mark_tree_dirty();
         }
         // Start VSync tracking immediately (0ms delay!) directly on the XAML UI thread.
         if fire_vsync_now {
@@ -811,13 +812,60 @@ impl SharedStyler {
             .finish_vsync_frame(any_target_moved, all_settled);
     }
 
-    /// Ultra-fast `< 20 µs` check called from `LayoutUpdated` when idle (`!is_rendering_active()`)
-    /// so unrelated XAML ticks (clock / weather Lottie) NEVER wake `CompositionTarget::Rendering`.
+    /// Ultra-fast `< 20 µs` check called from `LayoutUpdated` / `SizeChanged` when idle
+    /// (`!is_rendering_active()`) so unrelated XAML ticks NEVER wake `CompositionTarget::Rendering`.
     fn has_live_pill_or_button_drift(
         &self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         vts: &ComPtr<IVisualTreeService3Vtbl>,
     ) -> bool {
+        // Fast zero-clone path when only `StartSideBySideOffset` is active (Start Menu Side-by-Side):
+        // resolves header + target handles under lock without cloning ~2,000 `VisualNodeDto`s!
+        let (needs_full_snapshot, sbs_checks) = {
+            let Ok(st) = self.inner.lock() else {
+                return false;
+            };
+            let mut full = false;
+            let mut sbs: Vec<(InstanceHandle, f64, Option<f64>)> = Vec::new();
+            for rule in &st.active_rules {
+                match &rule.value {
+                    PropertyValueSpec::CenterIconsPillMargin { .. }
+                    | PropertyValueSpec::TaskButtonStatePlates { .. } => {
+                        full = true;
+                    }
+                    PropertyValueSpec::StartSideBySideOffset {
+                        header_name,
+                        extra_top,
+                        ..
+                    } => {
+                        if let Some(hdr) = st.nodes.values().find(|n| n.name == *header_name) {
+                            for node in st.nodes.values() {
+                                if selector_matches(&rule.selector, node, &st.nodes) {
+                                    let prev = st.last_sbs_offset.get(&node.handle).copied();
+                                    sbs.push((hdr.handle, *extra_top, prev));
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            (full, sbs)
+        };
+        for (hdr_h, extra_top, prev) in sbs_checks {
+            if let Some((_, hh)) = query_framework_actual_size(diag, hdr_h)
+                && (20.0..=1200.0).contains(&hh)
+            {
+                let want_top = -(hh + extra_top);
+                if prev.is_none_or(|p| (p - want_top).abs() >= 1.0) {
+                    return true;
+                }
+            }
+        }
+        if !needs_full_snapshot {
+            return false;
+        }
+
         let (rules, snapshot_nodes, springs, tlb_states) = match self.inner.lock() {
             Ok(st) => (
                 st.active_rules.clone(),
@@ -878,31 +926,6 @@ impl SharedStyler {
                         }
                     }
                 }
-                PropertyValueSpec::StartSideBySideOffset {
-                    header_name,
-                    extra_top,
-                    ..
-                } => {
-                    for node in snapshot_nodes.values() {
-                        if !selector_matches(&rule.selector, node, &snapshot_nodes) {
-                            continue;
-                        }
-                        if let Some(hdr) = snapshot_nodes.values().find(|n| n.name == *header_name)
-                            && let Some((_, hh)) = query_framework_actual_size(diag, hdr.handle)
-                            && (20.0..=1200.0).contains(&hh)
-                        {
-                            let want_top = -(hh + *extra_top);
-                            let prev = self
-                                .inner
-                                .lock()
-                                .ok()
-                                .and_then(|st| st.last_sbs_offset.get(&node.handle).copied());
-                            if prev.is_none_or(|p| (p - want_top).abs() >= 1.0) {
-                                return true;
-                            }
-                        }
-                    }
-                }
                 _ => {}
             }
         }
@@ -945,9 +968,10 @@ impl SharedStyler {
                     }
                 }
                 PropertyValueSpec::StartSideBySideOffset { header_name, .. } => {
+                    // Subscribe ONLY to `SizeChanged` on `TopLevelHeader` (never global
+                    // `LayoutUpdated`), so hover/scroll/folder ticks in Start Menu incur zero overhead!
                     for hdr in snapshot_nodes.values().filter(|n| n.name == *header_name) {
                         push_unique(&mut size_targets, (hdr.handle, EventSubKind::SizeChanged));
-                        push_unique(&mut layout_targets, (hdr.handle, EventSubKind::LayoutUpdated));
                     }
                 }
                 _ => {}
@@ -2658,6 +2682,43 @@ pub fn invoke_ui_element(
         Ok(())
     } else {
         Err(format!("IInvokeProvider::Invoke hr=0x{:08X}", ihr.0 as u32))
+    }
+}
+
+/// Calls `Windows.UI.Xaml.VisualStateManager::GoToState(control, state, use_transitions)` on the
+/// XAML UI thread (used by live probe tests to exercise real `FolderModal` `Opened`/`Closed` transitions).
+pub fn go_to_visual_state(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    handle: InstanceHandle,
+    state: &str,
+    use_transitions: bool,
+) -> Result<bool, String> {
+    let insp = pin_inspectable_handle(diag, handle)
+        .ok_or_else(|| format!("GetIInspectableFromHandle failed on 0x{handle:x}"))?;
+    // SAFETY: Standard COM `QueryInterface` for `Windows.UI.Xaml.Controls.IControl`.
+    let ctrl = unsafe { query_interface::<IUnknownVtbl>(insp.as_raw(), &crate::xaml_om::IID_ICONTROL) }
+        .map_err(|e| format!("QI(IControl) hr=0x{:08X}", e.0 as u32))?;
+    let vsm = crate::xaml_om::get_visual_state_manager_statics()
+        .ok_or_else(|| "VisualStateManager activation factory unavailable".to_owned())?;
+    let hs = windows::core::HSTRING::from(state);
+    // SAFETY: Borrows the transparent WinRT `HSTRING` handle while `hs` remains live across the call.
+    let raw_hs: *mut c_void = unsafe { std::mem::transmute_copy(&hs) };
+    let mut ok_flag = 0u8;
+    // SAFETY: Calls verified `IVisualStateManagerStatics::GoToState` (slot 10) on XAML UI thread.
+    let hr = unsafe {
+        (vsm.vtbl().GoToState)(
+            vsm.as_raw(),
+            ctrl.as_raw(),
+            raw_hs,
+            u8::from(use_transitions),
+            &raw mut ok_flag,
+        )
+    };
+    drop(hs);
+    if hr.is_ok() {
+        Ok(ok_flag != 0)
+    } else {
+        Err(format!("VisualStateManager::GoToState({state}) hr=0x{:08X}", hr.0 as u32))
     }
 }
 

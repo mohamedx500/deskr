@@ -83,7 +83,26 @@ pub struct FolderCanvasRestorer {
     grid_paddings: HashMap<InstanceHandle, SavedGridPadding>,
     font_sizes: HashMap<InstanceHandle, SavedFontSize>,
     visibilities: HashMap<InstanceHandle, SavedVisibility>,
-    styled_items: HashSet<InstanceHandle>,
+    /// Tracks already-styled `GridViewItem` handles mapped to their applied `(tile_w, tile_h)` DIPs
+    /// so `enforce_while_open` never re-mutates already-styled items inside `LayoutUpdated`.
+    styled_items: HashMap<InstanceHandle, (i32, i32)>,
+}
+
+/// NaN- and infinity-safe XAML `Double` equality check (`NaN == NaN` -> `true`) so setters never
+/// redundantly invoke `put_Width(NaN)` / `put_Height(NaN)` inside `LayoutUpdated` (which would
+/// dirty Measure and trigger `AG_E_LAYOUT_CYCLE` `0x88000FA8`).
+pub(crate) fn f64_xaml_eq(a: f64, b: f64) -> bool {
+    (a.is_nan() && b.is_nan())
+        || (a.is_infinite() && b.is_infinite() && a.is_sign_positive() == b.is_sign_positive())
+        || (a.is_finite() && b.is_finite() && (a - b).abs() < 0.5)
+}
+
+/// Tolerance-aware XAML `Thickness` equality check (`< 0.5` DIPs per edge).
+pub(crate) fn thickness_eq(a: WinRtThickness, b: WinRtThickness) -> bool {
+    (a.left - b.left).abs() < 0.5
+        && (a.top - b.top).abs() < 0.5
+        && (a.right - b.right).abs() < 0.5
+        && (a.bottom - b.bottom).abs() < 0.5
 }
 
 /// Computes symmetric full-width column count & cell dimensions for any active Start Menu canvas
@@ -97,9 +116,17 @@ pub fn compute_folder_grid_metrics(avail_w: f64, avail_h: f64) -> (i32, f64, f64
 }
 
 impl FolderCanvasRestorer {
+    /// Clears per-open-session item styling cache on folder close so recycled `GridViewItem`
+    /// containers are verified once on the next folder open while preserving first-touch baselines.
+    pub fn clear_open_session_cache(&mut self) {
+        self.styled_items.clear();
+    }
+
     /// Applies full-width symmetric 5–6 column layout, unlocks the 252px 3-row viewport cap,
     /// hides stray floating `PipsPager` dots, scales icons to crisp 40×40, and collapses
     /// repetitive `System`/`New` subtitle clutter — saving every first-touch original.
+    ///
+    /// Returns `(found_grid_view_container, any_layout_property_mutated)`.
     #[allow(clippy::too_many_arguments)]
     pub fn apply_open_canvas(
         &mut self,
@@ -108,23 +135,26 @@ impl FolderCanvasRestorer {
         canvas_w: f64,
         max_canvas_h: f64,
         nodes: &HashMap<InstanceHandle, VisualNodeDto>,
-    ) -> bool {
+    ) -> (bool, bool) {
         let Some(gvc_h) = find_descendant_by_name(modal_h, "GridViewContainer", nodes) else {
-            return false;
+            return (false, false);
         };
+        // Re-check recycled `GridViewItem` containers once on each newly opened folder.
+        self.styled_items.clear();
+        let mut mutated = false;
 
         // 1. Stretch `UniversalTileContainer` & `GridViewContainer` across full glass width.
         if let Some(utc) = find_descendant_by_name(modal_h, "UniversalTileContainer", nodes) {
-            self.set_fe_stretch_top(diag, utc, f64::NAN, f64::INFINITY, None);
+            mutated |= self.set_fe_stretch_top(diag, utc, f64::NAN, f64::INFINITY, None);
         }
-        self.set_fe_stretch_top(
+        mutated |= self.set_fe_stretch_top(
             diag,
             gvc_h,
             f64::NAN,
             max_canvas_h,
             Some(WinRtThickness::default()),
         );
-        self.set_grid_padding(
+        mutated |= self.set_grid_padding(
             diag,
             gvc_h,
             WinRtThickness {
@@ -134,41 +164,29 @@ impl FolderCanvasRestorer {
                 bottom: 10.0,
             },
         );
-        self.unlock_grid_rows(diag, gvc_h, 1);
+        mutated |= self.unlock_grid_rows(diag, gvc_h, 1);
 
         // 2. Clean editorial left-aligned folder header (`FolderLabels` & `FolderNameTextBlock`).
-        if let Some(lbl) = find_descendant_by_name(modal_h, "FolderLabels", nodes)
-            && let Some(fe) = query_fe(diag, lbl)
-        {
-            self.capture_fe_baseline(lbl, &fe);
-            // SAFETY: Left-aligns folder title with crisp horizontal alignment matching icons below.
-            unsafe {
-                let _ = (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), 0);
-                let _ = (fe.vtbl().put_Margin)(
-                    fe.as_raw(),
-                    WinRtThickness {
-                        left: 16.0,
-                        top: 2.0,
-                        right: 16.0,
-                        bottom: 14.0,
-                    },
-                );
-            }
+        if let Some(lbl) = find_descendant_by_name(modal_h, "FolderLabels", nodes) {
+            mutated |= self.set_fe_align_and_margin(
+                diag,
+                lbl,
+                Some(0),
+                None,
+                Some(WinRtThickness {
+                    left: 16.0,
+                    top: 2.0,
+                    right: 16.0,
+                    bottom: 14.0,
+                }),
+            );
         }
         if let Some(title_tb) = find_descendant_by_name(modal_h, "FolderNameTextBlock", nodes) {
-            if let Some(fe) = query_fe(diag, title_tb) {
-                self.capture_fe_baseline(title_tb, &fe);
-                // SAFETY: Left-aligns `FolderNameTextBlock` (`HorizontalAlignment = Left`).
-                let _ = unsafe { (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), 0) };
-            }
-            self.set_text_font_size(diag, title_tb, 22.0);
+            mutated |= self.set_fe_align_and_margin(diag, title_tb, Some(0), None, None);
+            mutated |= self.set_text_font_size(diag, title_tb, 22.0);
         }
-        if let Some(edit_tb) = find_descendant_by_name(modal_h, "MutableFolderNameTextBox", nodes)
-            && let Some(fe) = query_fe(diag, edit_tb)
-        {
-            self.capture_fe_baseline(edit_tb, &fe);
-            // SAFETY: Left-aligns mutable folder title box.
-            let _ = unsafe { (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), 0) };
+        if let Some(edit_tb) = find_descendant_by_name(modal_h, "MutableFolderNameTextBox", nodes) {
+            mutated |= self.set_fe_align_and_margin(diag, edit_tb, Some(0), None, None);
         }
 
         // 3. Reclaim inner host `Grid[idx=1]` full width (remove left-only `Margin=28,0,0,0` &
@@ -178,22 +196,20 @@ impl FolderCanvasRestorer {
             .find(|n| n.parent == gvc_h && n.child_index == 1 && n.type_name.ends_with("Grid"))
             .map(|n| n.handle)
         {
-            if let Some(fe) = query_fe(diag, host_grid) {
-                self.capture_fe_baseline(host_grid, &fe);
-                // SAFETY: Clears asymmetric `28,0,0,0` margin so left & right edges match evenly.
-                unsafe {
-                    let _ = (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), 3);
-                    let _ = (fe.vtbl().put_VerticalAlignment)(fe.as_raw(), 0);
-                    let _ = (fe.vtbl().put_Margin)(fe.as_raw(), WinRtThickness::default());
-                }
-            }
-            self.unlock_grid_rows(diag, host_grid, 0);
-            self.collapse_trailing_grid_columns(diag, host_grid, 1);
+            mutated |= self.set_fe_align_and_margin(
+                diag,
+                host_grid,
+                Some(3),
+                Some(0),
+                Some(WinRtThickness::default()),
+            );
+            mutated |= self.unlock_grid_rows(diag, host_grid, 0);
+            mutated |= self.collapse_trailing_grid_columns(diag, host_grid, 1);
         }
 
         // 4. Hide stray floating `PipsPager` dots cleanly.
         if let Some(pips) = find_descendant_by_name(modal_h, "PipsPager", nodes) {
-            self.hide_element(diag, pips);
+            mutated |= self.hide_element(diag, pips);
         }
 
         // 5. Expand `LevelOneGridView` / `LevelTwoGridView`, unlock `ItemsPresenter` (`H=756` -> Auto),
@@ -207,46 +223,32 @@ impl FolderCanvasRestorer {
             let Some(gv) = find_descendant_by_name(modal_h, gv_name, nodes) else {
                 continue;
             };
-            self.set_fe_stretch_top(diag, gv, f64::NAN, max_grid_h, None);
+            mutated |= self.set_fe_stretch_top(diag, gv, f64::NAN, max_grid_h, None);
 
             // Unlock `ScrollViewer` vertical scroll with clean auto-hidden scrollbar.
-            if let Some(sv_h) = find_direct_gridview_part(gv, "ScrollViewer", nodes)
-                && let Some(sv) = query_scroll_viewer(diag, sv_h)
-            {
-                self.capture_scroll_baseline(sv_h, &sv);
-                // SAFETY: Enables smooth vertical wheel scroll (`1`) and auto-hidden scrollbar (`1`).
-                unsafe {
-                    let _ = (sv.vtbl().put_HorizontalScrollMode)(sv.as_raw(), 0);
-                    let _ = (sv.vtbl().put_VerticalScrollMode)(sv.as_raw(), 1);
-                    let _ = (sv.vtbl().put_VerticalScrollBarVisibility)(sv.as_raw(), 1);
-                }
+            if let Some(sv_h) = find_direct_gridview_part(gv, "ScrollViewer", nodes) {
+                mutated |= self.configure_scroll_viewer(diag, sv_h);
             }
 
-            // Clear hardcoded `ItemsPresenter.Height = 756` -> `Auto (NaN)`!
-            if let Some(ip_h) = find_direct_gridview_part(gv, "ItemsPresenter", nodes)
-                && let Some(fe) = query_fe(diag, ip_h)
-            {
-                self.capture_fe_baseline(ip_h, &fe);
-                // SAFETY: Unlocks `ItemsPresenter` height from Windows' fixed 3-page `756px` lock.
-                unsafe {
-                    let _ = (fe.vtbl().put_Height)(fe.as_raw(), f64::NAN);
-                }
+            // Clear hardcoded `ItemsPresenter.Height = 756` -> `Auto (NaN)` (only if not already `NaN`!).
+            if let Some(ip_h) = find_direct_gridview_part(gv, "ItemsPresenter", nodes) {
+                mutated |= self.set_fe_height_auto(diag, ip_h);
             }
 
             // Directly configure `IItemsWrapGrid` (`MaximumRowsOrColumns`, `ItemWidth`, `ItemHeight`)!
             if let Some(iwg_h) = find_direct_gridview_part(gv, "ItemsWrapGrid", nodes) {
-                self.configure_items_wrap_grid(diag, iwg_h, cols, item_w, item_h);
+                mutated |= self.configure_items_wrap_grid(diag, iwg_h, cols, item_w, item_h);
                 // Refine every materialized top-level `GridViewItem` inside this `ItemsWrapGrid`.
-                self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes);
+                mutated |= self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes);
             }
         }
 
-        true
+        (true, mutated)
     }
 
-    /// Fast re-enforcement called on subsequent layout ticks / virtualized item mounts while open:
-    /// guarantees `StartMenu.dll` never resets `MaximumRowsOrColumns` back to 4 and cleans any
-    /// newly materialized `GridViewItem`s (icon sizing + hiding `System`/`New` tags).
+    /// Strictly idempotent re-enforcement called ONLY when virtualized items materialize or canvas
+    /// bounds actually change while open: every setter reads live state first and skips unchanged
+    /// values (including NaN-safe `Width`/`Height` checks), guaranteeing zero `LayoutUpdated` loops!
     pub fn enforce_while_open(
         &mut self,
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
@@ -254,11 +256,12 @@ impl FolderCanvasRestorer {
         canvas_w: f64,
         max_canvas_h: f64,
         nodes: &HashMap<InstanceHandle, VisualNodeDto>,
-    ) {
+    ) -> bool {
+        let mut mutated = false;
         let (cols, item_w, item_h) = compute_folder_grid_metrics(canvas_w, max_canvas_h);
         let max_grid_h = (max_canvas_h - 72.0).clamp(180.0, 720.0);
         if let Some(gvc_h) = find_descendant_by_name(modal_h, "GridViewContainer", nodes) {
-            self.set_fe_stretch_top(
+            mutated |= self.set_fe_stretch_top(
                 diag,
                 gvc_h,
                 f64::NAN,
@@ -267,25 +270,22 @@ impl FolderCanvasRestorer {
             );
         }
         if let Some(pips) = find_descendant_by_name(modal_h, "PipsPager", nodes) {
-            self.hide_element(diag, pips);
+            mutated |= self.hide_element(diag, pips);
         }
         for gv_name in ["LevelOneGridView", "LevelTwoGridView"] {
             let Some(gv) = find_descendant_by_name(modal_h, gv_name, nodes) else {
                 continue;
             };
-            self.set_fe_stretch_top(diag, gv, f64::NAN, max_grid_h, None);
-            if let Some(ip_h) = find_direct_gridview_part(gv, "ItemsPresenter", nodes)
-                && let Some(fe) = query_fe(diag, ip_h)
-            {
-                self.capture_fe_baseline(ip_h, &fe);
-                // SAFETY: Ensures `ItemsPresenter.Height` stays Auto (`NaN`) when switching categories.
-                let _ = unsafe { (fe.vtbl().put_Height)(fe.as_raw(), f64::NAN) };
+            mutated |= self.set_fe_stretch_top(diag, gv, f64::NAN, max_grid_h, None);
+            if let Some(ip_h) = find_direct_gridview_part(gv, "ItemsPresenter", nodes) {
+                mutated |= self.set_fe_height_auto(diag, ip_h);
             }
             if let Some(iwg_h) = find_direct_gridview_part(gv, "ItemsWrapGrid", nodes) {
-                self.configure_items_wrap_grid(diag, iwg_h, cols, item_w, item_h);
-                self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes);
+                mutated |= self.configure_items_wrap_grid(diag, iwg_h, cols, item_w, item_h);
+                mutated |= self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes);
             }
         }
+        mutated
     }
 
     /// Restores EVERY mutated open-folder canvas property back to its exact first-touch baseline.
@@ -370,11 +370,12 @@ impl FolderCanvasRestorer {
         self.styled_items.clear();
     }
 
-    fn capture_fe_baseline(&mut self, handle: InstanceHandle, fe: &ComPtr<IFrameworkElementVtbl>) {
-        if self.fe_states.contains_key(&handle) {
-            return;
-        }
-        let mut s = SavedFeState {
+    fn read_and_capture_fe(
+        &mut self,
+        handle: InstanceHandle,
+        fe: &ComPtr<IFrameworkElementVtbl>,
+    ) -> SavedFeState {
+        let mut cur = SavedFeState {
             orig_w: f64::NAN,
             orig_h: f64::NAN,
             orig_mw: f64::INFINITY,
@@ -383,35 +384,67 @@ impl FolderCanvasRestorer {
             orig_va: 3,
             orig_margin: WinRtThickness::default(),
         };
-        // SAFETY: Reads exact native `FrameworkElement` layout properties on XAML UI thread.
+        // SAFETY: Reads exact live `FrameworkElement` layout properties on XAML UI thread.
         unsafe {
-            let _ = (fe.vtbl().get_Width)(fe.as_raw(), &raw mut s.orig_w);
-            let _ = (fe.vtbl().get_Height)(fe.as_raw(), &raw mut s.orig_h);
-            let _ = (fe.vtbl().get_MaxWidth)(fe.as_raw(), &raw mut s.orig_mw);
-            let _ = (fe.vtbl().get_MaxHeight)(fe.as_raw(), &raw mut s.orig_mh);
-            let _ = (fe.vtbl().get_HorizontalAlignment)(fe.as_raw(), &raw mut s.orig_ha);
-            let _ = (fe.vtbl().get_VerticalAlignment)(fe.as_raw(), &raw mut s.orig_va);
-            let _ = (fe.vtbl().get_Margin)(fe.as_raw(), &raw mut s.orig_margin);
+            let _ = (fe.vtbl().get_Width)(fe.as_raw(), &raw mut cur.orig_w);
+            let _ = (fe.vtbl().get_Height)(fe.as_raw(), &raw mut cur.orig_h);
+            let _ = (fe.vtbl().get_MaxWidth)(fe.as_raw(), &raw mut cur.orig_mw);
+            let _ = (fe.vtbl().get_MaxHeight)(fe.as_raw(), &raw mut cur.orig_mh);
+            let _ = (fe.vtbl().get_HorizontalAlignment)(fe.as_raw(), &raw mut cur.orig_ha);
+            let _ = (fe.vtbl().get_VerticalAlignment)(fe.as_raw(), &raw mut cur.orig_va);
+            let _ = (fe.vtbl().get_Margin)(fe.as_raw(), &raw mut cur.orig_margin);
         }
-        self.fe_states.insert(handle, s);
+        self.fe_states.entry(handle).or_insert(SavedFeState {
+            orig_w: cur.orig_w,
+            orig_h: cur.orig_h,
+            orig_mw: cur.orig_mw,
+            orig_mh: cur.orig_mh,
+            orig_ha: cur.orig_ha,
+            orig_va: cur.orig_va,
+            orig_margin: cur.orig_margin,
+        });
+        cur
     }
 
-    fn capture_scroll_baseline(&mut self, handle: InstanceHandle, sv: &ComPtr<IScrollViewerVtbl>) {
-        if self.scroll_viewers.contains_key(&handle) {
-            return;
-        }
-        let mut s = SavedScrollViewer {
-            orig_h_mode: 0,
-            orig_v_mode: 1,
-            orig_v_bar: 1,
+    fn configure_scroll_viewer(
+        &mut self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        handle: InstanceHandle,
+    ) -> bool {
+        let Some(sv) = query_scroll_viewer(diag, handle) else {
+            return false;
         };
-        // SAFETY: Reads exact native `IScrollViewer` modes before overriding.
+        let mut cur_h = 0i32;
+        let mut cur_v = 1i32;
+        let mut cur_bar = 1i32;
+        // SAFETY: Reads exact live `IScrollViewer` modes before overriding.
         unsafe {
-            let _ = (sv.vtbl().get_HorizontalScrollMode)(sv.as_raw(), &raw mut s.orig_h_mode);
-            let _ = (sv.vtbl().get_VerticalScrollMode)(sv.as_raw(), &raw mut s.orig_v_mode);
-            let _ = (sv.vtbl().get_VerticalScrollBarVisibility)(sv.as_raw(), &raw mut s.orig_v_bar);
+            let _ = (sv.vtbl().get_HorizontalScrollMode)(sv.as_raw(), &raw mut cur_h);
+            let _ = (sv.vtbl().get_VerticalScrollMode)(sv.as_raw(), &raw mut cur_v);
+            let _ = (sv.vtbl().get_VerticalScrollBarVisibility)(sv.as_raw(), &raw mut cur_bar);
         }
-        self.scroll_viewers.insert(handle, s);
+        self.scroll_viewers.entry(handle).or_insert(SavedScrollViewer {
+            orig_h_mode: cur_h,
+            orig_v_mode: cur_v,
+            orig_v_bar: cur_bar,
+        });
+        let mut mutated = false;
+        // SAFETY: Enables smooth vertical wheel scroll (`1`) and auto-hidden scrollbar (`1`) only if changed.
+        unsafe {
+            if cur_h != 0 {
+                let _ = (sv.vtbl().put_HorizontalScrollMode)(sv.as_raw(), 0);
+                mutated = true;
+            }
+            if cur_v != 1 {
+                let _ = (sv.vtbl().put_VerticalScrollMode)(sv.as_raw(), 1);
+                mutated = true;
+            }
+            if cur_bar != 1 {
+                let _ = (sv.vtbl().put_VerticalScrollBarVisibility)(sv.as_raw(), 1);
+                mutated = true;
+            }
+        }
+        mutated
     }
 
     fn set_fe_stretch_top(
@@ -421,23 +454,134 @@ impl FolderCanvasRestorer {
         height: f64,
         max_height: f64,
         margin: Option<WinRtThickness>,
-    ) {
+    ) -> bool {
         let Some(fe) = query_fe(diag, handle) else {
-            return;
+            return false;
         };
-        self.capture_fe_baseline(handle, &fe);
-        // SAFETY: Sets `FrameworkElement` layout properties on XAML UI thread.
+        let cur = self.read_and_capture_fe(handle, &fe);
+        let mut mutated = false;
+        // SAFETY: Strictly read-before-write (NaN-safe!) `FrameworkElement` setters so unchanged
+        // values NEVER dirty Measure/Arrange inside `LayoutUpdated`.
         unsafe {
-            let _ = (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), 3);
-            let _ = (fe.vtbl().put_VerticalAlignment)(fe.as_raw(), 0);
-            let _ = (fe.vtbl().put_Width)(fe.as_raw(), f64::NAN);
-            let _ = (fe.vtbl().put_Height)(fe.as_raw(), height);
-            let _ = (fe.vtbl().put_MaxWidth)(fe.as_raw(), f64::INFINITY);
-            let _ = (fe.vtbl().put_MaxHeight)(fe.as_raw(), max_height);
-            if let Some(m) = margin {
+            if cur.orig_ha != 3 {
+                let _ = (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), 3);
+                mutated = true;
+            }
+            if cur.orig_va != 0 {
+                let _ = (fe.vtbl().put_VerticalAlignment)(fe.as_raw(), 0);
+                mutated = true;
+            }
+            if !f64_xaml_eq(cur.orig_w, f64::NAN) {
+                let _ = (fe.vtbl().put_Width)(fe.as_raw(), f64::NAN);
+                mutated = true;
+            }
+            if !f64_xaml_eq(cur.orig_h, height) {
+                let _ = (fe.vtbl().put_Height)(fe.as_raw(), height);
+                mutated = true;
+            }
+            if !f64_xaml_eq(cur.orig_mw, f64::INFINITY) {
+                let _ = (fe.vtbl().put_MaxWidth)(fe.as_raw(), f64::INFINITY);
+                mutated = true;
+            }
+            if !f64_xaml_eq(cur.orig_mh, max_height) {
+                let _ = (fe.vtbl().put_MaxHeight)(fe.as_raw(), max_height);
+                mutated = true;
+            }
+            if let Some(m) = margin
+                && !thickness_eq(cur.orig_margin, m)
+            {
                 let _ = (fe.vtbl().put_Margin)(fe.as_raw(), m);
+                mutated = true;
             }
         }
+        mutated
+    }
+
+    fn set_fe_height_auto(
+        &mut self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        handle: InstanceHandle,
+    ) -> bool {
+        let Some(fe) = query_fe(diag, handle) else {
+            return false;
+        };
+        let cur = self.read_and_capture_fe(handle, &fe);
+        if cur.orig_h.is_nan() {
+            return false;
+        }
+        // SAFETY: Unlocks `ItemsPresenter` height from Windows' fixed `756px` lock to `Auto (NaN)`.
+        let _ = unsafe { (fe.vtbl().put_Height)(fe.as_raw(), f64::NAN) };
+        true
+    }
+
+    fn set_fe_align_and_margin(
+        &mut self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        handle: InstanceHandle,
+        ha: Option<i32>,
+        va: Option<i32>,
+        margin: Option<WinRtThickness>,
+    ) -> bool {
+        let Some(fe) = query_fe(diag, handle) else {
+            return false;
+        };
+        let cur = self.read_and_capture_fe(handle, &fe);
+        let mut mutated = false;
+        // SAFETY: Strictly read-before-write alignment & margin setters on XAML UI thread.
+        unsafe {
+            if let Some(want_ha) = ha
+                && cur.orig_ha != want_ha
+            {
+                let _ = (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), want_ha);
+                mutated = true;
+            }
+            if let Some(want_va) = va
+                && cur.orig_va != want_va
+            {
+                let _ = (fe.vtbl().put_VerticalAlignment)(fe.as_raw(), want_va);
+                mutated = true;
+            }
+            if let Some(want_m) = margin
+                && !thickness_eq(cur.orig_margin, want_m)
+            {
+                let _ = (fe.vtbl().put_Margin)(fe.as_raw(), want_m);
+                mutated = true;
+            }
+        }
+        mutated
+    }
+
+    fn set_fe_size_and_align(
+        &mut self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        handle: InstanceHandle,
+        w: f64,
+        h: f64,
+        ha: Option<i32>,
+    ) -> bool {
+        let Some(fe) = query_fe(diag, handle) else {
+            return false;
+        };
+        let cur = self.read_and_capture_fe(handle, &fe);
+        let mut mutated = false;
+        // SAFETY: Strictly read-before-write width/height/alignment setters on XAML UI thread.
+        unsafe {
+            if !f64_xaml_eq(cur.orig_w, w) {
+                let _ = (fe.vtbl().put_Width)(fe.as_raw(), w);
+                mutated = true;
+            }
+            if !f64_xaml_eq(cur.orig_h, h) {
+                let _ = (fe.vtbl().put_Height)(fe.as_raw(), h);
+                mutated = true;
+            }
+            if let Some(want_ha) = ha
+                && cur.orig_ha != want_ha
+            {
+                let _ = (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), want_ha);
+                mutated = true;
+            }
+        }
+        mutated
     }
 
     fn configure_items_wrap_grid(
@@ -447,9 +591,9 @@ impl FolderCanvasRestorer {
         cols: i32,
         item_w: f64,
         item_h: f64,
-    ) {
+    ) -> bool {
         let Some(iwg) = query_items_wrap_grid(diag, iwg_h) else {
-            return;
+            return false;
         };
         let mut cur_rc = 0i32;
         let mut cur_iw = f64::NAN;
@@ -467,15 +611,22 @@ impl FolderCanvasRestorer {
             orig_item_h: cur_ih,
         });
         // Skip redundant writes when already configured identically.
-        if cur_rc == cols && (cur_iw - item_w).abs() < 0.5 && (cur_ih - item_h).abs() < 0.5 {
-            return;
+        if cur_rc == cols && f64_xaml_eq(cur_iw, item_w) && f64_xaml_eq(cur_ih, item_h) {
+            return false;
         }
         // SAFETY: Applies symmetric full-width columns & cell dimensions via `IItemsWrapGrid`.
         unsafe {
-            let _ = (iwg.vtbl().put_MaximumRowsOrColumns)(iwg.as_raw(), cols);
-            let _ = (iwg.vtbl().put_ItemWidth)(iwg.as_raw(), item_w);
-            let _ = (iwg.vtbl().put_ItemHeight)(iwg.as_raw(), item_h);
+            if cur_rc != cols {
+                let _ = (iwg.vtbl().put_MaximumRowsOrColumns)(iwg.as_raw(), cols);
+            }
+            if !f64_xaml_eq(cur_iw, item_w) {
+                let _ = (iwg.vtbl().put_ItemWidth)(iwg.as_raw(), item_w);
+            }
+            if !f64_xaml_eq(cur_ih, item_h) {
+                let _ = (iwg.vtbl().put_ItemHeight)(iwg.as_raw(), item_h);
+            }
         }
+        true
     }
 
     fn style_grid_view_items(
@@ -485,14 +636,20 @@ impl FolderCanvasRestorer {
         item_w: f64,
         item_h: f64,
         nodes: &HashMap<InstanceHandle, VisualNodeDto>,
-    ) {
+    ) -> bool {
         let tile_w = (item_w - 8.0).clamp(96.0, 122.0);
         let tile_h = (item_h - 4.0).clamp(88.0, 98.0);
+        let dims = (tile_w.round() as i32, tile_h.round() as i32);
+        let mut mutated = false;
 
         for gvi in nodes
             .values()
             .filter(|n| n.parent == iwg_h && n.type_name.ends_with("GridViewItem"))
         {
+            // Fast O(1) skip: never re-touch items already styled for the current `(tile_w, tile_h)`!
+            if self.styled_items.get(&gvi.handle) == Some(&dims) {
+                continue;
+            }
             // Find inner tile `Grid` (child of `ContentPresenter` inside this `GridViewItem`).
             let Some(cp) = nodes.values().find(|n| {
                 n.type_name.ends_with("ContentPresenter") && has_ancestor(n.handle, gvi.handle, nodes)
@@ -507,89 +664,63 @@ impl FolderCanvasRestorer {
             };
 
             // Center `ContentPresenter` horizontally inside the expanded `item_w` cell.
-            if let Some(cp_fe) = query_fe(diag, cp.handle) {
-                self.capture_fe_baseline(cp.handle, &cp_fe);
-                // SAFETY: Centers each tile cleanly inside its wider symmetric column cell.
-                let _ = unsafe { (cp_fe.vtbl().put_HorizontalAlignment)(cp_fe.as_raw(), 1) };
-            }
+            mutated |= self.set_fe_align_and_margin(diag, cp.handle, Some(1), None, None);
 
             // Expand inner tile `Grid` (`96x84` -> `tile_w x tile_h`) with clean vertical breathing room.
-            self.unlock_grid_rows(diag, tile_grid.handle, 0);
-            if let Some(tg_fe) = query_fe(diag, tile_grid.handle) {
-                self.capture_fe_baseline(tile_grid.handle, &tg_fe);
-                // SAFETY: Applies balanced full-width tile dimensions on XAML UI thread.
-                unsafe {
-                    let _ = (tg_fe.vtbl().put_Width)(tg_fe.as_raw(), tile_w);
-                    let _ = (tg_fe.vtbl().put_Height)(tg_fe.as_raw(), tile_h);
-                    let _ = (tg_fe.vtbl().put_HorizontalAlignment)(tg_fe.as_raw(), 1);
-                }
-                self.set_grid_padding(
-                    diag,
-                    tile_grid.handle,
-                    WinRtThickness {
-                        left: 6.0,
-                        top: 10.0,
-                        right: 6.0,
-                        bottom: 6.0,
-                    },
-                );
-            }
+            mutated |= self.unlock_grid_rows(diag, tile_grid.handle, 0);
+            mutated |= self.set_fe_size_and_align(diag, tile_grid.handle, tile_w, tile_h, Some(1));
+            mutated |= self.set_grid_padding(
+                diag,
+                tile_grid.handle,
+                WinRtThickness {
+                    left: 6.0,
+                    top: 10.0,
+                    right: 6.0,
+                    bottom: 6.0,
+                },
+            );
 
             // Upgrade `LogoContainer` & its inner `Image` from cramped `32x32` -> crisp `40x40`!
             if let Some(logo) = nodes
                 .values()
                 .find(|n| n.parent == tile_grid.handle && n.name == "LogoContainer")
             {
-                if let Some(lfe) = query_fe(diag, logo.handle) {
-                    self.capture_fe_baseline(logo.handle, &lfe);
-                    // SAFETY: Scales `LogoContainer` cleanly to `40x40` DIPs on XAML UI thread.
-                    unsafe {
-                        let _ = (lfe.vtbl().put_Width)(lfe.as_raw(), 40.0);
-                        let _ = (lfe.vtbl().put_Height)(lfe.as_raw(), 40.0);
-                    }
-                }
+                mutated |= self.set_fe_size_and_align(diag, logo.handle, 40.0, 40.0, None);
                 if let Some(img) = nodes.values().find(|n| {
                     n.type_name.ends_with("Image") && has_ancestor(n.handle, logo.handle, nodes)
-                }) && let Some(ife) = query_fe(diag, img.handle)
-                {
-                    self.capture_fe_baseline(img.handle, &ife);
-                    // SAFETY: Ensures `Image#AllAppsTileLogo` scales cleanly to `40x40` DIPs.
-                    unsafe {
-                        let _ = (ife.vtbl().put_Width)(ife.as_raw(), 40.0);
-                        let _ = (ife.vtbl().put_Height)(ife.as_raw(), 40.0);
-                    }
+                }) {
+                    mutated |= self.set_fe_size_and_align(diag, img.handle, 40.0, 40.0, None);
                 }
             }
 
             // Give the main app title `TextBlock` (`child_index == 1`) crisp breathing room below the 40px icon.
             if let Some(title) = nodes.values().find(|n| {
                 n.parent == tile_grid.handle && n.child_index == 1 && n.type_name.ends_with("TextBlock")
-            }) && let Some(tfe) = query_fe(diag, title.handle)
-            {
-                self.capture_fe_baseline(title.handle, &tfe);
-                // SAFETY: Adds clean `7px` gap between icon and app label.
-                let _ = unsafe {
-                    (tfe.vtbl().put_Margin)(
-                        tfe.as_raw(),
-                        WinRtThickness {
-                            left: 4.0,
-                            top: 7.0,
-                            right: 4.0,
-                            bottom: 0.0,
-                        },
-                    )
-                };
+            }) {
+                mutated |= self.set_fe_align_and_margin(
+                    diag,
+                    title.handle,
+                    None,
+                    None,
+                    Some(WinRtThickness {
+                        left: 4.0,
+                        top: 7.0,
+                        right: 4.0,
+                        bottom: 0.0,
+                    }),
+                );
             }
 
             // Collapse repetitive `System` / `New` subtitle `TextBlock` (`child_index == 3`, Row 2)!
             if let Some(sub) = nodes.values().find(|n| {
                 n.parent == tile_grid.handle && n.child_index == 3 && n.type_name.ends_with("TextBlock")
             }) {
-                self.hide_element(diag, sub.handle);
+                mutated |= self.hide_element(diag, sub.handle);
             }
 
-            self.styled_items.insert(gvi.handle);
+            self.styled_items.insert(gvi.handle, dims);
         }
+        mutated
     }
 
     fn unlock_grid_rows(
@@ -597,29 +728,30 @@ impl FolderCanvasRestorer {
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         grid_h: InstanceHandle,
         start_row: u32,
-    ) {
+    ) -> bool {
         if !self.unlocked_grids.insert(grid_h) {
-            return;
+            return false;
         }
         let Some(grid) = query_grid(diag, grid_h) else {
-            return;
+            return false;
         };
         let mut raw_vec: *mut c_void = std::ptr::null_mut();
         // SAFETY: Calls `IGrid::get_RowDefinitions` (slot 6) on XAML UI thread.
         if !unsafe { (grid.vtbl().get_RowDefinitions)(grid.as_raw(), &raw mut raw_vec) }.is_ok()
             || raw_vec.is_null()
         {
-            return;
+            return false;
         }
         // SAFETY: Adopts `IVector<RowDefinition>*`.
         let Some(vec_ptr) = (unsafe { ComPtr::<IVectorComPtrVtbl>::from_raw(raw_vec) }) else {
-            return;
+            return false;
         };
         let mut count = 0u32;
         // SAFETY: Calls `IVector::get_Size` (slot 7).
         if !unsafe { (vec_ptr.vtbl().get_Size)(vec_ptr.as_raw(), &raw mut count) }.is_ok() {
-            return;
+            return false;
         }
+        let mut mutated = false;
         for i in start_row..count {
             let mut raw_row: *mut c_void = std::ptr::null_mut();
             // SAFETY: Calls `IVector::GetAt(i)` (slot 6).
@@ -652,6 +784,7 @@ impl FolderCanvasRestorer {
                 // SAFETY: Unlocks fixed-pixel row height (`252px`) to `Auto` so multi-row folder grids expand cleanly.
                 if unsafe { (rd.vtbl().put_Height)(rd.as_raw(), auto) }.is_ok() {
                     saved_h = Some(gl);
+                    mutated = true;
                 }
             }
             if unsafe { (rd.vtbl().get_MaxHeight)(rd.as_raw(), &raw mut mh) }.is_ok()
@@ -661,6 +794,7 @@ impl FolderCanvasRestorer {
                 // SAFETY: Unlocks finite `RowDefinition.MaxHeight` (`252px`) to `Infinity`.
                 if unsafe { (rd.vtbl().put_MaxHeight)(rd.as_raw(), f64::INFINITY) }.is_ok() {
                     saved_mh = Some(mh);
+                    mutated = true;
                 }
             }
             if saved_h.is_some() || saved_mh.is_some() {
@@ -671,6 +805,7 @@ impl FolderCanvasRestorer {
                 });
             }
         }
+        mutated
     }
 
     fn collapse_trailing_grid_columns(
@@ -678,26 +813,27 @@ impl FolderCanvasRestorer {
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         grid_h: InstanceHandle,
         start_col: u32,
-    ) {
+    ) -> bool {
         let Some(grid) = query_grid(diag, grid_h) else {
-            return;
+            return false;
         };
         let mut raw_vec: *mut c_void = std::ptr::null_mut();
         // SAFETY: Calls `IGrid::get_ColumnDefinitions` (slot 7) on XAML UI thread.
         if !unsafe { (grid.vtbl().get_ColumnDefinitions)(grid.as_raw(), &raw mut raw_vec) }.is_ok()
             || raw_vec.is_null()
         {
-            return;
+            return false;
         }
         // SAFETY: Adopts `IVector<ColumnDefinition>*`.
         let Some(vec_ptr) = (unsafe { ComPtr::<IVectorComPtrVtbl>::from_raw(raw_vec) }) else {
-            return;
+            return false;
         };
         let mut count = 0u32;
         // SAFETY: Calls `IVector::get_Size` (slot 7).
         if !unsafe { (vec_ptr.vtbl().get_Size)(vec_ptr.as_raw(), &raw mut count) }.is_ok() {
-            return;
+            return false;
         }
+        let mut mutated = false;
         for i in start_col..count {
             let mut raw_col: *mut c_void = std::ptr::null_mut();
             // SAFETY: Calls `IVector::GetAt(i)` (slot 6).
@@ -725,9 +861,11 @@ impl FolderCanvasRestorer {
                 };
                 if unsafe { (cd.vtbl().put_Width)(cd.as_raw(), zero) }.is_ok() {
                     self.col_defs.push(SavedColDef { def: cd, orig: gl });
+                    mutated = true;
                 }
             }
         }
+        mutated
     }
 
     fn set_grid_padding(
@@ -735,19 +873,25 @@ impl FolderCanvasRestorer {
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         grid_h: InstanceHandle,
         padding: WinRtThickness,
-    ) {
+    ) -> bool {
         let Some(g2) = query_grid2(diag, grid_h) else {
-            return;
+            return false;
         };
-        if let Entry::Vacant(e) = self.grid_paddings.entry(grid_h) {
-            let mut orig = WinRtThickness::default();
-            // SAFETY: Reads original `Grid.Padding` (slot 12) before mutating.
-            if unsafe { (g2.vtbl().get_Padding)(g2.as_raw(), &raw mut orig) }.is_ok() {
-                e.insert(SavedGridPadding { handle: grid_h, orig });
-            }
+        let mut cur = WinRtThickness::default();
+        // SAFETY: Reads live `Grid.Padding` (slot 12) before mutating.
+        let read_ok = unsafe { (g2.vtbl().get_Padding)(g2.as_raw(), &raw mut cur) }.is_ok();
+        if read_ok && let Entry::Vacant(e) = self.grid_paddings.entry(grid_h) {
+            e.insert(SavedGridPadding {
+                handle: grid_h,
+                orig: cur,
+            });
         }
-        // SAFETY: Applies `Grid.Padding` (slot 13) on XAML UI thread.
+        if read_ok && thickness_eq(cur, padding) {
+            return false;
+        }
+        // SAFETY: Applies `Grid.Padding` (slot 13) on XAML UI thread only when changed.
         let _ = unsafe { (g2.vtbl().put_Padding)(g2.as_raw(), padding) };
+        true
     }
 
     fn set_text_font_size(
@@ -755,34 +899,43 @@ impl FolderCanvasRestorer {
         diag: &ComPtr<IXamlDiagnosticsVtbl>,
         tb_h: InstanceHandle,
         size: f64,
-    ) {
+    ) -> bool {
         let Some(tb) = query_text_block(diag, tb_h) else {
-            return;
+            return false;
         };
-        if let Entry::Vacant(e) = self.font_sizes.entry(tb_h) {
-            let mut orig = 20.0f64;
-            // SAFETY: Reads original `TextBlock.FontSize` (slot 6).
-            if unsafe { (tb.vtbl().get_FontSize)(tb.as_raw(), &raw mut orig) }.is_ok() {
-                e.insert(SavedFontSize { handle: tb_h, orig });
-            }
+        let mut cur = 20.0f64;
+        // SAFETY: Reads live `TextBlock.FontSize` (slot 6) before mutating.
+        let read_ok = unsafe { (tb.vtbl().get_FontSize)(tb.as_raw(), &raw mut cur) }.is_ok();
+        if read_ok && let Entry::Vacant(e) = self.font_sizes.entry(tb_h) {
+            e.insert(SavedFontSize {
+                handle: tb_h,
+                orig: cur,
+            });
         }
-        // SAFETY: Applies refined folder heading `FontSize` (slot 7).
+        if read_ok && f64_xaml_eq(cur, size) {
+            return false;
+        }
+        // SAFETY: Applies refined folder heading `FontSize` (slot 7) only when changed.
         let _ = unsafe { (tb.vtbl().put_FontSize)(tb.as_raw(), size) };
+        true
     }
 
-    fn hide_element(&mut self, diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) {
+    fn hide_element(&mut self, diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) -> bool {
         let Some(ui) = query_ui(diag, handle) else {
-            return;
+            return false;
         };
-        if let Entry::Vacant(e) = self.visibilities.entry(handle) {
-            let mut orig = 0i32;
-            // SAFETY: Reads original `UIElement.Visibility` (slot 21).
-            if unsafe { (ui.vtbl().get_Visibility)(ui.as_raw(), &raw mut orig) }.is_ok() {
-                e.insert(SavedVisibility { handle, orig });
-            }
+        let mut cur = 0i32;
+        // SAFETY: Reads live `UIElement.Visibility` (slot 21) before mutating.
+        let read_ok = unsafe { (ui.vtbl().get_Visibility)(ui.as_raw(), &raw mut cur) }.is_ok();
+        if read_ok && let Entry::Vacant(e) = self.visibilities.entry(handle) {
+            e.insert(SavedVisibility { handle, orig: cur });
         }
-        // SAFETY: Collapses `PipsPager` or `System`/`New` subtitle badge (`1 = Collapsed`).
+        if read_ok && cur == 1 {
+            return false;
+        }
+        // SAFETY: Collapses `PipsPager` or `System`/`New` subtitle badge (`1 = Collapsed`) only when visible.
         let _ = unsafe { (ui.vtbl().put_Visibility)(ui.as_raw(), 1) };
+        true
     }
 }
 
@@ -933,5 +1086,24 @@ mod tests {
         let (c_min, iw_min, _) = compute_folder_grid_metrics(602.0, 528.0);
         assert_eq!(c_min, 5);
         assert!((f64::from(c_min) * iw_min - 602.0).abs() <= 6.0);
+    }
+
+    #[test]
+    fn xaml_equality_helpers_treat_nan_auto_and_infinity_as_idempotent() {
+        assert!(f64_xaml_eq(f64::NAN, f64::NAN));
+        assert!(!f64_xaml_eq(f64::NAN, 756.0));
+        assert!(!f64_xaml_eq(756.0, f64::NAN));
+        assert!(f64_xaml_eq(f64::INFINITY, f64::INFINITY));
+        assert!(!f64_xaml_eq(f64::INFINITY, 252.0));
+        assert!(f64_xaml_eq(129.0, 129.2));
+        assert!(!f64_xaml_eq(129.0, 130.0));
+        assert!(thickness_eq(
+            WinRtThickness { left: 6.0, top: 10.0, right: 6.0, bottom: 6.0 },
+            WinRtThickness { left: 6.1, top: 9.9, right: 6.0, bottom: 6.2 },
+        ));
+        assert!(!thickness_eq(
+            WinRtThickness::default(),
+            WinRtThickness { left: 28.0, top: 0.0, right: 0.0, bottom: 0.0 },
+        ));
     }
 }

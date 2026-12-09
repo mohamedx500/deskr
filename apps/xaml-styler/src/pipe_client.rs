@@ -38,7 +38,7 @@ use crate::com_site::{ACTIVE_OBJECTS, release_site_ref};
 use crate::protocol::{
     ApplyTimingsUs, MAX_FRAME_BYTES, TapHello, TapInitPayload, XamlCommand, XamlResponse,
 };
-use crate::styler::{SharedStyler, invoke_ui_element};
+use crate::styler::{SharedStyler, go_to_visual_state, invoke_ui_element};
 use crate::ui_dispatch::UiDispatcherSlot;
 use crate::xaml_om::{ComPtr, IVisualTreeService3Vtbl, IXamlDiagnosticsVtbl, to_wide};
 
@@ -504,6 +504,28 @@ fn dispatch_command(
                         preset_id: "invoke".to_owned(),
                         matched_elements: 1,
                         applied_mutations: 1,
+                        warnings: Vec::new(),
+                        timings: ApplyTimingsUs::default(),
+                    },
+                    false,
+                ),
+                Ok(Err(message)) | Err(message) => (XamlResponse::Error { message }, false),
+            }
+        }
+        XamlCommand::GoToVisualState {
+            handle,
+            state,
+            use_transitions,
+        } => {
+            let d = Arc::clone(diag);
+            match dispatcher
+                .run_on_ui_thread(move || go_to_visual_state(&d, handle, &state, use_transitions))
+            {
+                Ok(Ok(transitioned)) => (
+                    XamlResponse::ApplyResult {
+                        preset_id: "go_to_state".to_owned(),
+                        matched_elements: 1,
+                        applied_mutations: usize::from(transitioned),
                         warnings: Vec::new(),
                         timings: ApplyTimingsUs::default(),
                     },

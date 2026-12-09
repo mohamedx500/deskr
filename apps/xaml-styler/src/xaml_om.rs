@@ -977,6 +977,29 @@ pub struct ICompositeTransformVtbl {
     pub put_TranslateY: unsafe extern "system" fn(this: *mut c_void, value: f64) -> HRESULT,
 }
 
+/// `Windows.UI.Xaml.Controls.IControl` (`windows.ui.xaml.controls.h` 10.0.26100.0).
+pub const IID_ICONTROL: GUID = GUID::from_u128(0xa8912263_2951_4f58_a9c5_5a134eaa7f07);
+
+/// `Windows.UI.Xaml.IVisualStateManagerStatics` (`windows.ui.xaml.h` 10.0.26100.0).
+pub const IID_IVISUALSTATEMANAGERSTATICS: GUID =
+    GUID::from_u128(0x01d0e9e0_d713_414e_a74e_e63ec7ac8c3d);
+
+/// `Windows.UI.Xaml.IVisualStateManagerStatics` vtable (`windows.ui.xaml.h`: 11 slots).
+#[repr(C)]
+pub struct IVisualStateManagerStaticsVtbl {
+    pub base: IInspectableVtbl,
+    /// Slots 6..=9 (`GetVisualStateGroups`, `CustomVisualStateManagerProperty`, `Get/SetCustomVisualStateManager`).
+    pub _pad_0: [*const c_void; 4],
+    /// Slot 10: `GoToState(IControl* control, HSTRING stateName, boolean useTransitions, boolean* result)`.
+    pub GoToState: unsafe extern "system" fn(
+        this: *mut c_void,
+        control: *mut c_void,
+        state_name: *mut c_void,
+        use_transitions: u8,
+        result: *mut u8,
+    ) -> HRESULT,
+}
+
 /// `Windows.UI.Xaml.Automation.Peers.IFrameworkElementAutomationPeerStatics` vtable (8 slots).
 #[repr(C)]
 pub struct IFrameworkElementAutomationPeerStaticsVtbl {
@@ -1053,6 +1076,17 @@ pub fn get_focus_manager_statics7() -> Option<ComPtr<IFocusManagerStatics7Vtbl>>
     let raw = windows::core::Interface::as_raw(&res);
     // SAFETY: Standard COM `QueryInterface` for `IFocusManagerStatics7`.
     unsafe { query_interface::<IFocusManagerStatics7Vtbl>(raw, &IID_IFOCUSMANAGERSTATICS7) }.ok()
+}
+
+/// Obtains `Windows.UI.Xaml.IVisualStateManagerStatics` via `RoGetActivationFactory`.
+pub fn get_visual_state_manager_statics() -> Option<ComPtr<IVisualStateManagerStaticsVtbl>> {
+    let class_name = HSTRING::from("Windows.UI.Xaml.VisualStateManager");
+    // SAFETY: Queries documented WinRT activation factory for `VisualStateManager`.
+    let res = unsafe { RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok() }?;
+    let raw = windows::core::Interface::as_raw(&res);
+    // SAFETY: Standard COM `QueryInterface` for `IVisualStateManagerStatics`.
+    unsafe { query_interface::<IVisualStateManagerStaticsVtbl>(raw, &IID_IVISUALSTATEMANAGERSTATICS) }
+        .ok()
 }
 
 /// Obtains `Windows.UI.Xaml.Automation.Peers.IFrameworkElementAutomationPeerStatics`.

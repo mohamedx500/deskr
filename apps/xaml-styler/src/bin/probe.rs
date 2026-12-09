@@ -2952,12 +2952,6 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         name: Some("StartFolderModal".to_owned()),
         ..Default::default()
     };
-    let root_sel = ElementSelector {
-        type_name: Some("Grid".to_owned()),
-        name: Some("Root".to_owned()),
-        ancestor_types: vec!["StartMenu.FolderModal".to_owned()],
-        ..Default::default()
-    };
 
     // 1. Blank-interior regression guard: when `StartFolderModal` flips `Vis=0, Hit=true` while
     //    `Grid#Root` is STILL `Collapsed (1)` (Windows VisualState `Closed`), `FolderMorphTracker`
@@ -3020,13 +3014,18 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         ancestor_types: vec!["StartMenu.FolderModal".to_owned()],
         ..Default::default()
     };
-    println!("\n--- Multi-Size Folder Open/Close Proof (Full-Size 834x866 & Compact 660/680/700) ---");
-    for (phase_idx, (preset_id, exp_w, exp_h, exp_cols, exp_iw, exp_ih)) in [
-        ("liquid_glass", "834", "866", "6", "129", "106"),
-        ("side_by_side_minimal", "834", "866", "6", "129", "106"),
-        ("minimal_compact", "660", "640", "5", "120", "100"),
-        ("university_menu", "680", "620", "5", "124", "100"),
-        ("down_aero", "700", "620", "5", "128", "100"),
+    println!("\n--- Multi-Size & Side-by-Side Folder Open/Close Proof (Zero Layout-Cycle Regression) ---");
+    let _ = &picked;
+    let mut expected_opens = 0u64;
+    let mut expected_closes = 0u64;
+    for (phase_idx, (preset_id, exp_w, exp_h, exp_cols, exp_iw, exp_ih, cat_labels)) in [
+        ("side_by_side_minimal", "834", "866", "6", "129", "106", &["Other", "Productivity", "Utilities & Tools"][..]),
+        ("side_by_side", "834", "866", "6", "129", "106", &["Other", "Productivity"][..]),
+        ("side_by_side_reversal", "834", "866", "6", "129", "106", &["Utilities & Tools"][..]),
+        ("liquid_glass", "834", "866", "6", "129", "106", &["Other", "Utilities & Tools"][..]),
+        ("minimal_compact", "660", "640", "5", "120", "100", &["Productivity"][..]),
+        ("university_menu", "680", "620", "5", "124", "100", &["Other"][..]),
+        ("down_aero", "700", "620", "5", "128", "100", &["Utilities & Tools"][..]),
     ]
     .into_iter()
     .enumerate()
@@ -3068,116 +3067,176 @@ fn prove_folder_morph_live(staged_dll: &Path) {
         assert_eq!(cur_mm_w, exp_w, "{preset_id} width mismatch");
         assert_eq!(cur_mm_h, exp_h, "{preset_id} height mismatch");
 
-        let ti = picked[phase_idx % picked.len().max(1)];
-        let (_, ref label, _, ic) = tiles[ti];
-        let cx = ic[0] + ic[2] * 0.5;
-        let cy = ic[1] + ic[3] * 0.5;
-        let _ = send_command(&pipe, &XamlCommand::RecordMorphPointer { x: cx, y: cy });
-
-        // Open transition (StartFolderModal Visible+HitTest + UniversalTileContainer Visible).
-        let mut open_rules = p_rules.clone();
-        open_rules.extend([
-            XamlStyleRule {
-                id: "probe_open_fm_vis".to_owned(),
-                selector: fm_sel.clone(),
-                property: "Visibility".to_owned(),
-                value: PropertyValueSpec::Visibility { value: "Visible".to_owned() },
-            },
-            XamlStyleRule {
-                id: "probe_open_fm_hit".to_owned(),
-                selector: fm_sel.clone(),
-                property: "IsHitTestVisible".to_owned(),
-                value: PropertyValueSpec::Boolean { value: true },
-            },
-            XamlStyleRule {
-                id: "probe_open_utc_vis".to_owned(),
-                selector: utc_sel.clone(),
-                property: "Visibility".to_owned(),
-                value: PropertyValueSpec::Visibility { value: "Visible".to_owned() },
-            },
-        ]);
-        let _ = send_command(
-            &pipe,
-            &XamlCommand::ApplyRules {
-                generation: 0,
-                preset_id: preset_id.to_owned(),
-                rules: open_rules,
-            },
-        );
-        std::thread::sleep(Duration::from_millis(100));
-        if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
-            println!(
-                "  [OPEN {label:?}] is_open={} opens={} closes={} src={:?} origin=({:.1},{:.1}) target=({:.1},{:.1},{:.0}x{:.0}) dx={:.1} dy={:.1} tl_op={:.1}",
-                st.is_open,
-                st.open_count,
-                st.close_count,
-                st.last_origin_source,
-                st.last_origin_rect[0], st.last_origin_rect[1],
-                st.last_target_rect[0], st.last_target_rect[1], st.last_target_rect[2], st.last_target_rect[3],
-                st.last_morph_dx_dy_s0[0], st.last_morph_dx_dy_s0[1],
-                st.top_level_opacity,
+        if preset_id.starts_with("side_by_side")
+            && let Ok(XamlResponse::Pong { layout_subscriptions, .. }) = send_command(&pipe, &XamlCommand::Ping)
+        {
+            assert!(
+                layout_subscriptions <= 1,
+                "{preset_id} must subscribe only TopLevelHeader.SizeChanged (got {layout_subscriptions})"
             );
-            assert!(st.is_open, "{preset_id}: expected is_open=true");
-            assert!(st.last_morph_dx_dy_s0[0].abs() < 500.0, "{preset_id}: morph dx clamped");
-            assert!(st.top_level_opacity <= 0.01, "{preset_id}: expected TopLevelRoot receded");
-        } else {
-            eprintln!("  [OPEN ] missing folder_morph status!");
-            std::process::exit(1);
-        }
-        if iwg_h != 0 {
-            let cur_rc = prop_val(iwg_h, "MaximumRowsOrColumns");
-            let cur_iw = prop_val(iwg_h, "ItemWidth");
-            let cur_ih = prop_val(iwg_h, "ItemHeight");
-            let cur_pips = if pips_h != 0 { prop_val(pips_h, "Visibility") } else { String::new() };
-            let cur_fs = if ftitle_h != 0 { prop_val(ftitle_h, "FontSize") } else { String::new() };
-            let cur_lw = if logo_h != 0 { prop_val(logo_h, "Width") } else { String::new() };
-            let cur_imgw = if img_h != 0 { prop_val(img_h, "Width") } else { String::new() };
-            let cur_sub = if sub_tb_h != 0 { prop_val(sub_tb_h, "Visibility") } else { String::new() };
-            let cur_iph = if ip_h != 0 { prop_val(ip_h, "Height") } else { String::new() };
-            let cur_hgm = if host_grid_h != 0 { prop_val(host_grid_h, "Margin") } else { String::new() };
-            println!(
-                "  [CANVAS] IWG MaxRC={cur_rc} IW={cur_iw} IH={cur_ih} | IP.H={cur_iph} HostGrid.M=({cur_hgm}) | Pips.Vis={cur_pips} Title.FS={cur_fs} Logo.W={cur_lw} Img.W={cur_imgw} Sub.Vis={cur_sub}"
-            );
-            assert_eq!(cur_rc, exp_cols, "{preset_id} expected {exp_cols} full-width columns");
-            assert_eq!(cur_iw, exp_iw, "{preset_id} expected ItemWidth={exp_iw}");
-            assert_eq!(cur_ih, exp_ih, "{preset_id} expected ItemHeight={exp_ih}");
-            assert_eq!(cur_pips, "1", "expected PipsPager collapsed");
-            assert_eq!(cur_fs, "22", "expected 22px folder title");
-            assert_eq!(cur_lw, "40", "expected 40px LogoContainer");
-            if img_h != 0 {
-                assert_eq!(cur_imgw, "40", "expected 40px AllAppsTileLogo");
-            }
-            if sub_tb_h != 0 {
-                assert_eq!(cur_sub, "1", "expected System/New subtitle collapsed");
-            }
         }
 
-        // Close transition + `ReapplyActive` (simulating Start Menu reopen after close/suspend).
-        let _ = send_command(
-            &pipe,
-            &XamlCommand::ApplyRules {
-                generation: 0,
-                preset_id: preset_id.to_owned(),
-                rules: p_rules.clone(),
-            },
-        );
-        std::thread::sleep(Duration::from_millis(90));
-        let _ = send_command(&pipe, &XamlCommand::ReapplyActive);
-        std::thread::sleep(Duration::from_millis(60));
-        if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
-            println!(
-                "  [CLOSE+REAPPLY] is_open={} opens={} closes={} tl_op={:.1}",
-                st.is_open, st.open_count, st.close_count, st.top_level_opacity,
+        // Re-measure live category tile bounds in THIS preset's actual layout (e.g. left column in Side by Side Minimal!).
+        let cur_tiles = match send_command(&pipe, &XamlCommand::ListFolderTiles) {
+            Ok(XamlResponse::FolderTiles { tiles }) if !tiles.is_empty() => tiles,
+            _ => tiles.clone(),
+        };
+
+        for (ci, cat_name) in cat_labels.iter().enumerate() {
+            let ti = cur_tiles
+                .iter()
+                .position(|(_, lbl, _, _)| lbl.eq_ignore_ascii_case(cat_name))
+                .unwrap_or_else(|| (phase_idx + ci) % cur_tiles.len().max(1));
+            let (_, ref label, _, ic) = cur_tiles[ti];
+            let cx = ic[0] + ic[2] * 0.5;
+            let cy = ic[1] + ic[3] * 0.5;
+            let _ = send_command(&pipe, &XamlCommand::RecordMorphPointer { x: cx, y: cy });
+
+            // Trigger REAL `StartMenu.FolderModal` `VisualState="Opened"` (`StoryboardToOpenedState`
+            // -> `Grid#Root.Visibility = Visible`, `CompositeTransform` animation!) + `FM.Vis=0, Hit=1`!
+            let t_open = std::time::Instant::now();
+            let vsm_open = send_command(
+                &pipe,
+                &XamlCommand::GoToVisualState {
+                    handle: fm_h,
+                    state: "Opened".to_owned(),
+                    use_transitions: true,
+                },
             );
-            assert!(!st.is_open, "{preset_id}: expected is_open=false after close");
-            assert_eq!(st.close_count, (phase_idx + 1) as u64, "{preset_id}: expected close_count increment");
-            assert!(st.top_level_opacity >= 0.99, "{preset_id}: expected TopLevelRoot restored to 1.0!");
-        } else {
-            eprintln!("  [CLOSE] missing folder_morph status!");
-            std::process::exit(1);
+            let mut open_rules = p_rules.clone();
+            open_rules.extend([
+                XamlStyleRule {
+                    id: "probe_open_fm_vis".to_owned(),
+                    selector: fm_sel.clone(),
+                    property: "Visibility".to_owned(),
+                    value: PropertyValueSpec::Visibility { value: "Visible".to_owned() },
+                },
+                XamlStyleRule {
+                    id: "probe_open_fm_hit".to_owned(),
+                    selector: fm_sel.clone(),
+                    property: "IsHitTestVisible".to_owned(),
+                    value: PropertyValueSpec::Boolean { value: true },
+                },
+                XamlStyleRule {
+                    id: "probe_open_utc_vis".to_owned(),
+                    selector: utc_sel.clone(),
+                    property: "Visibility".to_owned(),
+                    value: PropertyValueSpec::Visibility { value: "Visible".to_owned() },
+                },
+            ]);
+            let _ = send_command(
+                &pipe,
+                &XamlCommand::ApplyRules {
+                    generation: 0,
+                    preset_id: preset_id.to_owned(),
+                    rules: open_rules,
+                },
+            );
+            let open_apply_ms = t_open.elapsed().as_millis();
+            std::thread::sleep(Duration::from_millis(90));
+            let fm_v = prop_val(fm_h, "Visibility");
+            let root_v = prop_val(root_h, "Visibility");
+            expected_opens += 1;
+            let writes_after_open;
+            if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+                writes_after_open = st.layout_write_count;
+                println!(
+                    "  [OPEN {label:?} ({open_apply_ms}ms, vsm={vsm_open:?}) FM.Vis={fm_v} Root.Vis={root_v}] is_open={} opens={} closes={} ticks={} writes={} src={:?} origin=({:.1},{:.1}) target=({:.1},{:.1},{:.0}x{:.0}) dx={:.1} dy={:.1} rt=({:.2},{:.2}) tl_op={:.1}",
+                    st.is_open,
+                    st.open_count,
+                    st.close_count,
+                    st.layout_tick_count,
+                    st.layout_write_count,
+                    st.last_origin_source,
+                    st.last_origin_rect[0], st.last_origin_rect[1],
+                    st.last_target_rect[0], st.last_target_rect[1], st.last_target_rect[2], st.last_target_rect[3],
+                    st.last_morph_dx_dy_s0[0], st.last_morph_dx_dy_s0[1],
+                    st.root_rt_scale[0], st.root_rt_scale[1],
+                    st.top_level_opacity,
+                );
+                assert!(st.is_open, "{preset_id}/{label}: expected is_open=true");
+                assert_eq!(st.open_count, expected_opens, "{preset_id}/{label}: open_count mismatch");
+                assert!((st.root_rt_scale[0] - 1.0).abs() < 0.01 && (st.root_rt_scale[1] - 1.0).abs() < 0.01, "{preset_id}/{label}: Grid#Root CompositeTransform must be neutralized to (1,1)");
+                assert!(st.last_morph_dx_dy_s0[0].abs() < 500.0, "{preset_id}: morph dx clamped");
+                assert!(st.top_level_opacity <= 0.01, "{preset_id}: expected TopLevelRoot receded");
+            } else {
+                eprintln!("  [OPEN {label:?}] missing folder_morph status!");
+                std::process::exit(1);
+            }
+
+            // Steady-state layout-cycle proof: wait 100ms while open and verify ZERO runaway writes!
+            std::thread::sleep(Duration::from_millis(100));
+            if let Ok(XamlResponse::Pong { folder_morph: Some(st2), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+                assert_eq!(
+                    st2.layout_write_count, writes_after_open,
+                    "{preset_id}/{label}: steady-state open layout writes must be 0 (was {writes_after_open}, now {})",
+                    st2.layout_write_count
+                );
+            }
+
+            if iwg_h != 0 {
+                let cur_rc = prop_val(iwg_h, "MaximumRowsOrColumns");
+                let cur_iw = prop_val(iwg_h, "ItemWidth");
+                let cur_ih = prop_val(iwg_h, "ItemHeight");
+                let cur_pips = if pips_h != 0 { prop_val(pips_h, "Visibility") } else { String::new() };
+                let cur_fs = if ftitle_h != 0 { prop_val(ftitle_h, "FontSize") } else { String::new() };
+                let cur_lw = if logo_h != 0 { prop_val(logo_h, "Width") } else { String::new() };
+                let cur_imgw = if img_h != 0 { prop_val(img_h, "Width") } else { String::new() };
+                let cur_sub = if sub_tb_h != 0 { prop_val(sub_tb_h, "Visibility") } else { String::new() };
+                let cur_iph = if ip_h != 0 { prop_val(ip_h, "Height") } else { String::new() };
+                let cur_hgm = if host_grid_h != 0 { prop_val(host_grid_h, "Margin") } else { String::new() };
+                println!(
+                    "  [CANVAS] IWG MaxRC={cur_rc} IW={cur_iw} IH={cur_ih} | IP.H={cur_iph} HostGrid.M=({cur_hgm}) | Pips.Vis={cur_pips} Title.FS={cur_fs} Logo.W={cur_lw} Img.W={cur_imgw} Sub.Vis={cur_sub}"
+                );
+                assert_eq!(cur_rc, exp_cols, "{preset_id} expected {exp_cols} full-width columns");
+                assert_eq!(cur_iw, exp_iw, "{preset_id} expected ItemWidth={exp_iw}");
+                assert_eq!(cur_ih, exp_ih, "{preset_id} expected ItemHeight={exp_ih}");
+                assert_eq!(cur_pips, "1", "expected PipsPager collapsed");
+                assert_eq!(cur_fs, "22", "expected 22px folder title");
+                assert_eq!(cur_lw, "40", "expected 40px LogoContainer");
+                if img_h != 0 {
+                    assert_eq!(cur_imgw, "40", "expected 40px AllAppsTileLogo");
+                }
+                if sub_tb_h != 0 {
+                    assert_eq!(cur_sub, "1", "expected System/New subtitle collapsed");
+                }
+            }
+
+            // Close transition (`VisualState="Closed"` + restore `p_rules` + `ReapplyActive`).
+            let _ = send_command(
+                &pipe,
+                &XamlCommand::GoToVisualState {
+                    handle: fm_h,
+                    state: "Closed".to_owned(),
+                    use_transitions: true,
+                },
+            );
+            let _ = send_command(
+                &pipe,
+                &XamlCommand::ApplyRules {
+                    generation: 0,
+                    preset_id: preset_id.to_owned(),
+                    rules: p_rules.clone(),
+                },
+            );
+            std::thread::sleep(Duration::from_millis(80));
+            let _ = send_command(&pipe, &XamlCommand::ReapplyActive);
+            std::thread::sleep(Duration::from_millis(50));
+            expected_closes += 1;
+            if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+                println!(
+                    "  [CLOSE+REAPPLY {label:?}] is_open={} opens={} closes={} ticks={} writes={} tl_op={:.1}",
+                    st.is_open, st.open_count, st.close_count, st.layout_tick_count, st.layout_write_count, st.top_level_opacity,
+                );
+                assert!(!st.is_open, "{preset_id}/{label}: expected is_open=false after close");
+                assert_eq!(st.close_count, expected_closes, "{preset_id}/{label}: expected close_count increment");
+                assert!(st.top_level_opacity >= 0.99, "{preset_id}/{label}: expected TopLevelRoot restored to 1.0!");
+            } else {
+                eprintln!("  [CLOSE {label:?}] missing folder_morph status!");
+                std::process::exit(1);
+            }
         }
     }
-    let _ = &root_sel;
 
     let rev = send_command(&pipe, &XamlCommand::RevertAll);
     println!("\n[REVERT ALL] {rev:?}");
