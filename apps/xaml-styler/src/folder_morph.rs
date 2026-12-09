@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use windows::UI::Composition::{Compositor, ICompositionAnimationBase, Visual};
+use windows::UI::Composition::{Compositor, Visual};
 use windows::core::{HSTRING, Interface};
 use windows_numerics::Vector3;
 
@@ -17,11 +17,10 @@ use crate::folder_canvas::{FolderCanvasRestorer, thickness_eq};
 use crate::folder_morph_anim::{
     DependencyPropertyChangedDelegate, MorphLayoutDelegate, MorphTransform,
     PointerPressedDelegate, RectF, SimpleNotifyCallback, apply_folder_canvas_clip,
-    apply_level_one_hide, apply_level_one_show, build_folder_show_safety_group,
-    build_hold_visible_hide_group, clear_visual_clip, compute_content_origin_morph,
-    compute_origin_morph, folder_close_fade_ms, reset_visual_clean, start_background_recede,
-    start_background_return, start_folder_open_morph, start_folder_reverse_close_now,
-    start_icon_micro_spread, start_title_close_fade, start_title_reveal,
+    apply_level_one_hide, apply_level_one_show, clear_visual_clip, compute_content_origin_morph,
+    compute_origin_morph, reset_visual_clean, start_background_recede, start_background_return,
+    start_folder_open_morph, start_folder_reverse_close_now, start_icon_micro_spread,
+    start_title_close_fade, start_title_reveal,
 };
 use crate::protocol::{FolderMorphStatusDto, VisualNodeDto};
 use crate::xaml_om::{
@@ -99,6 +98,9 @@ struct CoordinatorState {
     pending_level_two_enforce: bool,
     modal_clip_active: bool,
     top_level_receded: bool,
+    /// `true` once all closed-state GPU visuals have been reset cleanly since the last open/close
+    /// or `apply()`, allowing steady-state `ReapplyActive` foreground wakes to exit in <30 µs.
+    visuals_clean: bool,
     canvas_styled_for_open: bool,
     icons_animated_for_open: bool,
     open_healed_once: bool,
@@ -154,6 +156,7 @@ impl Default for CoordinatorState {
             pending_level_two_enforce: false,
             modal_clip_active: false,
             top_level_receded: false,
+            visuals_clean: false,
             canvas_styled_for_open: false,
             icons_animated_for_open: false,
             open_healed_once: false,
@@ -242,6 +245,9 @@ impl FolderMorphTracker {
                     && st.params.as_ref() == Some(params)
             });
         if already_same {
+            if let Ok(mut st) = self.state.lock() {
+                st.visuals_clean = false;
+            }
             self.ensure_visible_if_closed();
             return Ok(false);
         }
@@ -389,6 +395,7 @@ impl FolderMorphTracker {
             st.diag = Some(Arc::clone(diag));
             st.vts = Some(Arc::clone(vts));
             st.nodes_fn = Some(nodes_fn);
+            st.visuals_clean = false;
             st.cached_utc_handle = initial_utc;
             st.cached_gvc_handle = initial_gvc;
             st.cached_folder_labels_handle = initial_labels;
@@ -473,6 +480,7 @@ impl FolderMorphTracker {
             cached_back_btn,
             is_open,
             in_level_two,
+            visuals_clean,
             close_started_at,
             close_ms,
         ) = {
@@ -498,10 +506,14 @@ impl FolderMorphTracker {
                 st.cached_back_btn_handle,
                 st.is_open,
                 st.in_level_two,
+                st.visuals_clean,
                 st.close_started_at,
                 st.params.as_ref().map_or(255, |p| p.close_ms),
             )
         };
+        if !is_open && visuals_clean && close_started_at.is_none() {
+            return;
+        }
         let mut nodes_opt: Option<HashMap<InstanceHandle, VisualNodeDto>> = None;
         let resolve = |cached: Option<InstanceHandle>, name: &str, nodes_opt: &mut Option<HashMap<InstanceHandle, VisualNodeDto>>| {
             cached.or_else(|| {
@@ -552,9 +564,9 @@ impl FolderMorphTracker {
                     let _ = c.set_hit_test_visible(&diag, h, true);
                 }
             }
-            clear_stale_hide_animations(&diag, &[Some(modal_h), root_h, utc_h]);
             if let Ok(mut st) = self.state.lock() {
                 st.top_level_receded = false;
+                st.visuals_clean = true;
                 st.top_level_opacity = 1.0;
                 st.close_started_at = None;
                 st.level_two_entered_at = None;
@@ -723,6 +735,7 @@ impl FolderMorphTracker {
             st.icons_animated_for_open = false;
             st.open_healed_once = false;
             st.needs_reverse_hide_refresh = false;
+            st.visuals_clean = false;
             st.open_settle_ticks = 0;
             st.icon_anim_attempts = 0;
             st.cached_utc_handle = None;
@@ -786,19 +799,11 @@ impl FolderMorphTracker {
                     if is_live_owned_visual(handle)
                         && let Some(ui) = query_ui(d, handle)
                     {
-                        // SAFETY: Clears implicit show/hide animations & resets Visual to native identity.
-                        unsafe {
-                            let _ = (s2.vtbl().SetImplicitShowAnimation)(
-                                s2.as_raw(),
-                                ui.as_raw(),
-                                std::ptr::null_mut(),
-                            );
-                            let _ = (s2.vtbl().SetImplicitHideAnimation)(
-                                s2.as_raw(),
-                                ui.as_raw(),
-                                std::ptr::null_mut(),
-                            );
-                        }
+                        // Note: We intentionally never register or clear `SetImplicitShowAnimation` /
+                        // `SetImplicitHideAnimation` (see `handle_folder_open`) because
+                        // `Windows.UI.Xaml.dll!CUIElement::SetImplicitShowHideAnimation(type, NULL)`
+                        // leaves `IsImplicitAnimationRequested` (bit 23/24) set while removing the
+                        // animation entry, fail-fasting with `0xc000027b` (`0x80070057`) on wake.
                         if let Some(vis) = get_element_visual(&s1, &ui) {
                             clear_visual_clip(&vis);
                             reset_visual_clean(&vis);
@@ -1677,9 +1682,9 @@ fn run_layout_tick_once(
                     let _ = c.set_hit_test_visible(&diag, h, true);
                 }
             }
-            clear_stale_hide_animations(&diag, &[Some(modal_h), root_h, utc_h]);
             if let Ok(mut st) = state_arc.lock() {
                 st.top_level_receded = false;
+                st.visuals_clean = true;
                 st.top_level_opacity = 1.0;
                 st.close_started_at = None;
                 st.level_two_entered_at = None;
@@ -1844,7 +1849,6 @@ fn handle_folder_open(
     let title_pre = find_descendant_by_name(modal_h, "FolderNameTextBlock", &nodes);
     let sub_title_pre = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", &nodes);
     let back_pre = find_descendant_by_name(modal_h, "GoToLevelOneButton", &nodes);
-    clear_stale_hide_animations(diag, &[Some(modal_h), root_h, utc_pre]);
     if let Ok(mut c) = canvas_arc.lock() {
         if let Some(h) = lv1_pre {
             let _ = c.set_hit_test_visible(diag, h, true);
@@ -1962,31 +1966,17 @@ fn handle_folder_open(
         )
         .is_ok();
 
-        // Install paired `SetImplicitShowAnimation` safety groups AND hold-visible `ImplicitHideAnimation`
-        // (`Opacity 1.0 -> 1.0`) on `StartFolderModal`, `Grid#Root`, and `UniversalTileContainer` so:
-        //  1. Any `Collapsed -> Visible` flicker ALWAYS restores `Opacity = 1.0` (zero blank pages!)
-        //  2. On close, DWM keeps the folder icons painted while `ContentControl` runs its single
-        //     unbroken reverse glide back to the clicked tile (zero double-firing hide animations!).
-        // Hold shell containers painted just past `ContentControl`'s crisp early-dissolve fade
-        // (`~104ms + 36ms = 140ms`) so close dissolve never cuts off early and drops immediately!
-        let hold_ms = folder_close_fade_ms(params.close_ms).saturating_add(36);
+        // Never call `SetImplicitShowAnimation` / `SetImplicitHideAnimation` on UWP Start Menu:
+        // on Windows 11 Build 26300 (`Windows.UI.Xaml.dll` 10.0.26100.9711), clearing an implicit
+        // animation (`NULL`) while `IsImplicitAnimationRequested` (bit 23/24) is pending across a
+        // hidden/idle Start Menu erases the map entry without clearing the request flag, causing
+        // `CUIElement::PlayImplicitAnimation` to call `StartAnimationGroup(NULL)` -> `0x80070057`
+        // (`E_INVALIDARG`) -> `RoFailFastWithErrorContextInternal2` (`0xc000027b`) on first click!
+        // Instead, `StartMenu.FolderModal`'s native `StoryboardToClosedState` keeps the shell
+        // visible past our `~104ms` explicit `ContentControl` early-dissolve close animation, and
+        // explicit `reset_visuals_clean` + `SetToFinalValue` guarantees zero blank frames.
         for shell_h in [Some(modal_h), root_h, utc_pre].into_iter().flatten() {
-            if let Some(sui) = query_ui(diag, shell_h) {
-                install_show_safety_animation(&s2, &compositor, &sui, false);
-                if let Ok(hold_grp) = build_hold_visible_hide_group(&compositor, hold_ms)
-                    && let Ok(hold_base) = hold_grp.cast::<ICompositionAnimationBase>()
-                {
-                    // SAFETY: Keeps shell containers painted cleanly while `ContentControl` closes.
-                    let _ = unsafe {
-                        (s2.vtbl().SetImplicitHideAnimation)(
-                            s2.as_raw(),
-                            sui.as_raw(),
-                            hold_base.as_raw(),
-                        )
-                    };
-                }
-                newly_touched.push(shell_h);
-            }
+            newly_touched.push(shell_h);
         }
 
         // Expand `ContentControl` smoothly from the clicked tile's exact `(ox, oy, ow, oh)` to full canvas!
@@ -1995,7 +1985,6 @@ fn handle_folder_open(
         {
             // SAFETY: Ensures `Translation` channel is enabled on `ContentControl`.
             let _ = unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), morph_ui.as_raw(), true) };
-            install_show_safety_animation(&s2, &compositor, &morph_ui, true);
             let _ = start_folder_open_morph(
                 &morph_vis,
                 &compositor,
@@ -2099,6 +2088,7 @@ fn handle_folder_open(
         st.level_two_entered_at = initial_level_two.then(Instant::now);
         st.modal_clip_active = clip_active;
         st.top_level_receded = true;
+        st.visuals_clean = false;
         st.canvas_styled_for_open = has_canvas;
         st.icons_animated_for_open = animated_icons > 0;
         st.open_healed_once = false;
@@ -2235,25 +2225,7 @@ fn catch_up_deferred_folder_mount(
                     search_h_px,
                     20.0,
                 );
-                if let Some(utc) = find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes)
-                    && let Some(uui) = query_ui(diag, utc)
-                {
-                    install_show_safety_animation(&s2, &compositor, &uui, false);
-                    if let Ok(hold_grp) = build_hold_visible_hide_group(
-                        &compositor,
-                        folder_close_fade_ms(params.close_ms).saturating_add(36),
-                    )
-                        && let Ok(hold_base) = hold_grp.cast::<ICompositionAnimationBase>()
-                    {
-                        // SAFETY: Keeps `UniversalTileContainer` painted during reverse morph collapse.
-                        let _ = unsafe {
-                            (s2.vtbl().SetImplicitHideAnimation)(
-                                s2.as_raw(),
-                                uui.as_raw(),
-                                hold_base.as_raw(),
-                            )
-                        };
-                    }
+                if let Some(utc) = find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes) {
                     newly_touched.push(utc);
                 }
                 if let Some(lbl_h) = find_descendant_by_name(modal_h, "FolderLabels", &nodes)
@@ -2486,6 +2458,7 @@ fn handle_folder_close(
         st.level_two_healed_once = false;
         st.pending_level_two_enforce = false;
         st.top_level_receded = false;
+        st.visuals_clean = false;
         st.canvas_styled_for_open = false;
         st.icons_animated_for_open = false;
         st.open_healed_once = false;
@@ -2983,41 +2956,6 @@ fn reset_visuals_clean(
     }
 }
 
-fn install_show_safety_animation(
-    s2: &ComPtr<crate::xaml_om::IElementCompositionPreviewStatics2Vtbl>,
-    compositor: &Compositor,
-    ui: &ComPtr<IUIElementVtbl>,
-    include_translation: bool,
-) {
-    if let Ok(show_grp) = build_folder_show_safety_group(compositor, include_translation)
-        && let Ok(show_base) = show_grp.cast::<ICompositionAnimationBase>()
-    {
-        // SAFETY: Installs paired `SetImplicitShowAnimation` so `Collapsed -> Visible` always
-        // restores `Opacity = 1.0`, `Scale = (1,1,1)`, and (when enabled) `Translation = (0,0,0)`.
-        let _ = unsafe {
-            (s2.vtbl().SetImplicitShowAnimation)(s2.as_raw(), ui.as_raw(), show_base.as_raw())
-        };
-    }
-}
-
-fn clear_stale_hide_animations(
-    diag: &ComPtr<IXamlDiagnosticsVtbl>,
-    handles: &[Option<InstanceHandle>],
-) {
-    let Some((_, s2)) = get_element_composition_preview_statics() else {
-        return;
-    };
-    for h in handles.iter().copied().flatten() {
-        if let Some(ui) = query_ui(diag, h) {
-            // SAFETY: Clears `SetImplicitHideAnimation` so Start Menu window hides while closed
-            // never trigger leftover folder hide animations to `Opacity = 0.0`.
-            let _ = unsafe {
-                (s2.vtbl().SetImplicitHideAnimation)(s2.as_raw(), ui.as_raw(), std::ptr::null_mut())
-            };
-        }
-    }
-}
-
 fn enable_translation_for_handle(
     diag: &ComPtr<IXamlDiagnosticsVtbl>,
     s2: &ComPtr<crate::xaml_om::IElementCompositionPreviewStatics2Vtbl>,
@@ -3264,5 +3202,13 @@ mod tests {
         let st = tracker.state.lock().unwrap_or_else(|e| e.into_inner());
         assert!(!st.touched_visuals.contains(&h));
         assert_eq!(st.cached_lv2_handle, None);
+    }
+
+    #[test]
+    fn coordinator_default_starts_unclean_so_first_wake_always_verifies_visuals() {
+        let st = CoordinatorState::default();
+        assert!(!st.visuals_clean);
+        assert!(!st.is_open);
+        assert!(st.close_started_at.is_none());
     }
 }

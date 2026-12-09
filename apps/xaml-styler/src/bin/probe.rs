@@ -57,6 +57,7 @@ fn main() {
         "inspect-pills" => inspect_pills_geometry(&staged_dll),
         "prove-pills" => prove_dynamic_pills(&staged_dll),
         "diagnose-p1p2" => diagnose_p1_p2(&staged_dll),
+        "prove-idle-wake" => prove_start_idle_wake(&staged_dll),
         other => {
             eprintln!("unknown mode '{other}'; expected inspect | inspect-taskbar | inspect-start | prove-taskbar | prove-start | prove-stage2");
             std::process::exit(2);
@@ -3840,4 +3841,229 @@ fn inspect_open_folder_live(staged_dll: &Path) {
         let _ = &dump;
     }
     let _ = send_command(&pipe, &XamlCommand::Detach);
+}
+
+fn prove_start_idle_wake(staged_dll: &Path) {
+    let profiles_path = Path::new("assets").join("shell_styles").join("profiles.json");
+    let file = match load_profiles_file(&profiles_path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("failed to load {}: {e}", profiles_path.display());
+            std::process::exit(1);
+        }
+    };
+    let Some(sm_profile) = select_profile_for_build(&file.start_menu_profiles, 26300) else {
+        eprintln!("no 26300 start profile");
+        std::process::exit(1);
+    };
+    let Some(&pid) = find_session_pids("StartMenuExperienceHost.exe").first() else {
+        eprintln!("StartMenuExperienceHost.exe not found");
+        std::process::exit(1);
+    };
+    println!("=== Live Start Menu Idle/Wake & Close Timeline Proof on PID={pid} ===");
+    let (pipe, _hello, ep) = match attach_and_connect(pid, "start_menu", staged_dll) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("attach failed: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!("Connected ep={ep}");
+    let mut nodes = match send_command(&pipe, &XamlCommand::DumpTree) {
+        Ok(XamlResponse::TreeDump { nodes }) => nodes,
+        other => {
+            eprintln!("DumpTree failed: {other:?}");
+            std::process::exit(1);
+        }
+    };
+    let prop_val = |h: u64, k: &str| -> String {
+        if h == 0 {
+            return String::new();
+        }
+        match send_command(&pipe, &XamlCommand::InspectElement { handle: h }) {
+            Ok(XamlResponse::ElementProperties { properties, .. }) => properties
+                .into_iter()
+                .find(|p| !p.overridden && p.property_name == k)
+                .map(|p| p.value)
+                .unwrap_or_default(),
+            _ => "<err>".to_owned(),
+        }
+    };
+    let fm_h = nodes.iter().find(|n| n.name == "StartFolderModal").map(|n| n.handle).unwrap_or(0);
+    let root_h = nodes.iter().find(|n| n.parent == fm_h && n.name == "Root").map(|n| n.handle).unwrap_or(0);
+    if !nodes.iter().any(|n| n.name == "UniversalTileContainer")
+        && let Some(fp_h) = nodes
+            .iter()
+            .find(|n| matches!(n.name.as_str(), "SeeAllButton" | "FolderPlate") && n.type_name.ends_with("Button"))
+            .map(|n| n.handle)
+    {
+        let _ = send_command(&pipe, &XamlCommand::InvokeElement { handle: fp_h });
+        std::thread::sleep(Duration::from_millis(280));
+        let _ = send_command(&pipe, &XamlCommand::GoToVisualState { handle: fm_h, state: "Closed".to_owned(), use_transitions: false });
+        std::thread::sleep(Duration::from_millis(100));
+        if let Ok(XamlResponse::TreeDump { nodes: refreshed }) = send_command(&pipe, &XamlCommand::DumpTree) {
+            nodes = refreshed;
+        }
+    }
+    let utc_h = nodes.iter().find(|n| n.name == "UniversalTileContainer").map(|n| n.handle).unwrap_or(0);
+    println!("[HANDLES] nodes={} fm=0x{fm_h:x} root=0x{root_h:x} utc=0x{utc_h:x}", nodes.len());
+
+    // 1. Apply `liquid_glass` + full-canvas folder morph & measure steady-state `ReapplyActive` cost.
+    let mut rules = resolve_preset_rules(
+        sm_profile,
+        "liquid_glass",
+        StyleTemplateParams { accent_rgb: 0x38BDF8, custom_tint_rgb: None, opacity_pct: 82 },
+    )
+    .unwrap_or_default();
+    rules.retain(|r| {
+        let in_modal = r.selector.ancestor_types.iter().any(|a| a == "StartMenu.FolderModal");
+        if !in_modal { return true; }
+        let is_scrim = r.selector.name.as_deref() == Some("LightDismissLayer") && r.property == "Fill";
+        let is_box = r.selector.type_name.as_deref() == Some("Border")
+            && r.selector.parent_name.as_deref() == Some("Root")
+            && r.selector.child_index == Some(1);
+        !(is_scrim || is_box)
+    });
+    rules.extend(build_folder_morph_probe_rules());
+    let apply_resp = send_command(&pipe, &XamlCommand::ApplyRules {
+        generation: 1,
+        preset_id: "liquid_glass".to_owned(),
+        rules: rules.clone(),
+    });
+    println!("[APPLY liquid_glass] {apply_resp:?}");
+
+    for i in 0..5 {
+        let t_r = std::time::Instant::now();
+        let resp = send_command(&pipe, &XamlCommand::ReapplyActive);
+        let wall_us = t_r.elapsed().as_micros();
+        match resp {
+            Ok(XamlResponse::ApplyResult { matched_elements, applied_mutations, timings, .. }) => {
+                println!(
+                    "  [REAPPLY #{i}] wall={wall_us}us ui_queue={}us total_ui={}us matched={matched_elements} reapplied={applied_mutations}",
+                    timings.ui_queue_us, timings.total_ui_us
+                );
+                assert_eq!(applied_mutations, 0, "steady-state ReapplyActive #{i} must not spuriously rebuild brushes");
+                assert!(timings.total_ui_us < 3_000, "steady-state ReapplyActive #{i} too slow ({}us)", timings.total_ui_us);
+            }
+            other => {
+                eprintln!("FAIL: ReapplyActive #{i} failed: {other:?}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    // 2. Stress real `is_open: false -> true -> false` open/close transitions (both instant and
+    //    animated) followed by immediate `ReapplyActive`, post-close idle `ReapplyActive`, and
+    //    steady-state `ReapplyActive` across 4 cycles (exercises the exact `bit 24` crash path!).
+    let fm_sel = ElementSelector {
+        type_name: Some("StartMenu.FolderModal".to_owned()),
+        name: Some("StartFolderModal".to_owned()),
+        ..Default::default()
+    };
+    let mut open_rules = rules.clone();
+    open_rules.extend([
+        XamlStyleRule {
+            id: "idle_probe_open_fm_vis".to_owned(),
+            selector: fm_sel.clone(),
+            property: "Visibility".to_owned(),
+            value: PropertyValueSpec::Visibility { value: "Visible".to_owned() },
+        },
+        XamlStyleRule {
+            id: "idle_probe_open_fm_hit".to_owned(),
+            selector: fm_sel.clone(),
+            property: "IsHitTestVisible".to_owned(),
+            value: PropertyValueSpec::Boolean { value: true },
+        },
+    ]);
+    for cycle in 0..4usize {
+        let use_trans = cycle % 2 == 1;
+        let _ = send_command(&pipe, &XamlCommand::ApplyRules {
+            generation: 0,
+            preset_id: "liquid_glass".to_owned(),
+            rules: open_rules.clone(),
+        });
+        let _ = send_command(&pipe, &XamlCommand::GoToVisualState {
+            handle: fm_h,
+            state: "Opened".to_owned(),
+            use_transitions: false,
+        });
+        std::thread::sleep(Duration::from_millis(60));
+        if let Ok(XamlResponse::Pong { folder_morph: Some(st), .. }) = send_command(&pipe, &XamlCommand::Ping) {
+            assert!(st.is_open, "cycle {cycle}: expected folder is_open=true");
+            assert_eq!(st.open_count, (cycle + 1) as u64, "cycle {cycle}: open_count mismatch");
+        }
+        let _ = send_command(&pipe, &XamlCommand::GoToVisualState {
+            handle: fm_h,
+            state: "Closed".to_owned(),
+            use_transitions: use_trans,
+        });
+        let _ = send_command(&pipe, &XamlCommand::ApplyRules {
+            generation: 0,
+            preset_id: "liquid_glass".to_owned(),
+            rules: rules.clone(),
+        });
+        // Immediate wake while close is in-flight (never crashes or snaps!)
+        let r_imm = send_command(&pipe, &XamlCommand::ReapplyActive);
+        assert!(matches!(r_imm, Ok(XamlResponse::ApplyResult { .. })), "cycle {cycle} imm reapply: {r_imm:?}");
+        // Post-close wake (> close_ms + 70 = 325ms) simulating reopening Start Menu after idle!
+        std::thread::sleep(Duration::from_millis(360));
+        let t_w = std::time::Instant::now();
+        let r_post = send_command(&pipe, &XamlCommand::ReapplyActive);
+        let w_us = t_w.elapsed().as_micros();
+        // Second wake after idle confirms visuals_clean fast path (`< 3ms`, `reapplied=0`)!
+        let t_w2 = std::time::Instant::now();
+        let r_steady = send_command(&pipe, &XamlCommand::ReapplyActive);
+        let w2_us = t_w2.elapsed().as_micros();
+        match (r_post, r_steady) {
+            (
+                Ok(XamlResponse::ApplyResult { applied_mutations: m1, timings: t1, .. }),
+                Ok(XamlResponse::ApplyResult { applied_mutations: m2, timings: t2, .. }),
+            ) => {
+                let alive = find_session_pids("StartMenuExperienceHost.exe").contains(&pid);
+                println!(
+                    "  [CYCLE #{cycle} trans={use_trans}] post_idle=(wall={w_us}us ui={}us mut={m1}) steady=(wall={w2_us}us ui={}us mut={m2}) pid_ok={alive}",
+                    t1.total_ui_us, t2.total_ui_us,
+                );
+                assert_eq!(m1, 0, "cycle {cycle}: post-idle ReapplyActive must not spuriously rebuild brushes");
+                assert_eq!(m2, 0, "cycle {cycle}: steady ReapplyActive must not spuriously rebuild brushes");
+                assert!(t2.total_ui_us < 3_000, "cycle {cycle}: steady ReapplyActive too slow ({}us)", t2.total_ui_us);
+                assert!(alive, "StartMenu PID {pid} crashed on cycle {cycle}!");
+            }
+            other => {
+                eprintln!("FAIL: cycle {cycle} ReapplyActive failed: {other:?}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    // Revert directly after an open -> instant close (exact scenario that armed `bit 24` before!).
+    let _ = send_command(&pipe, &XamlCommand::ApplyRules {
+        generation: 0,
+        preset_id: "liquid_glass".to_owned(),
+        rules: open_rules,
+    });
+    let _ = send_command(&pipe, &XamlCommand::GoToVisualState {
+        handle: fm_h,
+        state: "Opened".to_owned(),
+        use_transitions: false,
+    });
+    std::thread::sleep(Duration::from_millis(60));
+    let _ = send_command(&pipe, &XamlCommand::GoToVisualState {
+        handle: fm_h,
+        state: "Closed".to_owned(),
+        use_transitions: false,
+    });
+    std::thread::sleep(Duration::from_millis(40));
+    let rev = send_command(&pipe, &XamlCommand::RevertAll);
+    println!(
+        "[REVERT AFTER INSTANT CLOSE] {rev:?} root.vis={}",
+        prop_val(root_h, "Visibility")
+    );
+    std::thread::sleep(Duration::from_millis(150));
+    let ping_final = send_command(&pipe, &XamlCommand::Ping);
+    println!("[FINAL PING] {ping_final:?}");
+    assert!(matches!(ping_final, Ok(XamlResponse::Pong { .. })), "final ping failed: {ping_final:?}");
+    assert!(find_session_pids("StartMenuExperienceHost.exe").contains(&pid), "StartMenu PID {pid} died after revert!");
+    let _ = send_command(&pipe, &XamlCommand::Detach);
+    println!("=== PASS: idle/wake & close timeline proof clean on PID={pid} ===");
 }

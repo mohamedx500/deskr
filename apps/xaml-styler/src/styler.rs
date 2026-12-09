@@ -605,106 +605,170 @@ impl SharedStyler {
         }
     }
 
-    /// Re-applies active rules if `Taskbar.View.dll` overwrote a brush or active window focus changed.
+    /// Re-applies active rules if `Taskbar.View.dll` or Start Menu overwrote a brush on focus change.
+    ///
+    /// Fast path: scans only checkable rules (`brush`, `state_plates`, `weather_pill`) against
+    /// `st.nodes` by reference without cloning the full visual tree unless a property actually drifted.
     pub fn reapply_active(
         self: &Arc<Self>,
         diag: &Arc<ComPtr<IXamlDiagnosticsVtbl>>,
         vts: &Arc<ComPtr<IVisualTreeService3Vtbl>>,
     ) -> (String, usize, usize, Vec<String>) {
-        let (preset_id, rules, snapshot_nodes, applied_snap) = match self.inner.lock() {
-            Ok(st) => (
-                st.active_preset.clone().unwrap_or_default(),
-                st.active_rules.clone(),
-                st.nodes.clone(),
-                st.applied_handles.clone(),
-            ),
+        struct ReapplyCandidate {
+            rule_idx: usize,
+            handle: InstanceHandle,
+            type_name: String,
+            property: String,
+            always_reapply: bool,
+            cached_prop_idx: Option<u32>,
+            expected_val: Option<InstanceHandle>,
+        }
+
+        let (preset_id, has_rules, has_dynamic_pill, candidates) = match self.inner.lock() {
+            Ok(st) => {
+                let preset_id = st.active_preset.clone().unwrap_or_default();
+                if st.active_rules.is_empty() {
+                    return (preset_id, 0, 0, Vec::new());
+                }
+                let mut has_dynamic_pill = false;
+                let mut candidates = Vec::new();
+                for (rule_idx, rule) in st.active_rules.iter().enumerate() {
+                    if matches!(rule.value, PropertyValueSpec::CenterIconsPillMargin { .. }) {
+                        has_dynamic_pill = true;
+                        continue;
+                    }
+                    let always_reapply = matches!(
+                        rule.value,
+                        PropertyValueSpec::TaskButtonStatePlates { .. }
+                            | PropertyValueSpec::WeatherPillMargin { .. }
+                            | PropertyValueSpec::StartSideBySideOffset { .. }
+                    );
+                    let is_brush = matches!(
+                        rule.value,
+                        PropertyValueSpec::SolidColorBrush { .. }
+                            | PropertyValueSpec::AcrylicBrush { .. }
+                            | PropertyValueSpec::LinearGradientBrush { .. }
+                    );
+                    if !always_reapply && !is_brush {
+                        continue;
+                    }
+                    for node in st.nodes.values() {
+                        if !selector_matches(&rule.selector, node, &st.nodes) {
+                            continue;
+                        }
+                        let cached_prop_idx = if is_brush && !node.type_name.is_empty() {
+                            st.prop_index_cache
+                                .get(&(node.type_name.clone(), rule.property.clone()))
+                                .copied()
+                        } else {
+                            None
+                        };
+                        let expected_val =
+                            cached_prop_idx.and_then(|pi| st.applied_handles.get(&(node.handle, pi)).copied());
+                        candidates.push(ReapplyCandidate {
+                            rule_idx,
+                            handle: node.handle,
+                            type_name: if cached_prop_idx.is_none() && is_brush {
+                                node.type_name.clone()
+                            } else {
+                                String::new()
+                            },
+                            property: if cached_prop_idx.is_none() && is_brush {
+                                rule.property.clone()
+                            } else {
+                                String::new()
+                            },
+                            always_reapply,
+                            cached_prop_idx,
+                            expected_val,
+                        });
+                    }
+                }
+                (preset_id, true, has_dynamic_pill, candidates)
+            }
             Err(_) => return (String::new(), 0, 0, vec!["styler mutex poisoned".to_owned()]),
         };
-        if rules.is_empty() {
+        if !has_rules {
             return (preset_id, 0, 0, Vec::new());
         }
-        // Self-heal Start Menu `TopLevelRoot` & `SearchRow` immediately on every foreground wake
-        // or `ReapplyActive` pass whenever no folder is open (prevents blank Start Menu after suspend).
+        // Self-heal Start Menu `TopLevelRoot` & `SearchRow` immediately on foreground wake after
+        // any folder open/close or preset switch; exits in <30 µs when visuals are already clean.
         self.folder_morph.ensure_visible_if_closed();
-        let mut matched = 0usize;
+
+        let matched = candidates.len();
+        let mut to_reapply: Vec<(InstanceHandle, usize)> = Vec::new();
+        for cand in candidates {
+            if cand.always_reapply {
+                to_reapply.push((cand.handle, cand.rule_idx));
+                continue;
+            }
+            let (prop_idx_opt, expected_opt) = if let Some(pi) = cand.cached_prop_idx {
+                (Some(pi), cand.expected_val)
+            } else {
+                let pi = self.resolve_prop_index_fast(vts, cand.handle, &cand.type_name, &cand.property);
+                let exp = pi.and_then(|idx| {
+                    self.inner
+                        .lock()
+                        .ok()
+                        .and_then(|st| st.applied_handles.get(&(cand.handle, idx)).copied())
+                });
+                (pi, exp)
+            };
+            if let Some(prop_idx) = prop_idx_opt {
+                let needs = match expected_opt {
+                    Some(expected_val) => {
+                        let mut cur_val: InstanceHandle = 0;
+                        // SAFETY: Verifies live brush handle on XAML UI thread.
+                        let hr = unsafe {
+                            (vts.vtbl().GetProperty)(
+                                vts.as_raw(),
+                                cand.handle,
+                                prop_idx,
+                                &raw mut cur_val,
+                            )
+                        };
+                        brush_handle_drifted(hr.is_ok(), cur_val, expected_val)
+                    }
+                    None => true,
+                };
+                if needs {
+                    to_reapply.push((cand.handle, cand.rule_idx));
+                }
+            }
+        }
+
         let mut reapplied = 0usize;
         let mut warnings = Vec::new();
-        let mut inspected_cache = HashMap::new();
-        let mut has_dynamic_pill = false;
-
-        for rule in &rules {
-            let is_dynamic_pill =
-                matches!(rule.value, PropertyValueSpec::CenterIconsPillMargin { .. });
-            let is_state_plates =
-                matches!(rule.value, PropertyValueSpec::TaskButtonStatePlates { .. });
-            let is_weather_pill = matches!(
-                rule.value,
-                PropertyValueSpec::WeatherPillMargin { .. }
-                    | PropertyValueSpec::StartSideBySideOffset { .. }
-            );
-            let is_brush = matches!(
-                rule.value,
-                PropertyValueSpec::SolidColorBrush { .. }
-                    | PropertyValueSpec::AcrylicBrush { .. }
-                    | PropertyValueSpec::LinearGradientBrush { .. }
-            );
-            if is_dynamic_pill {
-                has_dynamic_pill = true;
-            }
-
-            for node in snapshot_nodes.values() {
-                if !selector_matches(&rule.selector, node, &snapshot_nodes) {
+        if !to_reapply.is_empty()
+            && let Ok((rules, snapshot_nodes)) = self
+                .inner
+                .lock()
+                .map(|st| (st.active_rules.clone(), st.nodes.clone()))
+        {
+            let mut inspected_cache = HashMap::new();
+            for (handle, rule_idx) in to_reapply {
+                let Some(rule) = rules.get(rule_idx) else {
                     continue;
-                }
-                matched += 1;
-                let needs_reapply = if is_state_plates || is_weather_pill {
-                    true
-                } else if is_dynamic_pill {
-                    false // Handled smoothly via VSync burst below.
-                } else if is_brush {
-                    match self.resolve_prop_index_fast(vts, node.handle, &node.type_name, &rule.property) {
-                        Some(prop_idx) => match applied_snap.get(&(node.handle, prop_idx)) {
-                            Some(&expected_val) => {
-                                let mut cur_val: InstanceHandle = 0;
-                                // SAFETY: Verifies live brush handle on XAML UI thread.
-                                let hr = unsafe {
-                                    (vts.vtbl().GetProperty)(
-                                        vts.as_raw(),
-                                        node.handle,
-                                        prop_idx,
-                                        &raw mut cur_val,
-                                    )
-                                };
-                                !hr.is_ok() || cur_val != expected_val
-                            }
-                            None => true,
-                        },
-                        None => false,
-                    }
-                } else {
-                    false
                 };
-                if needs_reapply {
-                    match self.apply_single_rule(
-                        diag,
-                        vts,
-                        node.handle,
-                        rule,
-                        &snapshot_nodes,
-                        false,
-                        &mut inspected_cache,
-                        &mut warnings,
-                    ) {
-                        Ok((_, did_mutate)) => {
-                            if did_mutate {
-                                reapplied += 1;
-                            }
+                match self.apply_single_rule(
+                    diag,
+                    vts,
+                    handle,
+                    rule,
+                    &snapshot_nodes,
+                    false,
+                    &mut inspected_cache,
+                    &mut warnings,
+                ) {
+                    Ok((_, did_mutate)) => {
+                        if did_mutate {
+                            reapplied += 1;
                         }
-                        Err(e) => warnings.push(format!(
-                            "reapply '{}' on 0x{:x}: {e}",
-                            rule.id, node.handle
-                        )),
                     }
+                    Err(e) => warnings.push(format!(
+                        "reapply '{}' on 0x{:x}: {e}",
+                        rule.id, handle
+                    )),
                 }
             }
         }
@@ -1533,10 +1597,29 @@ impl SharedStyler {
                     (vts.vtbl().SetProperty)(vts.as_raw(), handle, val_handle, prop_idx)
                 };
                 if hr.is_ok() {
+                    let mut tracked_handle = val_handle;
+                    let mut tracked_brush = pinned_brush;
+                    if is_brush {
+                        let mut live_h: InstanceHandle = 0;
+                        // SAFETY: Reads back canonical brush handle so `reapply_active` never
+                        // spuriously rebuilds brushes when XAML normalizes `CreateInstance` handles.
+                        let ghr = unsafe {
+                            (vts.vtbl().GetProperty)(
+                                vts.as_raw(),
+                                handle,
+                                prop_idx,
+                                &raw mut live_h,
+                            )
+                        };
+                        if ghr.is_ok() && live_h != 0 && live_h != val_handle {
+                            tracked_handle = live_h;
+                            tracked_brush = pin_inspectable_handle(diag, live_h).or(tracked_brush);
+                        }
+                    }
                     if let Ok(mut st) = self.inner.lock() {
-                        st.applied_handles.insert((handle, prop_idx), val_handle);
+                        st.applied_handles.insert((handle, prop_idx), tracked_handle);
                         st.applied_specs.insert((handle, prop_idx), spec.clone());
-                        if let Some(com) = pinned_brush {
+                        if let Some(com) = tracked_brush {
                             st.live_brushes.insert((handle, prop_idx), com);
                         } else {
                             st.live_brushes.remove(&(handle, prop_idx));
@@ -3056,6 +3139,14 @@ pub(crate) fn selector_matches(
     true
 }
 
+fn brush_handle_drifted(
+    hr_ok: bool,
+    cur_val: InstanceHandle,
+    expected_val: InstanceHandle,
+) -> bool {
+    expected_val != 0 && hr_ok && cur_val != expected_val
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3153,5 +3244,17 @@ mod tests {
         assert!(s.is_stale_generation(4));
         assert!(!s.is_stale_generation(5));
         assert!(!s.is_stale_generation(6));
+    }
+
+    #[test]
+    fn brush_handle_drift_detects_shell_overwrites_without_spurious_rebuilds() {
+        // Matching handle -> clean (no rebuild on foreground wake).
+        assert!(!brush_handle_drifted(true, 0xABCD, 0xABCD));
+        // Shell overwrote with different brush or cleared to null -> drifted (must reapply).
+        assert!(brush_handle_drifted(true, 0x1234, 0xABCD));
+        assert!(brush_handle_drifted(true, 0, 0xABCD));
+        // GetProperty error or cleared/untracked expected handle -> never spuriously rebuild.
+        assert!(!brush_handle_drifted(false, 0, 0xABCD));
+        assert!(!brush_handle_drifted(true, 0x1234, 0));
     }
 }

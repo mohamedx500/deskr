@@ -430,8 +430,8 @@ pub fn start_title_close_fade(visual: &Visual, compositor: &Compositor, dur_ms: 
     }
 }
 
-/// Starts the exact reverse-morph immediately on `visual` (used when `IsHitTestVisible` flips off
-/// before `Visibility` collapses, handing off seamlessly to `SetImplicitHideAnimation`).
+/// Starts the exact reverse-morph early-dissolve immediately on `visual` when `IsHitTestVisible`
+/// flips off on folder close (explicit Composition animation; avoids XAML implicit hide failfast).
 pub fn start_folder_reverse_close_now(
     visual: &Visual,
     compositor: &Compositor,
@@ -447,75 +447,6 @@ pub fn start_folder_reverse_close_now(
     visual
         .StartAnimationGroup(&group)
         .map_err(|e| format!("StartAnimationGroup(close): {e}"))
-}
-
-/// Builds a hold-visible `ImplicitHideAnimation` for nested `Grid#Root` / `UniversalTileContainer`
-/// so DWM keeps their rendered folder icons alive at `Opacity = 1.0` for the full duration of
-/// `StartFolderModal`'s reverse morph back into the parent tile (never capturing a stale `0.0`).
-pub fn build_hold_visible_hide_group(
-    compositor: &Compositor,
-    hold_ms: u32,
-) -> Result<CompositionAnimationGroup, String> {
-    let group = compositor
-        .CreateAnimationGroup()
-        .map_err(|e| format!("CreateAnimationGroup(hold): {e}"))?;
-    let hold = compositor
-        .CreateScalarKeyFrameAnimation()
-        .map_err(|e| format!("hold anim: {e}"))?;
-    hold.SetTarget(&HSTRING::from("Opacity")).map_err(|e| format!("hold target: {e}"))?;
-    hold.InsertKeyFrame(0.0, 1.0)
-        .map_err(|e| format!("hold k0: {e}"))?;
-    hold.InsertKeyFrame(1.0, 1.0)
-        .map_err(|e| format!("hold k1: {e}"))?;
-    hold.SetDuration(timespan_ms(hold_ms.clamp(110, 420)))
-        .map_err(|e| format!("hold dur: {e}"))?;
-    let _ = hold.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
-    group.Add(&hold).map_err(|e| format!("group.Add(hold): {e}"))?;
-    Ok(group)
-}
-
-/// Builds a paired `ImplicitShowAnimation` safety group guaranteeing DWM ALWAYS restores
-/// `Opacity = 1.0`, `Scale = (1, 1, 1)`, and `Translation = (0, 0, 0)` whenever an element flips
-/// `Collapsed -> Visible`, preventing a previous `ImplicitHideAnimation` from ever stranding it blank!
-pub fn build_folder_show_safety_group(
-    compositor: &Compositor,
-    include_translation: bool,
-) -> Result<CompositionAnimationGroup, String> {
-    let group = compositor
-        .CreateAnimationGroup()
-        .map_err(|e| format!("CreateAnimationGroup(show safety): {e}"))?;
-    let op = compositor
-        .CreateScalarKeyFrameAnimation()
-        .map_err(|e| format!("show op: {e}"))?;
-    op.SetTarget(&HSTRING::from("Opacity")).map_err(|e| format!("show op target: {e}"))?;
-    op.InsertKeyFrame(1.0, 1.0).map_err(|e| format!("show op k1: {e}"))?;
-    op.SetDuration(timespan_ms(16)).map_err(|e| format!("show op dur: {e}"))?;
-    let _ = op.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
-    group.Add(&op).map_err(|e| format!("group.Add(show op): {e}"))?;
-
-    let sc = compositor
-        .CreateVector3KeyFrameAnimation()
-        .map_err(|e| format!("show scale: {e}"))?;
-    sc.SetTarget(&HSTRING::from("Scale")).map_err(|e| format!("show scale target: {e}"))?;
-    sc.InsertKeyFrame(1.0, Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })
-        .map_err(|e| format!("show scale k1: {e}"))?;
-    sc.SetDuration(timespan_ms(16)).map_err(|e| format!("show scale dur: {e}"))?;
-    let _ = sc.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
-    group.Add(&sc).map_err(|e| format!("group.Add(show scale): {e}"))?;
-
-    if include_translation {
-        let tr = compositor
-            .CreateVector3KeyFrameAnimation()
-            .map_err(|e| format!("show trans: {e}"))?;
-        tr.SetTarget(&HSTRING::from("Translation"))
-            .map_err(|e| format!("show trans target: {e}"))?;
-        tr.InsertKeyFrame(1.0, Vector3 { X: 0.0, Y: 0.0, Z: 0.0 })
-            .map_err(|e| format!("show trans k1: {e}"))?;
-        tr.SetDuration(timespan_ms(16)).map_err(|e| format!("show trans dur: {e}"))?;
-        let _ = tr.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
-        group.Add(&tr).map_err(|e| format!("group.Add(show trans): {e}"))?;
-    }
-    Ok(group)
 }
 
 /// Completely isolates a hidden folder depth layer (`LevelOneGridView`/`FolderNameTextBlock` while
