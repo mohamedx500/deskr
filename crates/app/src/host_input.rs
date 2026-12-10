@@ -37,7 +37,6 @@ pub(crate) struct HostInputContext<'a> {
     pub(crate) monitors: &'a [MonitorDescriptor],
     pub(crate) cached_placements: &'a mut BTreeMap<BoxId, BoxPlacement>,
     pub(crate) manager: &'a WindowsDesktopManager,
-    pub(crate) backdrop_hwnd: Option<isize>,
     pub(crate) renderer: &'a mut D2dRenderer,
     pub(crate) render: &'a mut HostRenderState,
     pub(crate) unboxed: &'a mut HostUnboxedState,
@@ -82,7 +81,7 @@ pub(crate) fn drain_host_inputs(
                 }
             }
             HostInputEvent::BackdropContextMenu { screen_x, screen_y } => {
-                handle_backdrop_menu(screen_x, screen_y, hctx);
+                handle_backdrop_menu(screen_x, screen_y);
             }
             ev @ (HostInputEvent::OverlayPointerMoved { .. }
             | HostInputEvent::OverlayPointerLeft
@@ -106,7 +105,7 @@ pub(crate) fn drain_host_inputs(
                     toggle_all_boxes_visible(hctx);
                 }
                 if let Some((sx, sy)) = res.empty_context_menu {
-                    handle_backdrop_menu(sx, sy, hctx);
+                    handle_backdrop_menu(sx, sy);
                 }
             }
             other => handle_box_input(other, hctx),

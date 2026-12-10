@@ -57,7 +57,9 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) backdrop: Option<DesktopBackdropWindow>,
     pub(crate) cursor_overlay: Option<WindowsCursorOverlay>,
     pub(crate) tray: Option<WindowsTrayIcon>,
+    pub(crate) shell_menu: Option<deskr_platform_windows::shell_context_menu::WindowsShellContextMenu>,
     pub(crate) hotkeys: Option<WindowsHotkeyHost>,
+    pub(crate) last_boxes_visible: bool,
     pub(crate) last_hotkey_cfg: HotkeysConfig,
     pub(crate) last_locale: String,
     pub(crate) last_perf_cfg: PerformanceConfig,
@@ -142,12 +144,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         dpi: u32,
         rect_px: RectI32,
     ) -> Result<(), PlatformError> {
-        if self
-            .widgets
-            .resize_dpi(hwnd, dpi, rect_px, &mut self.renderer)
-        {
-            return Ok(());
-        }
+        if self.widgets.resize_dpi(hwnd, dpi, rect_px, &mut self.renderer) { return Ok(()); }
         if let Some(&box_id) = self.hwnd_to_box.get(&hwnd)
             && let Some(&sid) = self.surface_ids.get(&box_id)
         {
@@ -185,14 +182,8 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         self.cached_placements = placements.clone();
         self.unboxed_enabled = unboxed_enabled;
         let specs = build_window_specs(workspace, placements, monitors);
-        let desired_ids: std::collections::BTreeSet<BoxId> =
-            specs.iter().map(|(id, _)| *id).collect();
-        let stale: Vec<BoxId> = self
-            .surface_ids
-            .keys()
-            .copied()
-            .filter(|id| !desired_ids.contains(id))
-            .collect();
+        let desired_ids: std::collections::BTreeSet<BoxId> = specs.iter().map(|(id, _)| *id).collect();
+        let stale: Vec<BoxId> = self.surface_ids.keys().copied().filter(|id| !desired_ids.contains(id)).collect();
         for id in stale {
             if let Some(sid) = self.surface_ids.remove(&id) {
                 let _ = self.renderer.destroy_surface(sid);
@@ -299,13 +290,12 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         now_epoch_secs: u64,
     ) -> bool {
         let mut restore_defaults_requested = false;
-        let backdrop_hwnd = self.backdrop.as_ref().map(DesktopBackdropWindow::raw_hwnd);
         {
             let mut hctx = HostInputContext {
                 doc, config, motion, persistence, boxes_visible, layout_dirty, shutdown_requested,
                 restore_defaults_requested: &mut restore_defaults_requested,
                 monitors, cached_placements: &mut self.cached_placements, manager: &self.manager,
-                backdrop_hwnd, renderer: &mut self.renderer, render: &mut self.render,
+                renderer: &mut self.renderer, render: &mut self.render,
                 unboxed: &mut self.unboxed, dnd: &mut self.dnd,
                 tray: self.tray.as_mut().map(|t| t as &mut dyn TrayHost),
                 now_mono, now_epoch_secs,
@@ -335,7 +325,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         boxes_visible: bool,
         now_mono: Duration,
     ) -> FrameWaitHint {
-        self.sync_config_side_effects(config);
+        self.sync_config_side_effects(config, boxes_visible);
         let placements = if self.cached_placements.is_empty() {
             &doc.state().default_layouts
         } else {
@@ -363,6 +353,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
 
     fn set_safe_mode(&mut self, safe_mode: bool) {
         self.safe_mode = safe_mode;
+        if safe_mode { self.shell_menu = None; }
     }
 
     fn has_displayed_box_surfaces(&self) -> bool {

@@ -2,8 +2,11 @@
 #![cfg(windows)]
 
 use deskr_core::{BoxPlacement, BoxViewKind, DesktopTab, IconSize, SortMode, ViewMode};
-use deskr_features::i18n::BoxMenuStrings;
+use deskr_features::i18n::{BoxMenuStrings, LocaleCatalog};
 use deskr_platform_windows::context_menu::{DESKR_MENU_ID_MIN, DeskrMenuEntry};
+use deskr_platform_windows::shell_context_menu::{
+    DesktopContextMenuLabels, WindowsShellContextMenu, resolve_deskr_icon_spec,
+};
 
 pub(crate) const CMD_CREATE_BOX: u16 = DESKR_MENU_ID_MIN;
 pub(crate) const CMD_VIEW_GRID: u16 = DESKR_MENU_ID_MIN + 1;
@@ -20,8 +23,6 @@ pub(crate) const CMD_ROLLUP: u16 = DESKR_MENU_ID_MIN + 11;
 pub(crate) const CMD_MAXIMIZE: u16 = DESKR_MENU_ID_MIN + 12;
 pub(crate) const CMD_SETTINGS: u16 = DESKR_MENU_ID_MIN + 13;
 pub(crate) const CMD_REMOVE: u16 = DESKR_MENU_ID_MIN + 14;
-pub(crate) const CMD_TOGGLE_ALL: u16 = DESKR_MENU_ID_MIN + 15;
-pub(crate) const CMD_RESTORE_DEFAULTS: u16 = DESKR_MENU_ID_MIN + 16;
 pub(crate) const CMD_ICON_SMALL: u16 = DESKR_MENU_ID_MIN + 17;
 pub(crate) const CMD_ICON_MEDIUM: u16 = DESKR_MENU_ID_MIN + 18;
 pub(crate) const CMD_ICON_LARGE: u16 = DESKR_MENU_ID_MIN + 19;
@@ -199,6 +200,66 @@ pub(crate) const fn sort_mode_for_cmd(cmd: u16) -> Option<SortMode> {
         CMD_SORT_REVERSE => Some(SortMode::ReverseOrder),
         _ => None,
     }
+}
+
+pub(crate) fn build_desktop_context_menu_labels(
+    catalog: &LocaleCatalog,
+    boxes_visible: bool,
+) -> DesktopContextMenuLabels {
+    let toggle_boxes = if boxes_visible {
+        catalog.box_menu.hide_all_boxes.clone()
+    } else {
+        catalog.box_menu.show_all_boxes.clone()
+    };
+    DesktopContextMenuLabels {
+        root: "Deskr".to_owned(),
+        create_box: catalog.box_menu.create_box.clone(),
+        toggle_boxes,
+        settings: catalog.box_menu.settings.clone(),
+        restore_defaults: catalog.tray.restore_defaults.clone(),
+    }
+}
+
+pub(crate) fn create_shell_context_menu(
+    disabled: bool,
+    catalog: &LocaleCatalog,
+    boxes_visible: bool,
+) -> Option<WindowsShellContextMenu> {
+    if disabled {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let icon = resolve_deskr_icon_spec(&exe);
+    let labels = build_desktop_context_menu_labels(catalog, boxes_visible);
+    let mut menu = WindowsShellContextMenu::new();
+    let _ = menu.sync(&exe, &icon, &labels);
+    Some(menu)
+}
+
+pub(crate) fn refresh_shell_context_menu(
+    menu: &mut WindowsShellContextMenu,
+    catalog: &LocaleCatalog,
+    boxes_visible: bool,
+) {
+    if let Ok(exe) = std::env::current_exe() {
+        let icon = resolve_deskr_icon_spec(&exe);
+        let labels = build_desktop_context_menu_labels(catalog, boxes_visible);
+        let _ = menu.update_if_registered(&exe, &icon, &labels);
+    }
+}
+
+pub(crate) fn run_desktop_action_ipc(action: crate::cli::DesktopAction) -> anyhow::Result<()> {
+    let req = match action {
+        crate::cli::DesktopAction::CreateBox => deskr_ipc::IpcRequest::QuickCreateBox,
+        crate::cli::DesktopAction::ToggleBoxes => deskr_ipc::IpcRequest::ToggleBoxesVisible,
+    };
+    if let Ok(mut client) = deskr_platform_windows::ipc_client::WindowsIpcClient::connect_default(
+        deskr_ipc::ClientMode::Cli,
+        800,
+    ) {
+        let _ = client.request(req);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

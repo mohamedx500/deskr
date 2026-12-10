@@ -28,9 +28,9 @@ use crate::ipc_center_handlers::{
 };
 use crate::ipc_doc_handlers::{
     handle_cleanup_missing, handle_clear_safe_mode, handle_create_box, handle_create_snapshot,
-    handle_delete_box, handle_reload_config, handle_restore_defaults, handle_restore_snapshot,
-    handle_set_icons_visible, handle_update_box_layout, list_boxes_response,
-    list_snapshots_response,
+    handle_delete_box, handle_quick_create_box, handle_reload_config, handle_restore_defaults,
+    handle_restore_snapshot, handle_set_icons_visible, handle_update_box_layout,
+    list_boxes_response, list_snapshots_response,
 };
 use crate::theme_sync::{HostThemeRuntime, try_handle_theme_ipc};
 use crate::wallpaper_sync::{
@@ -246,6 +246,12 @@ fn handle_center_and_settings_ipc(
             ctx.layout_dirty = true;
             IpcResponse::Ack
         }
+        IpcRequest::ToggleBoxesVisible => {
+            ctx.boxes_visible = !ctx.boxes_visible;
+            ctx.layout_dirty = true;
+            IpcResponse::Ack
+        }
+        IpcRequest::QuickCreateBox => handle_quick_create_box(ctx, now_mono),
         IpcRequest::ApplyFirstRunPreset {
             auto_organize,
             theme_mode,

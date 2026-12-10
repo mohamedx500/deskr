@@ -149,6 +149,9 @@ pub(crate) fn restore_non_icon_snapshots(
         pmgr.cleanup_test_subkey();
         pers.modified_by_deskr = false;
     }
+    if !headless {
+        crate::shell_context_menu::cleanup_registered_desktop_menu();
+    }
     Ok(())
 }
 

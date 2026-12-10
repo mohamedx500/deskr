@@ -37,7 +37,8 @@ pub fn execute(args: &[String]) -> anyhow::Result<()> {
 
     let release_exe = build_release_deskr()?;
     let xaml_dll = build_release_xaml_styler(&repo_root)?;
-    let stage_dir = stage_portable_tree(&repo_root, &release_exe, &xaml_dll)?;
+    let shell_menu_dll = build_release_shell_menu(&repo_root)?;
+    let stage_dir = stage_portable_tree(&repo_root, &release_exe, &xaml_dll, &shell_menu_dll)?;
 
     let zip_path = out_dir.join(format!("deskr-{VERSION}-windows-x64-portable.zip"));
     create_portable_zip(&stage_dir, &zip_path)?;
@@ -108,20 +109,27 @@ fn build_release_deskr() -> anyhow::Result<PathBuf> {
 }
 
 fn build_release_xaml_styler(repo_root: &Path) -> anyhow::Result<PathBuf> {
+    build_release_companion_dll(repo_root, "xaml-styler", "deskr_xaml_styler.dll")
+}
+
+fn build_release_shell_menu(repo_root: &Path) -> anyhow::Result<PathBuf> {
+    build_release_companion_dll(repo_root, "shell-menu", "deskr_shell_menu.dll")
+}
+
+fn build_release_companion_dll(
+    repo_root: &Path,
+    app_dir: &str,
+    dll_name: &str,
+) -> anyhow::Result<PathBuf> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
-    let manifest = repo_root.join("apps").join("xaml-styler").join("Cargo.toml");
+    let base = repo_root.join("apps").join(app_dir);
     let status = Command::new(&cargo)
         .args(["build", "--release", "--lib", "--manifest-path"])
-        .arg(&manifest)
+        .arg(base.join("Cargo.toml"))
         .status()
-        .context("build release deskr_xaml_styler.dll")?;
-    anyhow::ensure!(status.success(), "cargo build --release deskr_xaml_styler failed");
-    let dll = repo_root
-        .join("apps")
-        .join("xaml-styler")
-        .join("target")
-        .join("release")
-        .join("deskr_xaml_styler.dll");
+        .with_context(|| format!("build release {dll_name}"))?;
+    anyhow::ensure!(status.success(), "cargo build --release {dll_name} failed");
+    let dll = base.join("target").join("release").join(dll_name);
     anyhow::ensure!(dll.is_file(), "missing release DLL {}", dll.display());
     Ok(dll)
 }
@@ -147,6 +155,7 @@ fn stage_portable_tree(
     repo_root: &Path,
     release_exe: &Path,
     xaml_dll: &Path,
+    shell_menu_dll: &Path,
 ) -> anyhow::Result<PathBuf> {
     let stage_root = std::env::temp_dir().join(format!("deskr-pkg-stage-{}", std::process::id()));
     let _ = fs::remove_dir_all(&stage_root);
@@ -156,6 +165,7 @@ fn stage_portable_tree(
 
     fs::copy(release_exe, inner.join("deskr.exe"))?;
     fs::copy(xaml_dll, inner.join("deskr_xaml_styler.dll"))?;
+    fs::copy(shell_menu_dll, inner.join("deskr_shell_menu.dll"))?;
     let tauri_center_exe = repo_root
         .join("apps")
         .join("center-ui")
@@ -296,6 +306,8 @@ fn smoke_test_portable_zip(zip_path: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(unpacked.join("data").is_dir(), "portable.flag did not create data/");
     for rel in [
         "deskr_xaml_styler.dll",
+        "deskr_shell_menu.dll",
+        "assets/shell_menu/AppxManifest.xml",
         "assets/shell_styles/profiles.json",
         "assets/THIRD_PARTY_ASSETS.md",
         "assets/cursors/bibata_modern_classic/pack.toml",

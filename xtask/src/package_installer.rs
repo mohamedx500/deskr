@@ -106,6 +106,7 @@ fn build_iexpress_exe(stage_dir: &Path, out_exe: &Path) -> anyhow::Result<()> {
     }
     let has_center = copy_optional(stage_dir, &payload_dir, "deskr-center.exe")?;
     let has_xaml = copy_optional(stage_dir, &payload_dir, "deskr_xaml_styler.dll")?;
+    let has_shell_menu = copy_optional(stage_dir, &payload_dir, "deskr_shell_menu.dll")?;
     for lang in ["en.toml", "ar.toml"] {
         fs::copy(stage_dir.join("locales").join(lang), payload_dir.join(lang))?;
     }
@@ -122,7 +123,10 @@ fn build_iexpress_exe(stage_dir: &Path, out_exe: &Path) -> anyhow::Result<()> {
 
     let built_exe = scratch.join("deskr-setup.exe");
     let sed_path = scratch.join("deskr.sed");
-    fs::write(&sed_path, render_iexpress_sed(&payload_dir, &built_exe, has_center, has_xaml))?;
+    fs::write(
+        &sed_path,
+        render_iexpress_sed(&payload_dir, &built_exe, has_center, has_xaml, has_shell_menu),
+    )?;
     let status = Command::new("iexpress.exe")
         .args(["/N", "/Q"])
         .arg(&sed_path)
@@ -157,6 +161,7 @@ fn render_iexpress_sed(
     target_exe: &Path,
     has_center: bool,
     has_xaml: bool,
+    has_shell_menu: bool,
 ) -> String {
     let src_dir = format!("{}\\", payload_dir.display());
     let mut files = vec![
@@ -175,6 +180,9 @@ fn render_iexpress_sed(
     }
     if has_xaml {
         files.push("deskr_xaml_styler.dll");
+    }
+    if has_shell_menu {
+        files.push("deskr_shell_menu.dll");
     }
     let file_defs: String = files
         .iter()
@@ -223,6 +231,10 @@ $xamlSrc = Join-Path $src "deskr_xaml_styler.dll"
 if (Test-Path $xamlSrc) {
     Copy-Item -Force $xamlSrc (Join-Path $installDir "deskr_xaml_styler.dll")
 }
+$shellMenuSrc = Join-Path $src "deskr_shell_menu.dll"
+if (Test-Path $shellMenuSrc) {
+    Copy-Item -Force $shellMenuSrc (Join-Path $installDir "deskr_shell_menu.dll")
+}
 Copy-Item -Force (Join-Path $src "en.toml") (Join-Path $installDir "locales\en.toml")
 Copy-Item -Force (Join-Path $src "ar.toml") (Join-Path $installDir "locales\ar.toml")
 $assetsZip = Join-Path $src "assets.zip"
@@ -259,6 +271,9 @@ if (-not $skipShortcuts) {
     if (Test-Path $deskLnk) { Remove-Item -Force $deskLnk -ErrorAction SilentlyContinue }
 }
 Remove-Item -Path ("HKCU:\" + $regSubkey) -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "HKCU:\Software\Classes\DesktopBackground\Shell\Deskr" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "HKCU:\Software\deskr\ShellMenu" -Recurse -Force -ErrorAction SilentlyContinue
+Get-AppxPackage -Name "Deskr.ShellContextMenu" -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue
 $parentDir = Split-Path -Parent $installDir
 Set-Location $parentDir
 Start-Process -FilePath "cmd.exe" -ArgumentList "/c ping 127.0.0.1 -n 2 >nul & rmdir /s /q `"$installDir`"" -WindowStyle Hidden

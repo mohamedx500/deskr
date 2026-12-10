@@ -5,7 +5,7 @@ use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_BINARY, REG_DWORD, REG_EXPAND_SZ,
     REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteKeyW,
-    RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    RegDeleteTreeW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
 use windows::core::PCWSTR;
 
@@ -26,10 +26,22 @@ pub(crate) fn to_wide(s: &str) -> Vec<u16> {
 
 pub(crate) fn delete_test_subkey(subkey: &str) {
     if subkey.starts_with(r"Software\deskr_test_") {
-        let w = to_wide(subkey);
-        // SAFETY: Removes only temporary `Software\deskr_test_*` keys owned by tests.
-        let _ = unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, PCWSTR(w.as_ptr())) };
+        let _ = delete_tree(subkey);
     }
+}
+
+pub(crate) fn delete_tree(subkey: &str) -> Result<(), PlatformError> {
+    let w = to_wide(subkey);
+    // SAFETY: Recursively removes `HKCU\subkey` and its child keys if present.
+    let rc = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, PCWSTR(w.as_ptr())) };
+    if rc.is_err() && rc != ERROR_FILE_NOT_FOUND {
+        return Err(PlatformError::OperationFailed(format!(
+            "RegDeleteTreeW('{subkey}'): {rc:?}"
+        )));
+    }
+    // SAFETY: Removes the now-empty root key `HKCU\subkey` itself if still present.
+    let _ = unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, PCWSTR(w.as_ptr())) };
+    Ok(())
 }
 
 pub(crate) fn open_key_read(subkey: &str) -> Result<Option<OwnedRegKey>, PlatformError> {

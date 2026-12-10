@@ -3,6 +3,15 @@
 use anyhow::bail;
 use deskr_core::brand::{PRODUCT_DISPLAY_NAME, PRODUCT_NAME};
 
+/// Action invoked from the native Windows desktop context menu submenu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopAction {
+    /// Create a new default desktop Box.
+    CreateBox,
+    /// Toggle visibility of all desktop Boxes (`Hide Boxes` / `Show Boxes`).
+    ToggleBoxes,
+}
+
 /// Parsed CLI command mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -43,6 +52,8 @@ pub enum Command {
     },
     /// Request graceful shutdown of a running `--host` instance (`--shutdown`).
     Shutdown,
+    /// Dispatch a native desktop context menu action to `--host` (`--desktop-action`).
+    DesktopAction(DesktopAction),
     /// Print help text (`--help` / `-h`).
     Help,
     /// Print version string (`--version` / `-V`).
@@ -72,6 +83,7 @@ where
             reject_trailing(iter, &first)?;
             Ok(Command::Shutdown)
         }
+        "--desktop-action" => parse_desktop_action_args(iter),
         "--help" | "-h" => {
             reject_trailing(iter, &first)?;
             Ok(Command::Help)
@@ -245,6 +257,22 @@ where
     Ok(Command::Worker { job })
 }
 
+fn parse_desktop_action_args<I>(mut iter: I) -> anyhow::Result<Command>
+where
+    I: Iterator<Item = String>,
+{
+    let Some(val) = iter.next() else {
+        bail!("--desktop-action requires 'create-box' or 'toggle-boxes'");
+    };
+    let action = match val.as_str() {
+        "create-box" => DesktopAction::CreateBox,
+        "toggle-boxes" => DesktopAction::ToggleBoxes,
+        other => bail!("invalid --desktop-action '{other}'; expected 'create-box' or 'toggle-boxes'"),
+    };
+    reject_trailing(iter, "--desktop-action")?;
+    Ok(Command::DesktopAction(action))
+}
+
 /// Formats the CLI usage banner using the centralized product name.
 #[must_use]
 pub fn help_text() -> String {
@@ -319,5 +347,14 @@ mod tests {
         );
         assert!(parse(&["--center", "--tab", "unknown"]).is_err());
         assert_eq!(parse(&["--shutdown"]).ok(), Some(Command::Shutdown));
+        assert_eq!(
+            parse(&["--desktop-action", "create-box"]).ok(),
+            Some(Command::DesktopAction(DesktopAction::CreateBox))
+        );
+        assert_eq!(
+            parse(&["--desktop-action", "toggle-boxes"]).ok(),
+            Some(Command::DesktopAction(DesktopAction::ToggleBoxes))
+        );
+        assert!(parse(&["--desktop-action", "unknown"]).is_err());
     }
 }

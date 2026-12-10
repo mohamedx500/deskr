@@ -75,6 +75,29 @@ pub(crate) fn handle_create_box(
     }
 }
 
+pub(crate) fn handle_quick_create_box(
+    ctx: &mut HostRuntimeContext,
+    now_mono: Duration,
+) -> IpcResponse {
+    let count = ctx.doc.state().boxes.len();
+    let idx = count as f32;
+    let placement = BoxPlacement {
+        rect_dip: deskr_core::RectDip {
+            x: 48.0 + idx * 24.0,
+            y: 48.0 + idx * 24.0,
+            width: 320.0,
+            height: 240.0,
+        },
+        ..BoxPlacement::default()
+    };
+    let title = if ctx.config.general.locale.eq_ignore_ascii_case("ar") {
+        format!("صندوق جديد {}", count + 1)
+    } else {
+        format!("New Box {}", count + 1)
+    };
+    handle_create_box(ctx, &title, placement, now_mono)
+}
+
 pub(crate) fn handle_update_box_layout(
     ctx: &mut HostRuntimeContext,
     box_id: BoxId,

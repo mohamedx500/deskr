@@ -77,7 +77,6 @@ impl DragTestEnv {
             monitors: &self.monitors,
             cached_placements: &mut self.cached,
             manager: &self.manager,
-            backdrop_hwnd: None,
             renderer: &mut self.renderer,
             render: &mut self.render,
             unboxed: &mut self.unboxed,

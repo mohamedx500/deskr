@@ -106,6 +106,8 @@ pub(crate) mod reg_hkcu;
 #[cfg(windows)]
 pub mod security;
 #[cfg(windows)]
+pub mod shell_context_menu;
+#[cfg(windows)]
 pub mod shell_desktop_view;
 #[cfg(windows)]
 pub mod shell_dialogs;

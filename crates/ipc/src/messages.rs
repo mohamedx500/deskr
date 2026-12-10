@@ -182,6 +182,10 @@ pub enum IpcRequest {
         /// Whether boxes should be visible.
         visible: bool,
     },
+    /// Toggle visibility of all desktop boxes without exiting `--host`.
+    ToggleBoxesVisible,
+    /// Create a default staggered desktop box and ensure boxes are visible.
+    QuickCreateBox,
     /// Apply the `<= 3`-step first-run wizard preset and mark `first_run_completed = true`.
     ApplyFirstRunPreset {
         /// `true` to create canonical Media + Inbox rule boxes, `false` for single empty box.

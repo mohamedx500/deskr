@@ -52,6 +52,7 @@ pub(crate) fn create_windows_adapter(
     manager.set_input_sink(input_tx.clone());
     let widgets = HostWidgetSurfaces::new(Some(window_events_tx), wake.clone());
     let (tray, hotkeys) = create_tray_and_hotkeys(headless, &input_tx, wake, &render, &ctx.config);
+    let shell_menu = crate::host_menus_build::create_shell_context_menu(headless || ctx.safe_mode, &render.catalog, true);
     let unboxed_enabled = !headless && ctx.config.general.hide_desktop_icons && ctx.config.general.unboxed_icons_stay_visible && !ctx.safe_mode;
     let backdrop_enabled = !headless && ctx.config.general.hide_desktop_icons && !ctx.safe_mode;
     let cursor_overlay = sync_cursor_overlay_instance(None, headless, ctx.safe_mode, &ctx.config);
@@ -76,7 +77,9 @@ pub(crate) fn create_windows_adapter(
         live_wallpaper: WindowsLiveWallpaperEngine::new(),
         cursor_overlay,
         tray,
+        shell_menu,
         hotkeys,
+        last_boxes_visible: true,
         last_hotkey_cfg: ctx.config.hotkeys.clone(),
         last_locale: ctx.config.general.locale.clone(),
         last_perf_cfg: ctx.config.performance.clone(),
@@ -95,21 +98,12 @@ fn create_tray_and_hotkeys(
     render: &HostRenderState,
     config: &Config,
 ) -> (Option<WindowsTrayIcon>, Option<WindowsHotkeyHost>) {
-    if headless {
-        return (None, None);
-    }
-    let tray = WindowsTrayIcon::create(
-        input_tx.clone(),
-        wake.clone(),
-        render.catalog.to_tray_labels(),
-    )
-    .ok();
-    let hotkeys = WindowsHotkeyHost::create(input_tx.clone(), wake)
-        .ok()
-        .map(|mut hk| {
-            register_configured_hotkeys(&mut hk, config);
-            hk
-        });
+    if headless { return (None, None); }
+    let tray = WindowsTrayIcon::create(input_tx.clone(), wake.clone(), render.catalog.to_tray_labels()).ok();
+    let hotkeys = WindowsHotkeyHost::create(input_tx.clone(), wake).ok().map(|mut hk| {
+        register_configured_hotkeys(&mut hk, config);
+        hk
+    });
     (tray, hotkeys)
 }
 
@@ -120,6 +114,7 @@ impl WindowsSurfaceAdapter {
         self.xaml_styler.detach_all();
         self.cursor_overlay = None;
         self.backdrop = None;
+        self.shell_menu = None;
         self.hotkeys = None;
         self.tray = None;
     }
@@ -245,19 +240,25 @@ impl WindowsSurfaceAdapter {
         }
     }
 
-    pub(crate) fn sync_config_side_effects(&mut self, config: &Config) {
+    pub(crate) fn sync_config_side_effects(&mut self, config: &Config, boxes_visible: bool) {
+        let mut menu_dirty = false;
         if config.hotkeys != self.last_hotkey_cfg {
             self.last_hotkey_cfg = config.hotkeys.clone();
-            if let Some(ref mut hk) = self.hotkeys {
-                register_configured_hotkeys(hk, config);
-            }
+            if let Some(ref mut hk) = self.hotkeys { register_configured_hotkeys(hk, config); }
         }
         if config.general.locale != self.last_locale {
             self.last_locale = config.general.locale.clone();
             self.render.refresh_visual_prefs(&self.last_locale);
-            if let Some(ref mut tray) = self.tray {
-                let _ = tray.set_labels(self.render.catalog.to_tray_labels());
-            }
+            if let Some(ref mut tray) = self.tray { let _ = tray.set_labels(self.render.catalog.to_tray_labels()); }
+            menu_dirty = true;
+        }
+        if boxes_visible != self.last_boxes_visible {
+            self.last_boxes_visible = boxes_visible;
+            if let Some(ref mut tray) = self.tray { let _ = tray.set_boxes_visible(boxes_visible); }
+            menu_dirty = true;
+        }
+        if menu_dirty && let Some(ref mut sm) = self.shell_menu {
+            crate::host_menus_build::refresh_shell_context_menu(sm, &self.render.catalog, boxes_visible);
         }
         if config.performance != self.last_perf_cfg {
             self.last_perf_cfg = config.performance.clone();
@@ -297,27 +298,14 @@ fn sync_cursor_overlay_instance(
     safe_mode: bool,
     config: &Config,
 ) -> Option<WindowsCursorOverlay> {
-    let want = !headless
-        && !safe_mode
-        && (config.cursors.click_ripple_enabled || config.cursors.spotlight_enabled);
-    if !want {
-        return None;
-    }
+    let want = !headless && !safe_mode && (config.cursors.click_ripple_enabled || config.cursors.spotlight_enabled);
+    if !want { return None; }
     let accent = config.appearance.custom_accent_rgb;
     if let Some(ov) = existing {
-        ov.configure(
-            config.cursors.click_ripple_enabled,
-            config.cursors.spotlight_enabled,
-            accent,
-        );
+        ov.configure(config.cursors.click_ripple_enabled, config.cursors.spotlight_enabled, accent);
         return Some(ov);
     }
-    WindowsCursorOverlay::create(
-        config.cursors.click_ripple_enabled,
-        config.cursors.spotlight_enabled,
-        accent,
-    )
-    .ok()
+    WindowsCursorOverlay::create(config.cursors.click_ripple_enabled, config.cursors.spotlight_enabled, accent).ok()
 }
 
 pub(crate) fn sync_focus_and_dnd(

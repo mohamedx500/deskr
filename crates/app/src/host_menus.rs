@@ -6,22 +6,20 @@ use std::path::PathBuf;
 use deskr_core::brand::PRODUCT_NAME;
 use deskr_core::{BoxId, BoxViewKind, IconSize, ItemId, RectDip, TabSort, TabSource, px_to_dip};
 use deskr_features::box_interaction::BoxInteractionAction;
-use deskr_platform::TrayCommand;
 use deskr_platform_windows::context_menu::{
     ContextMenuOutcome, DeskrMenuEntry, show_item_context_menu, show_popup_menu,
 };
+use deskr_platform_windows::shell_context_menu::open_native_desktop_context_menu;
 use deskr_ui_kit::BoxHitTarget;
 
 use crate::host_hotkeys::spawn_control_center_target;
-use crate::host_input::{
-    HostInputContext, create_default_box, handle_tray_command, toggle_all_boxes_visible,
-};
+use crate::host_input::{HostInputContext, create_default_box};
 use crate::host_input_actions::{active_topology_key, apply_box_action, resolved_box_placement};
 use crate::host_menus_build::{
     CMD_CREATE_BOX, CMD_FREEZE, CMD_ICON_LARGE, CMD_ICON_MEDIUM, CMD_ICON_SMALL, CMD_MAXIMIZE,
-    CMD_REFRESH_ICONS, CMD_REMOVE, CMD_RENAME, CMD_RESTORE_DEFAULTS, CMD_RETURN_TO_DESKTOP,
-    CMD_ROLLUP, CMD_RULES, CMD_SETTINGS, CMD_SHOW_NAMES, CMD_TOGGLE_ALL, CMD_VIEW_GRID,
-    CMD_VIEW_LIST, build_box_menu_entries_with_item, sort_mode_for_cmd,
+    CMD_REFRESH_ICONS, CMD_REMOVE, CMD_RENAME, CMD_RETURN_TO_DESKTOP, CMD_ROLLUP, CMD_RULES,
+    CMD_SETTINGS, CMD_SHOW_NAMES, CMD_VIEW_GRID, CMD_VIEW_LIST,
+    build_box_menu_entries_with_item, sort_mode_for_cmd,
 };
 
 pub(crate) fn handle_box_context_menu(
@@ -257,42 +255,14 @@ fn start_selected_rename(box_id: BoxId, hctx: &mut HostInputContext<'_>) {
     }
 }
 
-pub(crate) fn handle_backdrop_menu(screen_x: i32, screen_y: i32, hctx: &mut HostInputContext<'_>) {
-    let Some(hwnd) = hctx
-        .backdrop_hwnd
-        .or_else(|| hctx.manager.unboxed_overlay().map(|w| w.raw_hwnd()))
-    else {
+pub(crate) fn handle_backdrop_menu(screen_x: i32, screen_y: i32) {
+    if crate::host_adapter::is_headless_test_desktop() {
         return;
-    };
-    let m = &hctx.render.catalog.box_menu;
-    let toggle_lbl = if *hctx.boxes_visible {
-        &m.hide_all_boxes
-    } else {
-        &m.show_all_boxes
-    };
-    let entries = [
-        DeskrMenuEntry::item(CMD_CREATE_BOX, &m.create_box, false, true),
-        DeskrMenuEntry::item(CMD_TOGGLE_ALL, toggle_lbl, false, true),
-        DeskrMenuEntry::item(CMD_SETTINGS, &m.settings, false, true),
-        DeskrMenuEntry::separator(),
-        DeskrMenuEntry::item(
-            CMD_RESTORE_DEFAULTS,
-            &hctx.render.catalog.tray.restore_defaults,
-            false,
-            true,
-        ),
-    ];
-    match show_popup_menu(hwnd, screen_x, screen_y, &entries)
-        .ok()
-        .flatten()
-    {
-        Some(CMD_CREATE_BOX) => create_default_box(hctx),
-        Some(CMD_TOGGLE_ALL) => toggle_all_boxes_visible(hctx),
-        Some(CMD_SETTINGS) => spawn_control_center_target(Some("settings"), None),
-        Some(CMD_RESTORE_DEFAULTS) => handle_tray_command(TrayCommand::RestoreDefaults, hctx),
-        _ => {}
     }
+    let _ = open_native_desktop_context_menu(screen_x, screen_y);
 }
+
+pub(crate) use crate::host_menus_build::run_desktop_action_ipc;
 
 #[cfg(test)]
 mod tests {
@@ -355,7 +325,6 @@ mod tests {
             monitors: &monitors,
             cached_placements: &mut cached_placements,
             manager: &manager,
-            backdrop_hwnd: None,
             renderer: &mut renderer,
             render: &mut render,
             unboxed: &mut unboxed,

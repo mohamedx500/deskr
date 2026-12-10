@@ -217,6 +217,9 @@ fn cleanup_host_session(
     );
     pers_mgr.cleanup_test_subkey();
     active_windows_autostart_manager().cleanup_test_subkey();
+    if !crate::host_adapter::is_headless_test_desktop() {
+        deskr_platform_windows::shell_context_menu::cleanup_registered_desktop_menu();
+    }
     let _ = end_session(host_only, journal_store, journal);
     let _ = clean_event.signal();
     if let Some(server) = ipc_server {

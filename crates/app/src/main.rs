@@ -156,6 +156,12 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
         Command::Worker { job } => run_worker_mode(job.as_deref()),
         Command::RestoreDefaults { journal } => run_restore_defaults(journal.as_deref()),
         Command::Shutdown => run_shutdown_command(),
+        Command::DesktopAction(action) => {
+            #[cfg(windows)]
+            { host_menus::run_desktop_action_ipc(action) }
+            #[cfg(not(windows))]
+            { let _ = action; Ok(()) }
+        }
         Command::Help => {
             println!("{}", help_text());
             Ok(())
