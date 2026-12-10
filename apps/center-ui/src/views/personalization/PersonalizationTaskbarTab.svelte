@@ -7,6 +7,8 @@
   import Toggle from '../../components/ui/Toggle.svelte';
   import { store } from '../../lib/store.svelte';
   import type { ShellPresetMetaDto, TaskbarAlignment, TaskbarStylePreset } from '../../lib/types';
+  import FluentPreviewDefs from './FluentPreviewDefs.svelte';
+  import FluentPreviewIcon, { TASKBAR_APP_ICONS } from './FluentPreviewIcon.svelte';
 
   interface TaskbarVisualSpec {
     id: TaskbarStylePreset;
@@ -76,7 +78,75 @@
     return configuredPreset;
   });
   let opacityPct = $derived(pers?.taskbar_opacity_pct ?? 82);
+  let tintRgb = $derived<number | null>(pers?.taskbar_tint_rgb ?? null);
   let alignment = $derived<TaskbarAlignment>(pers?.taskbar_alignment ?? 'center');
+
+  interface ResolvedBarSurface {
+    bg: string;
+    border: string;
+    lightText: boolean;
+  }
+
+  function scaleRgbaAlpha(color: string, alphaScale: number): string {
+    return color.replace(
+      /rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)/g,
+      (_m, r, g, b, a) => {
+        const next = Math.max(0.06, Math.min(0.96, Number(a) * alphaScale));
+        return `rgba(${r}, ${g}, ${b}, ${next.toFixed(2)})`;
+      },
+    );
+  }
+
+  function resolveBarSurface(preset: TaskbarVisualSpec, isActive: boolean): ResolvedBarSurface {
+    const baseLight = Boolean(preset.lightText);
+    if (!isActive) {
+      return { bg: preset.barBg, border: preset.barBorder, lightText: baseLight };
+    }
+
+    const canTint =
+      preset.supportsCustomTint ??
+      (preset.id !== 'initial_setting' && preset.id !== 'transparent_clear');
+    const canOpacity =
+      preset.supportsCustomOpacity ??
+      (preset.id !== 'initial_setting' && preset.id !== 'transparent_clear');
+
+    const hasCustomTint = canTint && tintRgb !== null;
+    const hasCustomOpacity = canOpacity && opacityPct !== 82;
+
+    if (!hasCustomTint && !hasCustomOpacity) {
+      return { bg: preset.barBg, border: preset.barBorder, lightText: baseLight };
+    }
+
+    if (hasCustomTint && tintRgb !== null) {
+      const r = (tintRgb >> 16) & 0xff;
+      const g = (tintRgb >> 8) & 0xff;
+      const b = tintRgb & 0xff;
+      const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      const isTranslucentPreset = preset.id.startsWith('transparent_');
+      const rawAlpha = canOpacity ? opacityPct / 100 : 0.82;
+      const alpha = Math.max(
+        0.08,
+        Math.min(0.95, isTranslucentPreset ? rawAlpha * 0.78 : rawAlpha),
+      );
+      const isLight = luminance > 0.62 && alpha >= 0.34;
+      const bg =
+        preset.id === 'window_glass'
+          ? `linear-gradient(180deg, rgba(${Math.min(255, r + 95)}, ${Math.min(255, g + 95)}, ${Math.min(255, b + 95)}, ${Math.min(0.68, alpha * 0.6).toFixed(2)}), rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)}))`
+          : `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`;
+      return {
+        bg,
+        border: isLight ? 'rgba(15, 23, 42, 0.18)' : 'rgba(255, 255, 255, 0.24)',
+        lightText: isLight,
+      };
+    }
+
+    const alphaScale = Math.max(0.08, opacityPct / 82);
+    return {
+      bg: scaleRgbaAlpha(preset.barBg, alphaScale),
+      border: preset.barBorder,
+      lightText: baseLight && opacityPct >= 30,
+    };
+  }
 
   let presets = $derived.by(() => {
     const catalog: ShellPresetMetaDto[] = store.data?.taskbar_presets ?? [];
@@ -280,9 +350,56 @@
   </div>
 </section>
 
+<FluentPreviewDefs ns="tb" />
+
+{#snippet taskbarIcons(compact: boolean)}
+  <span class="tb-slot tb-start-slot">
+    <FluentPreviewIcon name="win11" size={compact ? 12.5 : 13.5} ns="tb" />
+  </span>
+  <span class="tb-search-pill" class:compact>
+    <svg
+      class="tb-search-glyph"
+      width={compact ? 8 : 8.5}
+      height={compact ? 8 : 8.5}
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.8" />
+      <path d="M10.6 10.6L14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+    </svg>
+    <span class="tb-search-label">{store.l('Search', 'بحث')}</span>
+  </span>
+  {#each TASKBAR_APP_ICONS as app (app.id)}
+    <span
+      class="tb-slot tb-app-slot"
+      class:is-active-app={app.state === 'active'}
+      class:is-running-app={app.state === 'running'}
+    >
+      <FluentPreviewIcon name={app.id} size={compact ? 12.5 : 13.5} ns="tb" />
+    </span>
+  {/each}
+{/snippet}
+
+{#snippet taskbarTray()}
+  <svg class="mini-chev-svg" width="8" height="8" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+    <path
+      d="M2.5 7.5L6 4L9.5 7.5"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </svg>
+  <span class="mini-lang">ENG</span>
+  <span class="mini-clk tabular">2:47</span>
+{/snippet}
+
 <section class="tb-grid">
   {#each presets as preset (preset.id)}
     {@const isActive = activePreset === preset.id}
+    {@const surface = resolveBarSurface(preset, isActive)}
     <button
       type="button"
       class="tb-card"
@@ -310,47 +427,35 @@
           class:is-matter={preset.kind === 'matter'}
           class:is-squircle={preset.kind === 'squircle'}
           class:is-left={alignment === 'left'}
-          class:light-text={preset.lightText}
+          class:light-text={surface.lightText}
         >
           {#if preset.kind === 'bubbles'}
             <div
               class="tb-island apps-island"
-              style:background={preset.barBg}
-              style:border-color={preset.barBorder}
+              style:background={surface.bg}
+              style:border-color={surface.border}
             >
-              <span class="mini-start"></span>
-              <span class="mini-app active-app"></span>
-              <span class="mini-app"></span>
-              <span class="mini-app running"></span>
-              <span class="mini-app"></span>
+              {@render taskbarIcons(true)}
             </div>
             <div
               class="tb-island tray-island"
-              style:background={preset.barBg}
-              style:border-color={preset.barBorder}
+              style:background={surface.bg}
+              style:border-color={surface.border}
             >
-              <span class="mini-chev">^</span>
-              <span class="mini-lang">ENG</span>
-              <span class="mini-clk tabular">2:47</span>
+              {@render taskbarTray()}
             </div>
           {:else}
             <div
               class="tb-full"
               class:gloss={preset.gloss}
-              style:background={preset.barBg}
-              style:border-color={preset.barBorder}
+              style:background={surface.bg}
+              style:border-color={surface.border}
             >
               <div class="tb-apps-group">
-                <span class="mini-start"></span>
-                <span class="mini-app active-app"></span>
-                <span class="mini-app"></span>
-                <span class="mini-app running"></span>
-                <span class="mini-app"></span>
+                {@render taskbarIcons(false)}
               </div>
               <div class="tb-tray-group">
-                <span class="mini-chev">^</span>
-                <span class="mini-lang">ENG</span>
-                <span class="mini-clk tabular">2:47</span>
+                {@render taskbarTray()}
               </div>
             </div>
           {/if}
@@ -540,7 +645,7 @@
 
   .tb-full {
     width: 100%;
-    height: 28px;
+    height: 30px;
     padding-inline: 10px;
     display: flex;
     align-items: center;
@@ -553,7 +658,7 @@
   .tb-preview.is-dock .tb-full {
     width: calc(100% - 16px);
     margin: 0 auto 5px;
-    border-radius: 14px;
+    border-radius: 15px;
     border: 1px solid;
   }
 
@@ -571,8 +676,8 @@
     border: 1px solid;
   }
 
-  .tb-preview.is-squircle .mini-app {
-    border-radius: 4px;
+  .tb-preview.is-squircle .tb-slot {
+    border-radius: 6px;
   }
 
   .tb-full.gloss {
@@ -586,7 +691,7 @@
   .tb-apps-group {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 1.5px;
   }
 
   .tb-tray-group {
@@ -594,9 +699,9 @@
     inset-inline-end: 8px;
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     font-size: 9px;
-    opacity: 0.9;
+    opacity: 0.92;
   }
 
   .tb-preview.is-bubbles {
@@ -605,15 +710,20 @@
   }
 
   .tb-island {
-    height: 26px;
-    padding-inline: 9px;
+    height: 28px;
+    padding-inline: 7px;
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 1.5px;
     border: 1px solid;
     backdrop-filter: blur(8px);
-    border-radius: 13px;
+    border-radius: 14px;
     font-size: 9px;
+  }
+
+  .tray-island {
+    gap: 4px;
+    padding-inline: 8px;
   }
 
   .apps-island {
@@ -625,36 +735,113 @@
     margin-inline-start: 0;
   }
 
-  .mini-start {
-    width: 11px;
-    height: 11px;
-    border-radius: 2px;
-    background: var(--accent-bright);
-  }
-
-  .mini-app {
-    width: 11px;
-    height: 11px;
-    border-radius: 3px;
-    background: currentColor;
-    opacity: 0.72;
+  .tb-slot {
+    width: 20px;
+    height: 21px;
+    padding-bottom: 2px;
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     position: relative;
+    flex-shrink: 0;
   }
 
-  .mini-app.active-app {
-    opacity: 1;
-    box-shadow: 0 4px 0 -1px var(--accent-bright);
+  .tb-island .tb-slot {
+    width: 19px;
+    height: 20px;
+    padding-bottom: 2px;
   }
 
-  .mini-app.running::after {
+  .tb-app-slot.is-active-app {
+    background: rgba(255, 255, 255, 0.11);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  .tb-preview.light-text .tb-app-slot.is-active-app {
+    background: rgba(15, 23, 42, 0.075);
+    box-shadow: inset 0 0 0 0.5px rgba(15, 23, 42, 0.1);
+  }
+
+  .tb-app-slot.is-active-app::after {
     content: '';
     position: absolute;
-    bottom: -4px;
-    left: 3px;
-    width: 5px;
+    bottom: 1px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 9px;
     height: 2px;
-    border-radius: 2px;
-    background: currentColor;
+    border-radius: 999px;
+    background: #60cdff;
+  }
+
+  .tb-preview.light-text .tb-app-slot.is-active-app::after {
+    background: #0067c0;
+  }
+
+  .tb-app-slot.is-running-app::after {
+    content: '';
+    position: absolute;
+    bottom: 1px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 4px;
+    height: 2px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.58);
+  }
+
+  .tb-preview.light-text .tb-app-slot.is-running-app::after {
+    background: rgba(15, 23, 42, 0.44);
+  }
+
+  .tb-search-pill {
+    height: 17px;
+    padding-inline: 5px 6px;
+    margin-inline: 1px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.13);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+    color: rgba(248, 250, 252, 0.9);
+    font-size: 7.5px;
+    font-weight: 500;
+    line-height: 1;
+  }
+
+  .tb-search-pill.compact {
+    height: 16px;
+    padding-inline: 4.5px 5.5px;
+    margin-inline: 1px;
+    font-size: 7px;
+    gap: 2.5px;
+  }
+
+  .tb-preview.light-text .tb-search-pill {
+    background: rgba(255, 255, 255, 0.82);
+    border-color: rgba(15, 23, 42, 0.16);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.07);
+    color: rgba(15, 23, 42, 0.84);
+  }
+
+  .tb-search-glyph {
+    display: block;
+    flex-shrink: 0;
+    opacity: 0.9;
+  }
+
+  .tb-search-label {
+    white-space: nowrap;
+  }
+
+  .mini-chev-svg {
+    display: block;
+    flex-shrink: 0;
+    opacity: 0.82;
   }
 
   .mini-lang {

@@ -6,6 +6,13 @@
   import Toggle from '../../components/ui/Toggle.svelte';
   import { store } from '../../lib/store.svelte';
   import type { ShellPresetMetaDto, StartMenuStylePreset } from '../../lib/types';
+  import FluentPreviewDefs from './FluentPreviewDefs.svelte';
+  import FluentPreviewIcon, {
+    START_LIST_ICONS,
+    START_PINNED_ICONS,
+    START_REC_ICONS,
+    type FluentIconId,
+  } from './FluentPreviewIcon.svelte';
 
   type StartLayoutKind =
     | 'initial'
@@ -245,7 +252,66 @@
     return configuredPreset;
   });
   let opacityPct = $derived(pers?.start_menu_opacity_pct ?? 82);
+  let tintRgb = $derived<number | null>(pers?.start_menu_tint_rgb ?? null);
   let folderMorph = $derived(pers?.start_menu_folder_morph ?? true);
+
+  interface ResolvedStartSurface {
+    bg: string;
+    border: string;
+    isLight: boolean;
+  }
+
+  function scaleRgbaAlpha(color: string, alphaScale: number): string {
+    return color.replace(
+      /rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)/g,
+      (_m, r, g, b, a) => {
+        const next = Math.max(0.08, Math.min(0.96, Number(a) * alphaScale));
+        return `rgba(${r}, ${g}, ${b}, ${next.toFixed(2)})`;
+      },
+    );
+  }
+
+  function resolveStartSurface(preset: StartVisualSpec, isActive: boolean): ResolvedStartSurface {
+    if (!isActive) {
+      return { bg: preset.bg, border: preset.border, isLight: false };
+    }
+    const canTint = preset.supportsCustomTint ?? preset.id !== 'initial_setting';
+    const canOpacity = preset.supportsCustomOpacity ?? preset.id !== 'initial_setting';
+    const hasCustomTint = canTint && tintRgb !== null;
+    const hasCustomOpacity = canOpacity && opacityPct !== 82;
+
+    if (!hasCustomTint && !hasCustomOpacity) {
+      return { bg: preset.bg, border: preset.border, isLight: false };
+    }
+
+    if (hasCustomTint && tintRgb !== null) {
+      const r = (tintRgb >> 16) & 0xff;
+      const g = (tintRgb >> 8) & 0xff;
+      const b = tintRgb & 0xff;
+      const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      const alpha = Math.max(0.14, Math.min(0.95, canOpacity ? opacityPct / 100 : 0.84));
+      const isLight = luminance > 0.62 && alpha >= 0.36;
+      const bg =
+        preset.layout === 'liquid' || preset.layout === 'down_aero'
+          ? `linear-gradient(145deg, rgba(${Math.min(255, r + 72)}, ${Math.min(255, g + 72)}, ${Math.min(255, b + 72)}, ${Math.min(0.76, alpha * 0.68).toFixed(2)}), rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)}))`
+          : `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`;
+      return {
+        bg,
+        border: isLight ? 'rgba(15, 23, 42, 0.2)' : preset.border,
+        isLight,
+      };
+    }
+
+    const alphaScale = Math.max(0.12, opacityPct / 82);
+    if (preset.bg.startsWith('#') && preset.bg.length === 7) {
+      const r = parseInt(preset.bg.slice(1, 3), 16);
+      const g = parseInt(preset.bg.slice(3, 5), 16);
+      const b = parseInt(preset.bg.slice(5, 7), 16);
+      const alpha = Math.max(0.12, Math.min(0.98, opacityPct / 100));
+      return { bg: `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`, border: preset.border, isLight: false };
+    }
+    return { bg: scaleRgbaAlpha(preset.bg, alphaScale), border: preset.border, isLight: false };
+  }
 
   // Strictly build-gated from `assets/shell_styles/profiles.json`.
   let presets = $derived.by(() => {
@@ -458,9 +524,32 @@
   </div>
 </section>
 
+<FluentPreviewDefs ns="sm" />
+
+{#snippet startPinnedGrid(icons: readonly FluentIconId[], sixCol: boolean, iconSize: number, dense: boolean)}
+  <div class="m-dots" class:six={sixCol} class:dense>
+    {#each icons as icon, idx (`${icon}-${idx}`)}
+      <span class="m-tile">
+        <FluentPreviewIcon name={icon} size={iconSize} ns="sm" />
+        {#if !dense}
+          <span class="m-tile-lbl"></span>
+        {/if}
+      </span>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet startIconRow(icon: FluentIconId)}
+  <span class="m-row">
+    <FluentPreviewIcon name={icon} size={8} ns="sm" />
+    <span class="m-row-line"></span>
+  </span>
+{/snippet}
+
 <section class="start-grid">
   {#each presets as preset (preset.id)}
     {@const isActive = activePreset === preset.id}
+    {@const surface = resolveStartSurface(preset, isActive)}
     <button
       type="button"
       class="sm-card"
@@ -493,48 +582,101 @@
           class:is-liquid={preset.layout === 'liquid'}
           class:is-aero={preset.layout === 'down_aero'}
           class:is-sharp={preset.layout === 'university'}
-          style:background={preset.bg}
-          style:border-color={preset.border}
+          class:is-light={surface.isLight}
+          style:background={surface.bg}
+          style:border-color={surface.border}
         >
-          <div class="m-search" style:border-color={preset.accent}></div>
+          <div class="m-search" style:border-color={preset.accent}>
+            <svg class="m-search-ico" width="6.5" height="6.5" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.9" />
+              <path d="M10.6 10.6L14 14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+            </svg>
+            <span class="m-search-bar"></span>
+          </div>
 
           {#if preset.layout === 'sbs'}
             <div class="m-split">
               <div class="m-col">
-                <div class="m-dots">{#each Array(8) as _, idx (idx)}<span class="m-tile"></span>{/each}</div>
-                <div class="m-rec">{#each Array(2) as _, idx (idx)}<span class="m-row"></span>{/each}</div>
+                {@render startPinnedGrid(START_PINNED_ICONS.slice(0, 8), false, 11, false)}
+                <div class="m-rec">
+                  {#each START_REC_ICONS.slice(0, 2) as icon, idx (`sbs-rec-${idx}`)}
+                    {@render startIconRow(icon)}
+                  {/each}
+                </div>
               </div>
-              <div class="m-list">{#each Array(5) as _, idx (idx)}<span class="m-row"></span>{/each}</div>
+              <div class="m-list">
+                {#each START_LIST_ICONS.slice(0, 5) as icon, idx (`sbs-list-${idx}`)}
+                  {@render startIconRow(icon)}
+                {/each}
+              </div>
             </div>
           {:else if preset.layout === 'sbs_rev'}
             <div class="m-split rev">
-              <div class="m-list">{#each Array(5) as _, idx (idx)}<span class="m-row"></span>{/each}</div>
+              <div class="m-list">
+                {#each START_LIST_ICONS.slice(0, 5) as icon, idx (`sbsr-list-${idx}`)}
+                  {@render startIconRow(icon)}
+                {/each}
+              </div>
               <div class="m-col">
-                <div class="m-dots">{#each Array(8) as _, idx (idx)}<span class="m-tile"></span>{/each}</div>
-                <div class="m-rec">{#each Array(2) as _, idx (idx)}<span class="m-row"></span>{/each}</div>
+                {@render startPinnedGrid(START_PINNED_ICONS.slice(0, 8), false, 11, false)}
+                <div class="m-rec">
+                  {#each START_REC_ICONS.slice(0, 2) as icon, idx (`sbsr-rec-${idx}`)}
+                    {@render startIconRow(icon)}
+                  {/each}
+                </div>
               </div>
             </div>
           {:else if preset.layout === 'sbs_min'}
             <div class="m-split rev">
-              <div class="m-list">{#each Array(6) as _, idx (idx)}<span class="m-row"></span>{/each}</div>
-              <div class="m-dots">{#each Array(12) as _, idx (idx)}<span class="m-tile"></span>{/each}</div>
+              <div class="m-list">
+                {#each START_LIST_ICONS.slice(0, 6) as icon, idx (`sbsm-list-${idx}`)}
+                  {@render startIconRow(icon)}
+                {/each}
+              </div>
+              {@render startPinnedGrid(START_PINNED_ICONS.slice(0, 12), false, 10.5, true)}
             </div>
           {:else if preset.layout === 'pinned_focus'}
-            <div class="m-dots six">{#each Array(18) as _, idx (idx)}<span class="m-tile"></span>{/each}</div>
+            {@render startPinnedGrid(START_PINNED_ICONS.slice(0, 18), true, 10.5, true)}
           {:else}
-            <div class="m-dots six">{#each Array(12) as _, idx (idx)}<span class="m-tile"></span>{/each}</div>
+            {@render startPinnedGrid(
+              START_PINNED_ICONS.slice(0, 12),
+              true,
+              preset.layout === 'compact' || preset.layout === 'university' || preset.layout === 'down_aero' ? 10.5 : 11.5,
+              false,
+            )}
             {#if preset.layout !== 'no_rec' && preset.layout !== 'compact' && preset.layout !== 'university' && preset.layout !== 'down_aero'}
-              <div class="m-rec">{#each Array(4) as _, idx (idx)}<span class="m-row"></span>{/each}</div>
+              <div class="m-rec">
+                {#each START_REC_ICONS as icon, idx (`rec-${idx}`)}
+                  {@render startIconRow(icon)}
+                {/each}
+              </div>
             {/if}
           {/if}
 
           <div class="m-foot">
-            <span class="m-user"></span>
+            <span class="m-user-wrap">
+              <svg class="m-avatar" width="9" height="9" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <circle cx="8" cy="8" r="7.5" fill="rgba(56, 189, 248, 0.28)" stroke="rgba(255,255,255,0.4)" stroke-width="0.9" />
+                <circle cx="8" cy="6.1" r="2.3" fill="currentColor" opacity="0.88" />
+                <path d="M3.8 13.1C4.6 10.9 6.1 9.9 8 9.9C9.9 9.9 11.4 10.9 12.2 13.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.88" />
+              </svg>
+              <span class="m-user"></span>
+            </span>
             <span
               class="m-pwr"
               class:orb={preset.layout === 'down_aero' || preset.layout === 'liquid'}
-              style:background={preset.accent}
-            ></span>
+              style:border-color={preset.accent}
+            >
+              <svg width="7.5" height="7.5" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                <path
+                  d="M8 2.2V7.5M11.4 4.2C12.7 5.2 13.5 6.8 13.5 8.5C13.5 11.5 11 14 8 14C5 14 2.5 11.5 2.5 8.5C2.5 6.8 3.3 5.2 4.6 4.2"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </span>
           </div>
         </div>
       </div>
@@ -720,9 +862,14 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
+    color: rgba(248, 250, 252, 0.9);
     backdrop-filter: blur(8px);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
     overflow: hidden;
+  }
+
+  .mini-start-panel.is-light {
+    color: rgba(15, 23, 42, 0.88);
   }
 
   .mini-start-panel.is-liquid {
@@ -766,30 +913,74 @@
   }
 
   .m-search {
-    height: 7px;
+    height: 11px;
+    padding-inline: 5px;
     border-radius: 4px;
     background: rgba(0, 0, 0, 0.28);
     border: 1px solid;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .mini-start-panel.is-light .m-search {
+    background: rgba(255, 255, 255, 0.78);
   }
 
   .mini-start-panel.pill-search .m-search {
     border-radius: 999px;
   }
 
+  .m-search-ico {
+    display: block;
+    flex-shrink: 0;
+    opacity: 0.78;
+  }
+
+  .m-search-bar {
+    width: 34%;
+    height: 2.5px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.34;
+  }
+
   .m-dots {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 4px;
+    gap: 3px;
     flex: 1;
+    align-content: center;
+    min-height: 0;
   }
 
   .m-dots.six {
     grid-template-columns: repeat(6, 1fr);
+    gap: 3px 2px;
+  }
+
+  .m-dots.dense {
+    gap: 2.5px 2px;
   }
 
   .m-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    padding: 1.5px 0;
     border-radius: 3px;
-    background: rgba(255, 255, 255, 0.28);
+  }
+
+  .m-tile-lbl {
+    width: 9px;
+    height: 1.6px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.32;
   }
 
   .m-rec {
@@ -802,6 +993,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
   }
 
   .m-split {
@@ -809,6 +1001,7 @@
     grid-template-columns: 1.25fr 0.95fr;
     gap: 6px;
     flex: 1;
+    min-height: 0;
   }
 
   .m-split.rev {
@@ -818,13 +1011,32 @@
   .m-list {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    justify-content: center;
+    gap: 3.5px;
+    min-width: 0;
   }
 
   .m-row {
-    height: 6px;
-    border-radius: 2px;
-    background: rgba(255, 255, 255, 0.18);
+    display: flex;
+    align-items: center;
+    gap: 3.5px;
+    min-width: 0;
+    padding: 1px 2px;
+    border-radius: 2.5px;
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .mini-start-panel.is-light .m-row {
+    background: rgba(15, 23, 42, 0.06);
+  }
+
+  .m-row-line {
+    flex: 1;
+    height: 2.2px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.34;
+    min-width: 8px;
   }
 
   .m-foot {
@@ -832,24 +1044,51 @@
     align-items: center;
     justify-content: space-between;
     padding-top: 3px;
-    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    flex-shrink: 0;
+  }
+
+  .mini-start-panel.is-light .m-foot {
+    border-top-color: rgba(15, 23, 42, 0.14);
+  }
+
+  .m-user-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .m-avatar {
+    display: block;
+    flex-shrink: 0;
   }
 
   .m-user {
-    width: 26px;
-    height: 4px;
-    border-radius: 2px;
-    background: rgba(255, 255, 255, 0.26);
+    width: 24px;
+    height: 3px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.38;
   }
 
   .m-pwr {
-    width: 7px;
-    height: 7px;
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid transparent;
+  }
+
+  .mini-start-panel.is-light .m-pwr {
+    background: rgba(15, 23, 42, 0.08);
   }
 
   .m-pwr.orb {
-    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.55);
+    background: rgba(125, 211, 252, 0.24);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
   }
 
   .sm-foot {
