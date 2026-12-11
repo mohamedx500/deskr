@@ -109,16 +109,16 @@
 
   .canvas-inner {
     width: 100%;
-    padding: 18px 26px 36px;
+    padding: 24px 32px 44px;
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 20px;
   }
 
-  @media (max-width: 900px) {
+  @media (max-width: 960px) {
     .canvas-inner {
-      padding: 16px 20px 32px;
+      padding: 18px 22px 36px;
     }
   }
 

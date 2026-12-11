@@ -308,14 +308,14 @@
 
   h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-xl);
     font-weight: 650;
-    letter-spacing: -0.024em;
+    letter-spacing: -0.025em;
   }
 
   .page-sub {
-    margin: 3px 0 0;
-    font-size: var(--text-xs);
+    margin: 4px 0 0;
+    font-size: var(--text-sm);
     color: var(--text-secondary);
   }
 

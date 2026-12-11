@@ -2,7 +2,6 @@
   import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import Check from '@lucide/svelte/icons/check';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-  import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import Toggle from '../../components/ui/Toggle.svelte';
   import { START_MENU_PREVIEWS } from '../../lib/previewAssets';
   import { store } from '../../lib/store.svelte';
@@ -196,7 +195,6 @@
 
   let pers = $derived(store.data?.config.themes.personalization ?? null);
   let xaml = $derived(store.data?.diagnostics?.xaml_styler ?? null);
-  let osBuildNum = $derived(xaml?.os_build_number || store.data?.os_build_number || 0);
   let safeDisabled = $derived(Boolean(pers?.xaml_styler_safe_disabled || xaml?.safe_disabled));
   let disableReason = $derived(xaml?.disable_reason ?? pers?.xaml_styler_disable_reason ?? null);
   let configuredPreset = $derived<StartMenuStylePreset>(pers?.start_menu_style ?? 'initial_setting');
@@ -403,9 +401,7 @@
       </div>
     </div>
 
-    <span class="ctrl-sep" aria-hidden="true"></span>
-
-    <div class="ctrl-item" class:ctrl-disabled={activePreset === 'initial_setting'}>
+    <div class="ctrl-item toggle-cell" class:ctrl-disabled={activePreset === 'initial_setting'}>
       <Toggle
         compact={true}
         checked={folderMorph}
@@ -417,29 +413,6 @@
           })}
       />
     </div>
-
-    {#if activePreset !== 'initial_setting'}
-      <div class="reset-cell">
-        <button
-          type="button"
-          class="btn btn-sm"
-          onclick={() => selectPreset(VISUAL_SPECS[0])}
-        >
-          <RotateCcw size={12.5} strokeWidth={1.7} />
-          <span>{store.l('Initial Setting', 'الإعداد الافتراضي')}</span>
-        </button>
-      </div>
-    {/if}
-  </div>
-
-  <div class="guard-note">
-    <ShieldCheck size={13} strokeWidth={1.7} />
-    <span>
-      {store.l(
-        `Styles the real Windows 11 Start Menu directly when you press Win or click Start — zero fake launchers. Verified for your OS build${osBuildNum ? ` (Build ${osBuildNum})` : ''} with GPU-composited folder morph animations, live tint & opacity, and instant lossless Initial Setting revert.`,
-        `ينسّق قائمة ابدأ الأصلية في ويندوز 11 مباشرة عند الضغط على Win أو زر ابدأ — بدون قوائم بديلة. متوافق مع إصدار نظامك${osBuildNum ? ` (Build ${osBuildNum})` : ''} مع حركة انسيابية للمجلدات ولون وشفافية فورية واستعادة كاملة.`,
-      )}
-    </span>
   </div>
 </section>
 
@@ -454,6 +427,7 @@
       class="sm-card"
       class:active={isActive}
       aria-pressed={isActive}
+      title={store.l(preset.descEn, preset.descAr)}
       onclick={() => selectPreset(preset)}
     >
       <div class="sm-stage">
@@ -497,15 +471,12 @@
             {/if}
             {#if isActive}
               <span class="active-pill">
-                <Check size={10.5} strokeWidth={2.5} />
+                <Check size={12} strokeWidth={2.5} />
                 <span>{store.l('Active', 'نشط')}</span>
               </span>
             {/if}
           </div>
         </div>
-        <span class="sm-desc" title={store.l(preset.descEn, preset.descAr)}>
-          {store.l(preset.descEn, preset.descAr)}
-        </span>
       </div>
     </button>
   {/each}
@@ -555,54 +526,53 @@
   .controls-bar {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px 14px;
+    padding: 14px 20px;
   }
 
   .ctrl-row {
     display: flex;
     align-items: center;
-    gap: 10px 14px;
+    gap: 14px 22px;
     flex-wrap: wrap;
   }
 
   .ctrl-item {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
   }
 
   .ctrl-sep {
     width: 1px;
-    height: 20px;
+    height: 24px;
     background: var(--hairline);
     flex-shrink: 0;
   }
 
   .ctrl-label {
-    font-size: var(--text-xs);
-    font-weight: 500;
+    font-size: var(--text-sm);
+    font-weight: 550;
     color: var(--text-secondary);
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     white-space: nowrap;
   }
 
   .readout {
-    min-width: 34px;
+    min-width: 44px;
     text-align: center;
-    padding: 1px 6px;
+    padding: 3px 9px;
     border-radius: var(--radius-xs);
     background: var(--surface-interactive);
     border: 1px solid var(--border-subtle);
     color: var(--text-primary);
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
   }
 
   .slider-item input[type='range'] {
-    width: 120px;
+    width: 156px;
   }
 
   .ctrl-item.ctrl-disabled {
@@ -616,14 +586,14 @@
   .swatch-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
 
   .tint-dot {
-    width: 19px;
-    height: 19px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.22);
+    border: 1.5px solid rgba(255, 255, 255, 0.24);
     transition:
       transform var(--dur-instant) var(--ease-press),
       border-color var(--dur-fast) ease,
@@ -642,34 +612,18 @@
   .tint-dot.selected {
     transform: scale(1.14);
     border-color: var(--text-primary);
-    box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 3.5px var(--accent-bright);
+    box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent-bright);
   }
 
-  .reset-cell {
+  .toggle-cell {
     margin-inline-start: auto;
   }
 
-  .guard-note {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 11px;
-    color: var(--text-muted);
-    padding-top: 8px;
-    border-top: 1px solid var(--hairline-subtle);
-    line-height: 1.4;
-  }
-
-  .guard-note :global(svg) {
-    flex-shrink: 0;
-    color: var(--text-secondary);
-  }
-
-  /* Responsive full-canvas Start Menu grid: 5 cols @ 1920px, 4 @ 1536px, 3 @ 1280px, 2 @ 1020px */
+  /* Spacious, bold Start Menu showcase grid: 4 cols @ 1920px, 3 @ 1536px, 2 @ 1020-1280px */
   .start-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(296px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(335px, 1fr));
+    gap: 20px;
   }
 
   .sm-card {
@@ -733,8 +687,7 @@
   .sm-foot {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 9px 12px 10px;
+    padding: 13px 16px;
     min-width: 0;
   }
 
@@ -742,15 +695,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
   }
 
   .sm-title-row strong {
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 600;
     color: var(--text-primary);
-    letter-spacing: -0.01em;
+    letter-spacing: -0.012em;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -760,13 +713,13 @@
   .sm-badges {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 7px;
     flex-shrink: 0;
   }
 
   .live-tint-chip {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     border-radius: 50%;
     border: 1px solid var(--border-strong);
   }
@@ -774,24 +727,15 @@
   .active-pill {
     display: inline-flex;
     align-items: center;
-    gap: 3.5px;
-    padding: 1.5px 8px;
+    gap: 4px;
+    padding: 3px 10px;
     border-radius: var(--radius-pill);
     background: var(--status-live-soft);
     border: 1px solid var(--status-live-border);
     color: var(--status-live);
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
-  }
-
-  .sm-desc {
-    font-size: 11px;
-    color: var(--text-muted);
-    line-height: 1.38;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   /* Fallback renderer for any future unmapped preset */
@@ -836,7 +780,7 @@
       display: none;
     }
 
-    .reset-cell {
+    .toggle-cell {
       margin-inline-start: 0;
     }
   }

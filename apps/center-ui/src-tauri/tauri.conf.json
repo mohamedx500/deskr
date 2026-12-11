@@ -15,17 +15,17 @@
       {
         "label": "main",
         "title": "Deskr Control Center",
-        "width": 1020,
-        "height": 680,
-        "minWidth": 760,
-        "minHeight": 520,
+        "width": 1180,
+        "height": 760,
+        "minWidth": 800,
+        "minHeight": 560,
         "decorations": false,
         "transparent": false,
         "resizable": true,
         "center": true,
         "visible": false,
         "create": false,
-        "backgroundColor": "#111317"
+        "backgroundColor": "#050508"
       }
     ],
     "security": {

@@ -24,8 +24,8 @@
 
   /* High-Contrast Typographic Hierarchy */
   --text-primary: #f5f5f7;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
+  --text-secondary: #b4b4be;
+  --text-muted: #8e8e9a;
 
   /* Refined Neutral-Blue Accent & Monochrome Primary CTA (zero neon glow) */
   --accent: #3b82f6;
@@ -51,15 +51,15 @@
   --chrome-close-hover: #c42b1c;
   --chrome-close-text: #ffffff;
 
-  /* Typography Scale */
+  /* Typography Scale (confident 100% desktop DPI proportions) */
   --font-sans: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
-  --text-xs: 11.5px;
-  --text-sm: 12.5px;
-  --text-base: 13.5px;
-  --text-md: 15px;
-  --text-lg: 18px;
-  --text-xl: 23px;
+  --text-xs: 12.5px;
+  --text-sm: 13.5px;
+  --text-base: 14.5px;
+  --text-md: 16.5px;
+  --text-lg: 20px;
+  --text-xl: 26px;
   --leading-tight: 1.22;
   --leading-normal: 1.48;
 
@@ -82,8 +82,8 @@
   --radius-pill: 999px;
 
   /* Chrome Geometry */
-  --titlebar-h: 40px;
-  --sidebar-w: 196px;
+  --titlebar-h: 46px;
+  --sidebar-w: 232px;
 
   /* Tactile Easing */
   --ease-press: cubic-bezier(0.22, 1, 0.36, 1);

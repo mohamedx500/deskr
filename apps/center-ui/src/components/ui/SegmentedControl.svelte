@@ -94,7 +94,7 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    padding: 3px;
+    padding: 4px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border-subtle);
     background: var(--surface-interactive);
@@ -109,12 +109,12 @@
 
   .seg-thumb {
     position: absolute;
-    top: 3px;
+    top: 4px;
     left: 0;
-    height: calc(100% - 6px);
+    height: calc(100% - 8px);
     border-radius: var(--radius-pill);
     background: var(--cta-bg);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
     pointer-events: none;
     will-change: transform, width;
   }
@@ -122,11 +122,11 @@
   .seg-item {
     position: relative;
     z-index: 1;
-    height: 26px;
-    padding-inline: 12px;
+    height: 34px;
+    padding-inline: 16px;
     border-radius: var(--radius-pill);
-    font-size: var(--text-xs);
-    font-weight: 550;
+    font-size: var(--text-sm);
+    font-weight: 560;
     white-space: nowrap;
     color: var(--text-secondary);
     transition:

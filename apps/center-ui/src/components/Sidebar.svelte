@@ -73,7 +73,7 @@
   let navEl = $state<HTMLElement | null>(null);
   let itemEls = $state<Record<string, HTMLButtonElement | null>>({});
   let pillY = $state(0);
-  let pillH = $state(36);
+  let pillH = $state(42);
   let pillReady = $state(false);
 
   let ySpring: SpringController | null = null;
@@ -129,19 +129,19 @@
         >
           <span class="nav-ico">
             {#if item.id === 'boxes'}
-              <LayoutGrid size={16} strokeWidth={1.6} />
+              <LayoutGrid size={18} strokeWidth={1.65} />
             {:else if item.id === 'wallpapers'}
-              <ImageIcon size={16} strokeWidth={1.6} />
+              <ImageIcon size={18} strokeWidth={1.65} />
             {:else if item.id === 'personalization'}
-              <Palette size={16} strokeWidth={1.6} />
+              <Palette size={18} strokeWidth={1.65} />
             {:else if item.id === 'cursors'}
-              <MousePointer2 size={16} strokeWidth={1.6} />
+              <MousePointer2 size={18} strokeWidth={1.65} />
             {:else if item.id === 'themes'}
-              <Palette size={16} strokeWidth={1.6} />
+              <Palette size={18} strokeWidth={1.65} />
             {:else if item.id === 'widgets'}
-              <Sparkles size={16} strokeWidth={1.6} />
+              <Sparkles size={18} strokeWidth={1.65} />
             {:else}
-              <History size={16} strokeWidth={1.6} />
+              <History size={18} strokeWidth={1.65} />
             {/if}
           </span>
           <span class="nav-label">{item.label}</span>
@@ -167,11 +167,11 @@
         >
           <span class="nav-ico">
             {#if item.id === 'settings'}
-              <SlidersHorizontal size={15} strokeWidth={1.55} />
+              <SlidersHorizontal size={17} strokeWidth={1.6} />
             {:else if item.id === 'diagnostics'}
-              <Activity size={15} strokeWidth={1.55} />
+              <Activity size={17} strokeWidth={1.6} />
             {:else}
-              <Info size={15} strokeWidth={1.55} />
+              <Info size={17} strokeWidth={1.6} />
             {/if}
           </span>
           <span class="nav-label">{item.label}</span>
@@ -187,7 +187,7 @@
       title={store.l('Switch language', 'تبديل اللغة')}
       onclick={() => store.toggleLocale()}
     >
-      <Languages size={14} strokeWidth={1.55} />
+      <Languages size={16} strokeWidth={1.6} />
       <span>{store.locale === 'ar' ? 'EN' : 'عربي'}</span>
     </button>
 
@@ -199,9 +199,9 @@
       onclick={() => store.cycleThemeMode()}
     >
       {#if store.resolvedTheme === 'light'}
-        <Moon size={14} strokeWidth={1.55} />
+        <Moon size={16} strokeWidth={1.6} />
       {:else}
-        <Sun size={14} strokeWidth={1.55} />
+        <Sun size={16} strokeWidth={1.6} />
       {/if}
     </button>
   </div>
@@ -215,8 +215,8 @@
     border-inline-end: 1px solid var(--hairline-subtle);
     display: flex;
     flex-direction: column;
-    padding: 10px 8px 10px;
-    gap: 8px;
+    padding: 14px 12px;
+    gap: 10px;
   }
 
   .nav-shell {
@@ -231,7 +231,7 @@
     position: absolute;
     top: 0;
     inset-inline: 0;
-    border-radius: 10px;
+    border-radius: 11px;
     background: var(--surface-interactive);
     border: 1px solid var(--border-subtle);
     pointer-events: none;
@@ -241,7 +241,7 @@
   .nav-group {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
   }
 
   .nav-spacer {
@@ -253,14 +253,14 @@
     position: relative;
     z-index: 1;
     width: 100%;
-    height: 36px;
-    padding-inline: 11px;
-    border-radius: 10px;
+    height: 42px;
+    padding-inline: 13px;
+    border-radius: 11px;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     color: var(--text-secondary);
-    font-size: var(--text-sm);
+    font-size: var(--text-base);
     font-weight: 500;
     transition:
       color var(--dur-fast) var(--ease-press),
@@ -270,7 +270,7 @@
 
   .nav-btn:hover:not(.active) {
     color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(255, 255, 255, 0.035);
   }
 
   :root[data-theme='light'] .nav-btn:hover:not(.active) {
@@ -287,9 +287,9 @@
   }
 
   .nav-btn.subtle {
-    height: 33px;
-    color: var(--text-muted);
-    font-size: var(--text-xs);
+    height: 38px;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
   }
 
   .nav-btn.subtle.active {
@@ -301,7 +301,7 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    opacity: 0.78;
+    opacity: 0.85;
   }
 
   .nav-btn.active .nav-ico {
@@ -318,13 +318,21 @@
   }
 
   .nav-count {
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 550;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary);
+  }
+
+  :root[data-theme='light'] .nav-count {
+    background: rgba(15, 23, 42, 0.06);
   }
 
   .nav-btn.active .nav-count {
-    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-primary);
   }
 
   .sidebar-dock {
@@ -332,7 +340,7 @@
     align-items: center;
     justify-content: space-between;
     padding-inline: 2px;
-    padding-top: 10px;
+    padding-top: 12px;
     border-top: 1px solid var(--hairline-subtle);
   }
 
@@ -340,13 +348,14 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    height: 28px;
-    padding-inline: 9px;
+    gap: 7px;
+    height: 34px;
+    padding-inline: 11px;
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
-    font-size: var(--text-xs);
-    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--text-secondary);
     transition:
       background var(--dur-fast) var(--ease-press),
       border-color var(--dur-fast) var(--ease-press),
@@ -355,7 +364,7 @@
   }
 
   .dock-btn.icon-only {
-    width: 28px;
+    width: 34px;
     padding-inline: 0;
   }
 

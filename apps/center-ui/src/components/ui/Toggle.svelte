@@ -65,12 +65,12 @@
   .toggle-compact {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 11px;
   }
 
   .compact-label {
-    font-size: var(--text-xs);
-    font-weight: 500;
+    font-size: var(--text-sm);
+    font-weight: 550;
     color: var(--text-secondary);
     white-space: nowrap;
   }
@@ -78,8 +78,8 @@
   .switch {
     position: relative;
     flex-shrink: 0;
-    width: 40px;
-    height: 22px;
+    width: 46px;
+    height: 26px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border-subtle);
     background: var(--surface-active);
@@ -102,8 +102,8 @@
     position: absolute;
     top: 2px;
     inset-inline-start: 2px;
-    width: 16px;
-    height: 16px;
+    width: 20px;
+    height: 20px;
     border-radius: 50%;
     background: #ffffff;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.34);
@@ -113,22 +113,22 @@
   }
 
   .switch:active:not(:disabled) .thumb {
-    width: 19px;
+    width: 23px;
   }
 
   .switch.on .thumb {
-    transform: translateX(18px);
+    transform: translateX(20px);
   }
 
   .switch.on:active:not(:disabled) .thumb {
-    transform: translateX(15px);
+    transform: translateX(17px);
   }
 
   :global([dir='rtl']) .switch.on .thumb {
-    transform: translateX(-18px);
+    transform: translateX(-20px);
   }
 
   :global([dir='rtl']) .switch.on:active:not(:disabled) .thumb {
-    transform: translateX(-15px);
+    transform: translateX(-17px);
   }
 </style>

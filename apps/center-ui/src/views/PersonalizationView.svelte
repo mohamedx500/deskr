@@ -58,15 +58,9 @@
   <header class="hub-head">
     <div class="hub-copy">
       <h1>{store.l('Personalization', 'التخصيص')}</h1>
-      <p class="hub-sub">
-        {store.l(
-          'Reversible Windows themes, real Windows 11 XAML Taskbar & Start Menu styles, super-ellipse desktop icons, and cursor packs.',
-          'سمات ويندوز القابلة للاستعادة، تنسيق شريط المهام وقائمة ابدأ الأصلية في ويندوز 11، أيقونات سطح المكتب، وحزم المؤشرات.',
-        )}
-      </p>
     </div>
     <button type="button" class="btn btn-sm reset-btn" onclick={resetInitial}>
-      <RotateCcw size={13} strokeWidth={1.65} />
+      <RotateCcw size={15} strokeWidth={1.7} />
       <span>{store.l('Initial Setting', 'الإعداد الافتراضي')}</span>
     </button>
   </header>
@@ -101,14 +95,14 @@
   .hub-page {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 18px;
   }
 
   .hub-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 16px;
   }
 
   .hub-copy {
@@ -118,38 +112,19 @@
 
   .hub-head h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-xl);
     font-weight: 650;
-    letter-spacing: -0.024em;
+    letter-spacing: -0.025em;
     line-height: var(--leading-tight);
-  }
-
-  .hub-sub {
-    margin: 3px 0 0;
-    font-size: var(--text-xs);
-    color: var(--text-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  @media (max-width: 720px) {
-    .hub-head {
-      flex-wrap: wrap;
-    }
-
-    .hub-sub {
-      white-space: normal;
-    }
   }
 
   .reset-btn {
     background: var(--surface-elevated);
-    color: var(--text-secondary);
+    color: var(--text-primary);
   }
 
   .reset-btn:hover:not(:disabled) {
-    color: var(--text-primary);
+    background: var(--surface-hover);
   }
 
   .hub-tabs {
@@ -161,6 +136,6 @@
   .sub-pane {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 18px;
   }
 </style>

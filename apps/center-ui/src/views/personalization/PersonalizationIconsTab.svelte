@@ -129,8 +129,8 @@
   function resolveTileStyle(preset: IconPresetMeta, isActive: boolean): PreviewTileStyle {
     const cfg = isActive ? styleCfg : preset.defaults;
     const sizeScale = isActive ? (osIconSize <= 32 ? 0.88 : osIconSize >= 96 ? 1.12 : 1) : 1;
-    const platePx = Math.round(40 * sizeScale);
-    const gapX = isActive ? Math.round(8 + ((gridSpacing - 48) / 102) * 10) : 10;
+    const platePx = Math.round(46 * sizeScale);
+    const gapX = isActive ? Math.round(10 + ((gridSpacing - 48) / 102) * 12) : 12;
 
     if (!preset.hasBacking) {
       return {
@@ -138,7 +138,7 @@
         bg: 'transparent',
         border: '1px solid transparent',
         shadow: 'none',
-        imgPx: Math.round(32 * sizeScale),
+        imgPx: Math.round(36 * sizeScale),
         platePx,
         gapX,
       };
@@ -209,6 +209,7 @@
       role="button"
       tabindex="0"
       aria-pressed={isActive}
+      title={store.l(preset.descEn, preset.descAr)}
       onclick={() => selectPreset(preset)}
       onkeydown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -225,7 +226,7 @@
           aria-label={store.l('Customize style', 'تخصيص النمط')}
           onclick={(e) => openGearFor(preset, e)}
         >
-          <Settings2 size={14} strokeWidth={1.7} />
+          <Settings2 size={16} strokeWidth={1.75} />
         </button>
 
         <!-- Authentic 4x2 Windows 11 Desktop Icon Showcase Grid -->
@@ -265,14 +266,11 @@
           <strong>{store.l(preset.en, preset.ar)}</strong>
           {#if isActive}
             <span class="active-badge">
-              <Check size={10.5} strokeWidth={2.5} />
+              <Check size={12} strokeWidth={2.5} />
               <span>{store.l('Active', 'نشط')}</span>
             </span>
           {/if}
         </div>
-        <span class="card-desc" title={store.l(preset.descEn, preset.descAr)}>
-          {store.l(preset.descEn, preset.descAr)}
-        </span>
       </div>
     </div>
   {/each}
@@ -440,8 +438,8 @@
 <style>
   .icons-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fit, minmax(335px, 1fr));
+    gap: 20px;
   }
 
   .icon-card {
@@ -478,7 +476,7 @@
   .icon-stage {
     position: relative;
     aspect-ratio: 16 / 10;
-    padding: 20px 16px 16px;
+    padding: 24px 20px 18px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -488,17 +486,17 @@
 
   .gear-btn {
     position: absolute;
-    top: 10px;
-    inset-inline-end: 10px;
-    width: 28px;
-    height: 28px;
+    top: 12px;
+    inset-inline-end: 12px;
+    width: 34px;
+    height: 34px;
     border-radius: var(--radius-sm);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: rgba(20, 20, 26, 0.56);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    color: rgba(245, 245, 247, 0.88);
+    background: rgba(20, 20, 26, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: rgba(245, 245, 247, 0.92);
     backdrop-filter: blur(10px);
     transition:
       background var(--dur-fast) ease,
@@ -560,12 +558,12 @@
   }
 
   .mini-name {
-    font-size: 10px;
+    font-size: 11.5px;
     font-weight: 500;
-    color: rgba(245, 245, 247, 0.84);
+    color: rgba(245, 245, 247, 0.9);
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
-    line-height: 1.2;
-    max-width: 64px;
+    line-height: 1.25;
+    max-width: 74px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -574,8 +572,7 @@
   .card-foot {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 9px 12px 10px;
+    padding: 13px 16px;
     min-width: 0;
   }
 
@@ -583,15 +580,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
   }
 
   .card-foot strong {
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 600;
     color: var(--text-primary);
-    letter-spacing: -0.01em;
+    letter-spacing: -0.012em;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -601,24 +598,15 @@
   .active-badge {
     display: inline-flex;
     align-items: center;
-    gap: 3.5px;
-    padding: 1.5px 8px;
+    gap: 4px;
+    padding: 3px 10px;
     border-radius: var(--radius-pill);
     background: var(--status-live-soft);
     border: 1px solid var(--status-live-border);
     color: var(--status-live);
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
-  }
-
-  .card-desc {
-    font-size: 11px;
-    color: var(--text-muted);
-    line-height: 1.38;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .drawer-stack {

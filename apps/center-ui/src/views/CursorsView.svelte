@@ -438,22 +438,22 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 18px;
   }
 
   .page-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 16px;
     flex-wrap: wrap;
   }
 
   h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-xl);
     font-weight: 650;
-    letter-spacing: -0.024em;
+    letter-spacing: -0.025em;
   }
 
   .sub-head-title {
@@ -465,8 +465,8 @@
   }
 
   .page-sub {
-    margin: 3px 0 0;
-    font-size: var(--text-xs);
+    margin: 4px 0 0;
+    font-size: var(--text-sm);
     color: var(--text-secondary);
   }
 
@@ -515,8 +515,8 @@
 
   .pack-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 18px;
   }
 
   .pack-card {
@@ -552,8 +552,8 @@
 
   .pack-stage {
     position: relative;
-    height: 76px;
-    padding: 12px 16px;
+    height: 88px;
+    padding: 14px 18px;
     background: var(--bg-void);
     border-bottom: 1px solid var(--hairline-subtle);
     display: flex;
@@ -563,44 +563,44 @@
 
   .pack-stage img {
     max-width: 100%;
-    max-height: 52px;
+    max-height: 60px;
     object-fit: contain;
   }
 
   .active-dot {
     position: absolute;
-    top: 10px;
-    inset-inline-end: 10px;
-    width: 8px;
-    height: 8px;
+    top: 12px;
+    inset-inline-end: 12px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
     background: var(--status-live);
     box-shadow: 0 0 0 3px var(--status-live-soft);
   }
 
   .pack-info {
-    padding: 9px 12px 10px;
+    padding: 13px 16px;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
   }
 
   .pack-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
   }
 
   .pack-name {
-    font-size: var(--text-sm);
+    font-size: 15px;
     font-weight: 600;
     color: var(--text-primary);
   }
 
   .pack-sub {
     font-size: var(--text-xs);
-    color: var(--text-muted);
+    color: var(--text-secondary);
   }
 
   .mode-tabs {
@@ -609,6 +609,7 @@
     gap: 4px;
     padding: 4px;
     border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
     align-self: flex-start;
   }
@@ -616,12 +617,12 @@
   .mode-tab {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    height: 32px;
-    padding-inline: 12px;
-    border-radius: calc(var(--radius-md) - 2px);
-    font-size: var(--text-xs);
-    font-weight: 500;
+    gap: 8px;
+    height: 36px;
+    padding-inline: 15px;
+    border-radius: calc(var(--radius-md) - 3px);
+    font-size: var(--text-sm);
+    font-weight: 550;
     color: var(--text-secondary);
   }
 
@@ -632,11 +633,11 @@
   }
 
   .tab-count {
-    font-size: 10.5px;
-    padding: 1px 6px;
+    font-size: 12px;
+    padding: 1.5px 8px;
     border-radius: var(--radius-pill);
-    background: rgba(255, 255, 255, 0.06);
-    color: var(--text-muted);
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--text-secondary);
   }
 
   .pack-bottom {

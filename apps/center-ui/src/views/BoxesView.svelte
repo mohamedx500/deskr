@@ -554,28 +554,28 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 20px;
   }
 
   .page-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 16px;
     flex-wrap: wrap;
   }
 
   h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-xl);
     font-weight: 650;
-    letter-spacing: -0.024em;
+    letter-spacing: -0.025em;
     line-height: var(--leading-tight);
   }
 
   .page-sub {
-    margin: 3px 0 0;
-    font-size: var(--text-xs);
+    margin: 4px 0 0;
+    font-size: var(--text-sm);
     color: var(--text-secondary);
   }
 
@@ -594,16 +594,16 @@
 
   .box-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 18px;
   }
 
   .box-card {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: 18px;
-    padding: 16px;
+    gap: 22px;
+    padding: 20px;
     border-radius: var(--radius-lg);
     background: var(--surface-elevated);
     border: 1px solid var(--border-subtle);

@@ -2,7 +2,6 @@
   import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import Check from '@lucide/svelte/icons/check';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-  import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import SegmentedControl from '../../components/ui/SegmentedControl.svelte';
   import Toggle from '../../components/ui/Toggle.svelte';
   import { TASKBAR_INITIAL_LEFT_PREVIEW, TASKBAR_PREVIEWS } from '../../lib/previewAssets';
@@ -295,16 +294,6 @@
       />
     </div>
   </div>
-
-  <div class="guard-note">
-    <ShieldCheck size={13} strokeWidth={1.7} />
-    <span>
-      {store.l(
-        'Styles the real Windows 11 Taskbar (primary & secondary monitors) via documented XAML Diagnostics — zero fake bars, native tray & notifications intact, automatic maximize/restore persistence, and instant lossless revert on Initial Setting or host exit.',
-        'ينسّق شريط مهام ويندوز 11 الأصلي على جميع الشاشات عبر واجهة XAML Diagnostics الرسمية — بدون أشرطة بديلة، مع الحفاظ الكامل على صينية النظام والإشعارات واستعادة فورية عند الإغلاق.',
-      )}
-    </span>
-  </div>
 </section>
 
 <FluentPreviewDefs ns="tb" />
@@ -344,6 +333,7 @@
       class="tb-card"
       class:active={isActive}
       aria-pressed={isActive}
+      title={store.l(preset.descEn, preset.descAr)}
       onclick={() => selectPreset(preset)}
     >
       <div class="tb-stage">
@@ -388,15 +378,12 @@
             {/if}
             {#if isActive}
               <span class="active-pill">
-                <Check size={10.5} strokeWidth={2.5} />
+                <Check size={12} strokeWidth={2.5} />
                 <span>{store.l('Active', 'نشط')}</span>
               </span>
             {/if}
           </div>
         </div>
-        <span class="tb-desc" title={store.l(preset.descEn, preset.descAr)}>
-          {store.l(preset.descEn, preset.descAr)}
-        </span>
       </div>
     </button>
   {/each}
@@ -446,54 +433,53 @@
   .controls-bar {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px 14px;
+    padding: 14px 20px;
   }
 
   .ctrl-row {
     display: flex;
     align-items: center;
-    gap: 8px 12px;
+    gap: 10px 16px;
     flex-wrap: wrap;
   }
 
   .ctrl-item {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
   }
 
   .ctrl-sep {
     width: 1px;
-    height: 20px;
+    height: 24px;
     background: var(--hairline);
     flex-shrink: 0;
   }
 
   .ctrl-label {
-    font-size: var(--text-xs);
-    font-weight: 500;
+    font-size: var(--text-sm);
+    font-weight: 550;
     color: var(--text-secondary);
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     white-space: nowrap;
   }
 
   .readout {
-    min-width: 34px;
+    min-width: 44px;
     text-align: center;
-    padding: 1px 6px;
+    padding: 3px 9px;
     border-radius: var(--radius-xs);
     background: var(--surface-interactive);
     border: 1px solid var(--border-subtle);
     color: var(--text-primary);
-    font-size: 11px;
+    font-size: var(--text-xs);
     font-weight: 600;
   }
 
   .slider-item input[type='range'] {
-    width: 96px;
+    width: 112px;
   }
 
   .ctrl-item.ctrl-disabled {
@@ -507,14 +493,14 @@
   .swatch-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
 
   .tint-dot {
-    width: 19px;
-    height: 19px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.22);
+    border: 1.5px solid rgba(255, 255, 255, 0.24);
     transition:
       transform var(--dur-instant) var(--ease-press),
       border-color var(--dur-fast) ease,
@@ -533,7 +519,7 @@
   .tint-dot.selected {
     transform: scale(1.14);
     border-color: var(--text-primary);
-    box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 3.5px var(--accent-bright);
+    box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent-bright);
   }
 
   .toggle-cell {
@@ -542,30 +528,14 @@
     align-items: center;
   }
 
-  .guard-note {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 11px;
-    color: var(--text-muted);
-    padding-top: 8px;
-    border-top: 1px solid var(--hairline-subtle);
-    line-height: 1.4;
-  }
-
-  .guard-note :global(svg) {
-    flex-shrink: 0;
-    color: var(--text-secondary);
-  }
-
-  /* Responsive 2-column full-width Taskbar showcase grid (1 column on narrow windows) */
+  /* Responsive 2-column spacious Taskbar showcase grid (1 column on narrow windows) */
   .tb-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+    gap: 18px;
   }
 
-  @media (max-width: 1080px) {
+  @media (max-width: 1280px) {
     .tb-grid {
       grid-template-columns: 1fr;
     }
@@ -638,8 +608,7 @@
   .tb-foot {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 9px 12px 10px;
+    padding: 13px 16px;
     min-width: 0;
   }
 
@@ -647,50 +616,41 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
   }
 
   .tb-head strong {
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 600;
     color: var(--text-primary);
-    letter-spacing: -0.01em;
+    letter-spacing: -0.012em;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .tb-desc {
-    font-size: 11px;
-    color: var(--text-muted);
-    line-height: 1.38;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .tb-badges {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 7px;
     flex-shrink: 0;
   }
 
   .live-chip {
-    padding: 1.5px 6px;
+    padding: 2.5px 8px;
     border-radius: var(--radius-pill);
     background: var(--surface-hover);
     border: 1px solid var(--border-subtle);
     color: var(--text-secondary);
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 600;
   }
 
   .live-tint-chip {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     border-radius: 50%;
     border: 1px solid var(--border-strong);
   }
@@ -698,13 +658,13 @@
   .active-pill {
     display: inline-flex;
     align-items: center;
-    gap: 3.5px;
-    padding: 1.5px 8px;
+    gap: 4px;
+    padding: 3px 10px;
     border-radius: var(--radius-pill);
     background: var(--status-live-soft);
     border: 1px solid var(--status-live-border);
     color: var(--status-live);
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
   }

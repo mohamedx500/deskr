@@ -386,40 +386,40 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 20px;
   }
 
   .page-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 16px;
     flex-wrap: wrap;
   }
 
   h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-xl);
     font-weight: 650;
-    letter-spacing: -0.024em;
+    letter-spacing: -0.025em;
   }
 
   .page-sub {
-    margin: 3px 0 0;
-    font-size: var(--text-xs);
+    margin: 4px 0 0;
+    font-size: var(--text-sm);
     color: var(--text-secondary);
   }
 
   .head-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
   }
 
   .widget-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    gap: 18px;
     align-items: start;
   }
 

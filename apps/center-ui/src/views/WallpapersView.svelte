@@ -844,34 +844,34 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 18px;
   }
 
   .page-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 16px;
     flex-wrap: wrap;
   }
 
   h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--text-xl);
     font-weight: 650;
-    letter-spacing: -0.024em;
+    letter-spacing: -0.025em;
   }
 
   .page-sub {
-    margin: 3px 0 0;
-    font-size: var(--text-xs);
+    margin: 4px 0 0;
+    font-size: var(--text-sm);
     color: var(--text-secondary);
   }
 
   .head-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
 
   .mode-tabs {
@@ -880,6 +880,7 @@
     gap: 4px;
     padding: 4px;
     border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
     align-self: flex-start;
   }
@@ -887,12 +888,12 @@
   .mode-tab {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    height: 32px;
-    padding-inline: 12px;
-    border-radius: calc(var(--radius-md) - 2px);
-    font-size: var(--text-xs);
-    font-weight: 500;
+    gap: 8px;
+    height: 36px;
+    padding-inline: 15px;
+    border-radius: calc(var(--radius-md) - 3px);
+    font-size: var(--text-sm);
+    font-weight: 550;
     color: var(--text-secondary);
     transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
   }
@@ -908,11 +909,11 @@
   }
 
   .tab-count {
-    font-size: 10.5px;
-    padding: 1px 6px;
+    font-size: 12px;
+    padding: 1.5px 8px;
     border-radius: var(--radius-pill);
-    background: rgba(255, 255, 255, 0.06);
-    color: var(--text-muted);
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--text-secondary);
   }
 
   .mode-tab.active .tab-count {
@@ -1107,10 +1108,10 @@
   }
 
   .filter-pill {
-    height: 28px;
-    padding-inline: 12px;
+    height: 34px;
+    padding-inline: 14px;
     border-radius: var(--radius-pill);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     font-weight: 500;
     color: var(--text-secondary);
     transition:
@@ -1137,13 +1138,14 @@
   .online-search {
     display: flex;
     align-items: center;
-    gap: 7px;
-    height: 30px;
-    padding-inline: 10px;
+    gap: 8px;
+    height: 36px;
+    padding-inline: 13px;
     border-radius: var(--radius-pill);
+    border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
-    color: var(--text-muted);
-    min-width: 210px;
+    color: var(--text-secondary);
+    min-width: 240px;
   }
 
   .online-search input {
@@ -1151,14 +1153,14 @@
     border: 0;
     outline: 0;
     color: var(--text-primary);
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     width: 100%;
   }
 
   .gallery {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+    gap: 20px;
   }
 
   .wp-tile {
@@ -1196,16 +1198,16 @@
   .active-badge,
   .tier-badge {
     position: absolute;
-    top: 8px;
-    inset-inline-start: 8px;
+    top: 10px;
+    inset-inline-start: 10px;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    height: 21px;
-    padding-inline: 8px;
+    gap: 5px;
+    height: 25px;
+    padding-inline: 10px;
     border-radius: var(--radius-pill);
-    background: rgba(9, 10, 13, 0.76);
-    font-size: 10.5px;
+    background: rgba(9, 10, 13, 0.78);
+    font-size: 11.5px;
     font-weight: 600;
   }
 
@@ -1237,17 +1239,17 @@
 
   .quick-apply {
     position: absolute;
-    top: 8px;
-    inset-inline-end: 8px;
+    top: 10px;
+    inset-inline-end: 10px;
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding-inline: 11px;
+    gap: 6px;
+    height: 31px;
+    padding-inline: 13px;
     border-radius: var(--radius-pill);
     background: var(--cta-bg);
     color: var(--cta-text);
-    font-size: 11px;
+    font-size: 12.5px;
     font-weight: 600;
     opacity: 0;
     transform: translateY(-2px);
@@ -1276,12 +1278,12 @@
     display: flex;
     flex-direction: column;
     padding-inline: 2px;
-    gap: 1px;
+    gap: 2px;
   }
 
   .wp-name {
-    font-size: var(--text-sm);
-    font-weight: 500;
+    font-size: 15px;
+    font-weight: 600;
     color: var(--text-primary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1290,7 +1292,7 @@
 
   .wp-author {
     font-size: var(--text-xs);
-    color: var(--text-muted);
+    color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
