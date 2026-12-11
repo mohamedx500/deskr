@@ -34,12 +34,19 @@ pub(crate) fn apply_coordinator_batches(
             if !report.invalidated_icons.is_empty() {
                 adapter.invalidate_icons(&report);
             }
-            if report.changed {
+            if report.changed || report.desktop_changed {
                 ctx.layout_dirty = true;
             }
         }
     }
     Ok(())
+}
+
+fn should_watch_desktop_for_overlay(ctx: &HostRuntimeContext) -> bool {
+    !ctx.safe_mode
+        && ctx.config.general.hide_desktop_icons
+        && ctx.config.general.unboxed_icons_stay_visible
+        && !ctx.doc.state().boxes.is_empty()
 }
 
 fn rescan_coordinator(
@@ -52,7 +59,8 @@ fn rescan_coordinator(
     if ctx.safe_mode {
         return;
     }
-    let _ = coord.sync_watches(&ctx.doc, &ctx.config.boxes);
+    let watch_desktop = should_watch_desktop_for_overlay(ctx);
+    let _ = coord.sync_watches_with_desktop(&ctx.doc, &ctx.config.boxes, watch_desktop);
     if let Ok(report) = coord.reconcile_initial(
         &mut ctx.doc,
         &ctx.config.boxes,
@@ -97,10 +105,11 @@ pub(crate) fn flush_and_sync_state(
     if ctx.layout_dirty {
         ctx.layout_dirty = false;
         adapter.set_safe_mode(ctx.safe_mode);
+        let watch_desktop = should_watch_desktop_for_overlay(ctx);
         if !ctx.safe_mode
             && let Some(coord) = coordinator
         {
-            let _ = coord.sync_watches(&ctx.doc, &ctx.config.boxes);
+            let _ = coord.sync_watches_with_desktop(&ctx.doc, &ctx.config.boxes, watch_desktop);
         }
         if lifecycle.monitors.is_empty()
             && let Ok(mons) = adapter.enumerate_monitors()
@@ -115,9 +124,7 @@ pub(crate) fn flush_and_sync_state(
         lifecycle.active_placements =
             deskr_core::resolve_topology_placements(ctx.doc.state(), &lifecycle.monitors, snap_cfg);
         if let Some(ref h) = lifecycle.hierarchy {
-            let unboxed_enabled = ctx.config.general.hide_desktop_icons
-                && ctx.config.general.unboxed_icons_stay_visible
-                && !ctx.safe_mode;
+            let unboxed_enabled = watch_desktop && ctx.boxes_visible;
             let _ = adapter.sync_box_windows(
                 h.desktop_root_hwnd,
                 ctx.doc.state(),
@@ -273,9 +280,18 @@ pub(crate) fn reconcile_desktop_icon_safety(
         && adapter.has_displayed_box_surfaces()
         && overlay_ok;
 
-    if allow_hide && !ctx.desktop_icons_hidden {
-        try_hide_native_icons_write_ahead(ctx, adapter, journal_store, journal);
-    } else if !allow_hide && ctx.desktop_icons_hidden {
+    if allow_hide {
+        if !ctx.desktop_icons_hidden {
+            try_hide_native_icons_write_ahead(ctx, adapter, journal_store, journal);
+        } else if adapter.is_native_desktop_visible_fast()
+            && let Ok(live) = adapter.desktop_icon_state()
+            && (live.defview_visible || live.listview_visible)
+            && live.registry_hide_icons.unwrap_or(0) == 0
+            && !live.shell_hide_icons
+        {
+            let _ = adapter.set_desktop_icons_visible(false);
+        }
+    } else if ctx.desktop_icons_hidden {
         restore_native_icons_if_unmodified(ctx, adapter, journal_store, journal);
     }
 }

@@ -207,6 +207,8 @@ fn pump_inputs_and_drops(
     now_mono: Duration,
     now_epoch_secs: u64,
 ) {
+    let g = &ctx.config.general;
+    let prev_dedup = (g.hide_desktop_icons, g.unboxed_icons_stay_visible);
     if adapter.process_inputs_and_drops(
         &mut ctx.doc,
         &mut ctx.config,
@@ -229,6 +231,12 @@ fn pump_inputs_and_drops(
             now_mono,
             now_epoch_secs,
         );
+    }
+    let g = &ctx.config.general;
+    if (g.hide_desktop_icons, g.unboxed_icons_stay_visible) != prev_dedup {
+        let _ = crate::autostart_sync::persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
+        ctx.pending_events
+            .push(deskr_ipc::IpcEvent::ConfigReloaded { locale_changed: false });
     }
     if adapter.take_workspace_changed() {
         ctx.pending_events

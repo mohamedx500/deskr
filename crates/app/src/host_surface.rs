@@ -307,6 +307,9 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         }
         let (doc_changed, _tab_switched) = self.dnd.drain_and_apply(doc, now_epoch_secs);
         if doc_changed {
+            crate::host_input_actions::ensure_dedup_on_desktop_drop(
+                doc, config, self.desktop_folders.as_ref(), self.safe_mode,
+            );
             persistence.mark_dirty(now_mono);
             *layout_dirty = true;
             self.render.workspace_changed = true;
@@ -326,7 +329,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         boxes_visible: bool,
         now_mono: Duration,
     ) -> FrameWaitHint {
-        self.sync_config_side_effects(config, boxes_visible);
+        self.sync_config_side_effects(config, boxes_visible, !doc.state().boxes.is_empty());
         let placements = if self.cached_placements.is_empty() {
             &doc.state().default_layouts
         } else {
@@ -379,17 +382,15 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         std::mem::take(&mut self.render.workspace_changed)
     }
 
-    fn desktop_icon_state(&self) -> Result<deskr_platform::DesktopIconState, PlatformError> {
-        if crate::host_adapter::is_headless_test_desktop() {
-            Err(PlatformError::Unsupported("headless"))
-        } else {
-            self.host.desktop_icon_state()
-        }
+    fn is_native_desktop_visible_fast(&self) -> bool {
+        !crate::host_adapter::is_headless_test_desktop()
+            && deskr_platform_windows::icon_visibility::is_native_desktop_visible_fast()
     }
 
+    fn desktop_icon_state(&self) -> Result<deskr_platform::DesktopIconState, PlatformError> {
+        if crate::host_adapter::is_headless_test_desktop() { Err(PlatformError::Unsupported("headless")) } else { self.host.desktop_icon_state() }
+    }
     fn current_explorer_pid(&self) -> Option<u32> {
-        (!crate::host_adapter::is_headless_test_desktop())
-            .then(deskr_platform_windows::icon_visibility::current_explorer_pid)
-            .flatten()
+        (!crate::host_adapter::is_headless_test_desktop()).then(deskr_platform_windows::icon_visibility::current_explorer_pid).flatten()
     }
 }

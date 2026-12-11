@@ -5,11 +5,12 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use deskr_core::{
-    BoxId, BoxPlacement, DesktopDocument, MonitorDescriptor, MotionConfig, TabId, TabSource,
-    dip_to_px,
+    BoxId, BoxPlacement, Config, DesktopDocument, MonitorDescriptor, MotionConfig, TabId,
+    TabSource, dip_to_px, normalize_path_key,
 };
 use deskr_features::box_anim::AUTO_ROLLUP_FAR_MARGIN_DIP;
 use deskr_features::box_interaction::BoxInteractionState;
+use deskr_platform::DesktopFolders;
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 
 use crate::host_dnd::HostDndCoordinator;
@@ -17,6 +18,43 @@ use crate::host_input::HostInputContext;
 use crate::host_render::HostRenderState;
 use crate::host_unboxed::HostUnboxedState;
 use crate::host_unboxed_drag::resolve_box_at_screen_px;
+
+/// Auto-enables desktop icon deduplication when a desktop item is dropped into a Box on a live desktop.
+pub(crate) fn ensure_dedup_on_desktop_drop(
+    doc: &DesktopDocument,
+    config: &mut Config,
+    desktop_folders: Option<&DesktopFolders>,
+    safe_mode: bool,
+) -> bool {
+    if safe_mode
+        || crate::host_adapter::is_headless_test_desktop()
+        || (config.general.hide_desktop_icons && config.general.unboxed_icons_stay_visible)
+    {
+        return false;
+    }
+    let Some(folders) = desktop_folders else { return false; };
+    let user_prefix = normalize_dir_prefix(&folders.user_desktop);
+    let pub_prefix = folders.public_desktop.as_deref().map(normalize_dir_prefix);
+    let has_desktop_item = doc.state().items.values().any(|it| {
+        let norm = normalize_path_key(&it.path);
+        (!user_prefix.is_empty() && norm.starts_with(&user_prefix))
+            || pub_prefix.as_deref().is_some_and(|p| !p.is_empty() && norm.starts_with(p))
+    });
+    if has_desktop_item {
+        config.general.hide_desktop_icons = true;
+        config.general.unboxed_icons_stay_visible = true;
+        return true;
+    }
+    false
+}
+
+fn normalize_dir_prefix(dir: &std::path::Path) -> String {
+    let mut s = normalize_path_key(&dir.to_string_lossy());
+    if !s.is_empty() && !s.ends_with('/') {
+        s.push('/');
+    }
+    s
+}
 
 /// Returns `true` when the OS cursor is already clearly past `AUTO_ROLLUP_FAR_MARGIN_DIP` outside `box_id`.
 pub(crate) fn is_cursor_far_from_box(manager: &WindowsDesktopManager, box_id: BoxId) -> bool {

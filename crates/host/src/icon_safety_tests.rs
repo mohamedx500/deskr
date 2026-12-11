@@ -10,6 +10,7 @@ struct SurfaceProbeAdapter {
     overlay_healthy: bool,
     dragging: bool,
     icons_visible: bool,
+    fast_visible: bool,
     live_state: Option<deskr_platform::DesktopIconState>,
     explorer_pid: Option<u32>,
 }
@@ -30,6 +31,7 @@ impl LifecycleSurfaceAdapter for SurfaceProbeAdapter {
     }
     fn set_desktop_icons_visible(&mut self, v: bool) -> Result<(), PlatformError> {
         self.icons_visible = v;
+        self.fast_visible = v;
         Ok(())
     }
     fn reattach_or_recreate_boxes(
@@ -71,6 +73,9 @@ impl LifecycleSurfaceAdapter for SurfaceProbeAdapter {
     fn is_box_drag_active(&self) -> bool {
         self.dragging
     }
+    fn is_native_desktop_visible_fast(&self) -> bool {
+        self.fast_visible
+    }
     fn desktop_icon_state(&self) -> Result<deskr_platform::DesktopIconState, PlatformError> {
         self.live_state
             .clone()
@@ -87,6 +92,7 @@ fn sample_probe_adapter(displayed: bool, overlay_healthy: bool) -> SurfaceProbeA
         overlay_healthy,
         dragging: false,
         icons_visible: true,
+        fast_visible: true,
         live_state: None,
         explorer_pid: Some(777),
     }
@@ -224,4 +230,41 @@ fn dual_crash_self_heal_is_idempotent_across_repeated_replays() {
     // Second replay on the now-clean journal is a strict idempotent no-op.
     let r2 = startup_self_heal_with_crashes(&jstore, &crashes, 1_700_000_110, 300, 3);
     assert!(matches!(r2, Ok(ref rep) if !rep.healed && rep.recent_crash_count == 1));
+}
+
+#[test]
+fn explorer_refresh_reshowing_defview_is_rehidden_and_deleting_last_box_restores() {
+    let mut ctx = sample_host_ctx();
+    ctx.safe_mode = false;
+    ctx.desktop_icons_hidden = false;
+    ctx.config.general.hide_desktop_icons = true;
+    ctx.config.general.unboxed_icons_stay_visible = true;
+    let (box_id, _) = ctx
+        .doc
+        .create_box("Desk", "Main", deskr_core::BoxPlacement::default())
+        .expect("create");
+    let mut jh = MockHost { defview_visible: true };
+    let jstore = MockJournalStore { host: RefCell::new(&mut jh), saved: RefCell::new(None), corrupt: false };
+    let mut journal = StateJournal::new(1, 1, 1);
+    let mut adapter = sample_probe_adapter(true, true);
+
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
+
+    // Simulate Explorer F5/Refresh unexpectedly flipping SHELLDLL_DefView visible again.
+    adapter.icons_visible = true;
+    adapter.fast_visible = true;
+    adapter.live_state = Some(deskr_platform::DesktopIconState {
+        registry_hide_icons: Some(0),
+        shell_hide_icons: false,
+        defview_visible: true,
+        listview_visible: true,
+    });
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
+
+    // Deleting the last remaining box immediately restores native Windows desktop icons.
+    ctx.doc.delete_box(box_id, 100).expect("delete");
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
 }

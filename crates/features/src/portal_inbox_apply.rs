@@ -30,26 +30,28 @@ impl PortalInboxCoordinator {
             return Ok(());
         };
         match &watch.kind {
-            WatchTargetKind::UserDesktop => self.apply_desktop_batch(
-                DesktopOrigin::UserDesktop,
-                &watch.root,
-                batch,
-                doc,
-                config,
-                now_epoch_secs,
-                report,
-            ),
-            WatchTargetKind::PublicDesktop if config.route_public_desktop => self
-                .apply_desktop_batch(
-                    DesktopOrigin::PublicDesktop,
-                    &watch.root,
-                    batch,
-                    doc,
-                    config,
-                    now_epoch_secs,
-                    report,
-                ),
-            WatchTargetKind::PublicDesktop => Ok(()),
+            WatchTargetKind::UserDesktop => {
+                report.desktop_changed = true;
+                if config.auto_route_desktop_to_inbox {
+                    self.apply_desktop_batch(
+                        DesktopOrigin::UserDesktop, &watch.root, batch, doc, config,
+                        now_epoch_secs, report,
+                    )
+                } else {
+                    self.reconcile_overlay_desktop_batch(batch, doc, now_epoch_secs, report)
+                }
+            }
+            WatchTargetKind::PublicDesktop => {
+                report.desktop_changed = true;
+                if config.auto_route_desktop_to_inbox && config.route_public_desktop {
+                    self.apply_desktop_batch(
+                        DesktopOrigin::PublicDesktop, &watch.root, batch, doc, config,
+                        now_epoch_secs, report,
+                    )
+                } else {
+                    self.reconcile_overlay_desktop_batch(batch, doc, now_epoch_secs, report)
+                }
+            }
             WatchTargetKind::FolderPortal {
                 normalized_root,
                 recursive,
@@ -63,6 +65,55 @@ impl PortalInboxCoordinator {
                 report,
             ),
         }
+    }
+
+    fn reconcile_overlay_desktop_batch(
+        &self,
+        batch: &CoalescedWatchBatch,
+        doc: &mut DesktopDocument,
+        now_epoch_secs: u64,
+        report: &mut ReconcileReport,
+    ) -> Result<(), FeatureError> {
+        for ev in &batch.events {
+            match ev {
+                WatchEvent::Created(p) | WatchEvent::Modified(p) => {
+                    self.reconcile_existing_boxed_path(p, doc, report)?;
+                }
+                WatchEvent::Renamed { old_path, new_path } => {
+                    let kept = self.reconcile_existing_boxed_path(new_path, doc, report)?;
+                    if self.scanner.inspect_entry(old_path, ScanOptions::default())?.is_none() {
+                        let norm = normalize_path_key(&old_path.to_string_lossy());
+                        self.mark_desktop_norm_path_missing_excluding(&norm, kept, doc, now_epoch_secs, report)?;
+                    }
+                }
+                WatchEvent::Removed(p) => {
+                    if self.scanner.inspect_entry(p, ScanOptions::default())?.is_none() {
+                        let norm = normalize_path_key(&p.to_string_lossy());
+                        self.mark_desktop_norm_path_missing_excluding(&norm, None, doc, now_epoch_secs, report)?;
+                    }
+                }
+                WatchEvent::OverflowRescanRequired => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn reconcile_existing_boxed_path(
+        &self,
+        path: &Path,
+        doc: &mut DesktopDocument,
+        report: &mut ReconcileReport,
+    ) -> Result<Option<ItemId>, FeatureError> {
+        if let Some(entry) = self.scanner.inspect_entry(path, ScanOptions::default())? {
+            let stamp = (entry.metadata.size_bytes, entry.metadata.modified_epoch_secs);
+            let source = entry.source.clone();
+            if let Some(id) = doc.reconcile_item(entry.to_observation()) {
+                report.record_icon(source, Some(stamp));
+                report.changed = true;
+                return Ok(Some(id));
+            }
+        }
+        Ok(None)
     }
 
     pub(crate) fn reconcile_all_portals(
@@ -219,46 +270,21 @@ impl PortalInboxCoordinator {
         report: &mut ReconcileReport,
     ) -> Result<(), FeatureError> {
         for (old_path, routed) in deferred_rename_olds {
-            if self
-                .scanner
-                .inspect_entry(old_path, ScanOptions::default())?
-                .is_none()
-            {
+            if self.scanner.inspect_entry(old_path, ScanOptions::default())?.is_none() {
                 let old_norm = normalize_path_key(&old_path.to_string_lossy());
-                self.mark_desktop_norm_path_missing_excluding(
-                    &old_norm,
-                    routed,
-                    doc,
-                    now_epoch_secs,
-                    report,
-                )?;
+                self.mark_desktop_norm_path_missing_excluding(&old_norm, routed, doc, now_epoch_secs, report)?;
             }
         }
         for p in deferred_removals {
             let norm = normalize_path_key(&p.to_string_lossy());
             if !touched_paths.contains_key(&norm)
-                && self
-                    .scanner
-                    .inspect_entry(p, ScanOptions::default())?
-                    .is_none()
+                && self.scanner.inspect_entry(p, ScanOptions::default())?.is_none()
             {
-                self.mark_desktop_norm_path_missing_excluding(
-                    &norm,
-                    None,
-                    doc,
-                    now_epoch_secs,
-                    report,
-                )?;
+                self.mark_desktop_norm_path_missing_excluding(&norm, None, doc, now_epoch_secs, report)?;
             }
         }
         for (norm_path, winner_id) in touched_paths {
-            self.mark_desktop_norm_path_missing_excluding(
-                &norm_path,
-                Some(winner_id),
-                doc,
-                now_epoch_secs,
-                report,
-            )?;
+            self.mark_desktop_norm_path_missing_excluding(&norm_path, Some(winner_id), doc, now_epoch_secs, report)?;
         }
         Ok(())
     }

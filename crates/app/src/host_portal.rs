@@ -34,8 +34,12 @@ pub(crate) fn init_windows_portal_coordinator(
         Some(wakeup.notifier()),
     )
     .ok()?;
+    let watch_desktop = !ctx.safe_mode
+        && ctx.config.general.hide_desktop_icons
+        && ctx.config.general.unboxed_icons_stay_visible
+        && !ctx.doc.state().boxes.is_empty();
     if !ctx.doc.state().boxes.is_empty() || ctx.config.general.first_run_completed {
-        let _ = coord.sync_watches(&ctx.doc, &ctx.config.boxes);
+        let _ = coord.sync_watches_with_desktop(&ctx.doc, &ctx.config.boxes, watch_desktop);
         let now_epoch = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());

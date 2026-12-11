@@ -357,3 +357,37 @@ fn mock_swap_plus_case_rename_preserves_both_desktop_items() {
 fn direct_uncoalesced_reverse_swap_delete_preserves_surviving_portal_id() {
     edge_causal::run_direct_uncoalesced_reverse_swap_delete().expect("reverse swap delete");
 }
+
+#[test]
+fn overlay_desktop_watch_flags_desktop_changed_without_inbox_routing() {
+    let fs = Arc::new(MockFs::new(r"C:\Users\Demo\Desktop", None));
+    let mut doc = DesktopDocument::new(8);
+    let _ = doc.create_box("Work", "Main", placement()).expect("box");
+    let cfg = BoxesConfig::default();
+    assert!(!cfg.auto_route_desktop_to_inbox);
+    let mut coord = PortalInboxCoordinator::new(
+        fs.clone() as Arc<dyn FileWatcher>,
+        fs.clone() as Arc<dyn DirectoryScanner>,
+        CoalescerConfig {
+            coalesce_window: Duration::from_millis(10),
+            max_burst: Duration::from_millis(20),
+        },
+        placement(),
+        None,
+    )
+    .expect("coord");
+    coord
+        .sync_watches_with_desktop(&doc, &cfg, true)
+        .expect("overlay watch");
+    let created = PathBuf::from(r"C:\Users\Demo\Desktop\fresh.txt");
+    fs.put_file(r"C:\Users\Demo\Desktop\fresh.txt", 901, 42, 100);
+    fs.emit(r"C:\Users\Demo\Desktop", vec![WatchEvent::Created(created)]);
+    let batches = wait_batches(&coord);
+    let rep = coord
+        .apply_batches(&batches, &mut doc, &cfg, None, Duration::from_secs(2), 100)
+        .expect("apply");
+    assert!(rep.desktop_changed);
+    assert!(!rep.changed);
+    assert!(doc.state().items.is_empty());
+    coord.stop();
+}

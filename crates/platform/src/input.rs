@@ -178,6 +178,8 @@ pub enum HostInputEvent {
         /// Screen Y coordinate in physical pixels.
         screen_y: i32,
     },
+    /// Desktop `F5` refresh pressed on `UnboxedDesktopOverlay` or `DesktopBackdropWindow`.
+    DesktopRefreshRequested,
     /// Registered global hotkey fired (`WM_HOTKEY`).
     HotkeyTriggered(HotkeyAction),
     /// System tray icon menu command selected.

@@ -242,7 +242,7 @@ impl WindowsSurfaceAdapter {
         }
     }
 
-    pub(crate) fn sync_config_side_effects(&mut self, config: &Config, boxes_visible: bool) {
+    pub(crate) fn sync_config_side_effects(&mut self, config: &Config, boxes_visible: bool, has_boxes: bool) {
         let mut menu_dirty = false;
         if config.hotkeys != self.last_hotkey_cfg {
             self.last_hotkey_cfg = config.hotkeys.clone();
@@ -283,8 +283,16 @@ impl WindowsSurfaceAdapter {
             self.render.last_frosted_glass = config.appearance.frosted_glass_enabled;
             self.render.mark_all_dirty();
         }
-        self.backdrop_enabled =
-            !is_headless_test_desktop() && !self.safe_mode && config.general.hide_desktop_icons;
+        let active_dedup = !is_headless_test_desktop()
+            && !self.safe_mode
+            && config.general.hide_desktop_icons
+            && boxes_visible
+            && has_boxes;
+        self.backdrop_enabled = active_dedup;
+        self.unboxed_enabled = active_dedup && config.general.unboxed_icons_stay_visible;
+        if !self.backdrop_enabled {
+            self.backdrop = None;
+        }
         self.cursor_overlay = sync_cursor_overlay_instance(
             self.cursor_overlay.take(),
             is_headless_test_desktop(),

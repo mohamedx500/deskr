@@ -193,10 +193,18 @@ impl HostRenderState {
         );
         let batch_ok = !(any_dcomp_draw || unboxed_drew) || renderer.commit_batch().is_ok();
         self.last_render_ok = all_ok && batch_ok;
-        let next_deadline_ms = step.next_deadline.map(|dl| {
+        let more_uploads = self.icons.take_pending_gpu_uploads();
+        if more_uploads {
+            self.dirty_all = true;
+            unboxed.mark_dirty();
+        }
+        let mut next_deadline_ms = step.next_deadline.map(|dl| {
             let rem = dl.saturating_duration_since(now).as_millis().min(u32::MAX as u128) as u32;
             if self.anim.has_pending_rollup_deadline() { rem.min(16) } else { rem }
         });
+        if more_uploads {
+            next_deadline_ms = Some(next_deadline_ms.map_or(16, |d| d.min(16)));
+        }
         FrameWaitHint {
             anim_active: step.any_active,
             next_deadline_ms,
@@ -326,7 +334,7 @@ impl HostRenderState {
             self.catalog = LocaleCatalog::for_locale(&config.general.locale);
             self.dirty_all = true;
         }
-        let icons_drained = self.icons.drain_completed(4, renderer) > 0;
+        let icons_drained = self.icons.drain_completed(16, renderer) > 0;
         if icons_drained || self.preblur_cache.drain_completed() {
             self.dirty_all = true;
         }

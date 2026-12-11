@@ -9,13 +9,14 @@ use deskr_platform::{HostInputEvent, PlatformError};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::ValidateRect;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_F5;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, CreateWindowExW, DefWindowProcW, GWLP_HWNDPARENT, GWLP_USERDATA, GetWindowLongPtrW,
     HWND_BOTTOM, LWA_ALPHA, MA_NOACTIVATE, RegisterClassExW, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowLongPtrW,
-    SetWindowPos, UnregisterClassW, WINDOWPOS, WM_CONTEXTMENU, WM_ERASEBKGND, WM_LBUTTONDBLCLK,
-    WM_MOUSEACTIVATE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_WINDOWPOSCHANGING,
-    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    SetWindowPos, UnregisterClassW, WINDOWPOS, WM_CONTEXTMENU, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_LBUTTONDBLCLK, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR,
+    WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -222,7 +223,7 @@ unsafe extern "system" fn backdrop_wndproc(
     let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const BackdropState;
     // SAFETY: Shared `&BackdropState` on UI thread.
     if let Some(state) = unsafe { ptr.as_ref() }
-        && let Some(res) = handle_backdrop_msg(hwnd, msg, lparam, state)
+        && let Some(res) = handle_backdrop_msg(hwnd, msg, wparam, lparam, state)
     {
         return res;
     }
@@ -233,6 +234,7 @@ unsafe extern "system" fn backdrop_wndproc(
 fn handle_backdrop_msg(
     hwnd: HWND,
     msg: u32,
+    wparam: WPARAM,
     lparam: LPARAM,
     state: &BackdropState,
 ) -> Option<LRESULT> {
@@ -255,6 +257,10 @@ fn handle_backdrop_msg(
         }
         WM_LBUTTONDBLCLK => {
             emit_backdrop(state, HostInputEvent::BackdropDoubleClick);
+            Some(LRESULT(0))
+        }
+        WM_KEYDOWN if wparam.0 as u16 == VK_F5.0 => {
+            emit_backdrop(state, HostInputEvent::DesktopRefreshRequested);
             Some(LRESULT(0))
         }
         WM_RBUTTONUP | WM_CONTEXTMENU => {

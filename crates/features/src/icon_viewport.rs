@@ -13,7 +13,7 @@ use crate::icon_cache::{IconCache, IconCacheConfig, IconCacheKey, quantize_icon_
 use crate::icon_worker::IconWorkerPool;
 use crate::store::IconCacheIndexEntry;
 
-const UPLOAD_FRAME_BUDGET_US: u128 = 450;
+const UPLOAD_FRAME_BUDGET_US: u128 = 1_500;
 
 /// Tuple describing an unboxed overlay icon query (`(source_key, path, content_stamp)`).
 pub type UnboxedIconQuery = (IconSourceKey, PathBuf, Option<(u64, u64)>);
@@ -23,6 +23,7 @@ pub struct IconViewportCoordinator {
     cache: IconCache,
     pool: IconWorkerPool,
     fallback_bitmaps: HashMap<IconSourceKey, BitmapId>,
+    pending_gpu_uploads: bool,
 }
 
 impl IconViewportCoordinator {
@@ -38,7 +39,13 @@ impl IconViewportCoordinator {
             cache: IconCache::new(config),
             pool: IconWorkerPool::new(provider, threads.max(1), 256, wakeup),
             fallback_bitmaps: HashMap::new(),
+            pending_gpu_uploads: false,
         }
+    }
+
+    /// Consumes and returns whether CPU-cached icons are awaiting another GPU upload frame.
+    pub fn take_pending_gpu_uploads(&mut self) -> bool {
+        std::mem::take(&mut self.pending_gpu_uploads)
     }
 
     /// Reconfigures CPU/GPU cache budgets cleanly (`ConfigChangeMask::icon_budget`).
@@ -155,13 +162,17 @@ impl IconViewportCoordinator {
             kind: IconRequestKind::IconOrThumbnail,
         };
         if let Some(byte_len) = self.cache.cpu_bitmap_byte_len(&key) {
-            if !*uploads_halted && t0.elapsed().as_micros() <= UPLOAD_FRAME_BUDGET_US {
-                if self.cache.would_evict_pinned_gpu(&key, byte_len, pinned) {
-                    *uploads_halted = true;
-                } else if let Ok(Some(bmp)) = self.cache.get_bitmap(&key, renderer) {
-                    pinned.insert(bmp);
-                    self.fallback_bitmaps.insert(item.source.clone(), bmp);
-                    return Some(bmp);
+            if !*uploads_halted {
+                if t0.elapsed().as_micros() <= UPLOAD_FRAME_BUDGET_US {
+                    if self.cache.would_evict_pinned_gpu(&key, byte_len, pinned) {
+                        *uploads_halted = true;
+                    } else if let Ok(Some(bmp)) = self.cache.get_bitmap(&key, renderer) {
+                        pinned.insert(bmp);
+                        self.fallback_bitmaps.insert(item.source.clone(), bmp);
+                        return Some(bmp);
+                    }
+                } else {
+                    self.pending_gpu_uploads = true;
                 }
             }
         } else if !*uploads_halted {
@@ -254,13 +265,17 @@ impl IconViewportCoordinator {
             kind: IconRequestKind::IconOrThumbnail,
         };
         if let Some(byte_len) = self.cache.cpu_bitmap_byte_len(&key) {
-            if !*uploads_halted && t0.elapsed().as_micros() <= UPLOAD_FRAME_BUDGET_US {
-                if self.cache.would_evict_pinned_gpu(&key, byte_len, pinned) {
-                    *uploads_halted = true;
-                } else if let Ok(Some(bmp)) = self.cache.get_bitmap(&key, renderer) {
-                    pinned.insert(bmp);
-                    self.fallback_bitmaps.insert(source.clone(), bmp);
-                    return Some(bmp);
+            if !*uploads_halted {
+                if t0.elapsed().as_micros() <= UPLOAD_FRAME_BUDGET_US {
+                    if self.cache.would_evict_pinned_gpu(&key, byte_len, pinned) {
+                        *uploads_halted = true;
+                    } else if let Ok(Some(bmp)) = self.cache.get_bitmap(&key, renderer) {
+                        pinned.insert(bmp);
+                        self.fallback_bitmaps.insert(source.clone(), bmp);
+                        return Some(bmp);
+                    }
+                } else {
+                    self.pending_gpu_uploads = true;
                 }
             }
         } else if !*uploads_halted {

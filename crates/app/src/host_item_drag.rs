@@ -235,6 +235,7 @@ pub(crate) fn return_items_to_desktop(
         .place_returned_items(&identities, drop_screen_px, wa, dpi);
     hctx.persistence.mark_dirty(hctx.now_mono);
     *hctx.layout_dirty = true;
+    hctx.render.workspace_changed = true;
     hctx.render.mark_all_dirty();
     hctx.unboxed.mark_dirty();
     true

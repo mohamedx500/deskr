@@ -83,6 +83,12 @@ pub(crate) fn drain_host_inputs(
             HostInputEvent::BackdropContextMenu { screen_x, screen_y } => {
                 handle_backdrop_menu(screen_x, screen_y);
             }
+            HostInputEvent::DesktopRefreshRequested => {
+                hctx.render.icons.refresh_all(hctx.renderer);
+                *hctx.layout_dirty = true;
+                hctx.render.mark_all_dirty();
+                hctx.unboxed.mark_dirty();
+            }
             ev @ (HostInputEvent::OverlayPointerMoved { .. }
             | HostInputEvent::OverlayPointerLeft
             | HostInputEvent::OverlayMouseDown { .. }
@@ -152,6 +158,7 @@ pub(crate) fn toggle_all_boxes_visible(hctx: &mut HostInputContext<'_>) {
     if let Some(tray) = hctx.tray.as_deref_mut() {
         let _ = tray.set_boxes_visible(*hctx.boxes_visible);
     }
+    *hctx.layout_dirty = true;
     hctx.render.mark_all_dirty();
 }
 
@@ -159,27 +166,22 @@ pub(crate) fn create_default_box(hctx: &mut HostInputContext<'_>) {
     let count = hctx.doc.state().boxes.len();
     let idx = count as f32;
     let pl = BoxPlacement {
-        rect_dip: RectDip {
-            x: 48.0 + idx * 24.0,
-            y: 48.0 + idx * 24.0,
-            width: 320.0,
-            height: 240.0,
-        },
+        rect_dip: RectDip { x: 48.0 + idx * 24.0, y: 48.0 + idx * 24.0, width: 320.0, height: 240.0 },
         ..BoxPlacement::default()
     };
     let title = format!("{} {}", hctx.render.catalog.box_ui.new_box_title, count + 1);
     let tab = hctx.render.catalog.box_ui.untitled_tab.clone();
     let default_app = hctx.config.appearance.default_box_appearance();
-    if hctx
-        .doc
-        .create_box_with_appearance(&title, &tab, pl, default_app)
-        .is_ok()
-    {
+    if hctx.doc.create_box_with_appearance(&title, &tab, pl, default_app).is_ok() {
         if !*hctx.boxes_visible {
             *hctx.boxes_visible = true;
             if let Some(tray) = hctx.tray.as_deref_mut() {
                 let _ = tray.set_boxes_visible(true);
             }
+        }
+        if !hctx.config.general.hide_desktop_icons && !hctx.config.general.unboxed_icons_stay_visible {
+            hctx.config.general.hide_desktop_icons = true;
+            hctx.config.general.unboxed_icons_stay_visible = true;
         }
         hctx.persistence.mark_dirty(hctx.now_mono);
         *hctx.layout_dirty = true;

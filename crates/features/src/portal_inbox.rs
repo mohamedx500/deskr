@@ -25,6 +25,8 @@ use crate::watcher_coalescer::{CoalescedWatchBatch, CoalescerConfig, WatchId, Wa
 pub struct ReconcileReport {
     /// `true` if `DesktopDocument` changed and persistence should be marked dirty.
     pub changed: bool,
+    /// `true` if a watched desktop directory changed (triggers `UnboxedDesktopOverlay` rescan).
+    pub desktop_changed: bool,
     /// Tabs whose item membership or item metadata changed.
     pub changed_tabs: Vec<TabId>,
     /// `(source, new_content_stamp)` pairs to invalidate via [`IconCache::invalidate_if_stale`].
@@ -149,7 +151,17 @@ impl PortalInboxCoordinator {
         doc: &DesktopDocument,
         config: &BoxesConfig,
     ) -> Result<(), FeatureError> {
-        let desired = self.desired_watch_targets(doc, config);
+        self.sync_watches_with_desktop(doc, config, false)
+    }
+
+    /// Synchronizes watches, optionally watching User + Public Desktop for `UnboxedDesktopOverlay`.
+    pub fn sync_watches_with_desktop(
+        &mut self,
+        doc: &DesktopDocument,
+        config: &BoxesConfig,
+        watch_desktop_for_overlay: bool,
+    ) -> Result<(), FeatureError> {
+        let desired = self.desired_watch_targets(doc, config, watch_desktop_for_overlay);
         let stale_ids: Vec<WatchId> = self
             .watches
             .iter()
@@ -257,14 +269,15 @@ impl PortalInboxCoordinator {
         &self,
         doc: &DesktopDocument,
         config: &BoxesConfig,
+        watch_desktop_for_overlay: bool,
     ) -> BTreeMap<WatchTargetKind, (PathBuf, bool)> {
         let mut out = BTreeMap::new();
-        if config.auto_route_desktop_to_inbox {
+        if config.auto_route_desktop_to_inbox || watch_desktop_for_overlay {
             out.insert(
                 WatchTargetKind::UserDesktop,
                 (self.desktop_folders.user_desktop.clone(), false),
             );
-            if config.route_public_desktop
+            if (config.route_public_desktop || watch_desktop_for_overlay)
                 && let Some(pub_dir) = &self.desktop_folders.public_desktop
             {
                 out.insert(WatchTargetKind::PublicDesktop, (pub_dir.clone(), false));

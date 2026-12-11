@@ -173,6 +173,8 @@ pub trait LifecycleSurfaceAdapter {
     fn is_box_drag_active(&self) -> bool { false }
     /// Returns `true` if direct desktop-box input/D&D mutated `DesktopDocument` since last check.
     fn take_workspace_changed(&mut self) -> bool { false }
+    /// Returns `true` if `SHELLDLL_DefView` or `SysListView32` is currently visible (fast probe).
+    fn is_native_desktop_visible_fast(&self) -> bool { false }
     /// Reads current native desktop icon visibility state (used for Explorer restart / stale-state checks).
     fn desktop_icon_state(&self) -> Result<deskr_platform::DesktopIconState, PlatformError> {
         Err(PlatformError::Unsupported("desktop_icon_state"))

@@ -28,6 +28,18 @@ pub fn current_explorer_pid() -> Option<u32> {
     (pid != 0).then_some(pid)
 }
 
+/// Fast zero-registry probe returning `true` if Explorer's `SHELLDLL_DefView` or `SysListView32` is visible.
+#[must_use]
+pub fn is_native_desktop_visible_fast() -> bool {
+    let Ok(h) = detect_desktop_hierarchy() else {
+        return false;
+    };
+    h.defview_hwnd
+        .is_some_and(|raw| is_hwnd_visible(HWND(raw as *mut std::ffi::c_void)))
+        || h.listview_hwnd
+            .is_some_and(|raw| is_hwnd_visible(HWND(raw as *mut std::ffi::c_void)))
+}
+
 /// Reads current `HideIcons` registry value, `SHGetSetSettings`, and window visibility.
 pub fn read_desktop_icon_state() -> Result<DesktopIconState, PlatformError> {
     let hierarchy = detect_desktop_hierarchy()?;

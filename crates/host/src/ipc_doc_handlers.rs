@@ -72,6 +72,13 @@ pub(crate) fn handle_create_box(
     {
         Ok((box_id, tab_id)) => {
             ctx.boxes_visible = true;
+            if !ctx.config.general.hide_desktop_icons
+                && !ctx.config.general.unboxed_icons_stay_visible
+            {
+                ctx.config.general.hide_desktop_icons = true;
+                ctx.config.general.unboxed_icons_stay_visible = true;
+                let _ = persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
+            }
             ctx.persistence.mark_dirty(now_mono);
             ctx.layout_dirty = true;
             ctx.pending_events.push(IpcEvent::WorkspaceChanged);
@@ -318,7 +325,7 @@ pub(crate) fn handle_restore_defaults(
     crate::theme_sync::restore_host_personalization(ctx, journal_store, journal);
     ctx.desktop_icons_hidden = false;
     ctx.config.general.hide_desktop_icons = false;
-    ctx.config.general.unboxed_icons_stay_visible = false;
+    ctx.config.general.unboxed_icons_stay_visible = true;
     ctx.config.general.autostart = false;
     ctx.config.wallpaper.mode = deskr_core::WallpaperMode::Disabled;
     ctx.config.cursors.enabled = false;

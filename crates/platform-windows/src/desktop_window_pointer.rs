@@ -9,8 +9,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
-    VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F2, VK_HOME, VK_LEFT, VK_MENU,
-    VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
+    VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F2, VK_F5, VK_HOME, VK_LEFT,
+    VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, HTTRANSPARENT, MA_ACTIVATE, MA_NOACTIVATE, WM_CAPTURECHANGED, WM_CHAR,
@@ -86,7 +86,7 @@ pub(crate) fn handle_pointer_and_key_msg(
         return Some(handle_mouse_activate(hwnd, input));
     }
     let Some(box_id) = input.box_id.get() else {
-        return input.is_unboxed_overlay.get().then(|| handle_overlay_msg(hwnd, msg, lparam, input)).flatten();
+        return input.is_unboxed_overlay.get().then(|| handle_overlay_msg(hwnd, msg, wparam, lparam, input)).flatten();
     };
     match msg {
         WM_MOUSEMOVE => {
@@ -271,7 +271,7 @@ fn handle_mouse_up(hwnd: HWND, msg: u32, lparam: LPARAM, box_id: BoxId, input: &
     }
 }
 
-fn handle_overlay_msg(hwnd: HWND, msg: u32, lparam: LPARAM, input: &WindowInputState) -> Option<LRESULT> {
+fn handle_overlay_msg(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, input: &WindowInputState) -> Option<LRESULT> {
     let (x_dip, y_dip) = lparam_to_dip(lparam, input.last_dpi.get());
     let screen_px = || client_to_screen_px(hwnd, lparam);
     match msg {
@@ -295,6 +295,10 @@ fn handle_overlay_msg(hwnd: HWND, msg: u32, lparam: LPARAM, input: &WindowInputS
         }
         WM_LBUTTONDBLCLK => {
             input.emit(HostInputEvent::OverlayDoubleClick { x_dip, y_dip });
+            Some(LRESULT(0))
+        }
+        WM_KEYDOWN if wparam.0 as u16 == VK_F5.0 => {
+            input.emit(HostInputEvent::DesktopRefreshRequested);
             Some(LRESULT(0))
         }
         WM_CONTEXTMENU => {
