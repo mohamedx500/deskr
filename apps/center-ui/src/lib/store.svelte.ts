@@ -405,17 +405,18 @@ class CenterStore {
 
       const debounceMs = opts?.debounceMs ?? 0;
       if (debounceMs > 0) {
-        if (this.configDebounceTimer) clearTimeout(this.configDebounceTimer);
-        this.configDebounceTimer = setTimeout(() => {
-          this.configDebounceTimer = null;
-          void this.drainConfigCoalesced();
-        }, debounceMs);
+        // Coalesced throttle: if a drain is already running it will pick up `this.pendingConfig`
+        // right after the in-flight save completes; otherwise arm ONE timer without resetting it
+        // on continuous 60-144Hz drags so live opacity updates smoothly while dragging.
+        if (!this.configDrainPromise && this.configDebounceTimer === null) {
+          this.configDebounceTimer = setTimeout(() => {
+            this.configDebounceTimer = null;
+            void this.drainConfigCoalesced();
+          }, debounceMs);
+        }
         return true;
       }
-      if (this.configDebounceTimer) {
-        clearTimeout(this.configDebounceTimer);
-        this.configDebounceTimer = null;
-      }
+      this.clearConfigDebounceTimer();
       return await this.drainConfigCoalesced();
     } catch (err) {
       this.notify(err instanceof Error ? err.message : String(err));
@@ -423,80 +424,133 @@ class CenterStore {
     }
   }
 
+  private clearConfigDebounceTimer(): void {
+    if (this.configDebounceTimer !== null) {
+      clearTimeout(this.configDebounceTimer);
+      this.configDebounceTimer = null;
+    }
+  }
+
   private drainConfigCoalesced(): Promise<boolean> {
     if (this.configDrainPromise) {
       return this.configDrainPromise;
     }
+    if (this.pendingConfig === null) {
+      return Promise.resolve(true);
+    }
     this.configInFlight = true;
     this.configSyncing = true;
-    this.configDrainPromise = (async () => {
-      let ok = true;
-      let shouldRefresh = false;
-      let refreshAfterMs: number | undefined;
-      let finalNotice: string | undefined;
-      let lastConnected = this.connected;
-      try {
-        while (this.pendingConfig !== null) {
-          const latest = this.pendingConfig;
-          this.pendingConfig = null;
-          const isConnected = await saveConfig(latest.cfg);
-          lastConnected = isConnected;
-          if (this.data && this.data.connected !== isConnected) {
-            this.data = { ...this.data, connected: isConnected };
-          }
-          this.lastConfirmedConfig = JSON.parse(JSON.stringify(latest.cfg)) as DeskrConfig;
-          if (latest.notice) {
-            finalNotice = latest.notice;
-          }
-          if (!latest.skipRefresh) {
-            shouldRefresh = true;
-          }
-          if (latest.refreshAfterMs !== undefined) {
-            refreshAfterMs = latest.refreshAfterMs;
-          }
+    // Clear `this.configDrainPromise` only in an async `.then` handler so it always runs strictly
+    // after `this.configDrainPromise = drain` is assigned (preventing a zero-await drain from
+    // permanently locking `configDrainPromise` to a resolved Promise).
+    const drain: Promise<boolean> = this.runConfigDrain().then(
+      (result) => this.finishConfigDrain(drain, result),
+      () =>
+        this.finishConfigDrain(drain, {
+          ok: false,
+          lastConnected: this.connected,
+          shouldRefresh: false,
+        }),
+    );
+    this.configDrainPromise = drain;
+    return drain;
+  }
+
+  private async runConfigDrain(): Promise<{
+    ok: boolean;
+    lastConnected: boolean;
+    shouldRefresh: boolean;
+    refreshAfterMs?: number;
+    finalNotice?: string;
+  }> {
+    let ok = true;
+    let shouldRefresh = false;
+    let refreshAfterMs: number | undefined;
+    let finalNotice: string | undefined;
+    let lastConnected = this.connected;
+    try {
+      while (this.pendingConfig !== null) {
+        this.clearConfigDebounceTimer();
+        const latest = this.pendingConfig;
+        this.pendingConfig = null;
+        const isConnected = await saveConfig(latest.cfg);
+        lastConnected = isConnected;
+        if (this.data && this.data.connected !== isConnected) {
+          this.data = { ...this.data, connected: isConnected };
         }
-      } catch (err) {
-        ok = false;
-        // Revert unconfirmed optimistic state so UI Active badges always match real host state.
-        if (this.data && this.lastConfirmedConfig && this.pendingConfig === null) {
-          this.data = {
-            ...this.data,
-            config: JSON.parse(JSON.stringify(this.lastConfirmedConfig)) as DeskrConfig,
-          };
-          this.syncDocumentAttributes();
+        this.lastConfirmedConfig = JSON.parse(JSON.stringify(latest.cfg)) as DeskrConfig;
+        if (latest.notice) {
+          finalNotice = latest.notice;
         }
-        this.notify(err instanceof Error ? err.message : String(err));
-        this.scheduleRefresh(80);
-      } finally {
-        this.configInFlight = false;
-        this.configSyncing = false;
-        this.configDrainPromise = null;
-      }
-      if (this.pendingConfig !== null) {
-        return this.drainConfigCoalesced();
-      }
-      if (ok && finalNotice) {
-        if (lastConnected) {
-          this.notify(finalNotice);
-        } else {
-          this.notify(
-            this.l(
-              'Saved offline — start Deskr Engine to apply live taskbar changes.',
-              'تم الحفظ دون اتصال — شغّل محرك Deskr لتطبيق التغييرات مباشرة.',
-            ),
-          );
+        if (!latest.skipRefresh) {
+          shouldRefresh = true;
+        }
+        if (latest.refreshAfterMs !== undefined) {
+          refreshAfterMs = latest.refreshAfterMs;
         }
       }
-      if (ok && lastConnected) {
-        if (shouldRefresh) {
-          this.scheduleRefresh(100);
-        } else if (refreshAfterMs !== undefined) {
-          this.scheduleRefresh(refreshAfterMs);
-        }
+    } catch (err) {
+      ok = false;
+      // Revert unconfirmed optimistic state so UI Active badges always match real host state.
+      if (this.data && this.lastConfirmedConfig && this.pendingConfig === null) {
+        this.data = {
+          ...this.data,
+          config: JSON.parse(JSON.stringify(this.lastConfirmedConfig)) as DeskrConfig,
+        };
+        this.syncDocumentAttributes();
       }
-      return ok;
-    })();
-    return this.configDrainPromise;
+      this.notify(err instanceof Error ? err.message : String(err));
+      this.scheduleRefresh(80);
+    }
+    return { ok, lastConnected, shouldRefresh, refreshAfterMs, finalNotice };
+  }
+
+  private finishConfigDrain(
+    drain: Promise<boolean>,
+    result: {
+      ok: boolean;
+      lastConnected: boolean;
+      shouldRefresh: boolean;
+      refreshAfterMs?: number;
+      finalNotice?: string;
+    },
+  ): Promise<boolean> | boolean {
+    if (this.configDrainPromise === drain) {
+      this.configDrainPromise = null;
+    }
+    this.configInFlight = false;
+    this.configSyncing = false;
+    if (result.ok && result.finalNotice) {
+      if (result.lastConnected) {
+        this.notify(result.finalNotice);
+      } else {
+        this.notify(
+          this.l(
+            'Saved offline — start Deskr Engine to apply live taskbar changes.',
+            'تم الحفظ دون اتصال — شغّل محرك Deskr لتطبيق التغييرات مباشرة.',
+          ),
+        );
+      }
+    }
+    if (this.pendingConfig !== null && this.configDebounceTimer === null) {
+      if (result.shouldRefresh) {
+        this.pendingConfig.skipRefresh = false;
+      } else if (
+        result.refreshAfterMs !== undefined &&
+        this.pendingConfig.refreshAfterMs === undefined
+      ) {
+        this.pendingConfig.refreshAfterMs = result.refreshAfterMs;
+      }
+      return this.drainConfigCoalesced();
+    }
+    if (result.ok && result.lastConnected) {
+      if (result.shouldRefresh) {
+        this.scheduleRefresh(100);
+      } else if (result.refreshAfterMs !== undefined) {
+        this.scheduleRefresh(result.refreshAfterMs);
+      }
+    }
+    return result.ok;
   }
 
   async reloadCatalogs(): Promise<void> {
