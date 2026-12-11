@@ -137,6 +137,12 @@ export interface BoxSummary {
   tab_count: number;
   item_count: number;
   placement?: BoxPlacement | null;
+  auto_rollup?: boolean;
+  title_visibility?: TitleVisibility;
+  opacity?: number;
+  away_opacity?: number;
+  color_rgb?: number | null;
+  tab_names?: string[];
 }
 
 export interface TabSort {
@@ -169,6 +175,7 @@ export interface BoxDetailsInfo {
   color_rgb: number | null;
   title_font_family: string | null;
   title_font_size_dip: number | null;
+  auto_rollup: boolean;
   placement: BoxPlacement | null;
   tabs: TabDetailsInfo[];
 }

@@ -30,6 +30,7 @@ fn sample_color_input(box_color_rgb: Option<u32>) -> BoxSceneInput<'static> {
         tabs: &[],
         active_tab: TabId(1),
         tab_switch_progress: 1.0,
+        tab_renaming: false,
         items: &[],
         view: const {
             &ViewMode {

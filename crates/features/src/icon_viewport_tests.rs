@@ -166,6 +166,7 @@ fn render_resolved_scene(
         tabs: &tabs,
         active_tab: TabId(1),
         tab_switch_progress: 1.0,
+        tab_renaming: false,
         items: &views,
         view,
         scroll_offset_dip,

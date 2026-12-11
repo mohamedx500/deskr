@@ -160,6 +160,7 @@ fn exercise_appearance_and_wallpapers(
             color_rgb: Some(0x1E293B),
             title_font_family: Some("Segoe UI".into()),
             title_font_size_dip: Some(15.0),
+            auto_rollup: false,
         })?,
         IpcResponse::Ack
     );

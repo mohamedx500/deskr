@@ -243,7 +243,7 @@ fn compute_box_content_rect(
         snap.animated_height.clamp(header_h, snap.expanded_height),
         dbox.title_visibility,
         snap.pointer_inside,
-        pl.is_some_and(|p| p.rolled_up),
+        pl.is_some_and(|p| p.rolled_up) || snap.is_rolled_up,
         dbox.tabs.len(),
         filter_active,
         dir,
@@ -254,56 +254,34 @@ fn compute_box_content_rect(
 
 #[allow(clippy::too_many_arguments)]
 fn submit_scene_for_tab(
-    st: &mut HostRenderState,
-    manager: &WindowsDesktopManager,
-    renderer: &mut D2dRenderer,
-    dnd: &HostDndCoordinator,
-    dbox: &DesktopBox,
-    tab: &deskr_core::DesktopTab,
-    item_refs: &[&ItemRef],
-    bitmaps: &[Option<deskr_ui_kit::BitmapId>],
-    pl: Option<&BoxPlacement>,
-    dpi: u32,
-    sid: u64,
-    snap: BoxAnimSnapshot,
-    config: &Config,
-    tokens: &DesignTokens,
-    dir: LayoutDirection,
-    backdrop: Option<BoxBackdropView>,
+    st: &mut HostRenderState, manager: &WindowsDesktopManager, renderer: &mut D2dRenderer,
+    dnd: &HostDndCoordinator, dbox: &DesktopBox, tab: &deskr_core::DesktopTab,
+    item_refs: &[&ItemRef], bitmaps: &[Option<deskr_ui_kit::BitmapId>], pl: Option<&BoxPlacement>,
+    dpi: u32, sid: u64, snap: BoxAnimSnapshot, config: &Config, tokens: &DesignTokens,
+    dir: LayoutDirection, backdrop: Option<BoxBackdropView>,
 ) -> bool {
     let (drag_over_box, drop_tile) = { let ds = dnd.shared.borrow(); (ds.active_hover_box == Some(dbox.id), ds.active_hover_tile) };
     let inter = st.interactions.entry(dbox.id).or_default();
     let is_dragging = inter.is_dragging_box();
-    let pills = build_tab_pills(dbox);
+    let tab_rename_buf = inter.tab_rename.as_ref().map(|r| (r.tab_id, format!("{}|", r.buffer)));
+    let tab_renaming = tab_rename_buf.as_ref().is_some_and(|(tid, _)| *tid == tab.id);
+    let pills = build_tab_pills(dbox, tab_rename_buf.as_ref());
     let item_views = build_item_views(item_refs, bitmaps, inter, &st.anim, dbox.id, drop_tile);
     let scene = st.scenes.entry(dbox.id).or_default();
     let input = BoxSceneInput {
-        box_id: dbox.id,
-        title: &dbox.title,
-        width: snap.width,
-        height: snap.expanded_height,
-        animated_height: snap.animated_height,
-        surface_opacity: snap.backdrop_opacity,
-        rolled_up: pl.is_some_and(|p| p.rolled_up),
-        frozen: pl.is_some_and(|p| p.frozen),
-        title_visibility: dbox.title_visibility,
-        pointer_inside: snap.pointer_inside,
-        box_color_rgb: dbox.color_rgb,
+        box_id: dbox.id, title: &dbox.title, width: snap.width, height: snap.expanded_height,
+        animated_height: snap.animated_height, surface_opacity: snap.backdrop_opacity,
+        rolled_up: pl.is_some_and(|p| p.rolled_up) || snap.is_rolled_up,
+        frozen: pl.is_some_and(|p| p.frozen), title_visibility: dbox.title_visibility,
+        pointer_inside: snap.pointer_inside, box_color_rgb: dbox.color_rgb,
         title_font_family: dbox.title_font_family.as_deref(),
-        title_font_size_dip: dbox.title_font_size_dip,
-        backdrop,
-        tabs: &pills,
-        active_tab: tab.id,
-        tab_switch_progress: snap.tab_switch_progress,
-        items: &item_views,
-        view: &tab.view,
-        scroll_offset_dip: inter.scroll_offset_dip,
-        filter_text: inter.filter.query(),
-        filter_focused: inter.filter_focused,
+        title_font_size_dip: dbox.title_font_size_dip, backdrop, tabs: &pills, active_tab: tab.id,
+        tab_switch_progress: snap.tab_switch_progress, tab_renaming, items: &item_views,
+        view: &tab.view, scroll_offset_dip: inter.scroll_offset_dip,
+        filter_text: inter.filter.query(), filter_focused: inter.filter_focused,
         filter_placeholder: &st.catalog.box_ui.filter_placeholder,
         empty_hint: &st.catalog.box_ui.empty_tab,
-        rubber_band: inter.rubber_band.map(|rb| rb.rect()),
-        drag_over_box,
+        rubber_band: inter.rubber_band.map(|rb| rb.rect()), drag_over_box,
     };
     let icon_st = &config.themes.personalization.desktop_icon_style;
     let hit_map = build_box_scene_styled(&input, icon_st, tokens, dir, &st.catalog.locale, scene);
@@ -312,12 +290,17 @@ fn submit_scene_for_tab(
     renderer.render_frame_deferred(sid, scene).is_ok()
 }
 
-fn build_tab_pills(dbox: &DesktopBox) -> Vec<BoxTabPillView<'_>> {
+fn build_tab_pills<'a>(
+    dbox: &'a DesktopBox,
+    renaming: Option<&'a (deskr_core::TabId, String)>,
+) -> Vec<BoxTabPillView<'a>> {
     dbox.tabs
         .iter()
         .map(|t| BoxTabPillView {
             id: t.id,
-            label: &t.name,
+            label: renaming
+                .filter(|(tid, _)| *tid == t.id)
+                .map_or(t.name.as_str(), |(_, buf)| buf.as_str()),
         })
         .collect()
 }

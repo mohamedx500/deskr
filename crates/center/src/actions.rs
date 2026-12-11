@@ -189,6 +189,7 @@ fn mutate_box_settings(
         color_rgb,
         title_font_family: font_family,
         title_font_size_dip: font_size,
+        auto_rollup: b.auto_rollup,
     })?;
     state.refresh_from_host(bridge)
 }

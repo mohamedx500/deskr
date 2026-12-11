@@ -2,12 +2,41 @@
 
 use std::collections::BTreeMap;
 
-use deskr_core::{BoxId, InstantFilter, ItemId, ItemRef};
+use deskr_core::{BoxId, InstantFilter, ItemId, ItemRef, TabId};
 use deskr_platform::{KeyModifiers, VirtualKey};
 
 use crate::box_interaction::{BoxInteractionAction, BoxInteractionState, InlineRenameState};
 
+/// Inline tab-pill rename editor state (triggered by `+` quick-add or tab double-click).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabRenameState {
+    /// Tab currently being renamed.
+    pub tab_id: TabId,
+    /// Editable UTF-8 tab label buffer.
+    pub buffer: String,
+    /// When `true`, the first typed character or backspace replaces the default label cleanly.
+    pub select_all: bool,
+}
+
 impl BoxInteractionState {
+    /// Starts inline tab rename for `tab_id` initialized with `current_name`.
+    pub fn begin_tab_rename(&mut self, tab_id: TabId, current_name: &str, select_all: bool) {
+        self.filter_focused = false;
+        self.rename = None;
+        self.tab_rename = Some(TabRenameState {
+            tab_id,
+            buffer: current_name.to_owned(),
+            select_all,
+        });
+    }
+
+    /// Finishes any active inline tab rename, returning `(tab_id, trimmed_name)` if non-empty.
+    pub fn finish_tab_rename(&mut self) -> Option<(TabId, String)> {
+        let ren = self.tab_rename.take()?;
+        let clean = ren.buffer.trim().to_owned();
+        (!clean.is_empty()).then_some((ren.tab_id, clean))
+    }
+
     /// Handles RTL-aware keyboard navigation, `F2` rename, `Ctrl+F` filter, `Delete`, and `Escape`.
     #[allow(clippy::too_many_arguments)]
     pub fn on_key_down(
@@ -23,6 +52,9 @@ impl BoxInteractionState {
         if key == VirtualKey::FilterShortcut {
             self.focus_filter();
             return BoxInteractionAction::Redraw;
+        }
+        if self.tab_rename.is_some() {
+            return handle_tab_rename_key(key, &mut self.tab_rename);
         }
         if self.rename.is_some() {
             return handle_rename_key(key, &mut self.rename);
@@ -74,10 +106,20 @@ impl BoxInteractionState {
         }
     }
 
-    /// Appends typed Unicode characters to inline rename or instant filter.
+    /// Appends typed Unicode characters to inline tab/item rename or instant filter.
     pub fn on_char(&mut self, ch: char) -> BoxInteractionAction {
         if ch.is_control() {
             return BoxInteractionAction::None;
+        }
+        if let Some(ref mut ren) = self.tab_rename {
+            if ren.select_all {
+                ren.buffer.clear();
+                ren.select_all = false;
+            }
+            if ren.buffer.chars().count() < 40 {
+                ren.buffer.push(ch);
+            }
+            return BoxInteractionAction::Redraw;
         }
         if let Some(ref mut ren) = self.rename {
             ren.buffer.push(ch);
@@ -195,6 +237,41 @@ fn launch_selected_or_focused(
     }
 }
 
+fn handle_tab_rename_key(
+    key: VirtualKey,
+    slot: &mut Option<TabRenameState>,
+) -> BoxInteractionAction {
+    let Some(ren) = slot.as_mut() else {
+        return BoxInteractionAction::None;
+    };
+    match key {
+        VirtualKey::Enter => {
+            let tab_id = ren.tab_id;
+            let new_name = ren.buffer.trim().to_owned();
+            *slot = None;
+            if new_name.is_empty() {
+                BoxInteractionAction::Redraw
+            } else {
+                BoxInteractionAction::CommitTabRename { tab_id, new_name }
+            }
+        }
+        VirtualKey::Escape => {
+            *slot = None;
+            BoxInteractionAction::Redraw
+        }
+        VirtualKey::Backspace => {
+            if ren.select_all {
+                ren.buffer.clear();
+                ren.select_all = false;
+            } else {
+                ren.buffer.pop();
+            }
+            BoxInteractionAction::Redraw
+        }
+        _ => BoxInteractionAction::None,
+    }
+}
+
 fn handle_rename_key(
     key: VirtualKey,
     slot: &mut Option<InlineRenameState>,
@@ -251,97 +328,5 @@ fn handle_filter_key(
 }
 
 #[cfg(test)]
-mod tests {
-    use deskr_core::{IconSourceKey, ItemAvailability, ItemKind, ItemMetadata};
-
-    use super::*;
-
-    fn arena(ids: &[u64]) -> BTreeMap<ItemId, ItemRef> {
-        ids.iter()
-            .map(|&n| {
-                let id = ItemId(n);
-                (
-                    id,
-                    ItemRef {
-                        id,
-                        source: IconSourceKey::Path(format!("c:/{n}")),
-                        path: format!("C:\\{n}"),
-                        display_name: format!("item_{n}"),
-                        kind: ItemKind::File,
-                        availability: ItemAvailability::Available,
-                        metadata: ItemMetadata::default(),
-                        manual_order: n as u32,
-                    },
-                )
-            })
-            .collect()
-    }
-
-    #[test]
-    fn rtl_keyboard_nav_and_f2_rename_work() {
-        let mut st = BoxInteractionState::default();
-        let ids = [ItemId(1), ItemId(2), ItemId(3)];
-        let items = arena(&[1, 2, 3]);
-        st.focused = Some(ItemId(1));
-
-        // In RTL, ArrowLeft advances toward index 1.
-        st.on_key_down(
-            BoxId(1),
-            VirtualKey::Left,
-            KeyModifiers::default(),
-            &ids,
-            &items,
-            3,
-            true,
-        );
-        assert_eq!(st.focused, Some(ItemId(2)));
-
-        // F2 enters inline rename, Enter commits.
-        st.on_key_down(
-            BoxId(1),
-            VirtualKey::F2,
-            KeyModifiers::default(),
-            &ids,
-            &items,
-            3,
-            true,
-        );
-        assert!(st.rename.is_some());
-        st.on_char('_');
-        st.on_char('x');
-        let act = st.on_key_down(
-            BoxId(1),
-            VirtualKey::Enter,
-            KeyModifiers::default(),
-            &ids,
-            &items,
-            3,
-            true,
-        );
-        assert_eq!(
-            act,
-            BoxInteractionAction::CommitRename {
-                item_id: ItemId(2),
-                new_name: "item_2_x".into(),
-            }
-        );
-    }
-
-    #[test]
-    fn control_chars_are_ignored_in_on_char() {
-        let mut st = BoxInteractionState::default();
-        st.begin_rename(ItemId(1), "alpha");
-        for ch in ['\r', '\x08', '\x1b'] {
-            assert_eq!(st.on_char(ch), BoxInteractionAction::None);
-        }
-        assert_eq!(st.rename.as_ref().map(|r| r.buffer.as_str()), Some("alpha"));
-
-        st.rename = None;
-        st.focus_filter();
-        assert_eq!(st.on_char('a'), BoxInteractionAction::Redraw);
-        for ch in ['\r', '\x08', '\x1b'] {
-            assert_eq!(st.on_char(ch), BoxInteractionAction::None);
-        }
-        assert_eq!(st.filter.query(), "a");
-    }
-}
+#[path = "box_interaction_keys_tests.rs"]
+mod tests;

@@ -301,3 +301,41 @@ fn create_default_box_unhides_boxes_marks_layout_dirty_and_increments_titles() {
     assert_eq!(h.doc.state().boxes.len(), 2);
     assert!(h.doc.state().boxes[1].title.ends_with(" 2"));
 }
+
+#[test]
+fn quick_add_tab_switches_starts_rename_and_marks_workspace_changed() {
+    let mut doc = DesktopDocument::new(4);
+    let (b1, _t1) = doc
+        .create_box("Work", "Main", BoxPlacement::default())
+        .expect("b1");
+    let mut h = TestHarness::new(doc, Config::default());
+    {
+        let mut hctx = h.ctx();
+        apply_box_action(b1, BoxInteractionAction::AddTab(b1), &mut hctx);
+        assert!(hctx.render.workspace_changed);
+        assert!(hctx.persistence.is_dirty());
+        let dbox = &hctx.doc.state().boxes[0];
+        assert_eq!(dbox.tabs.len(), 2);
+        assert_eq!(dbox.tabs[1].name, "Tab 2");
+        assert_eq!(dbox.active_tab, dbox.tabs[1].id);
+        let ren = hctx.render.interactions[&b1]
+            .tab_rename
+            .as_ref()
+            .expect("inline tab rename active");
+        assert_eq!(ren.tab_id, dbox.tabs[1].id);
+        assert!(ren.select_all);
+
+        let tid = dbox.tabs[1].id;
+        hctx.render.workspace_changed = false;
+        apply_box_action(
+            b1,
+            BoxInteractionAction::CommitTabRename {
+                tab_id: tid,
+                new_name: "Docs".into(),
+            },
+            &mut hctx,
+        );
+        assert_eq!(hctx.doc.state().boxes[0].tabs[1].name, "Docs");
+        assert!(hctx.render.workspace_changed);
+    }
+}

@@ -29,6 +29,25 @@ impl DesktopDocument {
         Ok(())
     }
 
+    /// Renames `tab_id` to a trimmed non-empty label.
+    pub fn rename_tab(&mut self, tab_id: TabId, new_name: &str) -> Result<(), CoreError> {
+        let clean = validate_non_empty_name(new_name)?;
+        let tab = self.find_tab_mut_err(tab_id)?;
+        tab.name = clean;
+        Ok(())
+    }
+
+    /// Toggles per-box hover auto-rollup behavior.
+    pub fn set_box_auto_rollup(
+        &mut self,
+        box_id: BoxId,
+        auto_rollup: bool,
+    ) -> Result<(), CoreError> {
+        let dbox = self.find_box_mut(box_id)?;
+        dbox.auto_rollup = auto_rollup;
+        Ok(())
+    }
+
     /// Toggles or sets `rolled_up` on the box placement for `topology` (or default layout).
     pub fn set_box_rolled_up(
         &mut self,
@@ -339,5 +358,9 @@ mod tests {
             doc.state().items[&a].availability,
             ItemAvailability::Available
         );
+        doc.rename_tab(tab_id, "  Projects  ").expect("rename tab");
+        assert_eq!(doc.state().boxes[0].tabs[0].name, "Projects");
+        doc.set_box_auto_rollup(box_id, true).expect("auto rollup");
+        assert!(doc.state().boxes[0].auto_rollup);
     }
 }

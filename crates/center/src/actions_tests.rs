@@ -54,6 +54,12 @@ impl CenterPlatformBridge for CreateBoxMock {
                     tab_count: 1,
                     item_count: 0,
                     placement: Some(placement),
+                    auto_rollup: false,
+                    title_visibility: TitleVisibility::Always,
+                    opacity: 0.82,
+                    away_opacity: 0.45,
+                    color_rgb: None,
+                    tab_names: vec!["Main".into()],
                 });
                 Ok(IpcResponse::BoxCreated {
                     box_id: id,
@@ -75,6 +81,7 @@ impl CenterPlatformBridge for CreateBoxMock {
                     color_rgb: None,
                     title_font_family: None,
                     title_font_size_dip: None,
+                    auto_rollup: false,
                 }))
             }
             _ => Ok(IpcResponse::Ack),

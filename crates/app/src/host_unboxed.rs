@@ -103,6 +103,10 @@ impl HostUnboxedState {
         self.dirty = true;
     }
 
+    pub(crate) fn dragged_screen_px(&self) -> Option<(i32, i32)> {
+        self.drag.as_ref().filter(|d| d.active).and_then(|d| d.screen_px)
+    }
+
     pub(crate) fn has_dirty_positions(&self) -> bool {
         self.positions_dirty.get()
     }

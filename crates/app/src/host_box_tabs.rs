@@ -1,0 +1,189 @@
+//! Quick `+` tab creation, inline tab rename, and auto-rollup hold-open helpers for desktop boxes.
+#![cfg(windows)]
+
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+use deskr_core::{
+    BoxId, BoxPlacement, DesktopDocument, MonitorDescriptor, MotionConfig, TabId, TabSource,
+};
+use deskr_features::box_interaction::BoxInteractionState;
+
+use crate::host_dnd::HostDndCoordinator;
+use crate::host_input::HostInputContext;
+use crate::host_render::HostRenderState;
+use crate::host_unboxed::HostUnboxedState;
+use crate::host_unboxed_drag::resolve_box_at_screen_px;
+
+/// Reconciles per-box auto-rollup hold-open state each frame before stepping animations.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sync_all_box_hold_open(
+    st: &mut HostRenderState,
+    doc: &DesktopDocument,
+    placements: &BTreeMap<BoxId, BoxPlacement>,
+    monitors: &[MonitorDescriptor],
+    boxes_visible: bool,
+    dnd: &HostDndCoordinator,
+    unboxed: &HostUnboxedState,
+    now: Instant,
+    motion: &MotionConfig,
+) {
+    let ole_hover = dnd.shared.borrow().active_hover_box;
+    let unboxed_hover = unboxed
+        .dragged_screen_px()
+        .and_then(|pt| resolve_box_at_screen_px(pt, doc, placements, monitors, boxes_visible));
+    let item_drag_pair = st
+        .active_item_drag
+        .as_ref()
+        .map(|d| (d.source_box, d.hovered_box));
+    let os_reduce = st.visual_prefs.reduce_animations;
+    for dbox in &doc.state().boxes {
+        let hold = st.menu_open_box == Some(dbox.id)
+            || ole_hover == Some(dbox.id)
+            || unboxed_hover == Some(dbox.id)
+            || item_drag_pair.is_some_and(|(s, h)| s == dbox.id || h == Some(dbox.id))
+            || st
+                .interactions
+                .get(&dbox.id)
+                .is_some_and(BoxInteractionState::holds_open);
+        if st.anim.sync_hold_open(dbox.id, hold, now, motion, os_reduce) {
+            st.dirty_boxes.insert(dbox.id);
+        }
+    }
+}
+
+/// Creates a uniquely named manual tab (`Tab 2`, `Tab 3`, ...), switches to it, and starts inline rename.
+pub(crate) fn quick_add_tab(box_id: BoxId, hctx: &mut HostInputContext<'_>) {
+    commit_pending_tab_rename(box_id, hctx);
+    let Some(name) = next_unique_tab_name(box_id, hctx) else {
+        return;
+    };
+    let Ok(new_tab_id) = hctx.doc.add_tab(box_id, &name, TabSource::Manual) else {
+        return;
+    };
+    let _ = hctx.doc.set_active_tab(box_id, new_tab_id);
+    hctx.render.anim.on_tab_switched(
+        box_id,
+        hctx.motion,
+        hctx.render.visual_prefs.reduce_animations,
+    );
+    hctx.render
+        .interactions
+        .entry(box_id)
+        .or_default()
+        .begin_tab_rename(new_tab_id, &name, true);
+    hctx.persistence.mark_dirty(hctx.now_mono);
+    hctx.render.workspace_changed = true;
+    hctx.render.mark_box_dirty(box_id);
+}
+
+fn next_unique_tab_name(box_id: BoxId, hctx: &HostInputContext<'_>) -> Option<String> {
+    let dbox = hctx.doc.state().boxes.iter().find(|b| b.id == box_id)?;
+    let prefix = hctx.render.catalog.box_ui.new_tab_prefix.trim();
+    let base = if prefix.is_empty() { "Tab" } else { prefix };
+    let mut n = dbox.tabs.len() + 1;
+    loop {
+        let candidate = format!("{base} {n}");
+        if !dbox
+            .tabs
+            .iter()
+            .any(|t| t.name.eq_ignore_ascii_case(&candidate))
+        {
+            return Some(candidate);
+        }
+        n += 1;
+    }
+}
+
+/// Begins inline editing on an existing tab pill inside `box_id`.
+pub(crate) fn begin_tab_rename(box_id: BoxId, tab_id: TabId, hctx: &mut HostInputContext<'_>) {
+    let Some(name) = hctx
+        .doc
+        .state()
+        .boxes
+        .iter()
+        .find(|b| b.id == box_id)
+        .and_then(|b| b.tabs.iter().find(|t| t.id == tab_id))
+        .map(|t| t.name.clone())
+    else {
+        return;
+    };
+    hctx.render
+        .interactions
+        .entry(box_id)
+        .or_default()
+        .begin_tab_rename(tab_id, &name, true);
+    hctx.render.mark_box_dirty(box_id);
+}
+
+/// Commits an inline tab rename to `DesktopDocument` and broadcasts sync to Control Center.
+pub(crate) fn commit_tab_rename(
+    box_id: BoxId,
+    tab_id: TabId,
+    new_name: String,
+    hctx: &mut HostInputContext<'_>,
+) {
+    let changed = hctx
+        .doc
+        .state()
+        .boxes
+        .iter()
+        .find(|b| b.id == box_id)
+        .and_then(|b| b.tabs.iter().find(|t| t.id == tab_id))
+        .is_some_and(|t| t.name != new_name.trim());
+    if changed && hctx.doc.rename_tab(tab_id, &new_name).is_ok() {
+        hctx.persistence.mark_dirty(hctx.now_mono);
+        hctx.render.workspace_changed = true;
+    }
+    hctx.render.mark_box_dirty(box_id);
+}
+
+/// Flushes any active inline tab rename before focus loss or pointer switch.
+pub(crate) fn commit_pending_tab_rename(box_id: BoxId, hctx: &mut HostInputContext<'_>) {
+    let pending = hctx
+        .render
+        .interactions
+        .get_mut(&box_id)
+        .and_then(deskr_features::box_interaction::BoxInteractionState::finish_tab_rename);
+    if let Some((tab_id, new_name)) = pending {
+        commit_tab_rename(box_id, tab_id, new_name, hctx);
+    }
+}
+
+/// Returns `true` when `box_id` is actively held open (rename, filter, menu, drag-over, move/resize).
+pub(crate) fn box_holds_open(box_id: BoxId, hctx: &HostInputContext<'_>) -> bool {
+    if hctx.render.menu_open_box == Some(box_id) {
+        return true;
+    }
+    if hctx
+        .render
+        .interactions
+        .get(&box_id)
+        .is_some_and(deskr_features::box_interaction::BoxInteractionState::holds_open)
+    {
+        return true;
+    }
+    if hctx.dnd.shared.borrow().active_hover_box == Some(box_id) {
+        return true;
+    }
+    if hctx
+        .render
+        .active_item_drag
+        .as_ref()
+        .is_some_and(|d| d.source_box == box_id || d.hovered_box == Some(box_id))
+    {
+        return true;
+    }
+    if let Some(pt) = hctx.unboxed.dragged_screen_px()
+        && resolve_box_at_screen_px(
+            pt,
+            hctx.doc,
+            hctx.cached_placements,
+            hctx.monitors,
+            *hctx.boxes_visible,
+        ) == Some(box_id)
+    {
+        return true;
+    }
+    false
+}

@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use deskr_core::{BoxId, DesktopDocument, ItemId, TabId};
@@ -60,6 +61,7 @@ pub(crate) struct HostDndCoordinator {
     pub(crate) ole_host: WindowsDragDropHost,
     pub(crate) shared: Rc<RefCell<DndSharedState>>,
     registered_hwnds: BTreeMap<BoxId, isize>,
+    wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl Default for HostDndCoordinator {
@@ -68,11 +70,16 @@ impl Default for HostDndCoordinator {
             ole_host: WindowsDragDropHost::default(),
             shared: Rc::new(RefCell::new(DndSharedState::default())),
             registered_hwnds: BTreeMap::new(),
+            wakeup: None,
         }
     }
 }
 
 impl HostDndCoordinator {
+    pub(crate) fn set_wakeup(&mut self, wakeup: Option<Arc<dyn Fn() + Send + Sync>>) {
+        self.wakeup = wakeup;
+    }
+
     pub(crate) fn sync_box_targets(&mut self, hwnds: &[(BoxId, isize)]) {
         let desired: BTreeMap<BoxId, isize> = hwnds.iter().copied().collect();
         let stale: Vec<BoxId> = self
@@ -91,6 +98,7 @@ impl HostDndCoordinator {
                 let handler = Box::new(BoxDropHandler {
                     box_id,
                     shared: Rc::clone(&self.shared),
+                    wakeup: self.wakeup.clone(),
                 });
                 if self.ole_host.register_drop_target(hwnd, handler).is_ok() {
                     self.registered_hwnds.insert(box_id, hwnd);
@@ -169,6 +177,15 @@ impl HostDndCoordinator {
 struct BoxDropHandler {
     box_id: BoxId,
     shared: Rc<RefCell<DndSharedState>>,
+    wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+impl BoxDropHandler {
+    fn wake(&self) {
+        if let Some(ref cb) = self.wakeup {
+            cb();
+        }
+    }
 }
 
 impl DropTargetHandler for BoxDropHandler {
@@ -181,14 +198,16 @@ impl DropTargetHandler for BoxDropHandler {
         modifiers: DragModifiers,
         allowed: DropEffectMask,
     ) -> DropFeedback {
-        evaluate_hover(
+        let fb = evaluate_hover(
             &mut self.shared.borrow_mut(),
             self.box_id,
             x_dip,
             y_dip,
             modifiers,
             allowed,
-        )
+        );
+        self.wake();
+        fb
     }
 
     fn on_drag_over(
@@ -199,14 +218,14 @@ impl DropTargetHandler for BoxDropHandler {
         modifiers: DragModifiers,
         allowed: DropEffectMask,
     ) -> DropFeedback {
-        evaluate_hover(
-            &mut self.shared.borrow_mut(),
-            self.box_id,
-            x_dip,
-            y_dip,
-            modifiers,
-            allowed,
-        )
+        let mut st = self.shared.borrow_mut();
+        let prev = st.active_hover_box;
+        let fb = evaluate_hover(&mut st, self.box_id, x_dip, y_dip, modifiers, allowed);
+        if prev != st.active_hover_box || !st.pending_ops.is_empty() {
+            drop(st);
+            self.wake();
+        }
+        fb
     }
 
     fn on_drag_leave(&mut self, _hwnd: isize) {
@@ -216,6 +235,8 @@ impl DropTargetHandler for BoxDropHandler {
         }
         st.active_hover_tile = None;
         st.tab_hover_since = None;
+        drop(st);
+        self.wake();
     }
 
     fn on_drop(
@@ -241,6 +262,8 @@ impl DropTargetHandler for BoxDropHandler {
                 effect: fb.effect,
             });
         }
+        drop(st);
+        self.wake();
         fb
     }
 }

@@ -57,6 +57,8 @@ pub(crate) fn create_windows_adapter(
     let backdrop_enabled = !headless && ctx.config.general.hide_desktop_icons && !ctx.safe_mode;
     let cursor_overlay = sync_cursor_overlay_instance(None, headless, ctx.safe_mode, &ctx.config);
     let saved_unboxed = ctx.store.as_ref().and_then(|s| s.load_unboxed_positions().ok()).unwrap_or_default();
+    let mut dnd = HostDndCoordinator::default();
+    dnd.set_wakeup(Some(wakeup.notifier()));
     WindowsSurfaceAdapter {
         host: WindowsDesktopHost,
         manager,
@@ -69,7 +71,7 @@ pub(crate) fn create_windows_adapter(
         desktop_folders: WindowsFilesystem.desktop_folders().ok(),
         unboxed: HostUnboxedState::with_initial_state(saved_unboxed, initial_shell_items.to_vec()),
         render,
-        dnd: HostDndCoordinator::default(),
+        dnd,
         input_tx,
         input_rx,
         wakeup: Some(wakeup.notifier()),

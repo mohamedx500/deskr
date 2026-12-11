@@ -40,6 +40,7 @@ pub struct BoxMenuStrings {
     pub return_to_desktop: String,
     pub roll_up: String,
     pub roll_down: String,
+    pub auto_rollup: String,
     pub maximize: String,
     pub restore: String,
     pub show_all_boxes: String,
@@ -54,6 +55,7 @@ pub struct BoxUiStrings {
     pub cleanup_missing: String,
     pub empty_tab: String,
     pub add_tab: String,
+    pub new_tab_prefix: String,
     pub new_box_title: String,
     pub untitled_tab: String,
 }

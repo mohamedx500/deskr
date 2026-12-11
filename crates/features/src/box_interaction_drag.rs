@@ -121,3 +121,49 @@ fn compute_resized_rect(drag: &BoxDragState, edge: ResizeEdgeKind, dx: f32, dy: 
     }
     r
 }
+
+pub(crate) fn build_box_drag(
+    box_id: BoxId,
+    kind: BoxDragKind,
+    ctx: BoxDragContext,
+) -> Option<BoxDragState> {
+    if ctx.frozen {
+        return None;
+    }
+    Some(BoxDragState {
+        box_id,
+        kind,
+        start_cursor_mon_dip: ctx.cursor_mon_dip,
+        start_rect: ctx.rect_dip,
+        last_rect: ctx.rect_dip,
+        rtl: ctx.rtl,
+        min_width_dip: ctx.min_width_dip,
+        min_height_dip: ctx.min_height_dip,
+        active_moved: false,
+    })
+}
+
+pub(crate) fn scrub_scrollbar_offset(
+    y_dip: f32,
+    hit_map: &deskr_ui_kit::BoxHitMap,
+    scroll_offset_dip: &mut f32,
+) -> BoxInteractionAction {
+    let Some(track) = hit_map.scrollbar_track() else {
+        return BoxInteractionAction::None;
+    };
+    let max_s = hit_map.max_scroll_dip().max(0.0);
+    if max_s <= 0.0 || track.height <= 1.0 {
+        return BoxInteractionAction::None;
+    }
+    let ratio = (track.height / (track.height + max_s)).clamp(0.1, 1.0);
+    let thumb_h = (track.height * ratio).max(20.0);
+    let travel = (track.height - thumb_h).max(1.0);
+    let t = ((y_dip - track.y - thumb_h * 0.5) / travel).clamp(0.0, 1.0);
+    let next = (t * max_s).clamp(0.0, max_s);
+    if (next - *scroll_offset_dip).abs() > 0.1 {
+        *scroll_offset_dip = next;
+        BoxInteractionAction::Redraw
+    } else {
+        BoxInteractionAction::None
+    }
+}

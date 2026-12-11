@@ -230,6 +230,10 @@ fn pump_inputs_and_drops(
             now_epoch_secs,
         );
     }
+    if adapter.take_workspace_changed() {
+        ctx.pending_events
+            .push(deskr_ipc::IpcEvent::WorkspaceChanged);
+    }
     if adapter.process_widget_inputs(
         &mut ctx.config,
         &mut ctx.widgets.engine,

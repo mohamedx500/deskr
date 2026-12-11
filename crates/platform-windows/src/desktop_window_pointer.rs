@@ -54,6 +54,13 @@ impl WindowInputState {
     }
 }
 
+pub(crate) fn is_cursor_inside_bounds(bounds: (i32, i32, i32, i32)) -> bool {
+    let mut pt = POINT::default();
+    // SAFETY: Queries physical screen cursor position for hover/menu-close reconciliation.
+    unsafe { GetCursorPos(&raw mut pt) }.is_ok()
+        && pt.x >= bounds.0 && pt.x < bounds.2 && pt.y >= bounds.1 && pt.y < bounds.3
+}
+
 pub(crate) fn nchittest_animated_height(ly: i32, state: &WindowInputState) -> Option<LRESULT> {
     if let Some(h) = state.animated_hit_height_px.get()
         && ly >= h.max(0)

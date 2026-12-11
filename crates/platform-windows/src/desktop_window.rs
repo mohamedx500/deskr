@@ -208,6 +208,13 @@ impl DesktopLayerWindow {
         window_rect(self.handle.hwnd())
     }
 
+    /// Returns `true` if the physical OS cursor is currently inside this window's screen bounds.
+    #[must_use]
+    pub fn is_cursor_inside(&self) -> bool {
+        self.bounds()
+            .is_ok_and(crate::desktop_window_pointer::is_cursor_inside_bounds)
+    }
+
     /// Repositions and resizes the window in physical pixels while preserving relative Z-order.
     pub fn reposition_px(
         &self,

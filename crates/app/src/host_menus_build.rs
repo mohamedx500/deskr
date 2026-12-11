@@ -33,6 +33,7 @@ pub(crate) const CMD_SORT_USAGE: u16 = DESKR_MENU_ID_MIN + 23;
 pub(crate) const CMD_SORT_REVERSE: u16 = DESKR_MENU_ID_MIN + 24;
 pub(crate) const CMD_RULES: u16 = DESKR_MENU_ID_MIN + 25;
 pub(crate) const CMD_RETURN_TO_DESKTOP: u16 = DESKR_MENU_ID_MIN + 26;
+pub(crate) const CMD_AUTO_ROLLUP: u16 = DESKR_MENU_ID_MIN + 27;
 
 #[cfg(test)]
 pub(crate) fn build_box_menu_entries_for(
@@ -40,7 +41,7 @@ pub(crate) fn build_box_menu_entries_for(
     pl: Option<&BoxPlacement>,
     tab: Option<&DesktopTab>,
 ) -> Vec<DeskrMenuEntry> {
-    build_box_menu_entries_with_item(m, pl, tab, false)
+    build_box_menu_entries_with_item(m, pl, tab, false, false)
 }
 
 pub(crate) fn build_box_menu_entries_with_item(
@@ -48,6 +49,7 @@ pub(crate) fn build_box_menu_entries_with_item(
     pl: Option<&BoxPlacement>,
     tab: Option<&DesktopTab>,
     include_return_to_desktop: bool,
+    auto_rollup: bool,
 ) -> Vec<DeskrMenuEntry> {
     let frozen = pl.is_some_and(|p| p.frozen);
     let rolled = pl.is_some_and(|p| p.rolled_up);
@@ -75,6 +77,7 @@ pub(crate) fn build_box_menu_entries_with_item(
             rolled,
             true,
         ),
+        DeskrMenuEntry::item(CMD_AUTO_ROLLUP, &m.auto_rollup, auto_rollup, true),
         DeskrMenuEntry::item(
             CMD_MAXIMIZE,
             if maxed { &m.restore } else { &m.maximize },
@@ -358,10 +361,17 @@ mod tests {
         let tab = sample_menu_tab();
         for locale in ["en", "ar"] {
             let cat = LocaleCatalog::for_locale(locale);
-            let with_item = build_box_menu_entries_with_item(&cat.box_menu, Some(&pl), Some(&tab), true);
+            let with_item =
+                build_box_menu_entries_with_item(&cat.box_menu, Some(&pl), Some(&tab), true, true);
             assert_eq!(with_item[0].id, CMD_RETURN_TO_DESKTOP);
             assert_eq!(with_item[0].label, cat.box_menu.return_to_desktop);
             assert!(with_item[1].is_separator);
+            assert!(
+                with_item
+                    .iter()
+                    .find(|e| e.id == CMD_AUTO_ROLLUP)
+                    .is_some_and(|e| e.checked && e.label == cat.box_menu.auto_rollup)
+            );
 
             let without_item = build_box_menu_entries_for(&cat.box_menu, Some(&pl), Some(&tab));
             assert!(!without_item.iter().any(|e| e.id == CMD_RETURN_TO_DESKTOP));

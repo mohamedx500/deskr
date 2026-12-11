@@ -157,6 +157,7 @@ pub(crate) fn handle_get_box_details(ctx: &HostRuntimeContext, box_id: BoxId) ->
         color_rgb: dbox.color_rgb,
         title_font_family: dbox.title_font_family.clone(),
         title_font_size_dip: dbox.title_font_size_dip,
+        auto_rollup: dbox.auto_rollup,
         placement: state.default_layouts.get(&box_id).cloned(),
         tabs,
     })
@@ -175,6 +176,9 @@ pub(crate) fn handle_update_box_settings(
     }
     if let Err(e) = ctx.doc.set_box_frozen(None, box_id, frozen) {
         return map_core_err(e);
+    }
+    if appearance.auto_rollup {
+        let _ = ctx.doc.set_box_rolled_up(None, box_id, false);
     }
     if let Err(e) = ctx.doc.update_box_appearance(box_id, appearance) {
         return map_core_err(e);
@@ -239,16 +243,23 @@ pub(crate) fn handle_remove_tab(
 }
 
 pub(crate) fn handle_set_active_tab(
-    ctx: &mut HostRuntimeContext,
-    box_id: BoxId,
-    tab_id: TabId,
-    now_mono: Duration,
+    ctx: &mut HostRuntimeContext, box_id: BoxId, tab_id: TabId, now_mono: Duration,
 ) -> IpcResponse {
     match ctx.doc.set_active_tab(box_id, tab_id) {
-        Ok(()) => {
-            mark_doc_updated(ctx, now_mono);
-            IpcResponse::Ack
-        }
+        Ok(()) => { mark_doc_updated(ctx, now_mono); IpcResponse::Ack }
+        Err(e) => map_core_err(e),
+    }
+}
+
+pub(crate) fn handle_rename_tab(
+    ctx: &mut HostRuntimeContext, box_id: BoxId, tab_id: TabId, name: &str, now_mono: Duration,
+) -> IpcResponse {
+    let owns = ctx.doc.state().boxes.iter().any(|b| b.id == box_id && b.tabs.iter().any(|t| t.id == tab_id));
+    if !owns {
+        return err_resp(IpcErrorCode::NotFound, "tab not found in box");
+    }
+    match ctx.doc.rename_tab(tab_id, name) {
+        Ok(()) => { mark_doc_updated(ctx, now_mono); IpcResponse::Ack }
         Err(e) => map_core_err(e),
     }
 }

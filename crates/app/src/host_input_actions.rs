@@ -1,6 +1,13 @@
 //! Executes high-level box interaction actions (launch, drag, move/resize, rename, delete, rollup, tab switch).
 #![cfg(windows)]
 
+#[path = "host_box_tabs.rs"]
+mod box_tabs;
+pub(crate) use box_tabs::{
+    begin_tab_rename, box_holds_open, commit_pending_tab_rename, commit_tab_rename, quick_add_tab,
+    sync_all_box_hold_open,
+};
+
 use std::path::PathBuf;
 
 use deskr_core::{
@@ -110,6 +117,11 @@ pub(crate) fn apply_box_action(
         BoxInteractionAction::Redraw => hctx.render.mark_box_dirty(box_id),
         BoxInteractionAction::ToggleRollup(id) => toggle_rollup(id, hctx),
         BoxInteractionAction::SwitchTab(id, tab_id) => switch_tab(id, tab_id, hctx),
+        BoxInteractionAction::AddTab(id) => quick_add_tab(id, hctx),
+        BoxInteractionAction::BeginTabRename(id, tab_id) => begin_tab_rename(id, tab_id, hctx),
+        BoxInteractionAction::CommitTabRename { tab_id, new_name } => {
+            commit_tab_rename(box_id, tab_id, new_name, hctx);
+        }
         BoxInteractionAction::OpenBoxMenu {
             box_id, anchor_dip, ..
         } => {
@@ -244,11 +256,28 @@ fn collect_peer_rects(
 }
 
 fn toggle_rollup(id: BoxId, hctx: &mut HostInputContext<'_>) {
+    let auto_on = hctx
+        .doc
+        .state()
+        .boxes
+        .iter()
+        .find(|b| b.id == id)
+        .is_some_and(|b| b.auto_rollup);
+    if auto_on {
+        hctx.render.anim.toggle_auto_rollup_now(
+            id,
+            hctx.motion,
+            hctx.render.visual_prefs.reduce_animations,
+        );
+        hctx.render.mark_box_dirty(id);
+        return;
+    }
     let topo = active_topology_key(hctx.doc.state(), hctx.monitors);
     let cur = resolved_box_placement(hctx.doc, hctx.monitors, id).is_some_and(|p| p.rolled_up);
     if hctx.doc.set_box_rolled_up(topo.as_ref(), id, !cur).is_ok() {
         hctx.persistence.mark_dirty(hctx.now_mono);
         *hctx.layout_dirty = true;
+        hctx.render.workspace_changed = true;
         hctx.render.mark_box_dirty(id);
     }
 }
@@ -311,6 +340,7 @@ fn switch_tab(id: BoxId, tab_id: deskr_core::TabId, hctx: &mut HostInputContext<
             hctx.render.visual_prefs.reduce_animations,
         );
         hctx.persistence.mark_dirty(hctx.now_mono);
+        hctx.render.workspace_changed = true;
         hctx.render.mark_box_dirty(id);
     }
 }
@@ -346,24 +376,14 @@ fn commit_rename(box_id: BoxId, item_id: ItemId, new_name: String, hctx: &mut Ho
 }
 
 fn delete_box_items(box_id: BoxId, items: &[ItemId], hctx: &mut HostInputContext<'_>) {
-    let Some(tab) = hctx
-        .doc
-        .state()
-        .boxes
-        .iter()
-        .find(|b| b.id == box_id)
-        .and_then(|b| b.tabs.iter().find(|t| t.id == b.active_tab))
-    else {
-        return;
-    };
+    let Some(tab) = hctx.doc.state().boxes.iter().find(|b| b.id == box_id)
+        .and_then(|b| b.tabs.iter().find(|t| t.id == b.active_tab)) else { return; };
     let tab_id = tab.id;
     if matches!(tab.source, TabSource::Manual) {
         crate::host_item_drag::return_items_to_desktop(box_id, tab_id, items, None, hctx);
     } else {
-        let paths: Vec<PathBuf> = items
-            .iter()
-            .filter_map(|id| hctx.doc.state().items.get(id).map(|i| PathBuf::from(&i.path)))
-            .collect();
+        let paths: Vec<PathBuf> = items.iter()
+            .filter_map(|id| hctx.doc.state().items.get(id).map(|i| PathBuf::from(&i.path))).collect();
         let _ = WindowsShellOps.recycle_items(&paths);
     }
 }

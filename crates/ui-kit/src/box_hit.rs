@@ -28,6 +28,8 @@ pub enum BoxHitTarget {
     TitleBar,
     /// Tab pill in the inner tab strip.
     TabPill(TabId),
+    /// Quick `+` button immediately after the tab pills to create a new tab.
+    AddTabButton,
     /// Roll-up / roll-down chevron button.
     RollupButton,
     /// Box overflow / context menu button.

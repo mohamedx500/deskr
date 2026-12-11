@@ -203,6 +203,7 @@ mod tests {
             color_rgb: None,
             title_font_family: None,
             title_font_size_dip: None,
+            auto_rollup: false,
             placement: None,
             tabs: Vec::new(),
         });
@@ -257,6 +258,7 @@ mod tests {
             color_rgb: None,
             title_font_family: None,
             title_font_size_dip: Some(31.0),
+            auto_rollup: false,
             placement: None,
             tabs: Vec::new(),
         };

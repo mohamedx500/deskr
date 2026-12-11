@@ -110,6 +110,12 @@ fn sample_boxes_and_details(
             tab_count: 5,
             item_count: 0,
             placement: None,
+            auto_rollup: false,
+            title_visibility: TitleVisibility::Always,
+            opacity: 0.85,
+            away_opacity: 0.45,
+            color_rgb,
+            tab_names: vec!["Main".into()],
         })
         .collect();
     let tabs = (1..=5u64)
@@ -132,6 +138,7 @@ fn sample_boxes_and_details(
         color_rgb,
         title_font_family: None,
         title_font_size_dip: None,
+        auto_rollup: false,
         placement: None,
         tabs,
     };

@@ -31,6 +31,7 @@ use deskr_ui_kit::{
 };
 
 use crate::host_dnd::HostDndCoordinator;
+use crate::host_input_actions::sync_all_box_hold_open;
 use crate::host_item_drag::ActiveBoxItemDrag;
 use crate::host_render_scene::render_box_entry;
 use crate::host_unboxed::HostUnboxedState;
@@ -82,6 +83,8 @@ pub(crate) struct HostRenderState {
     pub(crate) last_focused_box: Option<BoxId>,
     pub(crate) raise_box_request: Option<BoxId>,
     pub(crate) active_item_drag: Option<ActiveBoxItemDrag>,
+    pub(crate) menu_open_box: Option<BoxId>,
+    pub(crate) workspace_changed: bool,
     pub(crate) filter_buf: Vec<ItemId>,
     pub(crate) last_render_ok: bool,
 }
@@ -102,17 +105,8 @@ impl HostRenderState {
         };
         Self {
             anim: BoxAnimRegistry::default(),
-            icons: IconViewportCoordinator::new(
-                Arc::new(WindowsIconProvider),
-                cache_cfg,
-                2,
-                wakeup.clone(),
-            ),
-            preblur_cache: WallpaperBackdropCache::new(
-                preblur_cache_dir,
-                Some(Arc::new(WindowsPreblurLauncher)),
-                wakeup,
-            ),
+            icons: IconViewportCoordinator::new(Arc::new(WindowsIconProvider), cache_cfg, 2, wakeup.clone()),
+            preblur_cache: WallpaperBackdropCache::new(preblur_cache_dir, Some(Arc::new(WindowsPreblurLauncher)), wakeup),
             wallpaper_query: WindowsWallpaperQuery,
             preblur_codec: WindowsPreblurCodec,
             last_frosted_glass: config.appearance.frosted_glass_enabled,
@@ -129,6 +123,8 @@ impl HostRenderState {
             last_focused_box: None,
             raise_box_request: None,
             active_item_drag: None,
+            menu_open_box: None,
+            workspace_changed: false,
             filter_buf: Vec::new(),
             last_render_ok: false,
         }
@@ -178,8 +174,9 @@ impl HostRenderState {
         unboxed_enabled: bool,
         _now_mono: Duration,
     ) -> FrameWaitHint {
-        let (now, step, dir, tokens, icons_drained) =
-            self.prepare_frame_step(renderer, placements, doc, config, motion, boxes_visible);
+        let (now, step, dir, tokens, icons_drained) = self.prepare_frame_step(
+            renderer, placements, monitors, doc, config, motion, boxes_visible, dnd, unboxed,
+        );
         if icons_drained {
             unboxed.mark_dirty();
         }
@@ -306,14 +303,18 @@ impl HostRenderState {
         true
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn prepare_frame_step(
         &mut self,
         renderer: &mut D2dRenderer,
         placements: &BTreeMap<BoxId, BoxPlacement>,
+        monitors: &[MonitorDescriptor],
         doc: &DesktopDocument,
         config: &Config,
         motion: &MotionConfig,
         boxes_visible: bool,
+        dnd: &HostDndCoordinator,
+        unboxed: &HostUnboxedState,
     ) -> (
         Instant,
         deskr_features::box_anim::AnimStepResult,
@@ -326,38 +327,27 @@ impl HostRenderState {
             self.dirty_all = true;
         }
         let icons_drained = self.icons.drain_completed(4, renderer) > 0;
-        if icons_drained {
-            self.dirty_all = true;
-        }
-        if self.preblur_cache.drain_completed() {
+        if icons_drained || self.preblur_cache.drain_completed() {
             self.dirty_all = true;
         }
         let now = Instant::now();
         let dir = self.catalog.direction();
         let tokens = DesignTokens::resolve(
-            &config.appearance,
-            &to_ui_visual(&self.visual_prefs),
-            &self.os_build,
+            &config.appearance, &to_ui_visual(&self.visual_prefs), &self.os_build,
             dir == LayoutDirection::Rtl,
         );
         self.anim.sync_workspace_with_prefs(
-            doc.state(),
-            placements,
-            boxes_visible,
-            motion,
-            self.visual_prefs.reduce_animations,
-            config.boxes.cursor_away_fade_enabled,
-            config.appearance.title_font_size_dip,
+            doc.state(), placements, boxes_visible, motion, self.visual_prefs.reduce_animations,
+            config.boxes.cursor_away_fade_enabled, config.appearance.title_font_size_dip,
             tokens.text_scale,
         );
+        sync_all_box_hold_open(
+            self, doc, placements, monitors, boxes_visible, dnd, unboxed, now, motion,
+        );
         let step = self.anim.step(now, motion, &self.visual_prefs);
-        for id in &step.dirty_boxes {
-            self.dirty_boxes.insert(*id);
-        }
+        for id in &step.dirty_boxes { self.dirty_boxes.insert(*id); }
         for dbox in &doc.state().boxes {
-            if !self.last_px_rects.contains_key(&dbox.id) {
-                self.dirty_boxes.insert(dbox.id);
-            }
+            if !self.last_px_rects.contains_key(&dbox.id) { self.dirty_boxes.insert(dbox.id); }
         }
         self.release_idle_glass_if_unused(renderer, doc, config, boxes_visible, &tokens);
         (now, step, dir, tokens, icons_drained)

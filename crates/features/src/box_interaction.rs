@@ -7,7 +7,10 @@ use deskr_platform::{KeyModifiers, MouseButton};
 use deskr_ui_kit::{BoxHitMap, BoxHitTarget, Point};
 
 pub use crate::box_interaction_drag::{BoxDragContext, RubberBandState};
-use crate::box_interaction_drag::{BoxDragKind, BoxDragState, step_box_drag};
+use crate::box_interaction_drag::{
+    BoxDragKind, BoxDragState, build_box_drag, scrub_scrollbar_offset, step_box_drag,
+};
+pub use crate::box_interaction_keys::TabRenameState;
 
 /// Inline item rename buffer state (`F2` or Shell `"rename"` intercept).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +32,17 @@ pub enum BoxInteractionAction {
     ToggleRollup(BoxId),
     /// Switch active tab inside `box_id`.
     SwitchTab(BoxId, deskr_core::TabId),
+    /// Quick-create a new tab inside `box_id` from the on-box `+` button.
+    AddTab(BoxId),
+    /// Start inline renaming an existing tab pill inside `box_id`.
+    BeginTabRename(BoxId, deskr_core::TabId),
+    /// Commit inline tab rename in `DesktopDocument`.
+    CommitTabRename {
+        /// Renamed tab identifier.
+        tab_id: deskr_core::TabId,
+        /// Trimmed non-empty new tab name.
+        new_name: String,
+    },
     /// Open the box context menu anchored at optional box-local DIP coordinates.
     OpenBoxMenu {
         /// Target box.
@@ -97,6 +111,8 @@ pub struct BoxInteractionState {
     pub focused: Option<ItemId>,
     /// Active inline rename editor.
     pub rename: Option<InlineRenameState>,
+    /// Active inline tab-pill rename editor.
+    pub tab_rename: Option<TabRenameState>,
     /// In-box instant filter.
     pub filter: InstantFilter,
     /// Whether the instant filter input is open and focused.
@@ -122,25 +138,35 @@ impl BoxInteractionState {
     /// Starts inline rename for `item_id` initialized with `current_name`.
     pub fn begin_rename(&mut self, item_id: ItemId, current_name: &str) {
         self.filter_focused = false;
+        self.tab_rename = None;
         self.selected.clear();
         self.selected.insert(item_id);
         self.focused = Some(item_id);
-        self.rename = Some(InlineRenameState {
-            item_id,
-            buffer: current_name.to_owned(),
-        });
+        self.rename = Some(InlineRenameState { item_id, buffer: current_name.to_owned() });
     }
 
     /// Focuses the in-box instant filter input (`Ctrl+F` or filter icon click).
     pub fn focus_filter(&mut self) {
         self.rename = None;
+        self.tab_rename = None;
         self.filter_focused = true;
     }
 
-    /// Returns `true` when a title-bar move or edge resize drag is currently active.
+    /// Returns `true` when any box move/resize/scrollbar/rubber-band interaction is active.
     #[must_use]
-    pub fn is_dragging_box(&self) -> bool {
-        self.box_drag.is_some()
+    pub fn is_dragging_box(&self) -> bool { self.box_drag.is_some() }
+
+    /// Returns `true` when box should stay expanded and never auto-rollup prematurely.
+    #[must_use]
+    pub fn holds_open(&self) -> bool {
+        self.filter_focused
+            || !self.filter.query().is_empty()
+            || self.rename.is_some()
+            || self.tab_rename.is_some()
+            || self.box_drag.is_some()
+            || self.scrollbar_drag
+            || self.rubber_band.is_some()
+            || self.pending_menu_press.is_some()
     }
 
     /// Cancels any active drag, rubber-band, or rename/filter focus cleanly.
@@ -203,6 +229,7 @@ impl BoxInteractionState {
         match hit {
             BoxHitTarget::RollupButton => BoxInteractionAction::ToggleRollup(box_id),
             BoxHitTarget::TabPill(tab_id) => BoxInteractionAction::SwitchTab(box_id, tab_id),
+            BoxHitTarget::AddTabButton => BoxInteractionAction::AddTab(box_id),
             BoxHitTarget::FilterButton | BoxHitTarget::FilterInput => {
                 self.filter_focused = true;
                 BoxInteractionAction::Redraw
@@ -244,23 +271,9 @@ impl BoxInteractionState {
     }
 
     fn arm_box_drag(&mut self, box_id: BoxId, kind: BoxDragKind, drag_ctx: Option<BoxDragContext>) {
-        let Some(ctx) = drag_ctx else {
-            return;
-        };
-        if ctx.frozen {
-            return;
+        if let Some(ctx) = drag_ctx {
+            self.box_drag = build_box_drag(box_id, kind, ctx);
         }
-        self.box_drag = Some(BoxDragState {
-            box_id,
-            kind,
-            start_cursor_mon_dip: ctx.cursor_mon_dip,
-            start_rect: ctx.rect_dip,
-            last_rect: ctx.rect_dip,
-            rtl: ctx.rtl,
-            min_width_dip: ctx.min_width_dip,
-            min_height_dip: ctx.min_height_dip,
-            active_moved: false,
-        });
     }
 
     /// Updates box drag, rubber-band selection, or triggers outbound OLE drag once threshold passes.
@@ -345,6 +358,7 @@ impl BoxInteractionState {
     ) -> BoxInteractionAction {
         match hit_map.hit_test(x_dip, y_dip) {
             BoxHitTarget::TitleBar => BoxInteractionAction::ToggleRollup(box_id),
+            BoxHitTarget::TabPill(tab_id) => BoxInteractionAction::BeginTabRename(box_id, tab_id),
             BoxHitTarget::ItemTile { item_id, .. } => {
                 BoxInteractionAction::LaunchItems(vec![item_id])
             }
@@ -364,24 +378,7 @@ impl BoxInteractionState {
     }
 
     fn scrub_scrollbar(&mut self, y_dip: f32, hit_map: &BoxHitMap) -> BoxInteractionAction {
-        let Some(track) = hit_map.scrollbar_track() else {
-            return BoxInteractionAction::None;
-        };
-        let max_s = hit_map.max_scroll_dip().max(0.0);
-        if max_s <= 0.0 || track.height <= 1.0 {
-            return BoxInteractionAction::None;
-        }
-        let ratio = (track.height / (track.height + max_s)).clamp(0.1, 1.0);
-        let thumb_h = (track.height * ratio).max(20.0);
-        let travel = (track.height - thumb_h).max(1.0);
-        let t = ((y_dip - track.y - thumb_h * 0.5) / travel).clamp(0.0, 1.0);
-        let next = (t * max_s).clamp(0.0, max_s);
-        if (next - self.scroll_offset_dip).abs() > 0.1 {
-            self.scroll_offset_dip = next;
-            BoxInteractionAction::Redraw
-        } else {
-            BoxInteractionAction::None
-        }
+        scrub_scrollbar_offset(y_dip, hit_map, &mut self.scroll_offset_dip)
     }
 }
 

@@ -38,11 +38,7 @@ fn bench_box_scene_1000(c: &mut Criterion) {
         },
     ];
     let items = sample_items();
-    let view = ViewMode {
-        kind: BoxViewKind::Grid,
-        icon_size: IconSize::Medium,
-        show_names: true,
-    };
+    let view = ViewMode { kind: BoxViewKind::Grid, icon_size: IconSize::Medium, show_names: true };
     let tokens = DesignTokens::dark(Color::rgb(0x00, 0x78, 0xD4), true);
     let mut scene = FrameScene::default();
     let input = BoxSceneInput {
@@ -63,6 +59,7 @@ fn bench_box_scene_1000(c: &mut Criterion) {
         tabs: &tabs,
         active_tab: TabId(1),
         tab_switch_progress: 1.0,
+        tab_renaming: false,
         items: &items,
         view: &view,
         scroll_offset_dip: 180.0,

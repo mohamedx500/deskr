@@ -99,6 +99,8 @@ pub struct BoxSceneInput<'a> {
     pub active_tab: TabId,
     /// Active tab switch tween progress (`0.0..=1.0`).
     pub tab_switch_progress: f32,
+    /// True when the active tab pill is currently in inline rename mode.
+    pub tab_renaming: bool,
     /// Visible/filtered items for the active tab.
     pub items: &'a [BoxItemView<'a>],
     /// Active tab view mode.
@@ -122,20 +124,11 @@ pub struct BoxSceneInput<'a> {
 /// Computes total vertical chrome height (title bar + tab strip + filter bar) in DIPs.
 #[must_use]
 pub fn box_chrome_height(
-    title_visibility: TitleVisibility,
-    pointer_inside: bool,
-    rolled_up: bool,
-    tab_count: usize,
-    has_filter: bool,
-    anim_h: f32,
+    title_visibility: TitleVisibility, pointer_inside: bool, rolled_up: bool,
+    tab_count: usize, has_filter: bool, anim_h: f32,
 ) -> f32 {
     box_chrome_height_for_header(
-        title_visibility,
-        pointer_inside,
-        rolled_up,
-        tab_count,
-        has_filter,
-        anim_h,
+        title_visibility, pointer_inside, rolled_up, tab_count, has_filter, anim_h,
         BOX_HEADER_HEIGHT_DIP,
     )
 }

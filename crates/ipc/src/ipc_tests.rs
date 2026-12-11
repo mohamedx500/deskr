@@ -171,6 +171,7 @@ fn m1_4_config_and_box_details_ipc_roundtrip() {
                 color_rgb: Some(0x1E293B),
                 title_font_family: Some("Cascadia Code".into()),
                 title_font_size_dip: Some(16.0),
+                auto_rollup: true,
                 placement: Some(BoxPlacement::default()),
                 tabs: vec![TabDetailsInfo {
                     id: TabId(1),
@@ -209,6 +210,15 @@ fn m1_4_box_and_tab_settings_ipc_roundtrip() {
                 color_rgb: Some(0x0F3D5E),
                 title_font_family: Some("Segoe UI".into()),
                 title_font_size_dip: Some(18.0),
+                auto_rollup: true,
+            },
+        ),
+        IpcEnvelope::request(
+            15,
+            IpcRequest::RenameTab {
+                box_id: BoxId(1),
+                tab_id: TabId(1),
+                name: "Projects".into(),
             },
         ),
         IpcEnvelope::request(

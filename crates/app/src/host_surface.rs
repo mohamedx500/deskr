@@ -309,6 +309,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         if doc_changed {
             persistence.mark_dirty(now_mono);
             *layout_dirty = true;
+            self.render.workspace_changed = true;
             self.render.mark_all_dirty();
             self.unboxed.mark_dirty();
         } else if self.unboxed.has_dirty_positions() && !persistence.is_dirty() {
@@ -372,6 +373,10 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
 
     fn is_box_drag_active(&self) -> bool {
         self.render.interactions.values().any(|i| i.is_dragging_box())
+    }
+
+    fn take_workspace_changed(&mut self) -> bool {
+        std::mem::take(&mut self.render.workspace_changed)
     }
 
     fn desktop_icon_state(&self) -> Result<deskr_platform::DesktopIconState, PlatformError> {

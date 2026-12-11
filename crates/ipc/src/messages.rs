@@ -134,14 +134,13 @@ pub enum IpcRequest {
         /// Cursor-away opacity (`0.05..=1.0`).
         away_opacity: f32,
         /// Optional per-box surface color (`0xRRGGBB`).
-        #[serde(default)]
-        color_rgb: Option<u32>,
+        #[serde(default)] color_rgb: Option<u32>,
         /// Optional per-box title font family override.
-        #[serde(default)]
-        title_font_family: Option<String>,
+        #[serde(default)] title_font_family: Option<String>,
         /// Optional per-box title font size override in DIPs (`8.0..=32.0`).
-        #[serde(default)]
-        title_font_size_dip: Option<f32>,
+        #[serde(default)] title_font_size_dip: Option<f32>,
+        /// Auto-roll up to title bar when cursor leaves, expanding on hover.
+        #[serde(default)] auto_rollup: bool,
     },
     /// Update tab sort, view mode, and source rules.
     UpdateTabSettings {
@@ -176,6 +175,15 @@ pub enum IpcRequest {
         box_id: BoxId,
         /// Target tab identifier.
         tab_id: TabId,
+    },
+    /// Rename an existing tab inside `box_id`.
+    RenameTab {
+        /// Target box identifier.
+        box_id: BoxId,
+        /// Target tab identifier.
+        tab_id: TabId,
+        /// Updated non-empty tab label.
+        name: String,
     },
     /// Show or hide all desktop boxes without exiting `--host`.
     SetBoxesVisible {

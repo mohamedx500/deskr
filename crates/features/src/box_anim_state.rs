@@ -19,23 +19,29 @@ pub(crate) struct BoxAnimState {
     pub(crate) tab_switch: TweenState,
     pub(crate) cursor_opacity: TweenState,
     pub(crate) away_deadline: Option<Instant>,
+    pub(crate) rollup_deadline: Option<Instant>,
     pub(crate) hover_item: Option<(ItemId, TweenState)>,
     pub(crate) pointer_inside: bool,
+    pub(crate) hold_open: bool,
     pub(crate) faded_away: bool,
     pub(crate) drag_snap_pending: bool,
     pub(crate) target_active_opacity: f32,
     pub(crate) target_away_opacity: f32,
     pub(crate) header_height_dip: f32,
     pub(crate) target_rolled_up: bool,
+    pub(crate) auto_rollup: bool,
+    pub(crate) auto_rolled_up: bool,
     pub(crate) target_visible: bool,
 }
 
 impl BoxAnimState {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn from_placement(
         pl: &BoxPlacement,
         active_opacity: f32,
         away_opacity: f32,
         header_height_dip: f32,
+        auto_rollup: bool,
         boxes_visible: bool,
         start_hidden: bool,
     ) -> Self {
@@ -43,7 +49,7 @@ impl BoxAnimState {
         let open_init = if start_hidden || !vis { 0.0 } else { 1.0 };
         let open_target = if vis { 1.0 } else { 0.0 };
         let hdr = header_height_dip.max(BOX_HEADER_HEIGHT_DIP);
-        let h_target = if pl.rolled_up {
+        let h_target = if pl.rolled_up || auto_rollup {
             hdr
         } else {
             pl.rect_dip.height.max(hdr)
@@ -60,14 +66,18 @@ impl BoxAnimState {
             tab_switch: TweenState::settled(1.0),
             cursor_opacity: TweenState::settled(active_opacity),
             away_deadline: None,
+            rollup_deadline: None,
             hover_item: None,
             pointer_inside: false,
+            hold_open: false,
             faded_away: false,
             drag_snap_pending: false,
             target_active_opacity: active_opacity,
             target_away_opacity: away_opacity,
             header_height_dip: hdr,
             target_rolled_up: pl.rolled_up,
+            auto_rollup,
+            auto_rolled_up: auto_rollup,
             target_visible: vis,
         }
     }
@@ -132,7 +142,10 @@ impl BoxAnimState {
             self.snap_geometry();
             return;
         }
-        let hp = if self.target_rolled_up && self.pointer_inside {
+        let expanding_on_hover = (self.target_rolled_up || self.auto_rollup)
+            && !self.auto_rolled_up
+            && (self.pointer_inside || self.hold_open);
+        let hp = if expanding_on_hover {
             to_params(motion.springs.hover_peek)
         } else {
             to_params(motion.springs.box_rollup)
@@ -153,11 +166,8 @@ impl BoxAnimState {
         vis: bool,
         prefs: &BoxSyncPrefs<'_>,
     ) {
-        let h_target = if pl.rolled_up {
-            hdr_h
-        } else {
-            pl.rect_dip.height.max(hdr_h)
-        };
+        self.sync_auto_rollup_flag(dbox.auto_rollup);
+        let h_target = self.resolve_height_target(pl, hdr_h);
         self.target_active_opacity = dbox.opacity;
         self.target_away_opacity = dbox.away_opacity;
         self.header_height_dip = hdr_h;
@@ -185,6 +195,127 @@ impl BoxAnimState {
             self.snap_geometry();
             self.drag_snap_pending = false;
         }
+    }
+
+    fn sync_auto_rollup_flag(&mut self, next_auto: bool) {
+        let prev_auto = self.auto_rollup;
+        self.auto_rollup = next_auto;
+        if !prev_auto && next_auto {
+            self.rollup_deadline = None;
+            self.auto_rolled_up = !self.pointer_inside && !self.hold_open;
+        } else if prev_auto && !next_auto {
+            self.rollup_deadline = None;
+            self.auto_rolled_up = false;
+        }
+    }
+
+    fn resolve_height_target(&self, pl: &BoxPlacement, hdr_h: f32) -> f32 {
+        let exp_h = pl.rect_dip.height.max(hdr_h);
+        if pl.rolled_up {
+            if self.pointer_inside || self.hold_open {
+                exp_h.clamp(hdr_h, 220.0)
+            } else {
+                hdr_h
+            }
+        } else if self.auto_rollup && self.auto_rolled_up {
+            hdr_h
+        } else {
+            exp_h
+        }
+    }
+
+    pub(crate) fn apply_pointer_enter(&mut self, motion: &MotionConfig, os_reduce: bool) {
+        self.pointer_inside = true;
+        self.faded_away = false;
+        self.away_deadline = None;
+        self.rollup_deadline = None;
+        let dur = effective_fade_secs(motion, os_reduce);
+        self.cursor_opacity
+            .start_or_retarget(self.target_active_opacity, dur, Easing::EaseOutCubic);
+        let snap = should_snap_all(motion, os_reduce) || should_cross_fade(motion, os_reduce);
+        if self.auto_rollup {
+            self.auto_rolled_up = false;
+            self.height_spring
+                .retarget(self.rect_h.target.max(self.header_height_dip));
+            if snap {
+                self.height_spring.snap();
+            }
+        } else if self.target_rolled_up {
+            let peek_h = self.rect_h.target.clamp(self.header_height_dip, 220.0);
+            self.height_spring.retarget(peek_h);
+            if snap {
+                self.height_spring.snap();
+            }
+        }
+    }
+
+    pub(crate) fn apply_hold_open(
+        &mut self,
+        hold_open: bool,
+        now: Instant,
+        delay_ms: u64,
+        motion: &MotionConfig,
+        os_reduce: bool,
+    ) -> bool {
+        self.hold_open = hold_open;
+        if !self.auto_rollup {
+            return false;
+        }
+        if self.pointer_inside || hold_open {
+            self.rollup_deadline = None;
+            if self.auto_rolled_up {
+                self.auto_rolled_up = false;
+                self.height_spring
+                    .retarget(self.rect_h.target.max(self.header_height_dip));
+                if should_snap_all(motion, os_reduce) || should_cross_fade(motion, os_reduce) {
+                    self.height_spring.snap();
+                }
+                return true;
+            }
+        } else if !self.auto_rolled_up && self.rollup_deadline.is_none() {
+            self.rollup_deadline = Some(now + std::time::Duration::from_millis(delay_ms));
+        }
+        false
+    }
+
+    pub(crate) fn step_deadlines(
+        &mut self,
+        now: Instant,
+        fade_dur: f32,
+        snap_height: bool,
+        next_deadline: &mut Option<Instant>,
+    ) -> bool {
+        let mut changed = false;
+        if let Some(dl) = self.away_deadline {
+            if now >= dl {
+                self.away_deadline = None;
+                self.faded_away = true;
+                self.cursor_opacity.start_or_retarget(
+                    self.target_away_opacity,
+                    fade_dur,
+                    Easing::EaseOutCubic,
+                );
+                changed = true;
+            } else {
+                *next_deadline = Some(next_deadline.map_or(dl, |cur| cur.min(dl)));
+            }
+        }
+        if let Some(dl) = self.rollup_deadline {
+            if now >= dl {
+                self.rollup_deadline = None;
+                if self.auto_rollup && !self.pointer_inside && !self.hold_open {
+                    self.auto_rolled_up = true;
+                    self.height_spring.retarget(self.header_height_dip);
+                    if snap_height {
+                        self.height_spring.snap();
+                    }
+                    changed = true;
+                }
+            } else {
+                *next_deadline = Some(next_deadline.map_or(dl, |cur| cur.min(dl)));
+            }
+        }
+        changed
     }
 
     pub(crate) fn sync_cursor_opacity(

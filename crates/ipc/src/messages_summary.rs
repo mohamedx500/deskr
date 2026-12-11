@@ -34,6 +34,32 @@ pub struct BoxSummary {
     pub item_count: usize,
     /// Active placement if known.
     pub placement: Option<BoxPlacement>,
+    /// Whether hover auto-rollup is enabled on this box.
+    #[serde(default)]
+    pub auto_rollup: bool,
+    /// Title bar visibility mode.
+    #[serde(default)]
+    pub title_visibility: TitleVisibility,
+    /// Active surface opacity (`0.05..=1.0`).
+    #[serde(default = "default_box_opacity")]
+    pub opacity: f32,
+    /// Cursor-away opacity (`0.05..=1.0`).
+    #[serde(default = "default_away_opacity")]
+    pub away_opacity: f32,
+    /// Optional per-box surface tint (`0xRRGGBB`).
+    #[serde(default)]
+    pub color_rgb: Option<u32>,
+    /// Ordered tab display names for crisp overview card previews.
+    #[serde(default)]
+    pub tab_names: Vec<String>,
+}
+
+const fn default_box_opacity() -> f32 {
+    0.82
+}
+
+const fn default_away_opacity() -> f32 {
+    0.45
 }
 
 /// Detailed tab projection returned inside [`BoxDetailsInfo`].
@@ -77,6 +103,9 @@ pub struct BoxDetailsInfo {
     /// Optional per-box title font size override in DIPs (`8.0..=32.0`).
     #[serde(default)]
     pub title_font_size_dip: Option<f32>,
+    /// Auto-roll up to title bar when cursor leaves, expanding smoothly on hover.
+    #[serde(default)]
+    pub auto_rollup: bool,
     /// Active placement.
     pub placement: Option<BoxPlacement>,
     /// Tabs owned by this box.

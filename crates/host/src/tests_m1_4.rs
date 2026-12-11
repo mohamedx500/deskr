@@ -141,6 +141,7 @@ fn first_run_preset_and_box_tab_ipc_work() {
             color_rgb: Some(0x1E293B),
             title_font_family: Some("Cascadia Code".into()),
             title_font_size_dip: Some(16.0),
+            auto_rollup: true,
         },
     );
     assert_eq!(upd, IpcResponse::Ack);
@@ -151,6 +152,7 @@ fn first_run_preset_and_box_tab_ipc_work() {
     assert_eq!(d.color_rgb, Some(0x1E293B));
     assert_eq!(d.title_font_family.as_deref(), Some("Cascadia Code"));
     assert_eq!(d.title_font_size_dip, Some(16.0));
+    assert!(d.auto_rollup);
     let tab_upd = IpcRequest::UpdateTabSettings {
         tab_id,
         sort: TabSort {

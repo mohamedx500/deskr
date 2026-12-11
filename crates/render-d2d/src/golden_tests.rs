@@ -212,6 +212,7 @@ fn build_sample_box_scene(
         tabs: &tabs,
         active_tab: TabId(1),
         tab_switch_progress: 1.0,
+        tab_renaming: false,
         items: &items,
         view: &view,
         scroll_offset_dip: 0.0,

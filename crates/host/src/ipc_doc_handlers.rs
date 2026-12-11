@@ -48,6 +48,12 @@ pub(crate) fn list_boxes_response(ctx: &HostRuntimeContext) -> IpcResponse {
             tab_count: b.tabs.len(),
             item_count: b.tabs.iter().map(|t| t.item_ids.len()).sum(),
             placement: ctx.doc.state().default_layouts.get(&b.id).cloned(),
+            auto_rollup: b.auto_rollup,
+            title_visibility: b.title_visibility,
+            opacity: b.opacity,
+            away_opacity: b.away_opacity,
+            color_rgb: b.color_rgb,
+            tab_names: b.tabs.iter().map(|t| t.name.clone()).collect(),
         })
         .collect();
     IpcResponse::Boxes(summaries)

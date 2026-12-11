@@ -189,6 +189,7 @@ mod tests {
             color_rgb: None,
             title_font_family: None,
             title_font_size_dip: None,
+            auto_rollup: false,
         });
         st.default_layouts.insert(
             box_id,

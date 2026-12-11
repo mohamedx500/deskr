@@ -54,6 +54,9 @@ pub struct DesktopBox {
     /// Optional per-box title font size override in DIPs (`8.0..=32.0`).
     #[serde(default)]
     pub title_font_size_dip: Option<f32>,
+    /// Auto-roll up to title bar when cursor leaves and expand smoothly on hover.
+    #[serde(default)]
+    pub auto_rollup: bool,
 }
 
 impl DesktopBox {
@@ -67,6 +70,7 @@ impl DesktopBox {
             color_rgb: self.color_rgb,
             title_font_family: self.title_font_family.clone(),
             title_font_size_dip: self.title_font_size_dip,
+            auto_rollup: self.auto_rollup,
         }
     }
 }

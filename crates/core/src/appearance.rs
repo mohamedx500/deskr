@@ -36,6 +36,8 @@ pub struct BoxAppearance {
     pub title_font_family: Option<String>,
     /// Optional per-box title font size override in DIPs (`8.0..=32.0`).
     pub title_font_size_dip: Option<f32>,
+    /// Roll up automatically to title bar when cursor leaves, expanding smoothly on hover.
+    pub auto_rollup: bool,
 }
 
 impl Default for BoxAppearance {
@@ -47,6 +49,7 @@ impl Default for BoxAppearance {
             color_rgb: None,
             title_font_family: None,
             title_font_size_dip: None,
+            auto_rollup: false,
         }
     }
 }
@@ -161,6 +164,7 @@ impl DesktopDocument {
             color_rgb: app.color_rgb,
             title_font_family: app.title_font_family,
             title_font_size_dip: app.title_font_size_dip,
+            auto_rollup: app.auto_rollup,
         });
         self.state.default_layouts.insert(box_id, placement);
         Ok((box_id, tab_id))
@@ -185,6 +189,7 @@ impl DesktopDocument {
         dbox.color_rgb = app.color_rgb;
         dbox.title_font_family = app.title_font_family;
         dbox.title_font_size_dip = app.title_font_size_dip;
+        dbox.auto_rollup = app.auto_rollup;
         Ok(())
     }
 }

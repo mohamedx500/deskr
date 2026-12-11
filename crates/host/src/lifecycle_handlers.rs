@@ -170,19 +170,15 @@ pub trait LifecycleSurfaceAdapter {
     fn has_healthy_unboxed_overlay(&self) -> bool { true }
 
     /// Returns `true` while the user is actively dragging/resizing a Box surface (pauses disk flush).
-    fn is_box_drag_active(&self) -> bool {
-        false
-    }
-
+    fn is_box_drag_active(&self) -> bool { false }
+    /// Returns `true` if direct desktop-box input/D&D mutated `DesktopDocument` since last check.
+    fn take_workspace_changed(&mut self) -> bool { false }
     /// Reads current native desktop icon visibility state (used for Explorer restart / stale-state checks).
     fn desktop_icon_state(&self) -> Result<deskr_platform::DesktopIconState, PlatformError> {
         Err(PlatformError::Unsupported("desktop_icon_state"))
     }
-
     /// Returns the PID of `explorer.exe` currently owning `SHELLDLL_DefView`, if detected.
-    fn current_explorer_pid(&self) -> Option<u32> {
-        None
-    }
+    fn current_explorer_pid(&self) -> Option<u32> { None }
 }
 
 /// Lifecycle state tracked across Explorer restarts, display changes, sleep/lock, and UAC switches.

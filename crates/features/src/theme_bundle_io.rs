@@ -111,6 +111,7 @@ pub(crate) fn save_revert_box_appearances(
                     color_rgb: b.color_rgb,
                     title_font_family: b.title_font_family.clone(),
                     title_font_size_dip: b.title_font_size_dip,
+                    auto_rollup: b.auto_rollup,
                 },
             )
         })

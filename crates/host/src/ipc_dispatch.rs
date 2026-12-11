@@ -23,8 +23,8 @@ use crate::cursor_sync::{
 use crate::event_loop::FrameWaitHint;
 use crate::ipc_center_handlers::{
     handle_add_tab, handle_apply_first_run_preset, handle_get_box_details, handle_remove_tab,
-    handle_set_active_tab, handle_set_autostart, handle_update_box_settings, handle_update_config,
-    handle_update_tab_settings,
+    handle_rename_tab, handle_set_active_tab, handle_set_autostart, handle_update_box_settings,
+    handle_update_config, handle_update_tab_settings,
 };
 use crate::ipc_doc_handlers::{
     handle_cleanup_missing, handle_clear_safe_mode, handle_create_box, handle_create_snapshot,
@@ -291,6 +291,7 @@ fn dispatch_box_tab_ipc(
             color_rgb,
             title_font_family,
             title_font_size_dip,
+            auto_rollup,
         } => handle_update_box_settings(
             ctx,
             box_id,
@@ -303,6 +304,7 @@ fn dispatch_box_tab_ipc(
                 color_rgb,
                 title_font_family,
                 title_font_size_dip,
+                auto_rollup,
             },
             now_mono,
         ),
@@ -322,6 +324,9 @@ fn dispatch_box_tab_ipc(
         }
         IpcRequest::SetActiveTab { box_id, tab_id } => {
             handle_set_active_tab(ctx, box_id, tab_id, now_mono)
+        }
+        IpcRequest::RenameTab { box_id, tab_id, name } => {
+            handle_rename_tab(ctx, box_id, tab_id, &name, now_mono)
         }
         _ => err_resp(IpcErrorCode::Validation, "unsupported IPC request"),
     }

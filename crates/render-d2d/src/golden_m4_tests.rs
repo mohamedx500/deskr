@@ -60,6 +60,7 @@ fn build_empty_dropzone_box(
         tabs: &tabs,
         active_tab: TabId(1),
         tab_switch_progress: 1.0,
+        tab_renaming: false,
         items: &[],
         view: &view,
         scroll_offset_dip: 0.0,

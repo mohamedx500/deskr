@@ -13,6 +13,9 @@ use crate::box_anim_state::{
     should_cross_fade, should_snap_all,
 };
 
+/// Grace delay (ms) before an auto-rollup box collapses after cursor leave so slips never flicker.
+pub const AUTO_ROLLUP_DELAY_MS: u64 = 320;
+
 /// Result produced each animation tick by [`BoxAnimRegistry::step`].
 #[derive(Debug, Clone, Default)]
 pub struct AnimStepResult {
@@ -49,6 +52,8 @@ pub struct BoxAnimSnapshot {
     pub tab_switch_progress: f32,
     /// Whether pointer is currently inside this box.
     pub pointer_inside: bool,
+    /// True when the box is visually rolled up (manual collapse or active hover auto-rollup).
+    pub is_rolled_up: bool,
 }
 
 /// Manages interruptible springs, tweens, and cursor-away deadlines for all desktop boxes.
@@ -114,6 +119,7 @@ impl BoxAnimRegistry {
                     dbox.opacity,
                     dbox.away_opacity,
                     hdr_h,
+                    dbox.auto_rollup,
                     boxes_visible,
                     !instant_mode && vis,
                 )
@@ -130,27 +136,31 @@ impl BoxAnimRegistry {
         }
     }
 
-    /// Notifies that the pointer entered `box_id` (cancels fade delay, expands hover-peek).
+    /// Notifies that the pointer entered `box_id` (cancels fade/rollup delays, expands on hover).
     pub fn on_pointer_enter(&mut self, box_id: BoxId, motion: &MotionConfig, os_reduce: bool) {
-        let Some(st) = self.boxes.get_mut(&box_id) else {
-            return;
-        };
-        st.pointer_inside = true;
-        st.faded_away = false;
-        st.away_deadline = None;
-        let dur = effective_fade_secs(motion, os_reduce);
-        st.cursor_opacity
-            .start_or_retarget(st.target_active_opacity, dur, Easing::EaseOutCubic);
-        if st.target_rolled_up {
-            let peek_h = st.rect_h.target.clamp(st.header_height_dip, 220.0);
-            st.height_spring.retarget(peek_h);
-            if should_snap_all(motion, os_reduce) || should_cross_fade(motion, os_reduce) {
-                st.height_spring.snap();
-            }
+        if let Some(st) = self.boxes.get_mut(&box_id) {
+            st.apply_pointer_enter(motion, os_reduce);
         }
     }
 
-    /// Notifies that the pointer left `box_id` (arms `away_deadline` if enabled and not held open).
+    /// Ensures `pointer_inside` is active when pointer movement arrives inside `box_id`.
+    pub fn on_pointer_move_ensure_inside(
+        &mut self,
+        box_id: BoxId,
+        motion: &MotionConfig,
+        os_reduce: bool,
+    ) -> bool {
+        let needs_enter = self
+            .boxes
+            .get(&box_id)
+            .is_some_and(|st| !st.pointer_inside || st.rollup_deadline.is_some());
+        if needs_enter {
+            self.on_pointer_enter(box_id, motion, os_reduce);
+        }
+        needs_enter
+    }
+
+    /// Notifies that the pointer left `box_id` (arms away fade and auto-rollup grace delay).
     #[allow(clippy::too_many_arguments)]
     pub fn on_pointer_leave(
         &mut self,
@@ -167,16 +177,44 @@ impl BoxAnimRegistry {
         };
         st.pointer_inside = false;
         st.hover_item = None;
-        if st.target_rolled_up && !hold_open {
+        st.hold_open = hold_open;
+        if st.auto_rollup {
+            if !hold_open && !st.auto_rolled_up {
+                st.rollup_deadline = Some(now + Duration::from_millis(AUTO_ROLLUP_DELAY_MS));
+            }
+        } else if st.target_rolled_up && !hold_open {
             st.height_spring.retarget(st.header_height_dip);
             if should_snap_all(motion, os_reduce) || should_cross_fade(motion, os_reduce) {
                 st.height_spring.snap();
             }
         }
-        if fade_enabled && !hold_open {
-            st.away_deadline = Some(now + Duration::from_millis(u64::from(delay_ms)));
-        } else {
-            st.away_deadline = None;
+        st.away_deadline = (fade_enabled && !hold_open)
+            .then(|| now + Duration::from_millis(u64::from(delay_ms)));
+    }
+
+    /// Reconciles transient hold-open state (drag-over, menu, rename, filter) for `box_id`.
+    pub fn sync_hold_open(
+        &mut self,
+        box_id: BoxId,
+        hold_open: bool,
+        now: Instant,
+        motion: &MotionConfig,
+        os_reduce: bool,
+    ) -> bool {
+        self.boxes.get_mut(&box_id).is_some_and(|st| {
+            st.apply_hold_open(hold_open, now, AUTO_ROLLUP_DELAY_MS, motion, os_reduce)
+        })
+    }
+
+    /// Manually flips collapsed/expanded state on a box with `auto_rollup` active.
+    pub fn toggle_auto_rollup_now(&mut self, box_id: BoxId, motion: &MotionConfig, os_reduce: bool) {
+        let Some(st) = self.boxes.get_mut(&box_id) else { return; };
+        st.rollup_deadline = None;
+        st.auto_rolled_up = !st.auto_rolled_up;
+        let h = if st.auto_rolled_up { st.header_height_dip } else { st.rect_h.target.max(st.header_height_dip) };
+        st.height_spring.retarget(h);
+        if should_snap_all(motion, os_reduce) || should_cross_fade(motion, os_reduce) {
+            st.height_spring.snap();
         }
     }
 
@@ -236,20 +274,11 @@ impl BoxAnimRegistry {
         let mut next_deadline: Option<Instant> = None;
         let fade_dur = effective_fade_secs(motion, os.reduce_animations);
 
+        let snap_all = should_snap_all(motion, os.reduce_animations);
+        let snap_geom = should_cross_fade(motion, os.reduce_animations);
         for (&box_id, st) in &mut self.boxes {
-            if let Some(dl) = st.away_deadline {
-                if now >= dl {
-                    st.away_deadline = None;
-                    st.faded_away = true;
-                    st.cursor_opacity.start_or_retarget(
-                        st.target_away_opacity,
-                        fade_dur,
-                        Easing::EaseOutCubic,
-                    );
-                    dirty_boxes.push(box_id);
-                } else {
-                    next_deadline = Some(next_deadline.map_or(dl, |cur| cur.min(dl)));
-                }
+            if st.step_deadlines(now, fade_dur, snap_all || snap_geom, &mut next_deadline) {
+                dirty_boxes.push(box_id);
             }
         }
 
@@ -263,8 +292,6 @@ impl BoxAnimRegistry {
             };
         }
 
-        let snap_all = should_snap_all(motion, os.reduce_animations);
-        let snap_geom = should_cross_fade(motion, os.reduce_animations);
         for (&box_id, st) in &mut self.boxes {
             if st.has_active() {
                 st.step_active(dt, motion, snap_all, snap_geom);
@@ -291,10 +318,14 @@ impl BoxAnimRegistry {
         self.boxes.values().any(BoxAnimState::has_active)
     }
 
-    /// Returns the earliest armed cursor-away fade deadline, if any.
+    /// Returns the earliest armed cursor-away fade or auto-rollup deadline, if any.
     #[must_use]
     pub fn next_deadline(&self) -> Option<Instant> {
-        self.boxes.values().filter_map(|s| s.away_deadline).min()
+        self.boxes
+            .values()
+            .flat_map(|s| [s.away_deadline, s.rollup_deadline])
+            .flatten()
+            .min()
     }
 
     /// Returns the current interpolated snapshot for `box_id`.
@@ -323,6 +354,7 @@ impl BoxAnimRegistry {
             visual_opacity: (open_opacity * fade_ratio).clamp(0.0, 1.0),
             tab_switch_progress: st.tab_switch.value().clamp(0.0, 1.0),
             pointer_inside: st.pointer_inside,
+            is_rolled_up: st.target_rolled_up || st.auto_rolled_up,
         })
     }
 

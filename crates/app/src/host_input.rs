@@ -96,6 +96,7 @@ pub(crate) fn drain_host_inputs(
                 if res.doc_changed {
                     hctx.persistence.mark_dirty(hctx.now_mono);
                     *hctx.layout_dirty = true;
+                    hctx.render.workspace_changed = true;
                     hctx.render.mark_all_dirty();
                     hctx.unboxed.mark_dirty();
                 } else if res.positions_changed {
@@ -182,6 +183,7 @@ pub(crate) fn create_default_box(hctx: &mut HostInputContext<'_>) {
         }
         hctx.persistence.mark_dirty(hctx.now_mono);
         *hctx.layout_dirty = true;
+        hctx.render.workspace_changed = true;
         hctx.render.mark_all_dirty();
     }
 }
@@ -196,19 +198,10 @@ fn handle_box_input(ev: HostInputEvent, hctx: &mut HostInputContext<'_>) {
             hctx.render.mark_box_dirty(box_id);
         }
         HostInputEvent::PointerLeftBox { box_id } => {
-            let hold_open = hctx
-                .render
-                .interactions
-                .get(&box_id)
-                .is_some_and(|i| i.filter_focused || i.rename.is_some());
+            let hold_open = crate::host_input_actions::box_holds_open(box_id, hctx);
             hctx.render.anim.on_pointer_leave(
-                box_id,
-                Instant::now(),
-                hctx.config.boxes.cursor_away_fade_enabled,
-                hctx.config.boxes.cursor_away_delay_ms,
-                hold_open,
-                hctx.motion,
-                os_reduce,
+                box_id, Instant::now(), hctx.config.boxes.cursor_away_fade_enabled,
+                hctx.config.boxes.cursor_away_delay_ms, hold_open, hctx.motion, os_reduce,
             );
             hctx.render.mark_box_dirty(box_id);
         }
@@ -254,6 +247,12 @@ fn handle_mouse_down_box(
         hctx.render.raise_box_request = Some(box_id);
     }
     hctx.render.last_focused_box = Some(box_id);
+    let clicked_hit = hctx.render.hit_maps.get(&box_id).map(|m| m.hit_test(x_dip, y_dip));
+    let renaming_same_tab = matches!(clicked_hit, Some(BoxHitTarget::TabPill(tid))
+        if hctx.render.interactions.get(&box_id).and_then(|i| i.tab_rename.as_ref()).is_some_and(|r| r.tab_id == tid));
+    if !renaming_same_tab {
+        crate::host_input_actions::commit_pending_tab_rename(box_id, hctx);
+    }
     let ordered = ordered_tab_items(hctx.doc, box_id);
     let drag_ctx = build_drag_context(hctx, box_id, x_dip, y_dip, screen_px);
     let Some(hit_map) = hctx.render.hit_maps.get(&box_id) else {
@@ -278,6 +277,13 @@ fn handle_pointer_moved(
     os_reduce: bool,
     hctx: &mut HostInputContext<'_>,
 ) {
+    if hctx
+        .render
+        .anim
+        .on_pointer_move_ensure_inside(box_id, hctx.motion, os_reduce)
+    {
+        hctx.render.mark_box_dirty(box_id);
+    }
     if crate::host_item_drag::step_box_item_drag(box_id, x_dip, y_dip, screen_px, hctx) {
         return;
     }
@@ -343,6 +349,7 @@ fn handle_box_key_and_menu_input(ev: HostInputEvent, hctx: &mut HostInputContext
         }
         HostInputEvent::FocusLostBox { box_id } => {
             crate::host_item_drag::cancel_active_item_drag(hctx);
+            crate::host_input_actions::commit_pending_tab_rename(box_id, hctx);
             let inter = hctx.render.interactions.entry(box_id).or_default();
             inter.rename = None;
             inter.filter_focused = false;

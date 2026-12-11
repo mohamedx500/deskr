@@ -16,9 +16,9 @@ use crate::host_hotkeys::spawn_control_center_target;
 use crate::host_input::{HostInputContext, create_default_box};
 use crate::host_input_actions::{active_topology_key, apply_box_action, resolved_box_placement};
 use crate::host_menus_build::{
-    CMD_CREATE_BOX, CMD_FREEZE, CMD_ICON_LARGE, CMD_ICON_MEDIUM, CMD_ICON_SMALL, CMD_MAXIMIZE,
-    CMD_REFRESH_ICONS, CMD_REMOVE, CMD_RENAME, CMD_RETURN_TO_DESKTOP, CMD_ROLLUP, CMD_RULES,
-    CMD_SETTINGS, CMD_SHOW_NAMES, CMD_VIEW_GRID, CMD_VIEW_LIST,
+    CMD_AUTO_ROLLUP, CMD_CREATE_BOX, CMD_FREEZE, CMD_ICON_LARGE, CMD_ICON_MEDIUM, CMD_ICON_SMALL,
+    CMD_MAXIMIZE, CMD_REFRESH_ICONS, CMD_REMOVE, CMD_RENAME, CMD_RETURN_TO_DESKTOP, CMD_ROLLUP,
+    CMD_RULES, CMD_SETTINGS, CMD_SHOW_NAMES, CMD_VIEW_GRID, CMD_VIEW_LIST,
     build_box_menu_entries_with_item, sort_mode_for_cmd,
 };
 
@@ -43,7 +43,14 @@ pub(crate) fn handle_box_context_menu(
     };
     let is_manual = active_tab_is_manual(box_id, hctx);
     let entries = build_box_menu_entries(box_id, is_manual && !clicked_items.is_empty(), hctx);
+    let os_reduce = hctx.render.visual_prefs.reduce_animations;
+    hctx.render.menu_open_box = Some(box_id);
+    hctx.render
+        .anim
+        .sync_hold_open(box_id, true, std::time::Instant::now(), hctx.motion, os_reduce);
     let cmd = show_box_or_item_menu(hwnd, box_id, hit, &clicked_items, &entries, screen_x, screen_y, hctx);
+    hctx.render.menu_open_box = None;
+    reconcile_cursor_after_menu(box_id, os_reduce, hctx);
     let Some(id) = cmd else { return; };
     if id == CMD_RETURN_TO_DESKTOP
         && let Some(tab_id) = hctx.doc.state().boxes.iter().find(|b| b.id == box_id).map(|b| b.active_tab)
@@ -52,6 +59,28 @@ pub(crate) fn handle_box_context_menu(
         return;
     }
     dispatch_deskr_menu_cmd(box_id, id, hctx);
+}
+
+fn reconcile_cursor_after_menu(box_id: BoxId, os_reduce: bool, hctx: &mut HostInputContext<'_>) {
+    let inside = hctx
+        .manager
+        .get(box_id)
+        .is_some_and(deskr_platform_windows::desktop_window::DesktopLayerWindow::is_cursor_inside);
+    if inside {
+        hctx.render.anim.on_pointer_enter(box_id, hctx.motion, os_reduce);
+    } else {
+        let hold = crate::host_input_actions::box_holds_open(box_id, hctx);
+        hctx.render.anim.on_pointer_leave(
+            box_id,
+            std::time::Instant::now(),
+            hctx.config.boxes.cursor_away_fade_enabled,
+            hctx.config.boxes.cursor_away_delay_ms,
+            hold,
+            hctx.motion,
+            os_reduce,
+        );
+    }
+    hctx.render.mark_box_dirty(box_id);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -115,18 +144,15 @@ fn build_box_menu_entries(
     hctx: &HostInputContext<'_>,
 ) -> Vec<DeskrMenuEntry> {
     let pl = resolved_box_placement(hctx.doc, hctx.monitors, box_id);
-    let tab = hctx
-        .doc
-        .state()
-        .boxes
-        .iter()
-        .find(|b| b.id == box_id)
-        .and_then(|b| b.tabs.iter().find(|t| t.id == b.active_tab));
+    let dbox = hctx.doc.state().boxes.iter().find(|b| b.id == box_id);
+    let tab = dbox.and_then(|b| b.tabs.iter().find(|t| t.id == b.active_tab));
+    let auto_rollup = dbox.is_some_and(|b| b.auto_rollup);
     build_box_menu_entries_with_item(
         &hctx.render.catalog.box_menu,
         pl,
         tab,
         include_return_to_desktop,
+        auto_rollup,
     )
 }
 
@@ -152,6 +178,7 @@ pub(crate) fn dispatch_deskr_menu_cmd(box_id: BoxId, cmd: u16, hctx: &mut HostIn
         dispatch_non_sort_cmd(box_id, tab_id, cmd, hctx);
     }
     hctx.persistence.mark_dirty(hctx.now_mono);
+    hctx.render.workspace_changed = true;
     hctx.render.mark_all_dirty();
 }
 
@@ -167,6 +194,7 @@ fn dispatch_non_sort_cmd(
         | CMD_SHOW_NAMES => update_box_view(tab_id, cmd, hctx),
         CMD_REFRESH_ICONS => hctx.render.icons.refresh_all(hctx.renderer),
         CMD_ROLLUP => apply_box_action(box_id, BoxInteractionAction::ToggleRollup(box_id), hctx),
+        CMD_AUTO_ROLLUP => toggle_box_auto_rollup(box_id, hctx),
         CMD_MAXIMIZE => toggle_box_maximize(box_id, hctx),
         CMD_FREEZE => toggle_box_freeze(box_id, hctx),
         CMD_RENAME => start_selected_rename(box_id, hctx),
@@ -201,6 +229,25 @@ fn toggle_box_maximize(box_id: BoxId, hctx: &mut HostInputContext<'_>) {
         .is_ok()
     {
         *hctx.layout_dirty = true;
+    }
+}
+
+fn toggle_box_auto_rollup(box_id: BoxId, hctx: &mut HostInputContext<'_>) {
+    let cur = hctx
+        .doc
+        .state()
+        .boxes
+        .iter()
+        .find(|b| b.id == box_id)
+        .is_some_and(|b| b.auto_rollup);
+    let next = !cur;
+    if hctx.doc.set_box_auto_rollup(box_id, next).is_ok() {
+        if next {
+            let topo = active_topology_key(hctx.doc.state(), hctx.monitors);
+            let _ = hctx.doc.set_box_rolled_up(topo.as_ref(), box_id, false);
+        }
+        *hctx.layout_dirty = true;
+        hctx.render.workspace_changed = true;
     }
 }
 
@@ -314,24 +361,13 @@ mod tests {
         let (mut unboxed, mut dnd) =
             (crate::host_unboxed::HostUnboxedState::default(), HostDndCoordinator::default());
         let mut hctx = HostInputContext {
-            doc: &mut doc,
-            config: &mut config,
-            motion: &motion,
-            persistence: &mut persistence,
-            boxes_visible: &mut boxes_visible,
-            layout_dirty: &mut layout_dirty,
-            shutdown_requested: &mut shutdown,
-            restore_defaults_requested: &mut restore,
-            monitors: &monitors,
-            cached_placements: &mut cached_placements,
-            manager: &manager,
-            renderer: &mut renderer,
-            render: &mut render,
-            unboxed: &mut unboxed,
-            dnd: &mut dnd,
-            tray: None,
-            now_mono: Duration::from_secs(1),
-            now_epoch_secs: 100,
+            doc: &mut doc, config: &mut config, motion: &motion, persistence: &mut persistence,
+            boxes_visible: &mut boxes_visible, layout_dirty: &mut layout_dirty,
+            shutdown_requested: &mut shutdown, restore_defaults_requested: &mut restore,
+            monitors: &monitors, cached_placements: &mut cached_placements,
+            manager: &manager, renderer: &mut renderer, render: &mut render,
+            unboxed: &mut unboxed, dnd: &mut dnd, tray: None,
+            now_mono: Duration::from_secs(1), now_epoch_secs: 100,
         };
 
         dispatch_deskr_menu_cmd(box_id, CMD_ICON_LARGE, &mut hctx);
@@ -354,5 +390,8 @@ mod tests {
         dispatch_deskr_menu_cmd(box_id, CMD_FREEZE, &mut hctx);
         assert!(*hctx.layout_dirty);
         assert!(hctx.doc.state().default_layouts[&box_id].frozen);
+        dispatch_deskr_menu_cmd(box_id, CMD_AUTO_ROLLUP, &mut hctx);
+        assert!(hctx.doc.state().boxes[0].auto_rollup);
+        assert!(hctx.render.workspace_changed);
     }
 }
