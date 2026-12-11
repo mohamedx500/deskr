@@ -215,8 +215,8 @@
     border-inline-end: 1px solid var(--hairline-subtle);
     display: flex;
     flex-direction: column;
-    padding: 12px 10px 12px;
-    gap: 10px;
+    padding: 10px 8px 10px;
+    gap: 8px;
   }
 
   .nav-shell {

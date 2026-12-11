@@ -56,8 +56,9 @@
       </div>
     </div>
 
-    <section>
-      <p class="group-label">{store.l('Appearance & Language', 'المظهر واللغة')}</p>
+    <div class="settings-grid">
+      <section>
+        <p class="group-label">{store.l('Appearance & Language', 'المظهر واللغة')}</p>
       <div class="sheet">
         <div class="setting-row">
           <div class="setting-copy">
@@ -267,6 +268,7 @@
         </div>
       </div>
     </section>
+    </div>
   </div>
 {/if}
 
@@ -288,20 +290,32 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: 24px;
-    max-width: 780px;
+    gap: 18px;
+  }
+
+  .settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    align-items: start;
+  }
+
+  @media (max-width: 1180px) {
+    .settings-grid {
+      grid-template-columns: 1fr;
+    }
   }
 
   h1 {
     margin: 0;
-    font-size: var(--text-xl);
+    font-size: 20px;
     font-weight: 650;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.024em;
   }
 
   .page-sub {
-    margin: 5px 0 0;
-    font-size: var(--text-sm);
+    margin: 3px 0 0;
+    font-size: var(--text-xs);
     color: var(--text-secondary);
   }
 

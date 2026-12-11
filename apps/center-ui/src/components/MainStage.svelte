@@ -109,13 +109,17 @@
 
   .canvas-inner {
     width: 100%;
-    max-width: 1120px;
-    margin-inline: auto;
-    padding: 24px 30px 44px;
+    padding: 18px 26px 36px;
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 16px;
+  }
+
+  @media (max-width: 900px) {
+    .canvas-inner {
+      padding: 16px 20px 32px;
+    }
   }
 
   .view-frame {

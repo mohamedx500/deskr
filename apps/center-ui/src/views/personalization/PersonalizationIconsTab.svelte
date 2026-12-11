@@ -129,8 +129,8 @@
   function resolveTileStyle(preset: IconPresetMeta, isActive: boolean): PreviewTileStyle {
     const cfg = isActive ? styleCfg : preset.defaults;
     const sizeScale = isActive ? (osIconSize <= 32 ? 0.88 : osIconSize >= 96 ? 1.12 : 1) : 1;
-    const platePx = Math.round(44 * sizeScale);
-    const gapX = isActive ? Math.round(10 + ((gridSpacing - 48) / 102) * 12) : 14;
+    const platePx = Math.round(40 * sizeScale);
+    const gapX = isActive ? Math.round(8 + ((gridSpacing - 48) / 102) * 10) : 10;
 
     if (!preset.hasBacking) {
       return {
@@ -138,7 +138,7 @@
         bg: 'transparent',
         border: '1px solid transparent',
         shadow: 'none',
-        imgPx: Math.round(34 * sizeScale),
+        imgPx: Math.round(32 * sizeScale),
         platePx,
         gapX,
       };
@@ -270,7 +270,9 @@
             </span>
           {/if}
         </div>
-        <span class="card-desc">{store.l(preset.descEn, preset.descAr)}</span>
+        <span class="card-desc" title={store.l(preset.descEn, preset.descAr)}>
+          {store.l(preset.descEn, preset.descAr)}
+        </span>
       </div>
     </div>
   {/each}
@@ -438,8 +440,8 @@
 <style>
   .icons-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 14px;
   }
 
   .icon-card {
@@ -476,7 +478,7 @@
   .icon-stage {
     position: relative;
     aspect-ratio: 16 / 10;
-    padding: 26px 24px 20px;
+    padding: 20px 16px 16px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -572,8 +574,9 @@
   .card-foot {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 12px 14px 14px;
+    gap: 2px;
+    padding: 9px 12px 10px;
+    min-width: 0;
   }
 
   .foot-row {
@@ -581,20 +584,25 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    min-width: 0;
   }
 
   .card-foot strong {
-    font-size: var(--text-base);
+    font-size: 13px;
     font-weight: 600;
     color: var(--text-primary);
     letter-spacing: -0.01em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .active-badge {
     display: inline-flex;
     align-items: center;
     gap: 3.5px;
-    padding: 2px 8px;
+    padding: 1.5px 8px;
     border-radius: var(--radius-pill);
     background: var(--status-live-soft);
     border: 1px solid var(--status-live-border);
@@ -605,9 +613,12 @@
   }
 
   .card-desc {
-    font-size: var(--text-xs);
+    font-size: 11px;
     color: var(--text-muted);
-    line-height: 1.44;
+    line-height: 1.38;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .drawer-stack {

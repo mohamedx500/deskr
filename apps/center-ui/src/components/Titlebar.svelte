@@ -148,7 +148,7 @@
     align-items: center;
     gap: 8px;
     height: 27px;
-    width: min(292px, 100%);
+    width: min(340px, 100%);
     padding-inline: 11px 6px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border-subtle);

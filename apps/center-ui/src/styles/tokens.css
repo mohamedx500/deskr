@@ -83,7 +83,7 @@
 
   /* Chrome Geometry */
   --titlebar-h: 40px;
-  --sidebar-w: 214px;
+  --sidebar-w: 196px;
 
   /* Tactile Easing */
   --ease-press: cubic-bezier(0.22, 1, 0.36, 1);

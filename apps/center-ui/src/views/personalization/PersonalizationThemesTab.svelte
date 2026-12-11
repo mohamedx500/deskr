@@ -251,7 +251,7 @@
       {/if}
     </div>
     <div class="card-foot">
-      <div>
+      <div class="foot-text">
         <strong>{store.l('Initial Setting', 'الإعداد الافتراضي')}</strong>
         <span class="meta">{store.l('Native Windows theme & accent', 'سمة ولون ويندوز الأصلي')}</span>
       </div>
@@ -318,8 +318,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    padding: 14px 16px;
+    gap: 12px;
+    padding: 10px 14px;
     border-radius: var(--radius-lg);
     background: var(--surface-glass);
     backdrop-filter: blur(18px) saturate(140%);
@@ -395,14 +395,14 @@
 
   .theme-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 14px;
   }
 
   .theme-card {
     display: flex;
     flex-direction: column;
-    gap: 9px;
+    gap: 7px;
     border-radius: var(--radius-lg);
     transition: transform var(--dur-fast) var(--ease-press);
   }

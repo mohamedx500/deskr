@@ -84,8 +84,7 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: 24px;
-    max-width: 780px;
+    gap: 18px;
   }
 
   .brand-top {

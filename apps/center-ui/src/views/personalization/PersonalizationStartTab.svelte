@@ -503,7 +503,9 @@
             {/if}
           </div>
         </div>
-        <span class="sm-desc">{store.l(preset.descEn, preset.descAr)}</span>
+        <span class="sm-desc" title={store.l(preset.descEn, preset.descAr)}>
+          {store.l(preset.descEn, preset.descAr)}
+        </span>
       </div>
     </button>
   {/each}
@@ -553,14 +555,14 @@
   .controls-bar {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 14px 16px;
+    gap: 8px;
+    padding: 10px 14px;
   }
 
   .ctrl-row {
     display: flex;
     align-items: center;
-    gap: 12px 16px;
+    gap: 10px 14px;
     flex-wrap: wrap;
   }
 
@@ -649,26 +651,25 @@
 
   .guard-note {
     display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    font-size: 11.5px;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
     color: var(--text-muted);
-    padding-top: 10px;
+    padding-top: 8px;
     border-top: 1px solid var(--hairline-subtle);
-    line-height: 1.48;
+    line-height: 1.4;
   }
 
   .guard-note :global(svg) {
     flex-shrink: 0;
-    margin-top: 2px;
     color: var(--text-secondary);
   }
 
-  /* Well-proportioned Start Menu Preview Grid */
+  /* Responsive full-canvas Start Menu grid: 5 cols @ 1920px, 4 @ 1536px, 3 @ 1280px, 2 @ 1020px */
   .start-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(292px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(296px, 1fr));
+    gap: 14px;
   }
 
   .sm-card {
@@ -732,8 +733,9 @@
   .sm-foot {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 12px 14px 14px;
+    gap: 2px;
+    padding: 9px 12px 10px;
+    min-width: 0;
   }
 
   .sm-title-row {
@@ -741,10 +743,11 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    min-width: 0;
   }
 
   .sm-title-row strong {
-    font-size: var(--text-base);
+    font-size: 13px;
     font-weight: 600;
     color: var(--text-primary);
     letter-spacing: -0.01em;
@@ -772,7 +775,7 @@
     display: inline-flex;
     align-items: center;
     gap: 3.5px;
-    padding: 2px 8px;
+    padding: 1.5px 8px;
     border-radius: var(--radius-pill);
     background: var(--status-live-soft);
     border: 1px solid var(--status-live-border);
@@ -783,14 +786,12 @@
   }
 
   .sm-desc {
-    font-size: var(--text-xs);
+    font-size: 11px;
     color: var(--text-muted);
-    line-height: 1.44;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
+    line-height: 1.38;
+    white-space: nowrap;
     overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* Fallback renderer for any future unmapped preset */

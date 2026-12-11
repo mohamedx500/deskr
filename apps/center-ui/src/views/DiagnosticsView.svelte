@@ -63,6 +63,7 @@
     </div>
   </div>
 
+  <div class="diag-grid">
   <section>
     <p class="group-label">{store.l('Runtime Status', 'حالة التشغيل')}</p>
     <div class="sheet">
@@ -213,34 +214,51 @@
       {/if}
     </div>
   </section>
+  </div>
 </div>
 
 <style>
   .page {
     display: flex;
     flex-direction: column;
-    gap: 24px;
-    max-width: 780px;
+    gap: 18px;
+  }
+
+  .diag-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    align-items: start;
+  }
+
+  .diag-grid > section:last-child {
+    grid-column: 1 / -1;
+  }
+
+  @media (max-width: 1180px) {
+    .diag-grid {
+      grid-template-columns: 1fr;
+    }
   }
 
   .page-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: var(--space-4);
+    gap: 14px;
     flex-wrap: wrap;
   }
 
   h1 {
     margin: 0;
-    font-size: var(--text-xl);
+    font-size: 20px;
     font-weight: 650;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.024em;
   }
 
   .page-sub {
-    margin: 5px 0 0;
-    font-size: var(--text-sm);
+    margin: 3px 0 0;
+    font-size: var(--text-xs);
     color: var(--text-secondary);
   }
 

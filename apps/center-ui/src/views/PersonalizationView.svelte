@@ -56,7 +56,7 @@
 
 <div class="hub-page">
   <header class="hub-head">
-    <div>
+    <div class="hub-copy">
       <h1>{store.l('Personalization', 'التخصيص')}</h1>
       <p class="hub-sub">
         {store.l(
@@ -101,30 +101,46 @@
   .hub-page {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 12px;
   }
 
   .hub-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
+    gap: 14px;
+  }
+
+  .hub-copy {
+    flex: 1;
+    min-width: 0;
   }
 
   .hub-head h1 {
     margin: 0;
-    font-size: var(--text-xl);
+    font-size: 20px;
     font-weight: 650;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.024em;
     line-height: var(--leading-tight);
   }
 
   .hub-sub {
-    margin: 5px 0 0;
-    font-size: var(--text-sm);
+    margin: 3px 0 0;
+    font-size: var(--text-xs);
     color: var(--text-secondary);
-    max-width: 64ch;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  @media (max-width: 720px) {
+    .hub-head {
+      flex-wrap: wrap;
+    }
+
+    .hub-sub {
+      white-space: normal;
+    }
   }
 
   .reset-btn {
@@ -139,11 +155,12 @@
   .hub-tabs {
     display: flex;
     align-items: center;
+    width: 100%;
   }
 
   .sub-pane {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 14px;
   }
 </style>

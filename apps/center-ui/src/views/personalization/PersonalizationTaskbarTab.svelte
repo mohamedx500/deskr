@@ -334,10 +334,11 @@
   {/each}
 {/snippet}
 
-<section class="tb-list" aria-label={store.l('Taskbar presets', 'أنماط شريط المهام')}>
+<section class="tb-grid" aria-label={store.l('Taskbar presets', 'أنماط شريط المهام')}>
   {#each presets as preset (preset.id)}
     {@const isActive = activePreset === preset.id}
     {@const shotSrc = getPreviewScreenshot(preset.id)}
+    {@const alignLeftShot = preset.id === 'initial_setting' && alignment === 'left'}
     <button
       type="button"
       class="tb-card"
@@ -345,32 +346,11 @@
       aria-pressed={isActive}
       onclick={() => selectPreset(preset)}
     >
-      <div class="tb-head">
-        <div class="tb-meta">
-          <strong>{store.l(preset.en, preset.ar)}</strong>
-          <span>{store.l(preset.descEn, preset.descAr)}</span>
-        </div>
-
-        <div class="tb-badges">
-          {#if isActive && opacitySupported && opacityPct !== 82}
-            <span class="live-chip tabular">{opacityPct}%</span>
-          {/if}
-          {#if isActive && tintSupported && tintRgb !== null}
-            <span class="live-tint-chip" style:background={hexCss(tintRgb)} aria-hidden="true"></span>
-          {/if}
-          {#if isActive}
-            <span class="active-pill">
-              <Check size={11} strokeWidth={2.5} />
-              <span>{store.l('Active', 'نشط')}</span>
-            </span>
-          {/if}
-        </div>
-      </div>
-
       <div class="tb-stage">
         {#if shotSrc}
           <img
             class="tb-shot"
+            class:align-left={alignLeftShot}
             src={shotSrc}
             alt={store.l(`${preset.en} Windows 11 taskbar preview`, `معاينة شريط المهام: ${preset.ar}`)}
             decoding="async"
@@ -393,6 +373,30 @@
             </div>
           </div>
         {/if}
+      </div>
+
+      <div class="tb-foot">
+        <div class="tb-head">
+          <strong>{store.l(preset.en, preset.ar)}</strong>
+
+          <div class="tb-badges">
+            {#if isActive && opacitySupported && opacityPct !== 82}
+              <span class="live-chip tabular">{opacityPct}%</span>
+            {/if}
+            {#if isActive && tintSupported && tintRgb !== null}
+              <span class="live-tint-chip" style:background={hexCss(tintRgb)} aria-hidden="true"></span>
+            {/if}
+            {#if isActive}
+              <span class="active-pill">
+                <Check size={10.5} strokeWidth={2.5} />
+                <span>{store.l('Active', 'نشط')}</span>
+              </span>
+            {/if}
+          </div>
+        </div>
+        <span class="tb-desc" title={store.l(preset.descEn, preset.descAr)}>
+          {store.l(preset.descEn, preset.descAr)}
+        </span>
       </div>
     </button>
   {/each}
@@ -442,21 +446,21 @@
   .controls-bar {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 14px 16px;
+    gap: 8px;
+    padding: 10px 14px;
   }
 
   .ctrl-row {
     display: flex;
     align-items: center;
-    gap: 12px 16px;
+    gap: 8px 12px;
     flex-wrap: wrap;
   }
 
   .ctrl-item {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
   }
 
   .ctrl-sep {
@@ -489,7 +493,7 @@
   }
 
   .slider-item input[type='range'] {
-    width: 116px;
+    width: 96px;
   }
 
   .ctrl-item.ctrl-disabled {
@@ -540,34 +544,39 @@
 
   .guard-note {
     display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    font-size: 11.5px;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
     color: var(--text-muted);
-    padding-top: 10px;
+    padding-top: 8px;
     border-top: 1px solid var(--hairline-subtle);
-    line-height: 1.48;
+    line-height: 1.4;
   }
 
   .guard-note :global(svg) {
     flex-shrink: 0;
-    margin-top: 2px;
     color: var(--text-secondary);
   }
 
-  /* Wide Showcase Taskbar Cards: full 1920x100 ratio uncropped & unstretched */
-  .tb-list {
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
+  /* Responsive 2-column full-width Taskbar showcase grid (1 column on narrow windows) */
+  .tb-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  @media (max-width: 1080px) {
+    .tb-grid {
+      grid-template-columns: 1fr;
+    }
   }
 
   .tb-card {
     display: flex;
     flex-direction: column;
-    gap: 10px;
     width: 100%;
-    padding: 12px 14px 13px;
+    padding: 0;
+    overflow: hidden;
     text-align: start;
     border-radius: var(--radius-lg);
     background: var(--surface-elevated);
@@ -581,14 +590,14 @@
   }
 
   .tb-card:hover {
-    transform: translateY(-1px);
+    transform: translateY(-2px);
     background: var(--surface-interactive);
     border-color: var(--border-strong);
     box-shadow: var(--shadow-card-hover);
   }
 
   .tb-card:active {
-    transform: translateY(0) scale(0.996);
+    transform: translateY(0) scale(0.994);
   }
 
   .tb-card.active {
@@ -599,43 +608,78 @@
       var(--shadow-card);
   }
 
+  .tb-stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 13 / 1;
+    overflow: hidden;
+    background: #0c0e14;
+    border-bottom: 1px solid var(--hairline-subtle);
+  }
+
+  .tb-shot {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: right bottom;
+    transform: translateZ(0);
+    transition: transform 280ms var(--ease-smooth);
+  }
+
+  .tb-shot.align-left {
+    object-position: left bottom;
+  }
+
+  .tb-card:hover .tb-shot {
+    transform: scale(1.018) translateZ(0);
+  }
+
+  .tb-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 9px 12px 10px;
+    min-width: 0;
+  }
+
   .tb-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-  }
-
-  .tb-meta {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 2px 10px;
+    gap: 8px;
     min-width: 0;
   }
 
-  .tb-meta strong {
-    font-size: var(--text-base);
+  .tb-head strong {
+    font-size: 13px;
     font-weight: 600;
     color: var(--text-primary);
     letter-spacing: -0.01em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .tb-meta span {
-    font-size: var(--text-xs);
+  .tb-desc {
+    font-size: 11px;
     color: var(--text-muted);
-    line-height: 1.4;
+    line-height: 1.38;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .tb-badges {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex-shrink: 0;
   }
 
   .live-chip {
-    padding: 2px 7px;
+    padding: 1.5px 6px;
     border-radius: var(--radius-pill);
     background: var(--surface-hover);
     border: 1px solid var(--border-subtle);
@@ -645,8 +689,8 @@
   }
 
   .live-tint-chip {
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
     border: 1px solid var(--border-strong);
   }
@@ -654,38 +698,15 @@
   .active-pill {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 2px 9px;
+    gap: 3.5px;
+    padding: 1.5px 8px;
     border-radius: var(--radius-pill);
     background: var(--status-live-soft);
     border: 1px solid var(--status-live-border);
     color: var(--status-live);
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
     white-space: nowrap;
-  }
-
-  .tb-stage {
-    position: relative;
-    width: 100%;
-    border-radius: 9px;
-    overflow: hidden;
-    background: #0c0e14;
-    border: 1px solid var(--hairline);
-  }
-
-  .tb-shot {
-    display: block;
-    width: 100%;
-    aspect-ratio: 1920 / 100;
-    object-fit: cover;
-    object-position: center bottom;
-    transform: translateZ(0);
-    transition: transform 280ms var(--ease-smooth);
-  }
-
-  .tb-card:hover .tb-shot {
-    transform: scale(1.012) translateZ(0);
   }
 
   /* Fallback renderer for any future unmapped preset */
