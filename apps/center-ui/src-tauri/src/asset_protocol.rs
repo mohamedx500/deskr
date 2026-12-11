@@ -3,15 +3,150 @@
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use deskr_core::{
-    StoragePaths, inspect_image_file_header, inspect_video_file_header, resolve_bundled_assets_dir,
-    validate_contained_path,
+    StoragePaths, WallpaperMode, inspect_image_file_header, inspect_video_file_header,
+    resolve_bundled_assets_dir, validate_contained_path,
 };
+use deskr_platform::{WallpaperPosition, WallpaperQuery};
+use deskr_platform_windows::wallpaper_query::WindowsWallpaperQuery;
 use tauri::http::{Request, Response, StatusCode, header};
 
+use crate::ipc_bridge::read_config_or_default;
+
 const MAX_SVG_BYTES: usize = 256 * 1024;
+const MAX_SYSTEM_WALLPAPER_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_VIDEO_RANGE_CHUNK: u64 = 2 * 1024 * 1024;
+
+/// Resolved metadata for the user's actual current Windows desktop wallpaper.
+#[derive(Debug, Clone)]
+pub struct ResolvedSystemWallpaper {
+    pub path: Option<PathBuf>,
+    pub mtime_secs: u64,
+    pub file_size: u64,
+    pub bg_color_rgb: u32,
+    pub fit: &'static str,
+}
+
+/// Queries the user's real active Windows desktop wallpaper (non-mutating, zero arbitrary paths).
+#[must_use]
+pub fn resolve_current_desktop_wallpaper(paths: &StoragePaths) -> ResolvedSystemWallpaper {
+    let mut bg_color_rgb = 0x0b0e14u32;
+    let mut fit = "fill";
+    let mut os_path: Option<PathBuf> = None;
+
+    if let Ok(monitors) = WindowsWallpaperQuery.query_monitor_wallpapers() {
+        let primary = monitors
+            .iter()
+            .find(|m| m.bounds_px.x == 0 && m.bounds_px.y == 0)
+            .or_else(|| monitors.iter().find(|m| m.image_path.is_some()))
+            .or_else(|| monitors.first());
+        if let Some(mon) = primary {
+            bg_color_rgb = mon.bg_color_rgb;
+            fit = wallpaper_position_css(mon.position);
+            os_path = mon.image_path.clone();
+        }
+    }
+
+    let cfg = read_config_or_default(&paths.config_toml);
+    let mut candidates: Vec<PathBuf> = Vec::with_capacity(4);
+    if cfg.wallpaper.mode == WallpaperMode::LiveVideo
+        && let Some(poster) = cfg.wallpaper.live_poster_path.as_deref()
+        && !poster.trim().is_empty()
+    {
+        candidates.push(PathBuf::from(poster));
+    }
+    if let Some(p) = os_path {
+        candidates.push(p);
+    }
+    if let Some(transcoded) = windows_transcoded_wallpaper_path() {
+        candidates.push(transcoded);
+    }
+    if let Some(default_img) = cfg.wallpaper.default_image.as_deref()
+        && !default_img.trim().is_empty()
+    {
+        candidates.push(PathBuf::from(default_img));
+    }
+
+    for cand in candidates {
+        if let Some((mtime_secs, file_size, _mime)) = probe_verified_wallpaper_file(&cand) {
+            return ResolvedSystemWallpaper {
+                path: Some(cand),
+                mtime_secs,
+                file_size,
+                bg_color_rgb,
+                fit,
+            };
+        }
+    }
+
+    ResolvedSystemWallpaper {
+        path: None,
+        mtime_secs: 0,
+        file_size: 0,
+        bg_color_rgb,
+        fit,
+    }
+}
+
+fn windows_transcoded_wallpaper_path() -> Option<PathBuf> {
+    let appdata = std::env::var_os("APPDATA")?;
+    let p = PathBuf::from(appdata)
+        .join("Microsoft")
+        .join("Windows")
+        .join("Themes")
+        .join("TranscodedWallpaper");
+    p.is_file().then_some(p)
+}
+
+fn probe_verified_wallpaper_file(path: &Path) -> Option<(u64, u64, &'static str)> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return None;
+    }
+    let len = meta.len();
+    if len == 0 || len > MAX_SYSTEM_WALLPAPER_BYTES {
+        return None;
+    }
+    let mut f = File::open(path).ok()?;
+    let mut magic = [0u8; 16];
+    let n = f.read(&mut magic).ok()?;
+    let mime = detect_image_mime_from_magic(&magic[..n])?;
+    let mtime_secs = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    Some((mtime_secs, len, mime))
+}
+
+fn detect_image_mime_from_magic(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if bytes.starts_with(&[0xFF, 0xD8]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"BM") {
+        Some("image/bmp")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else {
+        None
+    }
+}
+
+const fn wallpaper_position_css(pos: WallpaperPosition) -> &'static str {
+    match pos {
+        WallpaperPosition::Center => "center",
+        WallpaperPosition::Tile => "tile",
+        WallpaperPosition::Stretch => "stretch",
+        WallpaperPosition::Fit => "fit",
+        WallpaperPosition::Fill => "fill",
+        WallpaperPosition::Span => "span",
+    }
+}
 
 /// Converts an on-disk path inside an approved Deskr asset root into a `http://deskr-asset.localhost/...` URL.
 #[must_use]
@@ -47,7 +182,12 @@ pub fn asset_url_for_path(path: &Path, paths: &StoragePaths) -> Option<String> {
 
 /// Handles `deskr-asset://` protocol requests with strict containment, extension, header, and HTTP Range checks.
 pub fn handle_asset_request(request: &Request<Vec<u8>>, paths: &StoragePaths) -> Response<Vec<u8>> {
-    let (safe_path, mime) = match resolve_verified_asset(request.uri().path(), paths) {
+    let raw_path = request.uri().path();
+    if raw_path == "/system/current-wallpaper" {
+        return serve_current_system_wallpaper(paths);
+    }
+
+    let (safe_path, mime) = match resolve_verified_asset(raw_path, paths) {
         Ok(resolved) => resolved,
         Err(status) => return empty_response(status),
     };
@@ -71,6 +211,27 @@ pub fn handle_asset_request(request: &Request<Vec<u8>>, paths: &StoragePaths) ->
             .header(header::ACCEPT_RANGES, "bytes")
             .header(header::CONTENT_LENGTH, bytes.len().to_string())
             .header(header::CACHE_CONTROL, "public, max-age=3600")
+            .header("X-Content-Type-Options", "nosniff")
+            .body(bytes)
+            .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR)),
+        Err(_) => empty_response(StatusCode::NOT_FOUND),
+    }
+}
+
+fn serve_current_system_wallpaper(paths: &StoragePaths) -> Response<Vec<u8>> {
+    let resolved = resolve_current_desktop_wallpaper(paths);
+    let Some(path) = resolved.path else {
+        return empty_response(StatusCode::NOT_FOUND);
+    };
+    let Some((_, _, mime)) = probe_verified_wallpaper_file(&path) else {
+        return empty_response(StatusCode::FORBIDDEN);
+    };
+    match fs::read(&path) {
+        Ok(bytes) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, mime)
+            .header(header::CONTENT_LENGTH, bytes.len().to_string())
+            .header(header::CACHE_CONTROL, "no-store")
             .header("X-Content-Type-Options", "nosniff")
             .body(bytes)
             .unwrap_or_else(|_| empty_response(StatusCode::INTERNAL_SERVER_ERROR)),
@@ -284,6 +445,15 @@ mod tests {
             resolve_and_read_asset("/evil/test.webp", &paths).unwrap_err(),
             StatusCode::FORBIDDEN
         );
+        assert_eq!(
+            resolve_and_read_asset("/system/current-wallpaper/../../secret.txt", &paths)
+                .unwrap_err(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(detect_image_mime_from_magic(b"\xFF\xD8\xFF\xE0"), Some("image/jpeg"));
+        assert_eq!(detect_image_mime_from_magic(b"\x89PNG\r\n\x1a\n"), Some("image/png"));
+        assert_eq!(detect_image_mime_from_magic(b"RIFF\x00\x00\x00\x00WEBP"), Some("image/webp"));
+        assert_eq!(detect_image_mime_from_magic(b"not-an-image"), None);
 
         // Verify valid bundled starter WebP thumbnail resolves with exact MIME and round-trips URL.
         if let Some(bundled) = resolve_bundled_assets_dir() {

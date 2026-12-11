@@ -26,11 +26,20 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
 
 use crate::args::LaunchTarget;
+use crate::asset_protocol::resolve_current_desktop_wallpaper;
 use crate::catalog_dto::{
     AssetCatalogsDto, BootstrapStateDto, LocaleBundleDto, OsVisualPrefsDto, build_asset_catalogs,
     build_locale_bundle, build_shell_preset_catalogs,
 };
 use crate::ipc_bridge::{IpcBridge, read_config_or_default};
+
+/// Metadata for the user's active Windows desktop wallpaper served via `deskr-asset://system/current-wallpaper`.
+#[derive(Debug, Clone, Serialize)]
+pub struct DesktopWallpaperDto {
+    pub url: Option<String>,
+    pub bg_color_hex: String,
+    pub fit: String,
+}
 
 /// Shared Tauri application state owned by `deskr-center.exe`.
 pub struct AppState {
@@ -417,6 +426,30 @@ pub fn check_for_updates(opt_in: bool) -> Result<UpdateCheckDto, String> {
             sha256,
         },
     })
+}
+
+/// Reads the user's real active Windows desktop wallpaper metadata (served over the sandboxed `deskr-asset` route).
+#[tauri::command]
+pub async fn get_current_desktop_wallpaper(
+    state: State<'_, AppState>,
+) -> Result<DesktopWallpaperDto, String> {
+    let paths = state.bridge.paths().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let resolved = resolve_current_desktop_wallpaper(&paths);
+        let url = resolved.path.map(|_| {
+            format!(
+                "http://deskr-asset.localhost/system/current-wallpaper?v={}-{}",
+                resolved.mtime_secs, resolved.file_size
+            )
+        });
+        DesktopWallpaperDto {
+            url,
+            bg_color_hex: format!("#{:06x}", resolved.bg_color_rgb & 0x00ff_ffff),
+            fit: resolved.fit.to_owned(),
+        }
+    })
+    .await
+    .map_err(|e| format!("wallpaper query task failed: {e}"))
 }
 
 /// Opens a native Win32 file/folder picker owned by the Control Center window (zero frontend `fs` permissions).

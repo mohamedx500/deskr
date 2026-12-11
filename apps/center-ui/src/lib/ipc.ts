@@ -7,6 +7,7 @@ import type {
   BootstrapStateDto,
   CatalogDownloadProgress,
   DeskrConfig,
+  DesktopWallpaperDto,
   LaunchTarget,
   LocaleBundleDto,
   NativeDialogKind,
@@ -51,6 +52,10 @@ export function copyToClipboard(text: string): Promise<void> {
 
 export function checkForUpdates(optIn: boolean): Promise<UpdateCheckDto> {
   return invoke<UpdateCheckDto>('check_for_updates', { optIn });
+}
+
+export function getCurrentDesktopWallpaper(): Promise<DesktopWallpaperDto> {
+  return invoke<DesktopWallpaperDto>('get_current_desktop_wallpaper');
 }
 
 export function pickNativeDialog(kind: NativeDialogKind): Promise<string[]> {

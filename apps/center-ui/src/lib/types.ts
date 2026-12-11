@@ -516,6 +516,12 @@ export type UpdateCheckDto =
   | { status: 'up_to_date'; current_version: string }
   | { status: 'update_available'; version: string; tag: string; download_url: string; sha256: string };
 
+export interface DesktopWallpaperDto {
+  url: string | null;
+  bg_color_hex: string;
+  fit: string;
+}
+
 export interface BootstrapStateDto {
   connected: boolean;
   os_build: string;

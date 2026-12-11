@@ -2,12 +2,14 @@
   import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import Check from '@lucide/svelte/icons/check';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import Settings from '@lucide/svelte/icons/settings';
   import Toggle from '../../components/ui/Toggle.svelte';
   import { START_MENU_PREVIEWS } from '../../lib/previewAssets';
   import { store } from '../../lib/store.svelte';
   import type { ShellPresetMetaDto, StartMenuStylePreset } from '../../lib/types';
   import FluentPreviewDefs from './FluentPreviewDefs.svelte';
   import FluentPreviewIcon, { START_PINNED_ICONS } from './FluentPreviewIcon.svelte';
+  import ShellCustomizeModal from './ShellCustomizeModal.svelte';
 
   interface StartVisualSpec {
     id: StartMenuStylePreset;
@@ -183,16 +185,7 @@
 
   const SPEC_MAP = new Map<string, StartVisualSpec>(VISUAL_SPECS.map((s) => [s.id, s]));
 
-  const TINT_SWATCHES: Array<{ rgb: number | null; label: string; color: string }> = [
-    { rgb: null, label: 'Auto', color: 'conic-gradient(#38bdf8, #a855f7, #f43f5e, #38bdf8)' },
-    { rgb: 0x0f172a, label: 'Slate', color: '#0f172a' },
-    { rgb: 0x1d4ed8, label: 'Cobalt', color: '#1d4ed8' },
-    { rgb: 0x0f766e, label: 'Teal', color: '#0f766e' },
-    { rgb: 0x7c3aed, label: 'Violet', color: '#7c3aed' },
-    { rgb: 0xbe123c, label: 'Crimson', color: '#be123c' },
-    { rgb: 0xe2e8f0, label: 'Ice', color: '#e2e8f0' },
-  ];
-
+  let customizeOpen = $state(false);
   let pers = $derived(store.data?.config.themes.personalization ?? null);
   let xaml = $derived(store.data?.diagnostics?.xaml_styler ?? null);
   let safeDisabled = $derived(Boolean(pers?.xaml_styler_safe_disabled || xaml?.safe_disabled));
@@ -279,6 +272,46 @@
     );
   }
 
+  function canCustomizePreset(preset: StartVisualSpec): boolean {
+    if (preset.id === 'initial_setting') return false;
+    return Boolean(preset.supportsCustomOpacity ?? true) || Boolean(preset.supportsCustomTint ?? true);
+  }
+
+  function openCustomize(ev: MouseEvent) {
+    ev.stopPropagation();
+    customizeOpen = true;
+  }
+
+  function handleOpacityChange(pct: number, immediate: boolean) {
+    void store.updatePersonalization(
+      (p) => {
+        p.start_menu_opacity_pct = pct;
+      },
+      undefined,
+      { debounceMs: immediate ? 0 : 40 },
+    );
+  }
+
+  function handleTintChange(rgb: number | null, immediate: boolean) {
+    void store.updatePersonalization(
+      (p) => {
+        p.start_menu_tint_rgb = rgb;
+      },
+      undefined,
+      { debounceMs: immediate ? 0 : 45 },
+    );
+  }
+
+  function resetCustomizeDefaults() {
+    void store.updatePersonalization(
+      (p) => {
+        p.start_menu_opacity_pct = 82;
+        p.start_menu_tint_rgb = null;
+      },
+      store.l('Reset Start Menu opacity & tint to defaults', 'تمت إعادة شفافية ولون قائمة ابدأ للافتراضي'),
+    );
+  }
+
   async function reenableXamlStyler() {
     if (store.connected) {
       await store.runIpc(
@@ -334,74 +367,7 @@
 
 <section class="controls-bar glass-panel">
   <div class="ctrl-row">
-    <div class="ctrl-item slider-item" class:ctrl-disabled={!opacitySupported}>
-      <span class="ctrl-label">
-        {store.l('Opacity', 'الشفافية')}
-        <strong class="readout tabular">{opacityPct}%</strong>
-      </span>
-      <input
-        type="range"
-        class="field-range"
-        min="0"
-        max="100"
-        step="1"
-        value={opacityPct}
-        disabled={!opacitySupported}
-        style:--pct={`${opacityPct}%`}
-        title={opacitySupported
-          ? store.l('Adjust Start Menu surface transparency & opacity', 'تعديل شفافية سطح قائمة ابدأ')
-          : store.l(
-              'Select any Start Menu preset to adjust transparency & opacity',
-              'اختر أي نمط لقائمة ابدأ لتعديل الشفافية',
-            )}
-        aria-label={store.l('Start Menu opacity', 'شفافية قائمة ابدأ')}
-        oninput={(e) => {
-          const v = Number((e.currentTarget as HTMLInputElement).value);
-          void store.updatePersonalization(
-            (p) => {
-              p.start_menu_opacity_pct = v;
-            },
-            undefined,
-            { debounceMs: 20 },
-          );
-        }}
-        onchange={(e) => {
-          const v = Number((e.currentTarget as HTMLInputElement).value);
-          void store.updatePersonalization(
-            (p) => {
-              p.start_menu_opacity_pct = v;
-            },
-            undefined,
-            { debounceMs: 0 },
-          );
-        }}
-      />
-    </div>
-
-    <span class="ctrl-sep" aria-hidden="true"></span>
-
-    <div class="ctrl-item" class:ctrl-disabled={!tintSupported}>
-      <span class="ctrl-label">{store.l('Tint', 'اللون')}</span>
-      <div class="swatch-row">
-        {#each TINT_SWATCHES as sw (sw.label)}
-          <button
-            type="button"
-            class="tint-dot"
-            class:selected={(pers?.start_menu_tint_rgb ?? null) === sw.rgb}
-            disabled={!tintSupported}
-            style:background={sw.color}
-            title={sw.label}
-            aria-label={sw.label}
-            onclick={() =>
-              store.updatePersonalization((p) => {
-                p.start_menu_tint_rgb = sw.rgb;
-              })}
-          ></button>
-        {/each}
-      </div>
-    </div>
-
-    <div class="ctrl-item toggle-cell" class:ctrl-disabled={activePreset === 'initial_setting'}>
+    <div class="ctrl-item" class:ctrl-disabled={activePreset === 'initial_setting'}>
       <Toggle
         compact={true}
         checked={folderMorph}
@@ -422,13 +388,21 @@
   {#each presets as preset (preset.id)}
     {@const isActive = activePreset === preset.id}
     {@const shotSrc = START_MENU_PREVIEWS[preset.id] ?? null}
-    <button
-      type="button"
+    {@const customizable = canCustomizePreset(preset)}
+    <div
       class="sm-card"
       class:active={isActive}
+      role="button"
+      tabindex="0"
       aria-pressed={isActive}
       title={store.l(preset.descEn, preset.descAr)}
       onclick={() => selectPreset(preset)}
+      onkeydown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          void selectPreset(preset);
+        }
+      }}
     >
       <div class="sm-stage">
         {#if shotSrc}
@@ -466,8 +440,22 @@
         <div class="sm-title-row">
           <strong>{store.l(preset.en, preset.ar)}</strong>
           <div class="sm-badges">
+            {#if isActive && opacitySupported && opacityPct !== 82}
+              <span class="live-chip tabular">{opacityPct}%</span>
+            {/if}
             {#if isActive && tintSupported && tintRgb !== null}
               <span class="live-tint-chip" style:background={hexCss(tintRgb)} aria-hidden="true"></span>
+            {/if}
+            {#if isActive && customizable}
+              <button
+                type="button"
+                class="gear-btn"
+                title={store.l('Customize opacity & color', 'تخصيص الشفافية واللون')}
+                aria-label={store.l(`Customize ${preset.en}`, `تخصيص ${preset.ar}`)}
+                onclick={openCustomize}
+              >
+                <Settings size={15} strokeWidth={1.85} />
+              </button>
             {/if}
             {#if isActive}
               <span class="active-pill">
@@ -478,9 +466,24 @@
           </div>
         </div>
       </div>
-    </button>
+    </div>
   {/each}
 </section>
+
+<ShellCustomizeModal
+  open={customizeOpen && Boolean(activePresetSpec && canCustomizePreset(activePresetSpec))}
+  kind="start_menu"
+  presetId={activePreset}
+  presetName={activePresetSpec ? store.l(activePresetSpec.en, activePresetSpec.ar) : activePreset}
+  {opacityPct}
+  {tintRgb}
+  supportsOpacity={opacitySupported}
+  supportsTint={tintSupported}
+  onOpacityChange={handleOpacityChange}
+  onTintChange={handleTintChange}
+  onReset={resetCustomizeDefaults}
+  onclose={() => (customizeOpen = false)}
+/>
 
 <style>
   .kill-banner {
@@ -526,13 +529,13 @@
   .controls-bar {
     display: flex;
     flex-direction: column;
-    padding: 14px 20px;
+    padding: 12px 18px;
   }
 
   .ctrl-row {
     display: flex;
     align-items: center;
-    gap: 14px 22px;
+    gap: 12px 18px;
     flex-wrap: wrap;
   }
 
@@ -542,81 +545,8 @@
     gap: 12px;
   }
 
-  .ctrl-sep {
-    width: 1px;
-    height: 24px;
-    background: var(--hairline);
-    flex-shrink: 0;
-  }
-
-  .ctrl-label {
-    font-size: var(--text-sm);
-    font-weight: 550;
-    color: var(--text-secondary);
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    white-space: nowrap;
-  }
-
-  .readout {
-    min-width: 44px;
-    text-align: center;
-    padding: 3px 9px;
-    border-radius: var(--radius-xs);
-    background: var(--surface-interactive);
-    border: 1px solid var(--border-subtle);
-    color: var(--text-primary);
-    font-size: var(--text-xs);
-    font-weight: 600;
-  }
-
-  .slider-item input[type='range'] {
-    width: 156px;
-  }
-
   .ctrl-item.ctrl-disabled {
     opacity: 0.45;
-  }
-
-  .ctrl-item.ctrl-disabled .tint-dot {
-    cursor: not-allowed;
-  }
-
-  .swatch-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .tint-dot {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.24);
-    transition:
-      transform var(--dur-instant) var(--ease-press),
-      border-color var(--dur-fast) ease,
-      box-shadow var(--dur-fast) ease;
-  }
-
-  :root[data-theme='light'] .tint-dot {
-    border-color: rgba(15, 23, 42, 0.22);
-  }
-
-  .tint-dot:hover:not(:disabled) {
-    transform: scale(1.12);
-    border-color: var(--border-active);
-  }
-
-  .tint-dot.selected {
-    transform: scale(1.14);
-    border-color: var(--text-primary);
-    box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent-bright);
-  }
-
-  .toggle-cell {
-    margin-inline-start: auto;
   }
 
   /* Spacious, bold Start Menu showcase grid: 4 cols @ 1920px, 3 @ 1536px, 2 @ 1020-1280px */
@@ -630,6 +560,7 @@
     display: flex;
     flex-direction: column;
     text-align: start;
+    cursor: pointer;
     border-radius: var(--radius-lg);
     overflow: hidden;
     background: var(--surface-elevated);
@@ -713,8 +644,18 @@
   .sm-badges {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
     flex-shrink: 0;
+  }
+
+  .live-chip {
+    padding: 2.5px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-hover);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
   }
 
   .live-tint-chip {
@@ -722,6 +663,32 @@
     height: 14px;
     border-radius: 50%;
     border: 1px solid var(--border-strong);
+  }
+
+  .gear-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-hover);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    transition:
+      background var(--dur-fast) ease,
+      border-color var(--dur-fast) ease,
+      transform var(--dur-fast) var(--ease-press);
+  }
+
+  .gear-btn:hover {
+    background: var(--surface-active);
+    border-color: var(--accent-bright);
+    transform: rotate(28deg);
+  }
+
+  .gear-btn:active {
+    transform: scale(0.93) rotate(28deg);
   }
 
   .active-pill {
@@ -773,15 +740,5 @@
     grid-template-columns: repeat(4, 1fr);
     gap: 8px;
     justify-items: center;
-  }
-
-  @media (max-width: 820px) {
-    .ctrl-sep {
-      display: none;
-    }
-
-    .toggle-cell {
-      margin-inline-start: 0;
-    }
   }
 </style>

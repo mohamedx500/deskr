@@ -2,6 +2,7 @@
   import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import Check from '@lucide/svelte/icons/check';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import Settings from '@lucide/svelte/icons/settings';
   import SegmentedControl from '../../components/ui/SegmentedControl.svelte';
   import Toggle from '../../components/ui/Toggle.svelte';
   import { TASKBAR_INITIAL_LEFT_PREVIEW, TASKBAR_PREVIEWS } from '../../lib/previewAssets';
@@ -9,6 +10,7 @@
   import type { ShellPresetMetaDto, TaskbarAlignment, TaskbarStylePreset } from '../../lib/types';
   import FluentPreviewDefs from './FluentPreviewDefs.svelte';
   import FluentPreviewIcon, { TASKBAR_APP_ICONS } from './FluentPreviewIcon.svelte';
+  import ShellCustomizeModal from './ShellCustomizeModal.svelte';
 
   interface TaskbarVisualSpec {
     id: TaskbarStylePreset;
@@ -44,16 +46,7 @@
 
   const SPEC_MAP = new Map<string, TaskbarVisualSpec>(VISUAL_SPECS.map((s) => [s.id, s]));
 
-  const TINT_SWATCHES: Array<{ rgb: number | null; label: string; color: string }> = [
-    { rgb: null, label: 'Auto', color: 'conic-gradient(#38bdf8, #a855f7, #f43f5e, #38bdf8)' },
-    { rgb: 0x0f172a, label: 'Slate', color: '#0f172a' },
-    { rgb: 0x1d4ed8, label: 'Cobalt', color: '#1d4ed8' },
-    { rgb: 0x0f766e, label: 'Teal', color: '#0f766e' },
-    { rgb: 0x7c3aed, label: 'Violet', color: '#7c3aed' },
-    { rgb: 0xbe123c, label: 'Crimson', color: '#be123c' },
-    { rgb: 0xe2e8f0, label: 'Ice', color: '#e2e8f0' },
-  ];
-
+  let customizeOpen = $state(false);
   let pers = $derived(store.data?.config.themes.personalization ?? null);
   let xaml = $derived(store.data?.diagnostics?.xaml_styler ?? null);
   let safeDisabled = $derived(Boolean(pers?.xaml_styler_safe_disabled || xaml?.safe_disabled));
@@ -148,6 +141,48 @@
     );
   }
 
+  function canCustomizePreset(preset: TaskbarVisualSpec): boolean {
+    if (preset.id === 'initial_setting') return false;
+    const op = preset.supportsCustomOpacity ?? preset.id !== 'transparent_clear';
+    const tn = preset.supportsCustomTint ?? preset.id !== 'transparent_clear';
+    return op || tn;
+  }
+
+  function openCustomize(ev: MouseEvent) {
+    ev.stopPropagation();
+    customizeOpen = true;
+  }
+
+  function handleOpacityChange(pct: number, immediate: boolean) {
+    void store.updatePersonalization(
+      (p) => {
+        p.taskbar_opacity_pct = pct;
+      },
+      undefined,
+      { debounceMs: immediate ? 0 : 40 },
+    );
+  }
+
+  function handleTintChange(rgb: number | null, immediate: boolean) {
+    void store.updatePersonalization(
+      (p) => {
+        p.taskbar_tint_rgb = rgb;
+      },
+      undefined,
+      { debounceMs: immediate ? 0 : 45 },
+    );
+  }
+
+  function resetCustomizeDefaults() {
+    void store.updatePersonalization(
+      (p) => {
+        p.taskbar_opacity_pct = 82;
+        p.taskbar_tint_rgb = null;
+      },
+      store.l('Reset taskbar opacity & tint to defaults', 'تمت إعادة شفافية ولون شريط المهام للافتراضي'),
+    );
+  }
+
   async function reenableXamlStyler() {
     if (store.connected) {
       await store.runIpc(
@@ -213,75 +248,6 @@
       />
     </div>
 
-    <span class="ctrl-sep" aria-hidden="true"></span>
-
-    <div class="ctrl-item slider-item" class:ctrl-disabled={!opacitySupported}>
-      <span class="ctrl-label">
-        {store.l('Opacity', 'الشفافية')}
-        <strong class="readout tabular">{opacityPct}%</strong>
-      </span>
-      <input
-        type="range"
-        class="field-range"
-        min="0"
-        max="100"
-        step="1"
-        value={opacityPct}
-        disabled={!opacitySupported}
-        style:--pct={`${opacityPct}%`}
-        title={opacitySupported
-          ? store.l('Adjust taskbar surface opacity', 'تعديل شفافية سطح شريط المهام')
-          : store.l(
-              'Opacity applies to translucent, acrylic, and floating taskbar presets',
-              'الشفافية تنطبق على الأنماط الشفافة والأكريليك والعائمة',
-            )}
-        aria-label={store.l('Taskbar opacity', 'شفافية شريط المهام')}
-        oninput={(e) => {
-          const v = Number((e.currentTarget as HTMLInputElement).value);
-          void store.updatePersonalization(
-            (p) => {
-              p.taskbar_opacity_pct = v;
-            },
-            undefined,
-            { debounceMs: 20 },
-          );
-        }}
-        onchange={(e) => {
-          const v = Number((e.currentTarget as HTMLInputElement).value);
-          void store.updatePersonalization(
-            (p) => {
-              p.taskbar_opacity_pct = v;
-            },
-            undefined,
-            { debounceMs: 0 },
-          );
-        }}
-      />
-    </div>
-
-    <span class="ctrl-sep" aria-hidden="true"></span>
-
-    <div class="ctrl-item" class:ctrl-disabled={!tintSupported}>
-      <span class="ctrl-label">{store.l('Tint', 'اللون')}</span>
-      <div class="swatch-row">
-        {#each TINT_SWATCHES as sw (sw.label)}
-          <button
-            type="button"
-            class="tint-dot"
-            class:selected={(pers?.taskbar_tint_rgb ?? null) === sw.rgb}
-            disabled={!tintSupported}
-            style:background={sw.color}
-            title={sw.label}
-            aria-label={sw.label}
-            onclick={() =>
-              store.updatePersonalization((p) => {
-                p.taskbar_tint_rgb = sw.rgb;
-              })}
-          ></button>
-        {/each}
-      </div>
-    </div>
-
     <div class="toggle-cell">
       <Toggle
         compact={true}
@@ -328,13 +294,21 @@
     {@const isActive = activePreset === preset.id}
     {@const shotSrc = getPreviewScreenshot(preset.id)}
     {@const alignLeftShot = preset.id === 'initial_setting' && alignment === 'left'}
-    <button
-      type="button"
+    {@const customizable = canCustomizePreset(preset)}
+    <div
       class="tb-card"
       class:active={isActive}
+      role="button"
+      tabindex="0"
       aria-pressed={isActive}
       title={store.l(preset.descEn, preset.descAr)}
       onclick={() => selectPreset(preset)}
+      onkeydown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          void selectPreset(preset);
+        }
+      }}
     >
       <div class="tb-stage">
         {#if shotSrc}
@@ -376,6 +350,17 @@
             {#if isActive && tintSupported && tintRgb !== null}
               <span class="live-tint-chip" style:background={hexCss(tintRgb)} aria-hidden="true"></span>
             {/if}
+            {#if isActive && customizable}
+              <button
+                type="button"
+                class="gear-btn"
+                title={store.l('Customize opacity & color', 'تخصيص الشفافية واللون')}
+                aria-label={store.l(`Customize ${preset.en}`, `تخصيص ${preset.ar}`)}
+                onclick={openCustomize}
+              >
+                <Settings size={15} strokeWidth={1.85} />
+              </button>
+            {/if}
             {#if isActive}
               <span class="active-pill">
                 <Check size={12} strokeWidth={2.5} />
@@ -385,9 +370,25 @@
           </div>
         </div>
       </div>
-    </button>
+    </div>
   {/each}
 </section>
+
+<ShellCustomizeModal
+  open={customizeOpen && Boolean(activePresetSpec && canCustomizePreset(activePresetSpec))}
+  kind="taskbar"
+  presetId={activePreset}
+  presetName={activePresetSpec ? store.l(activePresetSpec.en, activePresetSpec.ar) : activePreset}
+  {opacityPct}
+  {tintRgb}
+  supportsOpacity={opacitySupported}
+  supportsTint={tintSupported}
+  {alignment}
+  onOpacityChange={handleOpacityChange}
+  onTintChange={handleTintChange}
+  onReset={resetCustomizeDefaults}
+  onclose={() => (customizeOpen = false)}
+/>
 
 <style>
   .kill-banner {
@@ -433,27 +434,20 @@
   .controls-bar {
     display: flex;
     flex-direction: column;
-    padding: 14px 20px;
+    padding: 12px 18px;
   }
 
   .ctrl-row {
     display: flex;
     align-items: center;
-    gap: 10px 16px;
+    gap: 10px 18px;
     flex-wrap: wrap;
   }
 
   .ctrl-item {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-  }
-
-  .ctrl-sep {
-    width: 1px;
-    height: 24px;
-    background: var(--hairline);
-    flex-shrink: 0;
+    gap: 12px;
   }
 
   .ctrl-label {
@@ -464,62 +458,6 @@
     align-items: center;
     gap: 8px;
     white-space: nowrap;
-  }
-
-  .readout {
-    min-width: 44px;
-    text-align: center;
-    padding: 3px 9px;
-    border-radius: var(--radius-xs);
-    background: var(--surface-interactive);
-    border: 1px solid var(--border-subtle);
-    color: var(--text-primary);
-    font-size: var(--text-xs);
-    font-weight: 600;
-  }
-
-  .slider-item input[type='range'] {
-    width: 112px;
-  }
-
-  .ctrl-item.ctrl-disabled {
-    opacity: 0.45;
-  }
-
-  .ctrl-item.ctrl-disabled .tint-dot {
-    cursor: not-allowed;
-  }
-
-  .swatch-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .tint-dot {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.24);
-    transition:
-      transform var(--dur-instant) var(--ease-press),
-      border-color var(--dur-fast) ease,
-      box-shadow var(--dur-fast) ease;
-  }
-
-  :root[data-theme='light'] .tint-dot {
-    border-color: rgba(15, 23, 42, 0.22);
-  }
-
-  .tint-dot:hover:not(:disabled) {
-    transform: scale(1.12);
-    border-color: var(--border-active);
-  }
-
-  .tint-dot.selected {
-    transform: scale(1.14);
-    border-color: var(--text-primary);
-    box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent-bright);
   }
 
   .toggle-cell {
@@ -548,6 +486,7 @@
     padding: 0;
     overflow: hidden;
     text-align: start;
+    cursor: pointer;
     border-radius: var(--radius-lg);
     background: var(--surface-elevated);
     border: 1px solid var(--border-subtle);
@@ -578,10 +517,11 @@
       var(--shadow-card);
   }
 
+  /* Symmetrical centered Taskbar crop: Start + Search + App icons sit genuinely centered */
   .tb-stage {
     position: relative;
     width: 100%;
-    aspect-ratio: 13 / 1;
+    aspect-ratio: 11 / 1;
     overflow: hidden;
     background: #0c0e14;
     border-bottom: 1px solid var(--hairline-subtle);
@@ -592,7 +532,7 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: right bottom;
+    object-position: center bottom;
     transform: translateZ(0);
     transition: transform 280ms var(--ease-smooth);
   }
@@ -608,7 +548,7 @@
   .tb-foot {
     display: flex;
     flex-direction: column;
-    padding: 13px 16px;
+    padding: 12px 16px;
     min-width: 0;
   }
 
@@ -634,8 +574,34 @@
   .tb-badges {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
     flex-shrink: 0;
+  }
+
+  .gear-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-hover);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    transition:
+      background var(--dur-fast) ease,
+      border-color var(--dur-fast) ease,
+      transform var(--dur-fast) var(--ease-press);
+  }
+
+  .gear-btn:hover {
+    background: var(--surface-active);
+    border-color: var(--accent-bright);
+    transform: rotate(28deg);
+  }
+
+  .gear-btn:active {
+    transform: scale(0.93) rotate(28deg);
   }
 
   .live-chip {
@@ -723,10 +689,6 @@
   }
 
   @media (max-width: 820px) {
-    .ctrl-sep {
-      display: none;
-    }
-
     .toggle-cell {
       margin-inline-start: 0;
     }

@@ -65,6 +65,7 @@ pub fn run() {
             commands::download_catalog_asset,
             commands::copy_to_clipboard,
             commands::check_for_updates,
+            commands::get_current_desktop_wallpaper,
             commands::pick_native_dialog,
         ])
         .setup(move |app| {
