@@ -488,8 +488,8 @@
     position: absolute;
     top: 12px;
     inset-inline-end: 12px;
-    width: 34px;
-    height: 34px;
+    width: 38px;
+    height: 38px;
     border-radius: var(--radius-sm);
     display: inline-flex;
     align-items: center;
@@ -572,7 +572,7 @@
   .card-foot {
     display: flex;
     flex-direction: column;
-    padding: 13px 16px;
+    padding: 15px 18px;
     min-width: 0;
   }
 
@@ -580,15 +580,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 12px;
     min-width: 0;
   }
 
   .card-foot strong {
-    font-size: 15px;
+    font-size: 16.5px;
     font-weight: 600;
     color: var(--text-primary);
-    letter-spacing: -0.012em;
+    letter-spacing: -0.014em;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -598,13 +598,13 @@
   .active-badge {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 3px 10px;
+    gap: 5px;
+    padding: 5px 12px;
     border-radius: var(--radius-pill);
     background: var(--status-live-soft);
     border: 1px solid var(--status-live-border);
     color: var(--status-live);
-    font-size: 12px;
+    font-size: 13.5px;
     font-weight: 600;
     white-space: nowrap;
   }

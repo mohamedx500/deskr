@@ -51,15 +51,15 @@
   --chrome-close-hover: #c42b1c;
   --chrome-close-text: #ffffff;
 
-  /* Typography Scale (confident 100% desktop DPI proportions) */
+  /* Typography Scale (clear, comfortable 100% desktop DPI readability) */
   --font-sans: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
-  --text-xs: 12.5px;
-  --text-sm: 13.5px;
-  --text-base: 14.5px;
-  --text-md: 16.5px;
-  --text-lg: 20px;
-  --text-xl: 26px;
+  --text-xs: 13.5px;
+  --text-sm: 14.5px;
+  --text-base: 15.5px;
+  --text-md: 17.5px;
+  --text-lg: 22px;
+  --text-xl: 29px;
   --leading-tight: 1.22;
   --leading-normal: 1.48;
 
@@ -82,8 +82,8 @@
   --radius-pill: 999px;
 
   /* Chrome Geometry */
-  --titlebar-h: 46px;
-  --sidebar-w: 232px;
+  --titlebar-h: 52px;
+  --sidebar-w: 256px;
 
   /* Tactile Easing */
   --ease-press: cubic-bezier(0.22, 1, 0.36, 1);

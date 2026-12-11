@@ -59,8 +59,8 @@
     <div class="hub-copy">
       <h1>{store.l('Personalization', 'التخصيص')}</h1>
     </div>
-    <button type="button" class="btn btn-sm reset-btn" onclick={resetInitial}>
-      <RotateCcw size={15} strokeWidth={1.7} />
+    <button type="button" class="btn reset-btn" onclick={resetInitial}>
+      <RotateCcw size={17} strokeWidth={1.8} />
       <span>{store.l('Initial Setting', 'الإعداد الافتراضي')}</span>
     </button>
   </header>
@@ -95,7 +95,7 @@
   .hub-page {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 20px;
   }
 
   .hub-head {

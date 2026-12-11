@@ -69,17 +69,17 @@
   }
 
   .compact-label {
-    font-size: var(--text-sm);
-    font-weight: 550;
-    color: var(--text-secondary);
+    font-size: var(--text-base);
+    font-weight: 560;
+    color: var(--text-primary);
     white-space: nowrap;
   }
 
   .switch {
     position: relative;
     flex-shrink: 0;
-    width: 46px;
-    height: 26px;
+    width: 50px;
+    height: 28px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border-subtle);
     background: var(--surface-active);
@@ -102,8 +102,8 @@
     position: absolute;
     top: 2px;
     inset-inline-start: 2px;
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     border-radius: 50%;
     background: #ffffff;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.34);
@@ -113,22 +113,22 @@
   }
 
   .switch:active:not(:disabled) .thumb {
-    width: 23px;
+    width: 25px;
   }
 
   .switch.on .thumb {
-    transform: translateX(20px);
+    transform: translateX(22px);
   }
 
   .switch.on:active:not(:disabled) .thumb {
-    transform: translateX(17px);
+    transform: translateX(19px);
   }
 
   :global([dir='rtl']) .switch.on .thumb {
-    transform: translateX(-20px);
+    transform: translateX(-22px);
   }
 
   :global([dir='rtl']) .switch.on:active:not(:disabled) .thumb {
-    transform: translateX(-17px);
+    transform: translateX(-19px);
   }
 </style>

@@ -535,28 +535,28 @@
 
   .active-badge {
     position: absolute;
-    top: 10px;
-    inset-inline-start: 10px;
+    top: 12px;
+    inset-inline-start: 12px;
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 4px 11px;
+    padding: 5px 12px;
     border-radius: var(--radius-pill);
     background: rgba(16, 185, 129, 0.92);
     color: #fff;
-    font-size: 12px;
+    font-size: 13.5px;
     font-weight: 600;
   }
 
   .hover-apply {
     position: absolute;
-    top: 10px;
-    inset-inline-end: 10px;
-    padding: 6px 14px;
+    top: 12px;
+    inset-inline-end: 12px;
+    padding: 7px 15px;
     border-radius: var(--radius-pill);
     background: rgba(255, 255, 255, 0.95);
     color: #0b0e14;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
     opacity: 0;
     transform: translateY(-2px);
@@ -585,7 +585,7 @@
   }
 
   .card-foot strong {
-    font-size: 15px;
+    font-size: 16.5px;
     font-weight: 600;
     color: var(--text-primary);
     white-space: nowrap;

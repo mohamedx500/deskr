@@ -289,12 +289,15 @@
   {/each}
 {/snippet}
 
-<section class="tb-grid" aria-label={store.l('Taskbar presets', 'أنماط شريط المهام')}>
-  {#each presets as preset (preset.id)}
+<section class="tb-list" aria-label={store.l('Taskbar presets', 'أنماط شريط المهام')}>
+  {#each presets as preset, index (preset.id)}
     {@const isActive = activePreset === preset.id}
     {@const shotSrc = getPreviewScreenshot(preset.id)}
     {@const alignLeftShot = preset.id === 'initial_setting' && alignment === 'left'}
     {@const customizable = canCustomizePreset(preset)}
+    {#if index > 0}
+      <div class="tb-divider" role="separator" aria-hidden="true"></div>
+    {/if}
     <div
       class="tb-card"
       class:active={isActive}
@@ -310,64 +313,66 @@
         }
       }}
     >
-      <div class="tb-stage">
-        {#if shotSrc}
-          <img
-            class="tb-shot"
-            class:align-left={alignLeftShot}
-            src={shotSrc}
-            alt={store.l(`${preset.en} Windows 11 taskbar preview`, `معاينة شريط المهام: ${preset.ar}`)}
-            decoding="async"
-            draggable="false"
-          />
-        {:else}
-          <div
-            class="tb-fallback"
-            style:background-image={previewBackdrop
-              ? `linear-gradient(180deg, rgba(10,14,22,0.12), rgba(10,14,22,0.45)), url("${previewBackdrop}")`
-              : 'linear-gradient(135deg, #1d3557, #0f172a)'}
-          >
-            <div
-              class="tb-fallback-bar"
-              class:light-text={Boolean(preset.lightText)}
-              style:background={preset.barBg}
-              style:border-color={preset.barBorder}
+      <div class="tb-card-head">
+        <div class="tb-title-group">
+          <strong>{store.l(preset.en, preset.ar)}</strong>
+        </div>
+
+        <div class="tb-badges">
+          {#if isActive && opacitySupported && opacityPct !== 82}
+            <span class="live-chip tabular">{opacityPct}%</span>
+          {/if}
+          {#if isActive && tintSupported && tintRgb !== null}
+            <span class="live-tint-chip" style:background={hexCss(tintRgb)} aria-hidden="true"></span>
+          {/if}
+          {#if isActive && customizable}
+            <button
+              type="button"
+              class="gear-btn"
+              title={store.l('Customize opacity & color', 'تخصيص الشفافية واللون')}
+              aria-label={store.l(`Customize ${preset.en}`, `تخصيص ${preset.ar}`)}
+              onclick={openCustomize}
             >
-              {@render taskbarFallbackIcons(false)}
-            </div>
-          </div>
-        {/if}
+              <Settings size={17} strokeWidth={1.85} />
+            </button>
+          {/if}
+          {#if isActive}
+            <span class="active-pill">
+              <Check size={14} strokeWidth={2.5} />
+              <span>{store.l('Active', 'نشط')}</span>
+            </span>
+          {/if}
+        </div>
       </div>
 
-      <div class="tb-foot">
-        <div class="tb-head">
-          <strong>{store.l(preset.en, preset.ar)}</strong>
-
-          <div class="tb-badges">
-            {#if isActive && opacitySupported && opacityPct !== 82}
-              <span class="live-chip tabular">{opacityPct}%</span>
-            {/if}
-            {#if isActive && tintSupported && tintRgb !== null}
-              <span class="live-tint-chip" style:background={hexCss(tintRgb)} aria-hidden="true"></span>
-            {/if}
-            {#if isActive && customizable}
-              <button
-                type="button"
-                class="gear-btn"
-                title={store.l('Customize opacity & color', 'تخصيص الشفافية واللون')}
-                aria-label={store.l(`Customize ${preset.en}`, `تخصيص ${preset.ar}`)}
-                onclick={openCustomize}
+      <div class="tb-stage-wrap">
+        <div class="tb-stage">
+          {#if shotSrc}
+            <img
+              class="tb-shot"
+              class:align-left={alignLeftShot}
+              src={shotSrc}
+              alt={store.l(`${preset.en} Windows 11 taskbar preview`, `معاينة شريط المهام: ${preset.ar}`)}
+              decoding="async"
+              draggable="false"
+            />
+          {:else}
+            <div
+              class="tb-fallback"
+              style:background-image={previewBackdrop
+                ? `linear-gradient(180deg, rgba(10,14,22,0.12), rgba(10,14,22,0.45)), url("${previewBackdrop}")`
+                : 'linear-gradient(135deg, #1d3557, #0f172a)'}
+            >
+              <div
+                class="tb-fallback-bar"
+                class:light-text={Boolean(preset.lightText)}
+                style:background={preset.barBg}
+                style:border-color={preset.barBorder}
               >
-                <Settings size={15} strokeWidth={1.85} />
-              </button>
-            {/if}
-            {#if isActive}
-              <span class="active-pill">
-                <Check size={12} strokeWidth={2.5} />
-                <span>{store.l('Active', 'نشط')}</span>
-              </span>
-            {/if}
-          </div>
+                {@render taskbarFallbackIcons(false)}
+              </div>
+            </div>
+          {/if}
         </div>
       </div>
     </div>
@@ -434,26 +439,26 @@
   .controls-bar {
     display: flex;
     flex-direction: column;
-    padding: 12px 18px;
+    padding: 14px 20px;
   }
 
   .ctrl-row {
     display: flex;
     align-items: center;
-    gap: 10px 18px;
+    gap: 12px 20px;
     flex-wrap: wrap;
   }
 
   .ctrl-item {
     display: inline-flex;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
   }
 
   .ctrl-label {
-    font-size: var(--text-sm);
-    font-weight: 550;
-    color: var(--text-secondary);
+    font-size: var(--text-base);
+    font-weight: 560;
+    color: var(--text-primary);
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -466,17 +471,24 @@
     align-items: center;
   }
 
-  /* Responsive 2-column spacious Taskbar showcase grid (1 column on narrow windows) */
-  .tb-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px;
+  /* Single-column spacious vertical Taskbar showcase with subtle dividers */
+  .tb-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
   }
 
-  @media (max-width: 1280px) {
-    .tb-grid {
-      grid-template-columns: 1fr;
-    }
+  .tb-divider {
+    height: 1px;
+    margin: 16px 8px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--hairline) 10%,
+      var(--border-subtle) 50%,
+      var(--hairline) 90%,
+      transparent 100%
+    );
   }
 
   .tb-card {
@@ -487,7 +499,7 @@
     overflow: hidden;
     text-align: start;
     cursor: pointer;
-    border-radius: var(--radius-lg);
+    border-radius: 16px;
     background: var(--surface-elevated);
     border: 1px solid var(--border-subtle);
     box-shadow: var(--shadow-card);
@@ -499,14 +511,14 @@
   }
 
   .tb-card:hover {
-    transform: translateY(-2px);
+    transform: translateY(-1.5px);
     background: var(--surface-interactive);
     border-color: var(--border-strong);
     box-shadow: var(--shadow-card-hover);
   }
 
   .tb-card:active {
-    transform: translateY(0) scale(0.994);
+    transform: translateY(0) scale(0.996);
   }
 
   .tb-card.active {
@@ -517,20 +529,58 @@
       var(--shadow-card);
   }
 
-  /* Symmetrical centered Taskbar crop: Start + Search + App icons sit genuinely centered */
+  .tb-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 15px 20px 12px;
+    min-width: 0;
+  }
+
+  .tb-title-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .tb-title-group strong {
+    font-size: 17px;
+    font-weight: 620;
+    color: var(--text-primary);
+    letter-spacing: -0.015em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tb-stage-wrap {
+    padding: 0 16px 16px;
+  }
+
+  /* Full-width native 1920x100 Windows 11 taskbar strip showing Weather + Centered Icons + System Tray */
   .tb-stage {
     position: relative;
     width: 100%;
-    aspect-ratio: 11 / 1;
+    border-radius: 11px;
     overflow: hidden;
-    background: #0c0e14;
-    border-bottom: 1px solid var(--hairline-subtle);
+    background: #0b0d13;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34);
+  }
+
+  :root[data-theme='light'] .tb-stage {
+    border-color: rgba(15, 23, 42, 0.14);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
   }
 
   .tb-shot {
     display: block;
     width: 100%;
-    height: 100%;
+    height: auto;
+    min-height: 78px;
     object-fit: cover;
     object-position: center bottom;
     transform: translateZ(0);
@@ -542,45 +592,19 @@
   }
 
   .tb-card:hover .tb-shot {
-    transform: scale(1.018) translateZ(0);
-  }
-
-  .tb-foot {
-    display: flex;
-    flex-direction: column;
-    padding: 12px 16px;
-    min-width: 0;
-  }
-
-  .tb-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .tb-head strong {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--text-primary);
-    letter-spacing: -0.012em;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    transform: scale(1.01) translateZ(0);
   }
 
   .tb-badges {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 9px;
     flex-shrink: 0;
   }
 
   .gear-btn {
-    width: 30px;
-    height: 30px;
+    width: 36px;
+    height: 36px;
     border-radius: var(--radius-pill);
     display: inline-flex;
     align-items: center;
@@ -605,18 +629,18 @@
   }
 
   .live-chip {
-    padding: 2.5px 8px;
+    padding: 4px 10px;
     border-radius: var(--radius-pill);
     background: var(--surface-hover);
     border: 1px solid var(--border-subtle);
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
   }
 
   .live-tint-chip {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     border: 1px solid var(--border-strong);
   }
@@ -624,20 +648,20 @@
   .active-pill {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 3px 10px;
+    gap: 5px;
+    padding: 5px 13px;
     border-radius: var(--radius-pill);
     background: var(--status-live-soft);
     border: 1px solid var(--status-live-border);
     color: var(--status-live);
-    font-size: 12px;
+    font-size: 13.5px;
     font-weight: 600;
     white-space: nowrap;
   }
 
   /* Fallback renderer for any future unmapped preset */
   .tb-fallback {
-    height: 54px;
+    height: 82px;
     display: flex;
     align-items: flex-end;
     background-size: cover;

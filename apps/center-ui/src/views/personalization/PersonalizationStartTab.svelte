@@ -3,7 +3,6 @@
   import Check from '@lucide/svelte/icons/check';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Settings from '@lucide/svelte/icons/settings';
-  import Toggle from '../../components/ui/Toggle.svelte';
   import { START_MENU_PREVIEWS } from '../../lib/previewAssets';
   import { store } from '../../lib/store.svelte';
   import type { ShellPresetMetaDto, StartMenuStylePreset } from '../../lib/types';
@@ -211,7 +210,6 @@
   });
   let opacityPct = $derived(pers?.start_menu_opacity_pct ?? 82);
   let tintRgb = $derived<number | null>(pers?.start_menu_tint_rgb ?? null);
-  let folderMorph = $derived(pers?.start_menu_folder_morph ?? true);
 
   let presets = $derived.by(() => {
     const catalog: ShellPresetMetaDto[] = store.data?.start_menu_presets ?? [];
@@ -365,23 +363,6 @@
   </section>
 {/if}
 
-<section class="controls-bar glass-panel">
-  <div class="ctrl-row">
-    <div class="ctrl-item" class:ctrl-disabled={activePreset === 'initial_setting'}>
-      <Toggle
-        compact={true}
-        checked={folderMorph}
-        disabled={activePreset === 'initial_setting'}
-        label={store.l('Folder Morph', 'حركة المجلدات')}
-        onchange={(checked) =>
-          store.updatePersonalization((p) => {
-            p.start_menu_folder_morph = checked;
-          })}
-      />
-    </div>
-  </div>
-</section>
-
 <FluentPreviewDefs ns="sm" />
 
 <section class="start-grid" aria-label={store.l('Start Menu presets', 'أنماط قائمة ابدأ')}>
@@ -454,12 +435,12 @@
                 aria-label={store.l(`Customize ${preset.en}`, `تخصيص ${preset.ar}`)}
                 onclick={openCustomize}
               >
-                <Settings size={15} strokeWidth={1.85} />
+                <Settings size={17} strokeWidth={1.85} />
               </button>
             {/if}
             {#if isActive}
               <span class="active-pill">
-                <Check size={12} strokeWidth={2.5} />
+                <Check size={14} strokeWidth={2.5} />
                 <span>{store.l('Active', 'نشط')}</span>
               </span>
             {/if}
@@ -519,41 +500,18 @@
     color: var(--text-secondary);
   }
 
-  .glass-panel {
-    background: var(--surface-glass);
-    backdrop-filter: blur(18px) saturate(140%);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-lg);
-  }
-
-  .controls-bar {
-    display: flex;
-    flex-direction: column;
-    padding: 12px 18px;
-  }
-
-  .ctrl-row {
-    display: flex;
-    align-items: center;
-    gap: 12px 18px;
-    flex-wrap: wrap;
-  }
-
-  .ctrl-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .ctrl-item.ctrl-disabled {
-    opacity: 0.45;
-  }
-
-  /* Spacious, bold Start Menu showcase grid: 4 cols @ 1920px, 3 @ 1536px, 2 @ 1020-1280px */
+  /* Spacious, crisp Start Menu showcase grid: 3 large cards @ 1920px, 4 @ ultrawide, 2 @ 1120px+ */
   .start-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(335px, 1fr));
-    gap: 20px;
+    grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
+    gap: 24px;
+  }
+
+  @media (max-width: 1120px) {
+    .start-grid {
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 18px;
+    }
   }
 
   .sm-card {
@@ -618,7 +576,7 @@
   .sm-foot {
     display: flex;
     flex-direction: column;
-    padding: 13px 16px;
+    padding: 16px 20px;
     min-width: 0;
   }
 
@@ -626,15 +584,15 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 12px;
     min-width: 0;
   }
 
   .sm-title-row strong {
-    font-size: 15px;
+    font-size: 16.5px;
     font-weight: 600;
     color: var(--text-primary);
-    letter-spacing: -0.012em;
+    letter-spacing: -0.014em;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -644,30 +602,30 @@
   .sm-badges {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 9px;
     flex-shrink: 0;
   }
 
   .live-chip {
-    padding: 2.5px 8px;
+    padding: 4px 10px;
     border-radius: var(--radius-pill);
     background: var(--surface-hover);
     border: 1px solid var(--border-subtle);
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
   }
 
   .live-tint-chip {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     border: 1px solid var(--border-strong);
   }
 
   .gear-btn {
-    width: 30px;
-    height: 30px;
+    width: 36px;
+    height: 36px;
     border-radius: var(--radius-pill);
     display: inline-flex;
     align-items: center;
@@ -694,13 +652,13 @@
   .active-pill {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 3px 10px;
+    gap: 5px;
+    padding: 5px 12px;
     border-radius: var(--radius-pill);
     background: var(--status-live-soft);
     border: 1px solid var(--status-live-border);
     color: var(--status-live);
-    font-size: 12px;
+    font-size: 13.5px;
     font-weight: 600;
     white-space: nowrap;
   }

@@ -94,7 +94,7 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    padding: 4px;
+    padding: 5px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border-subtle);
     background: var(--surface-interactive);
@@ -109,9 +109,9 @@
 
   .seg-thumb {
     position: absolute;
-    top: 4px;
+    top: 5px;
     left: 0;
-    height: calc(100% - 8px);
+    height: calc(100% - 10px);
     border-radius: var(--radius-pill);
     background: var(--cta-bg);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
@@ -122,10 +122,10 @@
   .seg-item {
     position: relative;
     z-index: 1;
-    height: 34px;
-    padding-inline: 16px;
+    height: 39px;
+    padding-inline: 20px;
     border-radius: var(--radius-pill);
-    font-size: var(--text-sm);
+    font-size: var(--text-base);
     font-weight: 560;
     white-space: nowrap;
     color: var(--text-secondary);

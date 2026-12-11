@@ -73,7 +73,7 @@
   let navEl = $state<HTMLElement | null>(null);
   let itemEls = $state<Record<string, HTMLButtonElement | null>>({});
   let pillY = $state(0);
-  let pillH = $state(42);
+  let pillH = $state(46);
   let pillReady = $state(false);
 
   let ySpring: SpringController | null = null;
@@ -129,19 +129,19 @@
         >
           <span class="nav-ico">
             {#if item.id === 'boxes'}
-              <LayoutGrid size={18} strokeWidth={1.65} />
+              <LayoutGrid size={20} strokeWidth={1.7} />
             {:else if item.id === 'wallpapers'}
-              <ImageIcon size={18} strokeWidth={1.65} />
+              <ImageIcon size={20} strokeWidth={1.7} />
             {:else if item.id === 'personalization'}
-              <Palette size={18} strokeWidth={1.65} />
+              <Palette size={20} strokeWidth={1.7} />
             {:else if item.id === 'cursors'}
-              <MousePointer2 size={18} strokeWidth={1.65} />
+              <MousePointer2 size={20} strokeWidth={1.7} />
             {:else if item.id === 'themes'}
-              <Palette size={18} strokeWidth={1.65} />
+              <Palette size={20} strokeWidth={1.7} />
             {:else if item.id === 'widgets'}
-              <Sparkles size={18} strokeWidth={1.65} />
+              <Sparkles size={20} strokeWidth={1.7} />
             {:else}
-              <History size={18} strokeWidth={1.65} />
+              <History size={20} strokeWidth={1.7} />
             {/if}
           </span>
           <span class="nav-label">{item.label}</span>
@@ -167,11 +167,11 @@
         >
           <span class="nav-ico">
             {#if item.id === 'settings'}
-              <SlidersHorizontal size={17} strokeWidth={1.6} />
+              <SlidersHorizontal size={19} strokeWidth={1.65} />
             {:else if item.id === 'diagnostics'}
-              <Activity size={17} strokeWidth={1.6} />
+              <Activity size={19} strokeWidth={1.65} />
             {:else}
-              <Info size={17} strokeWidth={1.6} />
+              <Info size={19} strokeWidth={1.65} />
             {/if}
           </span>
           <span class="nav-label">{item.label}</span>
@@ -187,7 +187,7 @@
       title={store.l('Switch language', 'تبديل اللغة')}
       onclick={() => store.toggleLocale()}
     >
-      <Languages size={16} strokeWidth={1.6} />
+      <Languages size={18} strokeWidth={1.7} />
       <span>{store.locale === 'ar' ? 'EN' : 'عربي'}</span>
     </button>
 
@@ -199,9 +199,9 @@
       onclick={() => store.cycleThemeMode()}
     >
       {#if store.resolvedTheme === 'light'}
-        <Moon size={16} strokeWidth={1.6} />
+        <Moon size={18} strokeWidth={1.7} />
       {:else}
-        <Sun size={16} strokeWidth={1.6} />
+        <Sun size={18} strokeWidth={1.7} />
       {/if}
     </button>
   </div>
@@ -215,8 +215,8 @@
     border-inline-end: 1px solid var(--hairline-subtle);
     display: flex;
     flex-direction: column;
-    padding: 14px 12px;
-    gap: 10px;
+    padding: 16px 14px;
+    gap: 12px;
   }
 
   .nav-shell {
@@ -253,15 +253,15 @@
     position: relative;
     z-index: 1;
     width: 100%;
-    height: 42px;
-    padding-inline: 13px;
-    border-radius: 11px;
+    height: 46px;
+    padding-inline: 14px;
+    border-radius: 12px;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 13px;
     color: var(--text-secondary);
     font-size: var(--text-base);
-    font-weight: 500;
+    font-weight: 530;
     transition:
       color var(--dur-fast) var(--ease-press),
       background var(--dur-fast) var(--ease-press),
@@ -287,9 +287,9 @@
   }
 
   .nav-btn.subtle {
-    height: 38px;
+    height: 44px;
     color: var(--text-secondary);
-    font-size: var(--text-sm);
+    font-size: var(--text-base);
   }
 
   .nav-btn.subtle.active {
@@ -318,11 +318,11 @@
   }
 
   .nav-count {
-    font-size: 12px;
-    font-weight: 550;
-    padding: 2px 8px;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 3px 9px;
     border-radius: var(--radius-pill);
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.07);
     color: var(--text-secondary);
   }
 
@@ -348,13 +348,13 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 7px;
-    height: 34px;
-    padding-inline: 11px;
+    gap: 8px;
+    height: 40px;
+    padding-inline: 13px;
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
     font-size: var(--text-sm);
-    font-weight: 500;
+    font-weight: 550;
     color: var(--text-secondary);
     transition:
       background var(--dur-fast) var(--ease-press),
@@ -364,7 +364,7 @@
   }
 
   .dock-btn.icon-only {
-    width: 34px;
+    width: 40px;
     padding-inline: 0;
   }
 

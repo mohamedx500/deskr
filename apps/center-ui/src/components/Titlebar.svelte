@@ -26,7 +26,7 @@
 
 <header class="titlebar titlebar-chrome" data-tauri-drag-region>
   <div class="leading" data-tauri-drag-region>
-    <svg class="mark" width="19" height="19" viewBox="0 0 16 16" aria-hidden="true">
+    <svg class="mark" width="22" height="22" viewBox="0 0 16 16" aria-hidden="true">
       <rect x="1" y="1" width="6" height="6" rx="1.8" fill="var(--text-primary)" />
       <rect x="9" y="1" width="6" height="6" rx="1.8" fill="var(--text-secondary)" opacity="0.45" />
       <rect x="1" y="9" width="6" height="6" rx="1.8" fill="var(--text-secondary)" opacity="0.28" />
@@ -49,7 +49,7 @@
       onclick={() => store.openCommandPalette()}
       aria-label={store.l('Open command search', 'فتح البحث السريع')}
     >
-      <Search size={15} strokeWidth={1.7} />
+      <Search size={17} strokeWidth={1.75} />
       <span class="cmd-label">{store.l('Quick search...', 'بحث سريع...')}</span>
       <kbd class="kbd">Ctrl K</kbd>
     </button>
@@ -62,7 +62,7 @@
       aria-label="Minimize"
       onclick={() => appWindow.minimize()}
     >
-      <Minus size={16} strokeWidth={1.6} />
+      <Minus size={18} strokeWidth={1.7} />
     </button>
     <button
       type="button"
@@ -74,9 +74,9 @@
       }}
     >
       {#if isMaximized}
-        <Minimize2 size={14} strokeWidth={1.6} />
+        <Minimize2 size={16} strokeWidth={1.7} />
       {:else}
-        <Maximize2 size={14} strokeWidth={1.6} />
+        <Maximize2 size={16} strokeWidth={1.7} />
       {/if}
     </button>
     <button
@@ -85,7 +85,7 @@
       aria-label="Close"
       onclick={() => appWindow.close()}
     >
-      <X size={16} strokeWidth={1.6} />
+      <X size={18} strokeWidth={1.7} />
     </button>
   </div>
 </header>
@@ -105,8 +105,8 @@
   .leading {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding-inline-start: 18px;
+    gap: 11px;
+    padding-inline-start: 20px;
     height: 100%;
   }
 
@@ -115,15 +115,15 @@
   }
 
   .wordmark {
-    font-size: 15px;
-    font-weight: 650;
-    letter-spacing: -0.015em;
+    font-size: 17px;
+    font-weight: 680;
+    letter-spacing: -0.018em;
     color: var(--text-primary);
   }
 
   .status-dot {
-    width: 7.5px;
-    height: 7.5px;
+    width: 8.5px;
+    height: 8.5px;
     border-radius: 50%;
     background: var(--status-warn);
     flex-shrink: 0;
@@ -146,15 +146,15 @@
   .cmd-trigger {
     display: inline-flex;
     align-items: center;
-    gap: 9px;
-    height: 32px;
-    width: min(380px, 100%);
-    padding-inline: 14px 7px;
+    gap: 10px;
+    height: 37px;
+    width: min(440px, 100%);
+    padding-inline: 16px 8px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
     color: var(--text-secondary);
-    font-size: var(--text-sm);
+    font-size: var(--text-base);
     transition:
       background var(--dur-fast) var(--ease-press),
       border-color var(--dur-fast) var(--ease-press),
@@ -187,7 +187,7 @@
   }
 
   .cap-btn {
-    width: 48px;
+    width: 52px;
     height: 100%;
     display: inline-flex;
     align-items: center;

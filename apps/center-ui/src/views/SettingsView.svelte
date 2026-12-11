@@ -112,6 +112,19 @@
               c.appearance.frosted_glass_enabled = v;
             })}
         />
+
+        <Toggle
+          checked={cfg.themes.personalization.start_menu_folder_morph ?? true}
+          label={store.l('Start Menu Folder Morph', 'حركة مجلدات قائمة ابدأ')}
+          description={store.l(
+            'Smoothly animates Start Menu app folders opening and closing when a custom Start Menu preset is active.',
+            'تفعيل حركة الفتح والإغلاق السلسة لمجلدات قائمة ابدأ عند استخدام نمط مخصص.',
+          )}
+          onchange={(v) =>
+            store.updateConfig((c) => {
+              c.themes.personalization.start_menu_folder_morph = v;
+            })}
+        />
       </div>
     </section>
 
@@ -320,8 +333,8 @@
   }
 
   .shortcut-in {
-    width: 170px;
+    width: 190px;
     text-align: center;
-    height: 32px;
+    height: 38px;
   }
 </style>
