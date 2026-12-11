@@ -70,14 +70,10 @@ fn reconcile_cursor_after_menu(box_id: BoxId, os_reduce: bool, hctx: &mut HostIn
         hctx.render.anim.on_pointer_enter(box_id, hctx.motion, os_reduce);
     } else {
         let hold = crate::host_input_actions::box_holds_open(box_id, hctx);
-        hctx.render.anim.on_pointer_leave(
-            box_id,
-            std::time::Instant::now(),
-            hctx.config.boxes.cursor_away_fade_enabled,
-            hctx.config.boxes.cursor_away_delay_ms,
-            hold,
-            hctx.motion,
-            os_reduce,
+        let far = crate::host_input_actions::is_cursor_far_from_box(hctx.manager, box_id);
+        hctx.render.anim.on_pointer_leave_with_proximity(
+            box_id, std::time::Instant::now(), hctx.config.boxes.cursor_away_fade_enabled,
+            hctx.config.boxes.cursor_away_delay_ms, hold, far, hctx.motion, os_reduce,
         );
     }
     hctx.render.mark_box_dirty(box_id);

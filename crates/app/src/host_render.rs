@@ -175,7 +175,7 @@ impl HostRenderState {
         _now_mono: Duration,
     ) -> FrameWaitHint {
         let (now, step, dir, tokens, icons_drained) = self.prepare_frame_step(
-            renderer, placements, monitors, doc, config, motion, boxes_visible, dnd, unboxed,
+            manager, renderer, placements, monitors, doc, config, motion, boxes_visible, dnd, unboxed,
         );
         if icons_drained {
             unboxed.mark_dirty();
@@ -194,9 +194,8 @@ impl HostRenderState {
         let batch_ok = !(any_dcomp_draw || unboxed_drew) || renderer.commit_batch().is_ok();
         self.last_render_ok = all_ok && batch_ok;
         let next_deadline_ms = step.next_deadline.map(|dl| {
-            dl.saturating_duration_since(now)
-                .as_millis()
-                .min(u32::MAX as u128) as u32
+            let rem = dl.saturating_duration_since(now).as_millis().min(u32::MAX as u128) as u32;
+            if self.anim.has_pending_rollup_deadline() { rem.min(16) } else { rem }
         });
         FrameWaitHint {
             anim_active: step.any_active,
@@ -306,6 +305,7 @@ impl HostRenderState {
     #[allow(clippy::too_many_arguments)]
     fn prepare_frame_step(
         &mut self,
+        manager: &WindowsDesktopManager,
         renderer: &mut D2dRenderer,
         placements: &BTreeMap<BoxId, BoxPlacement>,
         monitors: &[MonitorDescriptor],
@@ -344,6 +344,7 @@ impl HostRenderState {
         sync_all_box_hold_open(
             self, doc, placements, monitors, boxes_visible, dnd, unboxed, now, motion,
         );
+        crate::host_input_actions::reconcile_pending_auto_rollups(self, manager, doc, now);
         let step = self.anim.step(now, motion, &self.visual_prefs);
         for id in &step.dirty_boxes { self.dirty_boxes.insert(*id); }
         for dbox in &doc.state().boxes {

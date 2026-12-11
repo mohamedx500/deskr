@@ -147,6 +147,10 @@ impl BoxAnimState {
             && (self.pointer_inside || self.hold_open);
         let hp = if expanding_on_hover {
             to_params(motion.springs.hover_peek)
+        } else if self.auto_rollup && self.auto_rolled_up {
+            let stiffness = (motion.springs.hover_peek.stiffness * 1.4).min(2000.0);
+            let damping = (2.0 * stiffness.sqrt() * 0.94).min(200.0);
+            SpringParams { stiffness, damping }
         } else {
             to_params(motion.springs.box_rollup)
         };

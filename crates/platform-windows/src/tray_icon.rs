@@ -5,30 +5,30 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 
-use deskr_core::brand::PRODUCT_NAME;
 use deskr_platform::{HostInputEvent, PlatformError, TrayCommand, TrayHost, TrayMenuLabels};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateCompatibleDC, CreateDIBSection,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP,
-};
+use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
     NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
-    DestroyMenu, GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, HICON, ICONINFO, MF_STRING,
-    PostMessageW, RegisterWindowMessageW, SetForegroundWindow, SetWindowLongPtrW, TPM_BOTTOMALIGN,
-    TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WM_CLOSE,
-    WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_NCDESTROY, WM_NULL, WM_RBUTTONUP, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_POPUP,
+    AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+    DestroyIcon, DestroyMenu, FindWindowW, GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, HICON,
+    LR_DEFAULTCOLOR, MF_STRING, PostMessageW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
+    SetForegroundWindow, SetWindowLongPtrW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONDBLCLK,
+    WM_NCDESTROY, WM_NULL, WM_RBUTTONUP, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
 use crate::win32_raii::{OwnedHwnd, RegisteredClass};
 
 static TRAY_CLASS_COUNTER: AtomicU64 = AtomicU64::new(1);
+/// Official multi-resolution Deskr app icon (`16..=256 px` PNG-compressed RGBA frames).
+const DESKR_APP_ICO: &[u8] = include_bytes!("../../../assets/shell_menu/deskr.ico");
+/// Clean capitalized hover tooltip shown in Windows System Tray / Hidden Icons.
+const TRAY_TOOLTIP: &str = "Deskr";
 const WM_TRAY_CALLBACK: u32 = WM_APP + 42;
 const TRAY_ICON_UID: u32 = 1;
 const CMD_OPEN_CENTER: u16 = 1;
@@ -42,7 +42,7 @@ struct TrayState {
     wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
     boxes_visible: Cell<bool>,
     labels: RefCell<TrayMenuLabels>,
-    icon: HICON,
+    icon: Cell<HICON>,
     registered: Cell<bool>,
 }
 
@@ -75,7 +75,7 @@ impl WindowsTrayIcon {
             wakeup,
             boxes_visible: Cell::new(true),
             labels: RefCell::new(labels),
-            icon,
+            icon: Cell::new(icon),
             registered: Cell::new(false),
         });
         let handle = OwnedHwnd::attach_state(hwnd, class, &state);
@@ -94,7 +94,7 @@ impl TrayHost for WindowsTrayIcon {
     fn set_labels(&mut self, labels: TrayMenuLabels) -> Result<(), PlatformError> {
         *self.state.labels.borrow_mut() = labels;
         if self.state.registered.get() {
-            let nid = build_nid(self.handle.hwnd(), self.state.icon);
+            let nid = build_nid(self.handle.hwnd(), self.state.icon.get());
             // SAFETY: Updates tooltip on registered tray icon.
             let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const nid) };
         }
@@ -102,6 +102,7 @@ impl TrayHost for WindowsTrayIcon {
     }
 
     fn re_register(&mut self) -> Result<(), PlatformError> {
+        refresh_tray_icon_for_dpi(&self.state);
         register_tray_icon(self.handle.hwnd(), &self.state)
     }
 }
@@ -113,15 +114,26 @@ impl Drop for WindowsTrayIcon {
             // SAFETY: Deletes tray icon cleanly on `--host` shutdown.
             let _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &raw const nid) };
         }
-        if !self.state.icon.is_invalid() {
-            // SAFETY: Destroys programmatic `HICON` created by `CreateIconIndirect`.
-            let _ = unsafe { DestroyIcon(self.state.icon) };
+        let icon = self.state.icon.replace(HICON::default());
+        if !icon.is_invalid() {
+            // SAFETY: Destroys `HICON` created by `CreateIconFromResourceEx`.
+            let _ = unsafe { DestroyIcon(icon) };
+        }
+    }
+}
+
+fn refresh_tray_icon_for_dpi(state: &TrayState) {
+    if let Ok(fresh) = build_deskr_tray_hicon() {
+        let old = state.icon.replace(fresh);
+        if !old.is_invalid() {
+            // SAFETY: Destroys previous `HICON` once replaced.
+            let _ = unsafe { DestroyIcon(old) };
         }
     }
 }
 
 fn register_tray_icon(hwnd: HWND, state: &TrayState) -> Result<(), PlatformError> {
-    let mut nid = build_nid(hwnd, state.icon);
+    let mut nid = build_nid(hwnd, state.icon.get());
     // SAFETY: Registers notification icon with `Shell_NotifyIconW(NIM_ADD)`.
     if unsafe { Shell_NotifyIconW(NIM_ADD, &raw const nid) }.as_bool() {
         nid.Anonymous.uVersion = NOTIFYICON_VERSION_4;
@@ -142,7 +154,7 @@ fn build_nid(hwnd: HWND, icon: HICON) -> NOTIFYICONDATAW {
         hIcon: icon,
         ..Default::default()
     };
-    for (dst, src) in nid.szTip.iter_mut().zip(PRODUCT_NAME.encode_utf16()) {
+    for (dst, src) in nid.szTip.iter_mut().zip(TRAY_TOOLTIP.encode_utf16()) {
         *dst = src;
     }
     nid
@@ -174,81 +186,64 @@ fn create_hidden_tray_hwnd(hinstance: HINSTANCE, cls: PCWSTR) -> Result<HWND, Pl
     }
 }
 
-/// Programmatic original 16x16 ARGB geometric icon (four-quadrant rounded frame) for `deskr`.
-fn build_deskr_tray_hicon() -> Result<HICON, PlatformError> {
-    let size = 16i32;
-    let bmi = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: size,
-            biHeight: -size,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
+/// Queries the HiDPI small-icon pixel dimensions (`SM_CXSMICON`/`SM_CYSMICON`) for the taskbar monitor.
+fn taskbar_tray_icon_size_px() -> (i32, i32) {
+    // SAFETY: Queries taskbar window DPI (falling back to system DPI) for crisp tray scaling.
+    let dpi = unsafe {
+        let taskbar = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok();
+        let raw = taskbar.map_or(0, |h| GetDpiForWindow(h));
+        if raw >= 96 { raw } else { GetDpiForSystem().max(96) }
     };
-    // SAFETY: Screen-compatible memory DC for creating the 16x16 DIB.
-    let dc = unsafe { CreateCompatibleDC(None) };
-    let mut ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-    let color_bmp: HBITMAP =
-        // SAFETY: `bmi` is a valid 32bpp top-down DIB header.
-        unsafe { CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &raw mut ptr, None, 0) }
-            .map_err(|e| {
-                // SAFETY: Releases temporary DC on failure.
-                let _ = unsafe { DeleteDC(dc) };
-                PlatformError::OperationFailed(format!("CreateDIBSection(tray): {e}"))
-            })?;
-    // SAFETY: `dc` is no longer needed once `CreateDIBSection` returns `color_bmp`.
-    let _ = unsafe { DeleteDC(dc) };
-    paint_geometric_tray_pixels(ptr.cast::<u8>(), size as usize);
-    let mask_bytes = vec![0u8; (size as usize * size as usize) / 8];
-    // SAFETY: 1bpp monochrome AND mask of zeroes paired with 32bpp alpha DIB.
-    let mask_bmp = unsafe { CreateBitmap(size, size, 1, 1, Some(mask_bytes.as_ptr().cast())) };
-    let info = ICONINFO {
-        fIcon: true.into(),
-        xHotspot: 0,
-        yHotspot: 0,
-        hbmMask: mask_bmp,
-        hbmColor: color_bmp,
+    // SAFETY: Returns exact DPI-scaled small tray icon dimensions (16/20/24/32 px).
+    let (cx, cy) = unsafe {
+        (
+            GetSystemMetricsForDpi(SM_CXSMICON, dpi).clamp(16, 64),
+            GetSystemMetricsForDpi(SM_CYSMICON, dpi).clamp(16, 64),
+        )
     };
-    // SAFETY: `info` points to valid temporary GDI bitmaps destroyed immediately after.
-    let icon = unsafe { CreateIconIndirect(&raw const info) }
-        .map_err(|e| PlatformError::OperationFailed(format!("CreateIconIndirect: {e}")));
-    // SAFETY: Destroys temporary GDI bitmaps.
-    unsafe {
-        let _ = DeleteObject(color_bmp.into());
-        let _ = DeleteObject(mask_bmp.into());
-    }
-    icon
+    (cx, cy)
 }
 
-fn paint_geometric_tray_pixels(buf: *mut u8, size: usize) {
-    if buf.is_null() {
-        return;
+/// Selects the sharpest icon frame from a multi-resolution `.ico` container for `target_px`.
+fn select_ico_frame(ico: &[u8], target_px: u32) -> Option<(u32, &[u8])> {
+    if ico.len() < 6 || u16::from_le_bytes([ico[0], ico[1]]) != 0 || u16::from_le_bytes([ico[2], ico[3]]) != 1 {
+        return None;
     }
-    // SAFETY: `buf` points to `size * size * 4` writable BGRA bytes owned by `color_bmp`.
-    let pixels = unsafe { std::slice::from_raw_parts_mut(buf, size * size * 4) };
-    for y in 0..size {
-        for x in 0..size {
-            let border = x == 1 || x == size - 2 || y == 1 || y == size - 2;
-            let inner = (3..=6).contains(&x) && (3..=6).contains(&y)
-                || (9..=12).contains(&x) && (3..=6).contains(&y)
-                || (3..=6).contains(&x) && (9..=12).contains(&y)
-                || (9..=12).contains(&x) && (9..=12).contains(&y);
-            let edge_out = x == 0 || y == 0 || x == size - 1 || y == size - 1;
-            let bgra = if edge_out {
-                [0, 0, 0, 0]
-            } else if border || inner {
-                [0xEC, 0xA8, 0x20, 0xFF]
-            } else {
-                [0x28, 0x20, 0x18, 0xE0]
-            };
-            let idx = (y * size + x) * 4;
-            pixels[idx..idx + 4].copy_from_slice(&bgra);
+    let count = usize::from(u16::from_le_bytes([ico[4], ico[5]]));
+    let mut best_ge: Option<(u32, &[u8])> = None;
+    let mut best_max: Option<(u32, &[u8])> = None;
+    for i in 0..count {
+        let base = 6 + i * 16;
+        if base + 16 > ico.len() {
+            break;
+        }
+        let w = match ico[base] { 0 => 256u32, n => u32::from(n) };
+        let sz = u32::from_le_bytes([ico[base + 8], ico[base + 9], ico[base + 10], ico[base + 11]]) as usize;
+        let off = u32::from_le_bytes([ico[base + 12], ico[base + 13], ico[base + 14], ico[base + 15]]) as usize;
+        let Some(frame) = ico.get(off..off.saturating_add(sz)) else { continue; };
+        if w >= target_px && best_ge.is_none_or(|(bw, _)| w < bw) {
+            best_ge = Some((w, frame));
+        }
+        if best_max.is_none_or(|(bw, _)| w > bw) {
+            best_max = Some((w, frame));
         }
     }
+    best_ge.or(best_max)
+}
+
+/// Decodes the official multi-resolution Deskr `.ico` at the taskbar's HiDPI small-icon size.
+fn build_deskr_tray_hicon() -> Result<HICON, PlatformError> {
+    let (cx, cy) = taskbar_tray_icon_size_px();
+    build_deskr_tray_hicon_for_size(cx, cy)
+}
+
+fn build_deskr_tray_hicon_for_size(cx: i32, cy: i32) -> Result<HICON, PlatformError> {
+    let target = cx.max(cy).max(16) as u32;
+    let (_, frame) = select_ico_frame(DESKR_APP_ICO, target)
+        .ok_or_else(|| PlatformError::OperationFailed("embedded Deskr ICO has no valid frame".into()))?;
+    // SAFETY: `frame` is a valid PNG/DIB icon image slice decoded by Win32 at `(cx, cy)` with full alpha.
+    unsafe { CreateIconFromResourceEx(frame, true, 0x0003_0000, cx, cy, LR_DEFAULTCOLOR) }
+        .map_err(|e| PlatformError::OperationFailed(format!("CreateIconFromResourceEx(tray): {e}")))
 }
 
 // SAFETY: Standard Win32 window procedure for `WindowsTrayIcon`.
@@ -273,6 +268,7 @@ unsafe extern "system" fn tray_wndproc(
     // SAFETY: Shared `&TrayState` on UI thread.
     if let Some(state) = unsafe { ptr.as_ref() } {
         if msg == state.taskbar_created_msg && state.taskbar_created_msg != 0 {
+            refresh_tray_icon_for_dpi(state);
             let _ = register_tray_icon(hwnd, state);
             return LRESULT(0);
         }
@@ -352,5 +348,30 @@ fn emit_tray_cmd(state: &TrayState, cmd: TrayCommand) {
         && let Some(wake) = &state.wakeup
     {
         wake();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_deskr_ico_selects_crisp_hidpi_frames_and_decodes_hicons() {
+        for (req, expect_w) in [(16, 16), (20, 24), (24, 24), (32, 32)] {
+            let (w, frame) = select_ico_frame(DESKR_APP_ICO, req).expect("ico frame");
+            assert_eq!(w, expect_w);
+            assert!(frame.starts_with(b"\x89PNG"));
+            let hicon = build_deskr_tray_hicon_for_size(req as i32, req as i32).expect("hicon");
+            assert!(!hicon.is_invalid());
+            // SAFETY: Destroys test-created `HICON`.
+            let _ = unsafe { DestroyIcon(hicon) };
+        }
+    }
+
+    #[test]
+    fn tray_tooltip_uses_capitalized_deskr_brand() {
+        let nid = build_nid(HWND::default(), HICON::default());
+        let end = nid.szTip.iter().position(|&c| c == 0).unwrap_or(nid.szTip.len());
+        assert_eq!(String::from_utf16_lossy(&nid.szTip[..end]), "Deskr");
     }
 }

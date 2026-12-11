@@ -4,8 +4,8 @@
 #[path = "host_box_tabs.rs"]
 mod box_tabs;
 pub(crate) use box_tabs::{
-    begin_tab_rename, box_holds_open, commit_pending_tab_rename, commit_tab_rename, quick_add_tab,
-    sync_all_box_hold_open,
+    begin_tab_rename, box_holds_open, commit_pending_tab_rename, commit_tab_rename,
+    is_cursor_far_from_box, quick_add_tab, reconcile_pending_auto_rollups, sync_all_box_hold_open,
 };
 
 use std::path::PathBuf;

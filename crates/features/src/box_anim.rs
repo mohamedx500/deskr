@@ -13,8 +13,12 @@ use crate::box_anim_state::{
     should_cross_fade, should_snap_all,
 };
 
-/// Grace delay (ms) before an auto-rollup box collapses after cursor leave so slips never flicker.
-pub const AUTO_ROLLUP_DELAY_MS: u64 = 320;
+/// Near-edge anti-flicker grace delay (ms) before an auto-rollup box collapses after cursor leave.
+pub const AUTO_ROLLUP_DELAY_MS: u64 = 120;
+/// Near-instant collapse delay (ms) when the cursor has clearly moved well away from the box.
+pub const AUTO_ROLLUP_FAR_DELAY_MS: u64 = 20;
+/// Distance outside box bounds (DIP) beyond which cursor departure is treated as clearly away.
+pub const AUTO_ROLLUP_FAR_MARGIN_DIP: f32 = 36.0;
 
 /// Result produced each animation tick by [`BoxAnimRegistry::step`].
 #[derive(Debug, Clone, Default)]
@@ -66,61 +70,31 @@ pub struct BoxAnimRegistry {
 impl BoxAnimRegistry {
     /// Synchronizes tracked boxes with `workspace` and `placements` using default fade/font settings.
     pub fn sync_workspace(
-        &mut self,
-        workspace: &WorkspaceState,
-        placements: &BTreeMap<BoxId, BoxPlacement>,
-        boxes_visible: bool,
-        motion: &MotionConfig,
-        os_reduce: bool,
+        &mut self, workspace: &WorkspaceState, placements: &BTreeMap<BoxId, BoxPlacement>,
+        boxes_visible: bool, motion: &MotionConfig, os_reduce: bool,
     ) {
         self.sync_workspace_with_prefs(
-            workspace,
-            placements,
-            boxes_visible,
-            motion,
-            os_reduce,
-            true,
-            13.0,
-            1.0,
+            workspace, placements, boxes_visible, motion, os_reduce, true, 13.0, 1.0,
         );
     }
 
     /// Synchronizes tracked boxes with `workspace`, `placements`, cursor-away fade flag, and font scale.
     #[allow(clippy::too_many_arguments)]
     pub fn sync_workspace_with_prefs(
-        &mut self,
-        workspace: &WorkspaceState,
-        placements: &BTreeMap<BoxId, BoxPlacement>,
-        boxes_visible: bool,
-        motion: &MotionConfig,
-        os_reduce: bool,
-        cursor_away_fade_enabled: bool,
-        default_title_font_size_dip: f32,
-        text_scale: f32,
+        &mut self, workspace: &WorkspaceState, placements: &BTreeMap<BoxId, BoxPlacement>,
+        boxes_visible: bool, motion: &MotionConfig, os_reduce: bool,
+        cursor_away_fade_enabled: bool, default_title_font_size_dip: f32, text_scale: f32,
     ) {
-        self.boxes
-            .retain(|id, _| workspace.boxes.iter().any(|b| b.id == *id));
+        self.boxes.retain(|id, _| workspace.boxes.iter().any(|b| b.id == *id));
         let instant_mode = should_snap_all(motion, os_reduce);
-        let prefs = BoxSyncPrefs {
-            motion,
-            os_reduce,
-            instant_mode,
-            cursor_away_fade_enabled,
-        };
+        let prefs = BoxSyncPrefs { motion, os_reduce, instant_mode, cursor_away_fade_enabled };
         for dbox in &workspace.boxes {
-            let Some(pl) = placements.get(&dbox.id) else {
-                continue;
-            };
+            let Some(pl) = placements.get(&dbox.id) else { continue; };
             let hdr_h = box_header_height_dip(dbox, default_title_font_size_dip, text_scale);
             let vis = boxes_visible && pl.visible;
             let entry = self.boxes.entry(dbox.id).or_insert_with(|| {
                 BoxAnimState::from_placement(
-                    pl,
-                    dbox.opacity,
-                    dbox.away_opacity,
-                    hdr_h,
-                    dbox.auto_rollup,
-                    boxes_visible,
+                    pl, dbox.opacity, dbox.away_opacity, hdr_h, dbox.auto_rollup, boxes_visible,
                     !instant_mode && vis,
                 )
             });
@@ -160,27 +134,31 @@ impl BoxAnimRegistry {
         needs_enter
     }
 
-    /// Notifies that the pointer left `box_id` (arms away fade and auto-rollup grace delay).
+    /// Notifies that the pointer left `box_id` using the near-edge auto-rollup grace delay.
     #[allow(clippy::too_many_arguments)]
     pub fn on_pointer_leave(
-        &mut self,
-        box_id: BoxId,
-        now: Instant,
-        fade_enabled: bool,
-        delay_ms: u32,
-        hold_open: bool,
-        motion: &MotionConfig,
-        os_reduce: bool,
+        &mut self, box_id: BoxId, now: Instant, fade_enabled: bool, delay_ms: u32,
+        hold_open: bool, motion: &MotionConfig, os_reduce: bool,
     ) {
-        let Some(st) = self.boxes.get_mut(&box_id) else {
-            return;
-        };
+        self.on_pointer_leave_with_proximity(
+            box_id, now, fade_enabled, delay_ms, hold_open, false, motion, os_reduce,
+        );
+    }
+
+    /// Notifies that the pointer left `box_id`, fast-tracking collapse when `far_away` is `true`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn on_pointer_leave_with_proximity(
+        &mut self, box_id: BoxId, now: Instant, fade_enabled: bool, delay_ms: u32,
+        hold_open: bool, far_away: bool, motion: &MotionConfig, os_reduce: bool,
+    ) {
+        let Some(st) = self.boxes.get_mut(&box_id) else { return; };
         st.pointer_inside = false;
         st.hover_item = None;
         st.hold_open = hold_open;
         if st.auto_rollup {
             if !hold_open && !st.auto_rolled_up {
-                st.rollup_deadline = Some(now + Duration::from_millis(AUTO_ROLLUP_DELAY_MS));
+                let wait = if far_away { AUTO_ROLLUP_FAR_DELAY_MS } else { AUTO_ROLLUP_DELAY_MS };
+                st.rollup_deadline = Some(now + Duration::from_millis(wait));
             }
         } else if st.target_rolled_up && !hold_open {
             st.height_spring.retarget(st.header_height_dip);
@@ -190,6 +168,28 @@ impl BoxAnimRegistry {
         }
         st.away_deadline = (fade_enabled && !hold_open)
             .then(|| now + Duration::from_millis(u64::from(delay_ms)));
+    }
+
+    /// Returns `true` while any box is waiting out an auto-rollup grace deadline.
+    #[must_use]
+    pub fn has_pending_rollup_deadline(&self) -> bool {
+        self.boxes.values().any(|s| s.rollup_deadline.is_some())
+    }
+
+    /// Returns `true` when `box_id` currently has a pending auto-rollup collapse deadline.
+    #[must_use]
+    pub fn has_pending_rollup_for(&self, box_id: BoxId) -> bool {
+        self.boxes.get(&box_id).is_some_and(|s| s.rollup_deadline.is_some())
+    }
+
+    /// Pulls a pending auto-rollup deadline on `box_id` forward to `now` on clear cursor departure.
+    pub fn expedite_rollup_now(&mut self, box_id: BoxId, now: Instant) -> bool {
+        let Some(st) = self.boxes.get_mut(&box_id) else { return false; };
+        if st.rollup_deadline.is_some() && !st.pointer_inside && !st.hold_open {
+            st.rollup_deadline = Some(now);
+            return true;
+        }
+        false
     }
 
     /// Reconciles transient hold-open state (drag-over, menu, rename, filter) for `box_id`.

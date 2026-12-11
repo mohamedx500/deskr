@@ -6,14 +6,49 @@ use std::time::Instant;
 
 use deskr_core::{
     BoxId, BoxPlacement, DesktopDocument, MonitorDescriptor, MotionConfig, TabId, TabSource,
+    dip_to_px,
 };
+use deskr_features::box_anim::AUTO_ROLLUP_FAR_MARGIN_DIP;
 use deskr_features::box_interaction::BoxInteractionState;
+use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_input::HostInputContext;
 use crate::host_render::HostRenderState;
 use crate::host_unboxed::HostUnboxedState;
 use crate::host_unboxed_drag::resolve_box_at_screen_px;
+
+/// Returns `true` when the OS cursor is already clearly past `AUTO_ROLLUP_FAR_MARGIN_DIP` outside `box_id`.
+pub(crate) fn is_cursor_far_from_box(manager: &WindowsDesktopManager, box_id: BoxId) -> bool {
+    let Some(win) = manager.get(box_id) else {
+        return false;
+    };
+    let dpi = win.current_dpi().max(96);
+    let margin_px = dip_to_px(AUTO_ROLLUP_FAR_MARGIN_DIP, dpi);
+    win.cursor_distance_outside_px()
+        .is_some_and(|dist| dist > margin_px)
+}
+
+/// Expedites any pending auto-rollup grace timer immediately once the cursor moves clearly away.
+/// Zero overhead when idle: returns immediately if no box has a pending rollup deadline.
+pub(crate) fn reconcile_pending_auto_rollups(
+    st: &mut HostRenderState,
+    manager: &WindowsDesktopManager,
+    doc: &DesktopDocument,
+    now: Instant,
+) {
+    if !st.anim.has_pending_rollup_deadline() {
+        return;
+    }
+    for dbox in &doc.state().boxes {
+        if st.anim.has_pending_rollup_for(dbox.id)
+            && is_cursor_far_from_box(manager, dbox.id)
+            && st.anim.expedite_rollup_now(dbox.id, now)
+        {
+            st.dirty_boxes.insert(dbox.id);
+        }
+    }
+}
 
 /// Reconciles per-box auto-rollup hold-open state each frame before stepping animations.
 #[allow(clippy::too_many_arguments)]

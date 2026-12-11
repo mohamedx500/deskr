@@ -199,9 +199,10 @@ fn handle_box_input(ev: HostInputEvent, hctx: &mut HostInputContext<'_>) {
         }
         HostInputEvent::PointerLeftBox { box_id } => {
             let hold_open = crate::host_input_actions::box_holds_open(box_id, hctx);
-            hctx.render.anim.on_pointer_leave(
+            let far_away = crate::host_input_actions::is_cursor_far_from_box(hctx.manager, box_id);
+            hctx.render.anim.on_pointer_leave_with_proximity(
                 box_id, Instant::now(), hctx.config.boxes.cursor_away_fade_enabled,
-                hctx.config.boxes.cursor_away_delay_ms, hold_open, hctx.motion, os_reduce,
+                hctx.config.boxes.cursor_away_delay_ms, hold_open, far_away, hctx.motion, os_reduce,
             );
             hctx.render.mark_box_dirty(box_id);
         }

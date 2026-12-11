@@ -54,11 +54,13 @@ impl WindowInputState {
     }
 }
 
-pub(crate) fn is_cursor_inside_bounds(bounds: (i32, i32, i32, i32)) -> bool {
+pub(crate) fn cursor_distance_outside_bounds(bounds: (i32, i32, i32, i32)) -> Option<i32> {
     let mut pt = POINT::default();
-    // SAFETY: Queries physical screen cursor position for hover/menu-close reconciliation.
-    unsafe { GetCursorPos(&raw mut pt) }.is_ok()
-        && pt.x >= bounds.0 && pt.x < bounds.2 && pt.y >= bounds.1 && pt.y < bounds.3
+    // SAFETY: Queries physical screen cursor position for hover/auto-rollup reconciliation.
+    unsafe { GetCursorPos(&raw mut pt) }.ok()?;
+    let dx = (bounds.0 - pt.x).max(pt.x - (bounds.2 - 1)).max(0);
+    let dy = (bounds.1 - pt.y).max(pt.y - (bounds.3 - 1)).max(0);
+    Some(dx.max(dy))
 }
 
 pub(crate) fn nchittest_animated_height(ly: i32, state: &WindowInputState) -> Option<LRESULT> {
@@ -135,11 +137,8 @@ fn emit_context_menu_msg(hwnd: HWND, lparam: LPARAM, box_id: BoxId, input: &Wind
     let _ = unsafe { ScreenToClient(hwnd, &raw mut client) };
     let scale = 96.0 / input.last_dpi.get().max(96) as f32;
     input.emit(HostInputEvent::ContextMenuBox {
-        box_id,
-        x_dip: client.x as f32 * scale,
-        y_dip: client.y as f32 * scale,
-        screen_x: pt.x,
-        screen_y: pt.y,
+        box_id, x_dip: client.x as f32 * scale, y_dip: client.y as f32 * scale,
+        screen_x: pt.x, screen_y: pt.y,
     });
 }
 
@@ -167,20 +166,13 @@ fn handle_key_and_wheel_msg(
         }
         WM_MOUSEWHEEL => {
             let delta = ((wparam.0 >> 16) as u16 as i16) as f32 / 120.0 * 36.0;
-            input.emit(HostInputEvent::WheelBox {
-                box_id,
-                delta_y: delta,
-            });
+            input.emit(HostInputEvent::WheelBox { box_id, delta_y: delta });
             Some(LRESULT(0))
         }
         WM_KEYDOWN => {
             let modifiers = sample_modifiers();
             let key = map_virtual_key(wparam.0 as u16, modifiers);
-            input.emit(HostInputEvent::KeyDownBox {
-                box_id,
-                key,
-                modifiers,
-            });
+            input.emit(HostInputEvent::KeyDownBox { box_id, key, modifiers });
             Some(LRESULT(0))
         }
         WM_CHAR => {
@@ -267,13 +259,16 @@ fn handle_mouse_up(hwnd: HWND, msg: u32, lparam: LPARAM, box_id: BoxId, input: &
         MouseButton::Right
     };
     input.emit(HostInputEvent::MouseUpBox {
-        box_id,
-        button,
-        x_dip,
-        y_dip,
-        screen_px: client_to_screen_px(hwnd, lparam),
-        modifiers: sample_modifiers(),
+        box_id, button, x_dip, y_dip,
+        screen_px: client_to_screen_px(hwnd, lparam), modifiers: sample_modifiers(),
     });
+    if msg == WM_LBUTTONUP
+        && crate::desktop_surface::window_rect(hwnd)
+            .is_ok_and(|b| cursor_distance_outside_bounds(b) != Some(0))
+    {
+        input.mouse_tracked.set(false);
+        input.emit(HostInputEvent::PointerLeftBox { box_id });
+    }
 }
 
 fn handle_overlay_msg(hwnd: HWND, msg: u32, lparam: LPARAM, input: &WindowInputState) -> Option<LRESULT> {

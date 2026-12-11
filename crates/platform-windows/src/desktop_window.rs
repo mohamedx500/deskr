@@ -208,35 +208,24 @@ impl DesktopLayerWindow {
         window_rect(self.handle.hwnd())
     }
 
+    /// Returns the Chebyshev pixel distance of the physical OS cursor outside this window (`0` if inside).
+    #[must_use]
+    pub fn cursor_distance_outside_px(&self) -> Option<i32> {
+        self.bounds().ok().and_then(crate::desktop_window_pointer::cursor_distance_outside_bounds)
+    }
+
     /// Returns `true` if the physical OS cursor is currently inside this window's screen bounds.
     #[must_use]
     pub fn is_cursor_inside(&self) -> bool {
-        self.bounds()
-            .is_ok_and(crate::desktop_window_pointer::is_cursor_inside_bounds)
+        self.cursor_distance_outside_px() == Some(0)
     }
 
     /// Repositions and resizes the window in physical pixels while preserving relative Z-order.
-    pub fn reposition_px(
-        &self,
-        x: i32,
-        y: i32,
-        width: i32,
-        height: i32,
-    ) -> Result<(), PlatformError> {
+    pub fn reposition_px(&self, x: i32, y: i32, width: i32, height: i32) -> Result<(), PlatformError> {
         let flags = SWP_NOACTIVATE | SWP_NOZORDER;
         // SAFETY: `self.handle.hwnd()` is a valid top-level `HWND` owned by this thread.
-        unsafe {
-            SetWindowPos(
-                self.handle.hwnd(),
-                None,
-                x,
-                y,
-                width.max(1),
-                height.max(1),
-                flags,
-            )
-        }
-        .map_err(|e| PlatformError::OperationFailed(format!("reposition_px failed: {e}")))
+        unsafe { SetWindowPos(self.handle.hwnd(), None, x, y, width.max(1), height.max(1), flags) }
+            .map_err(|e| PlatformError::OperationFailed(format!("reposition_px failed: {e}")))
     }
 
     /// Moves ONLY the window origin in physical pixels (`SWP_NOSIZE`), avoiding D2D/DWM resize work.
