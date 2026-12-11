@@ -1,13 +1,8 @@
 <script lang="ts">
   import Pipette from '@lucide/svelte/icons/pipette';
-  import Power from '@lucide/svelte/icons/power';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-  import Search from '@lucide/svelte/icons/search';
-  import Wifi from '@lucide/svelte/icons/wifi';
-  import Volume2 from '@lucide/svelte/icons/volume-2';
   import X from '@lucide/svelte/icons/x';
   import { getCurrentDesktopWallpaper } from '../../lib/ipc';
-  import { DESKTOP_PREVIEW_ICONS } from '../../lib/previewAssets';
   import { store } from '../../lib/store.svelte';
   import type {
     DesktopWallpaperDto,
@@ -15,6 +10,8 @@
     TaskbarAlignment,
     TaskbarStylePreset,
   } from '../../lib/types';
+  import ShellStartPreview from './ShellStartPreview.svelte';
+  import ShellTaskbarPreview, { type LiveSurfaceStyle } from './ShellTaskbarPreview.svelte';
 
   interface Props {
     open: boolean;
@@ -48,16 +45,15 @@
     onclose,
   }: Props = $props();
 
-  const TINT_SWATCHES: Array<{ rgb: number | null; labelEn: string; labelAr: string; css: string }> = [
-    { rgb: null, labelEn: 'Auto', labelAr: 'تلقائي', css: 'conic-gradient(#38bdf8, #a855f7, #f43f5e, #38bdf8)' },
-    { rgb: 0x0f172a, labelEn: 'Obsidian', labelAr: 'سبج داكن', css: '#0f172a' },
-    { rgb: 0x1d4ed8, labelEn: 'Cobalt', labelAr: 'أزرق كوبالت', css: '#1d4ed8' },
-    { rgb: 0x0f766e, labelEn: 'Teal', labelAr: 'أخضر بحري', css: '#0f766e' },
-    { rgb: 0x7c3aed, labelEn: 'Violet', labelAr: 'بنفسجي', css: '#7c3aed' },
-    { rgb: 0xbe123c, labelEn: 'Crimson', labelAr: 'قرمزي', css: '#be123c' },
-    { rgb: 0x15803d, labelEn: 'Emerald', labelAr: 'زمردي', css: '#15803d' },
-    { rgb: 0xd97706, labelEn: 'Amber', labelAr: 'كهرماني', css: '#d97706' },
-    { rgb: 0xf1f5f9, labelEn: 'Porcelain', labelAr: 'أبيض ثلجي', css: '#f1f5f9' },
+  const TINT_SWATCHES: Array<{ rgb: number; labelEn: string; labelAr: string; hex: string }> = [
+    { rgb: 0x0f172a, labelEn: 'Obsidian', labelAr: 'سبج داكن', hex: '#0f172a' },
+    { rgb: 0x1d4ed8, labelEn: 'Cobalt', labelAr: 'أزرق كوبالت', hex: '#1d4ed8' },
+    { rgb: 0x0f766e, labelEn: 'Teal', labelAr: 'أخضر بحري', hex: '#0f766e' },
+    { rgb: 0x7c3aed, labelEn: 'Violet', labelAr: 'بنفسجي', hex: '#7c3aed' },
+    { rgb: 0xbe123c, labelEn: 'Crimson', labelAr: 'قرمزي', hex: '#be123c' },
+    { rgb: 0x15803d, labelEn: 'Emerald', labelAr: 'زمردي', hex: '#15803d' },
+    { rgb: 0xd97706, labelEn: 'Amber', labelAr: 'كهرماني', hex: '#d97706' },
+    { rgb: 0xf1f5f9, labelEn: 'Porcelain', labelAr: 'أبيض ثلجي', hex: '#f1f5f9' },
   ];
 
   let wallpaper = $state<DesktopWallpaperDto | null>(null);
@@ -76,7 +72,7 @@
       })
       .catch(() => {
         if (!cancelled) {
-          wallpaper = { url: null, bg_color_hex: '#0c1018', fit: 'fill' };
+          wallpaper = { url: null, bg_color_hex: '#0b0e16', fit: 'fill' };
         }
       });
     return () => {
@@ -119,23 +115,23 @@
         return unpackRgb(osAccent);
       case 'transparent_black':
       case 'acrylic_black':
-        return [10, 13, 20];
+        return [12, 15, 22];
       case 'window_glass':
       case 'down_aero':
         return [48, 118, 192];
       case 'everblush':
         return [20, 27, 30];
       case 'liquid_glass':
-        return [32, 42, 62];
+        return [34, 44, 66];
       case 'acrylic_clear':
       case 'translucent':
         return [24, 30, 44];
       default:
-        return [18, 22, 32];
+        return [24, 28, 38];
     }
   }
 
-  let liveVisual = $derived.by(() => {
+  let liveSurface = $derived.by<LiveSurfaceStyle>(() => {
     const [r, g, b] = baseRgbForPreset();
     const t = Math.max(0, Math.min(1, opacityPct / 100));
     const isTransparentFamily = presetId.startsWith('transparent_');
@@ -147,57 +143,70 @@
     const alpha = isTransparentFamily
       ? Number((t * 0.78).toFixed(3))
       : isLiquid
-        ? Number((0.08 + t * 0.68).toFixed(3))
-        : Number((0.04 + t * 0.92).toFixed(3));
+        ? Number((0.08 + t * 0.64).toFixed(3))
+        : Number((0.05 + t * 0.9).toFixed(3));
 
     const blurPx = isTransparentFamily
       ? Math.round(t * 4)
       : isLiquid
-        ? Math.round(14 + t * 14)
-        : Math.round(10 + t * 14);
+        ? Math.round(16 + t * 14)
+        : Math.round(12 + t * 14);
 
     const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
     const darkInk = lum > 0.62 && alpha > 0.34;
 
     const surfaceBg = isGlassAero
-      ? `linear-gradient(180deg, rgba(${Math.min(255, r + 96)}, ${Math.min(255, g + 96)}, ${Math.min(255, b + 96)}, ${Math.min(0.95, alpha * 0.72).toFixed(3)}) 0%, rgba(${r}, ${g}, ${b}, ${alpha}) 52%, rgba(${Math.max(0, r - 24)}, ${Math.max(0, g - 24)}, ${Math.max(0, b - 24)}, ${Math.min(0.98, alpha + 0.08).toFixed(3)}) 100%)`
+      ? `linear-gradient(180deg, rgba(${Math.min(255, r + 96)}, ${Math.min(255, g + 96)}, ${Math.min(255, b + 96)}, ${Math.min(0.92, alpha * 0.72).toFixed(3)}) 0%, rgba(${r}, ${g}, ${b}, ${alpha}) 52%, rgba(${Math.max(0, r - 24)}, ${Math.max(0, g - 24)}, ${Math.max(0, b - 24)}, ${Math.min(0.96, alpha + 0.08).toFixed(3)}) 100%)`
       : isLiquid
-        ? `linear-gradient(145deg, rgba(255, 255, 255, ${(0.12 + t * 0.14).toFixed(3)}) 0%, rgba(${r}, ${g}, ${b}, ${alpha}) 48%, rgba(${Math.max(0, r - 12)}, ${Math.max(0, g - 12)}, ${Math.max(0, b - 12)}, ${Math.min(0.94, alpha + 0.08).toFixed(3)}) 100%)`
+        ? `linear-gradient(145deg, rgba(255, 255, 255, ${(0.14 + t * 0.12).toFixed(3)}) 0%, rgba(${r}, ${g}, ${b}, ${alpha}) 48%, rgba(${Math.max(0, r - 12)}, ${Math.max(0, g - 12)}, ${Math.max(0, b - 12)}, ${Math.min(0.92, alpha + 0.06).toFixed(3)}) 100%)`
         : `rgba(${r}, ${g}, ${b}, ${alpha})`;
 
     const borderColor = isEverblush
-      ? 'rgba(140, 207, 126, 0.58)'
+      ? 'rgba(140, 207, 126, 0.52)'
       : isGlassAero
-        ? 'rgba(205, 236, 255, 0.62)'
+        ? 'rgba(210, 238, 255, 0.68)'
         : isLiquid
-          ? 'rgba(226, 244, 255, 0.56)'
+          ? 'rgba(228, 244, 255, 0.56)'
           : isFluent2
-            ? 'rgba(96, 165, 250, 0.52)'
+            ? 'rgba(96, 165, 250, 0.48)'
             : darkInk
-              ? 'rgba(15, 23, 42, 0.2)'
-              : 'rgba(255, 255, 255, 0.22)';
+              ? 'rgba(15, 23, 42, 0.18)'
+              : 'rgba(255, 255, 255, 0.18)';
 
-    const topHighlight = isGlassAero || isLiquid
-      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 12px 32px rgba(0, 0, 0, 0.42)'
+    const boxShadow = isGlassAero || isLiquid
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.44), 0 18px 46px rgba(0, 0, 0, 0.46)'
       : darkInk
-        ? 'inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 10px 28px rgba(0, 0, 0, 0.28)'
-        : 'inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 12px 32px rgba(0, 0, 0, 0.44)';
+        ? 'inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 16px 38px rgba(0, 0, 0, 0.3)'
+        : 'inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 18px 46px rgba(0, 0, 0, 0.5)';
 
     return {
       surfaceBg,
       borderColor,
-      topHighlight,
-      backdropFilter: `blur(${blurPx}px) saturate(${isLiquid ? 175 : 150}%)`,
+      boxShadow,
+      backdropFilter: `blur(${blurPx}px) saturate(${isLiquid ? 175 : 155}%)`,
       darkInk,
       ink: darkInk ? '#0f172a' : '#f8fafc',
       inkMuted: darkInk ? 'rgba(15, 23, 42, 0.66)' : 'rgba(248, 250, 252, 0.72)',
-      pillBg: darkInk ? 'rgba(15, 23, 42, 0.09)' : 'rgba(255, 255, 255, 0.14)',
-      pillBorder: darkInk ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.18)',
-      isEverblush,
-      isGlassAero,
-      isLiquid,
+      pillBg: darkInk ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.11)',
+      pillBorder: darkInk ? 'rgba(15, 23, 42, 0.15)' : 'rgba(255, 255, 255, 0.16)',
+      tileBg: darkInk ? 'rgba(15, 23, 42, 0.06)' : 'rgba(255, 255, 255, 0.065)',
+      tileBorder: darkInk ? 'rgba(15, 23, 42, 0.1)' : 'rgba(255, 255, 255, 0.09)',
     };
   });
+
+  const COMPANION_TASKBAR_SURFACE: LiveSurfaceStyle = {
+    surfaceBg: 'rgba(18, 22, 32, 0.78)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+    backdropFilter: 'blur(18px) saturate(150%)',
+    darkInk: false,
+    ink: '#f8fafc',
+    inkMuted: 'rgba(248, 250, 252, 0.72)',
+    pillBg: 'rgba(255, 255, 255, 0.12)',
+    pillBorder: 'rgba(255, 255, 255, 0.16)',
+    tileBg: 'rgba(255, 255, 255, 0.08)',
+    tileBorder: 'rgba(255, 255, 255, 0.1)',
+  };
 
   let taskbarShape = $derived.by<'bar' | 'bubbles' | 'dock' | 'matter' | 'squircle'>(() => {
     if (presetId === 'bubbles') return 'bubbles';
@@ -205,30 +214,6 @@
     if (presetId === 'matter') return 'matter';
     if (presetId === 'squircle') return 'squircle';
     return 'bar';
-  });
-
-  let startLayout = $derived.by(() => {
-    const isSideBySide =
-      presetId === 'side_by_side' ||
-      presetId === 'side_by_side_reversal' ||
-      presetId === 'side_by_side_minimal';
-    const reversed = presetId === 'side_by_side_reversal' || presetId === 'side_by_side_minimal';
-    const hideRecommended =
-      presetId === 'no_recommended' ||
-      presetId === 'minimal_compact' ||
-      presetId === 'clean_pinned_focus' ||
-      presetId === 'side_by_side_minimal' ||
-      presetId === 'university_menu' ||
-      presetId === 'down_aero';
-    const radiusPx =
-      presetId === 'liquid_glass'
-        ? 20
-        : presetId === 'university_menu'
-          ? 8
-          : presetId === 'down_aero'
-            ? 12
-            : 14;
-    return { isSideBySide, reversed, hideRecommended, radiusPx };
   });
 
   let wallpaperFitCss = $derived.by(() => {
@@ -248,8 +233,6 @@
   let customTintSelected = $derived(
     tintRgb !== null && !TINT_SWATCHES.some((sw) => sw.rgb === tintRgb),
   );
-  let previewApps = DESKTOP_PREVIEW_ICONS.slice(0, 5);
-  let startApps = DESKTOP_PREVIEW_ICONS;
 </script>
 
 <svelte:window onkeydown={onKeyDown} />
@@ -268,7 +251,7 @@
       onclick={onclose}
     ></button>
 
-    <div class="modal-card">
+    <div class="modal-card" class:kind-taskbar={kind === 'taskbar'}>
       <header class="modal-head">
         <div class="modal-title-group">
           <h2>{presetName}</h2>
@@ -282,30 +265,32 @@
         <div class="modal-head-actions">
           <button
             type="button"
-            class="btn btn-sm reset-pill"
+            class="head-action-btn"
             title={store.l('Reset opacity & tint to defaults', 'إعادة الشفافية واللون للافتراضي')}
             onclick={onReset}
           >
-            <RotateCcw size={14} strokeWidth={1.7} />
+            <RotateCcw size={13.5} strokeWidth={1.75} />
             <span>{store.l('Reset', 'إعادة ضبط')}</span>
           </button>
           <button
             type="button"
-            class="btn btn-icon close-btn"
+            class="head-close-btn"
             aria-label={store.l('Close', 'إغلاق')}
             onclick={onclose}
           >
-            <X size={18} strokeWidth={1.7} />
+            <X size={16} strokeWidth={1.75} />
           </button>
         </div>
       </header>
 
-      <!-- Real Current Windows Desktop Wallpaper + Live Interactive Shell Preview -->
+      <!-- Real Current Windows Desktop Wallpaper + Authentic Interactive Shell Preview -->
       <div
         class="preview-stage"
+        class:stage-start={kind === 'start_menu'}
+        class:stage-taskbar={kind === 'taskbar'}
         style:background={wallpaper?.bg_color_hex
-          ? `radial-gradient(circle at 22% 18%, rgba(255,255,255,0.06), transparent 55%), ${wallpaper.bg_color_hex}`
-          : 'linear-gradient(135deg, #101624 0%, #090c14 100%)'}
+          ? `radial-gradient(circle at 22% 18%, rgba(255,255,255,0.05), transparent 55%), ${wallpaper.bg_color_hex}`
+          : 'linear-gradient(135deg, #0e1320 0%, #07090f 100%)'}
       >
         {#if wallpaper?.url && !wallpaperFailed}
           <img
@@ -319,335 +304,84 @@
           />
         {/if}
 
-        <span class="stage-live-badge">
-          <span class="live-dot"></span>
-          <span>{store.l('Live Desktop Preview', 'معاينة حية على خلفيتك')}</span>
-        </span>
-
         {#if kind === 'taskbar'}
-          <div
-            class="live-tb-wrap"
-            class:shape-bubbles={taskbarShape === 'bubbles'}
-            class:shape-dock={taskbarShape === 'dock'}
-            class:shape-matter={taskbarShape === 'matter'}
-            class:shape-squircle={taskbarShape === 'squircle'}
-            class:align-left={alignment === 'left'}
-          >
-            {#if taskbarShape === 'bubbles'}
-              <div
-                class="tb-pill tb-weather-pill"
-                style:background={liveVisual.surfaceBg}
-                style:border-color={liveVisual.borderColor}
-                style:backdrop-filter={liveVisual.backdropFilter}
-                style:box-shadow={liveVisual.topHighlight}
-                style:color={liveVisual.ink}
-              >
-                <span class="sun-dot"></span>
-                <span>18°</span>
-              </div>
-
-              <div
-                class="tb-pill tb-center-pill"
-                style:background={liveVisual.surfaceBg}
-                style:border-color={liveVisual.borderColor}
-                style:backdrop-filter={liveVisual.backdropFilter}
-                style:box-shadow={liveVisual.topHighlight}
-                style:color={liveVisual.ink}
-              >
-                <svg class="win-logo" width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
-                  <rect x="1" y="1" width="6.4" height="6.4" rx="1" fill="#38bdf8" />
-                  <rect x="8.6" y="1" width="6.4" height="6.4" rx="1" fill="#60a5fa" />
-                  <rect x="1" y="8.6" width="6.4" height="6.4" rx="1" fill="#0ea5e9" />
-                  <rect x="8.6" y="8.6" width="6.4" height="6.4" rx="1" fill="#2563eb" />
-                </svg>
-                <span
-                  class="tb-search"
-                  style:background={liveVisual.pillBg}
-                  style:border-color={liveVisual.pillBorder}
-                  style:color={liveVisual.inkMuted}
-                >
-                  <Search size={12} strokeWidth={2} />
-                  <span>{store.l('Search', 'بحث')}</span>
-                </span>
-                {#each previewApps as app, idx (app.id)}
-                  <span class="tb-app-item" class:running={idx === 0}>
-                    <img src={app.src} alt="" width="20" height="20" draggable="false" />
-                  </span>
-                {/each}
-              </div>
-
-              <div
-                class="tb-pill tb-tray-pill"
-                style:background={liveVisual.surfaceBg}
-                style:border-color={liveVisual.borderColor}
-                style:backdrop-filter={liveVisual.backdropFilter}
-                style:box-shadow={liveVisual.topHighlight}
-                style:color={liveVisual.ink}
-              >
-                <Wifi size={12} strokeWidth={1.8} />
-                <Volume2 size={12} strokeWidth={1.8} />
-                <span class="tray-time tabular">12:00</span>
-              </div>
-            {:else if taskbarShape === 'dock'}
-              <div
-                class="tb-pill tb-center-pill dock-capsule"
-                style:background={liveVisual.surfaceBg}
-                style:border-color={liveVisual.borderColor}
-                style:backdrop-filter={liveVisual.backdropFilter}
-                style:box-shadow={liveVisual.topHighlight}
-                style:color={liveVisual.ink}
-              >
-                <svg class="win-logo" width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
-                  <rect x="1" y="1" width="6.4" height="6.4" rx="1" fill="#38bdf8" />
-                  <rect x="8.6" y="1" width="6.4" height="6.4" rx="1" fill="#60a5fa" />
-                  <rect x="1" y="8.6" width="6.4" height="6.4" rx="1" fill="#0ea5e9" />
-                  <rect x="8.6" y="8.6" width="6.4" height="6.4" rx="1" fill="#2563eb" />
-                </svg>
-                <span
-                  class="tb-search"
-                  style:background={liveVisual.pillBg}
-                  style:border-color={liveVisual.pillBorder}
-                  style:color={liveVisual.inkMuted}
-                >
-                  <Search size={12} strokeWidth={2} />
-                  <span>{store.l('Search', 'بحث')}</span>
-                </span>
-                {#each previewApps as app, idx (app.id)}
-                  <span class="tb-app-item" class:running={idx === 0}>
-                    <img src={app.src} alt="" width="20" height="20" draggable="false" />
-                  </span>
-                {/each}
-              </div>
-
-              <div
-                class="tb-pill tb-tray-pill dock-tray"
-                style:background={liveVisual.surfaceBg}
-                style:border-color={liveVisual.borderColor}
-                style:backdrop-filter={liveVisual.backdropFilter}
-                style:box-shadow={liveVisual.topHighlight}
-                style:color={liveVisual.ink}
-              >
-                <Wifi size={12} strokeWidth={1.8} />
-                <Volume2 size={12} strokeWidth={1.8} />
-                <span class="tray-time tabular">12:00</span>
-              </div>
-            {:else}
-              <div
-                class="tb-full-bar"
-                class:floating-matter={taskbarShape === 'matter'}
-                class:floating-squircle={taskbarShape === 'squircle'}
-                style:background={liveVisual.surfaceBg}
-                style:border-color={liveVisual.borderColor}
-                style:backdrop-filter={liveVisual.backdropFilter}
-                style:box-shadow={liveVisual.topHighlight}
-                style:color={liveVisual.ink}
-              >
-                <div class="tb-side-left">
-                  {#if alignment === 'center'}
-                    <span class="sun-dot"></span>
-                    <span class="tray-weather" style:color={liveVisual.inkMuted}>18°</span>
-                  {/if}
-                </div>
-
-                <div class="tb-icons-cluster" class:left-anchored={alignment === 'left'}>
-                  <svg class="win-logo" width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
-                    <rect x="1" y="1" width="6.4" height="6.4" rx="1" fill="#38bdf8" />
-                    <rect x="8.6" y="1" width="6.4" height="6.4" rx="1" fill="#60a5fa" />
-                    <rect x="1" y="8.6" width="6.4" height="6.4" rx="1" fill="#0ea5e9" />
-                    <rect x="8.6" y="8.6" width="6.4" height="6.4" rx="1" fill="#2563eb" />
-                  </svg>
-                  <span
-                    class="tb-search"
-                    style:background={liveVisual.pillBg}
-                    style:border-color={liveVisual.pillBorder}
-                    style:color={liveVisual.inkMuted}
-                  >
-                    <Search size={12} strokeWidth={2} />
-                    <span>{store.l('Search', 'بحث')}</span>
-                  </span>
-                  {#each previewApps as app, idx (app.id)}
-                    <span class="tb-app-item" class:running={idx === 0}>
-                      <img src={app.src} alt="" width="20" height="20" draggable="false" />
-                    </span>
-                  {/each}
-                </div>
-
-                <div class="tb-side-right" style:color={liveVisual.ink}>
-                  <Wifi size={12} strokeWidth={1.8} />
-                  <Volume2 size={12} strokeWidth={1.8} />
-                  <span class="tray-time tabular">12:00</span>
-                </div>
-              </div>
-            {/if}
-          </div>
+          <ShellTaskbarPreview shape={taskbarShape} {alignment} surface={liveSurface} />
         {:else}
-          <!-- Live Interactive Windows 11 Start Menu over Real Desktop Wallpaper -->
-          <div class="live-sm-scene">
-            <div
-              class="live-sm-panel"
-              class:side-by-side={startLayout.isSideBySide}
-              class:compact-panel={startLayout.hideRecommended && !startLayout.isSideBySide}
-              style:border-radius={`${startLayout.radiusPx}px`}
-              style:background={liveVisual.surfaceBg}
-              style:border-color={liveVisual.borderColor}
-              style:backdrop-filter={liveVisual.backdropFilter}
-              style:box-shadow={liveVisual.topHighlight}
-              style:color={liveVisual.ink}
-            >
-              <div
-                class="sm-search-bar"
-                style:background={liveVisual.pillBg}
-                style:border-color={liveVisual.pillBorder}
-                style:color={liveVisual.inkMuted}
-              >
-                <Search size={12.5} strokeWidth={1.9} />
-                <span>{store.l('Search for apps, settings, and documents', 'ابحث عن التطبيقات والإعدادات...')}</span>
-              </div>
-
-              {#if startLayout.isSideBySide}
-                <div class="sm-split" class:reversed={startLayout.reversed}>
-                  <div class="sm-col">
-                    <span class="sm-sec-lbl" style:color={liveVisual.inkMuted}>
-                      {store.l('Pinned', 'المثبّتة')}
-                    </span>
-                    <div class="sm-app-grid cols-4">
-                      {#each startApps as app (app.id)}
-                        <div class="sm-app-cell">
-                          <img src={app.src} alt="" width="22" height="22" draggable="false" />
-                          <span style:color={liveVisual.inkMuted}>{store.l(app.labelEn, app.labelAr)}</span>
-                        </div>
-                      {/each}
-                    </div>
-                  </div>
-                  <div
-                    class="sm-col sm-all-col"
-                    style:border-inline-start-color={liveVisual.pillBorder}
-                  >
-                    <span class="sm-sec-lbl" style:color={liveVisual.inkMuted}>
-                      {store.l('All apps', 'كل التطبيقات')}
-                    </span>
-                    <div class="sm-list-rows">
-                      {#each startApps.slice(0, 5) as app (app.id)}
-                        <div class="sm-list-row">
-                          <img src={app.src} alt="" width="15" height="15" draggable="false" />
-                          <span style:color={liveVisual.ink}>{store.l(app.labelEn, app.labelAr)}</span>
-                        </div>
-                      {/each}
-                    </div>
-                  </div>
-                </div>
-              {:else}
-                <div class="sm-block">
-                  <span class="sm-sec-lbl" style:color={liveVisual.inkMuted}>
-                    {store.l('Pinned', 'المثبّتة')}
-                  </span>
-                  <div class="sm-app-grid cols-4">
-                    {#each startApps as app (app.id)}
-                      <div class="sm-app-cell">
-                        <img src={app.src} alt="" width="24" height="24" draggable="false" />
-                        <span style:color={liveVisual.inkMuted}>{store.l(app.labelEn, app.labelAr)}</span>
-                      </div>
-                    {/each}
-                  </div>
-                </div>
-
-                {#if !startLayout.hideRecommended}
-                  <div class="sm-block">
-                    <span class="sm-sec-lbl" style:color={liveVisual.inkMuted}>
-                      {store.l('Recommended', 'مقترح')}
-                    </span>
-                    <div class="sm-rec-grid">
-                      {#each startApps.slice(0, 2) as app (app.id)}
-                        <div class="sm-rec-item" style:background={liveVisual.pillBg}>
-                          <img src={app.src} alt="" width="16" height="16" draggable="false" />
-                          <span style:color={liveVisual.ink}>{store.l(app.labelEn, app.labelAr)}</span>
-                        </div>
-                      {/each}
-                    </div>
-                  </div>
-                {/if}
-              {/if}
-
-              <div class="sm-panel-foot" style:border-top-color={liveVisual.pillBorder}>
-                <div class="sm-user">
-                  <span class="user-avatar" style:background={liveVisual.pillBg}>D</span>
-                  <span style:color={liveVisual.ink}>Deskr</span>
-                </div>
-                <span
-                  class="power-orb"
-                  class:aero-orb={presetId === 'down_aero'}
-                  style:background={liveVisual.pillBg}
-                  style:color={liveVisual.ink}
-                >
-                  <Power size={12} strokeWidth={2} />
-                </span>
-              </div>
-            </div>
-
-            <div class="sm-anchor-bar" aria-hidden="true">
-              <svg width="14" height="14" viewBox="0 0 16 16">
-                <rect x="1" y="1" width="6.4" height="6.4" rx="1" fill="#38bdf8" />
-                <rect x="8.6" y="1" width="6.4" height="6.4" rx="1" fill="#60a5fa" />
-                <rect x="1" y="8.6" width="6.4" height="6.4" rx="1" fill="#0ea5e9" />
-                <rect x="8.6" y="8.6" width="6.4" height="6.4" rx="1" fill="#2563eb" />
-              </svg>
-              {#each previewApps.slice(0, 4) as app (app.id)}
-                <img src={app.src} alt="" width="15" height="15" draggable="false" />
-              {/each}
-            </div>
+          <div class="start-stage-anchor">
+            <ShellStartPreview
+              presetId={presetId as StartMenuStylePreset}
+              surface={liveSurface}
+            />
           </div>
+          <ShellTaskbarPreview
+            shape="bar"
+            alignment="center"
+            surface={COMPANION_TASKBAR_SURFACE}
+            startActive={true}
+            compact={true}
+          />
         {/if}
       </div>
 
-      <!-- Live Auto-Apply Controls -->
-      <div class="controls-panel">
+      <!-- Sleek Minimalist Controls Tray (live auto-apply) -->
+      <div class="controls-tray">
         {#if supportsOpacity}
-          <div class="control-block">
-            <div class="control-head">
-              <label for="shell-opacity-range" class="control-title">
-                {store.l('Opacity & Transparency', 'الشفافية والوضوح')}
-              </label>
-              <strong class="readout-pill tabular">{opacityPct}%</strong>
+          <div class="ctrl-row">
+            <label for="shell-opacity-range" class="ctrl-key">
+              {store.l('Opacity', 'الشفافية')}
+            </label>
+            <div class="slider-track-wrap">
+              <input
+                id="shell-opacity-range"
+                type="range"
+                class="precision-slider"
+                min="0"
+                max="100"
+                step="1"
+                value={opacityPct}
+                style:--pct={`${opacityPct}%`}
+                aria-label={store.l('Surface opacity', 'شفافية السطح')}
+                oninput={(e) => {
+                  const v = Number((e.currentTarget as HTMLInputElement).value);
+                  onOpacityChange(v, false);
+                }}
+                onchange={(e) => {
+                  const v = Number((e.currentTarget as HTMLInputElement).value);
+                  onOpacityChange(v, true);
+                }}
+              />
             </div>
-            <input
-              id="shell-opacity-range"
-              type="range"
-              class="field-range"
-              min="0"
-              max="100"
-              step="1"
-              value={opacityPct}
-              style:--pct={`${opacityPct}%`}
-              aria-label={store.l('Surface opacity', 'شفافية السطح')}
-              oninput={(e) => {
-                const v = Number((e.currentTarget as HTMLInputElement).value);
-                onOpacityChange(v, false);
-              }}
-              onchange={(e) => {
-                const v = Number((e.currentTarget as HTMLInputElement).value);
-                onOpacityChange(v, true);
-              }}
-            />
+            <span class="value-chip tabular">{opacityPct}%</span>
           </div>
         {/if}
 
-        {#if supportsTint}
-          <div class="control-block">
-            <div class="control-head">
-              <span class="control-title">{store.l('Color & Tint', 'اللون والصبغة')}</span>
-              <span class="hex-readout mono">
-                {tintRgb !== null ? rgbToHex(tintRgb).toUpperCase() : store.l('Auto', 'تلقائي')}
-              </span>
-            </div>
+        {#if supportsOpacity && supportsTint}
+          <div class="tray-divider" aria-hidden="true"></div>
+        {/if}
 
-            <div class="tint-controls">
-              <div class="swatch-list">
+        {#if supportsTint}
+          <div class="ctrl-row tint-row">
+            <span class="ctrl-key">{store.l('Tint', 'اللون')}</span>
+
+            <div class="tint-cluster">
+              <button
+                type="button"
+                class="pill-chip"
+                class:active={tintRgb === null}
+                title={store.l('Automatic preset tint', 'اللون التلقائي للنمط')}
+                onclick={() => onTintChange(null, true)}
+              >
+                <span class="auto-dot" aria-hidden="true"></span>
+                <span>{store.l('Auto', 'تلقائي')}</span>
+              </button>
+
+              <div class="swatch-strip" role="group" aria-label={store.l('Tint colors', 'ألوان الصبغة')}>
                 {#each TINT_SWATCHES as sw (sw.labelEn)}
                   <button
                     type="button"
                     class="swatch-dot"
                     class:selected={tintRgb === sw.rgb}
-                    style:background={sw.css}
+                    style:background={sw.hex}
                     title={store.l(sw.labelEn, sw.labelAr)}
                     aria-label={store.l(sw.labelEn, sw.labelAr)}
                     onclick={() => onTintChange(sw.rgb, true)}
@@ -655,15 +389,15 @@
                 {/each}
               </div>
 
-              <div class="custom-color-wrap">
+              <div class="custom-wrap">
                 <button
                   type="button"
-                  class="btn btn-sm custom-color-btn"
-                  class:selected={customTintSelected}
+                  class="pill-chip custom-chip-btn"
+                  class:active={customTintSelected}
                   onclick={() => colorInputEl?.click()}
                 >
-                  <span class="custom-chip" style:background={colorPickerHex}></span>
-                  <Pipette size={14} strokeWidth={1.8} />
+                  <span class="custom-dot" style:background={colorPickerHex}></span>
+                  <Pipette size={12} strokeWidth={1.9} />
                   <span>{store.l('Custom', 'مخصص')}</span>
                 </button>
                 <input
@@ -683,6 +417,10 @@
                 />
               </div>
             </div>
+
+            <span class="value-chip hex-chip mono">
+              {tintRgb !== null ? rgbToHex(tintRgb).toUpperCase() : store.l('Auto', 'تلقائي')}
+            </span>
           </div>
         {/if}
       </div>
@@ -703,7 +441,7 @@
   @keyframes modalPop {
     from {
       opacity: 0;
-      transform: scale(0.96) translateY(8px);
+      transform: scale(0.97) translateY(8px);
     }
     to {
       opacity: 1;
@@ -718,14 +456,14 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    padding: 20px;
   }
 
   .modal-scrim {
     position: absolute;
     inset: 0;
-    background: rgba(4, 5, 9, 0.72);
-    backdrop-filter: blur(8px);
+    background: rgba(5, 5, 8, 0.76);
+    backdrop-filter: blur(10px);
     animation: modalFade 150ms ease both;
     cursor: default;
   }
@@ -733,38 +471,51 @@
   .modal-card {
     position: relative;
     z-index: 1;
-    width: min(760px, 94vw);
-    max-height: calc(100vh - var(--titlebar-h) - 48px);
+    width: min(740px, 94vw);
+    max-height: calc(100vh - var(--titlebar-h) - 36px);
     overflow-y: auto;
-    border-radius: var(--radius-xl);
-    background: var(--surface-elevated);
-    border: 1px solid var(--border-strong);
-    box-shadow: var(--shadow-popover);
-    padding: 20px 22px 22px;
+    border-radius: 16px;
+    background: #121216;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow:
+      0 28px 64px rgba(0, 0, 0, 0.72),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    padding: 16px 18px 18px;
     display: flex;
     flex-direction: column;
-    gap: 18px;
-    animation: modalPop 200ms var(--ease-spring) both;
+    gap: 14px;
+    animation: modalPop 190ms var(--ease-spring) both;
   }
 
+  .modal-card.kind-taskbar {
+    width: min(780px, 94vw);
+  }
+
+  :root[data-theme='light'] .modal-card {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.12);
+    box-shadow: 0 24px 56px rgba(15, 23, 42, 0.22);
+  }
+
+  /* Compact Refined Modal Header */
   .modal-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 12px;
   }
 
   .modal-title-group {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
     min-width: 0;
   }
 
   .modal-title-group h2 {
     margin: 0;
-    font-size: var(--text-lg);
-    font-weight: 650;
+    font-size: 17px;
+    font-weight: 600;
     letter-spacing: -0.02em;
     color: var(--text-primary);
     white-space: nowrap;
@@ -773,46 +524,87 @@
   }
 
   .kind-chip {
-    padding: 3px 10px;
+    padding: 2px 9px;
     border-radius: var(--radius-pill);
-    background: var(--surface-interactive);
-    border: 1px solid var(--border-subtle);
-    font-size: var(--text-xs);
-    font-weight: 550;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 11.5px;
+    font-weight: 500;
     color: var(--text-secondary);
     white-space: nowrap;
+  }
+
+  :root[data-theme='light'] .kind-chip {
+    background: rgba(15, 23, 42, 0.05);
+    border-color: rgba(15, 23, 42, 0.1);
   }
 
   .modal-head-actions {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-shrink: 0;
   }
 
-  .reset-pill {
-    background: var(--surface-interactive);
+  .head-action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding-inline: 11px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border-subtle);
+    background: rgba(255, 255, 255, 0.04);
     color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    transition:
+      background var(--dur-fast) ease,
+      border-color var(--dur-fast) ease,
+      color var(--dur-fast) ease;
   }
 
-  .reset-pill:hover {
+  .head-action-btn:hover {
+    background: var(--surface-interactive);
+    border-color: var(--border-strong);
     color: var(--text-primary);
   }
 
-  .close-btn {
+  .head-close-btn {
+    width: 30px;
+    height: 30px;
     border-radius: var(--radius-pill);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    transition:
+      background var(--dur-fast) ease,
+      color var(--dur-fast) ease;
   }
 
-  /* Real Windows Desktop Wallpaper Live Preview Stage */
+  .head-close-btn:hover {
+    background: var(--surface-interactive);
+    color: var(--text-primary);
+  }
+
+  /* Live Desktop Wallpaper Stage (Generous Proportions, Zero Clutter) */
   .preview-stage {
     position: relative;
     width: 100%;
-    aspect-ratio: 16 / 9;
-    border-radius: var(--radius-lg);
+    border-radius: 12px;
     overflow: hidden;
-    border: 1px solid var(--border-strong);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
     isolation: isolate;
+  }
+
+  .preview-stage.stage-start {
+    height: clamp(410px, 56vh, 500px);
+  }
+
+  .preview-stage.stage-taskbar {
+    height: clamp(236px, 34vh, 304px);
   }
 
   .wp-bg {
@@ -824,452 +616,180 @@
     z-index: 0;
   }
 
-  .stage-live-badge {
+  .start-stage-anchor {
     position: absolute;
-    top: 12px;
-    inset-inline-start: 12px;
-    z-index: 3;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 5px 11px;
-    border-radius: var(--radius-pill);
-    background: rgba(8, 10, 15, 0.68);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    backdrop-filter: blur(12px);
-    color: #f4f6fa;
-    font-size: 12px;
-    font-weight: 550;
-  }
-
-  .live-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--status-live);
-  }
-
-  /* Live Taskbar Preview Geometry */
-  .live-tb-wrap {
-    position: absolute;
-    inset-inline: 0;
-    bottom: 0;
+    inset: 0 0 36px 0;
     z-index: 2;
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: center;
+    padding: 16px 20px 10px;
   }
 
-  .live-tb-wrap.shape-bubbles {
-    padding: 0 14px 12px;
-    justify-content: space-between;
-  }
-
-  .live-tb-wrap.shape-dock {
-    padding: 0 14px 12px;
-    justify-content: center;
-  }
-
-  .live-tb-wrap.shape-matter,
-  .live-tb-wrap.shape-squircle {
-    padding: 0 16px 10px;
-  }
-
-  .tb-full-bar {
-    width: 100%;
-    height: 46px;
-    padding-inline: 14px;
-    border-top: 1px solid;
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: 10px;
-    transition:
-      background 80ms linear,
-      border-color 120ms ease,
-      backdrop-filter 120ms ease;
-  }
-
-  .tb-full-bar.floating-matter {
-    border: 1px solid;
+  /* Minimalist Obsidian Studio Controls Tray */
+  .controls-tray {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 13px 16px;
     border-radius: 12px;
-    height: 44px;
+    background: #0a0a0e;
+    border: 1px solid rgba(255, 255, 255, 0.075);
   }
 
-  .tb-full-bar.floating-squircle {
-    border: 1px solid;
-    border-radius: 20px;
-    height: 44px;
+  :root[data-theme='light'] .controls-tray {
+    background: #f5f6f9;
+    border-color: rgba(15, 23, 42, 0.09);
   }
 
-  .tb-pill {
-    height: 42px;
-    padding-inline: 12px;
-    border-radius: var(--radius-pill);
-    border: 1px solid;
-    display: inline-flex;
+  .tray-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  :root[data-theme='light'] .tray-divider {
+    background: rgba(15, 23, 42, 0.08);
+  }
+
+  .ctrl-row {
+    display: flex;
     align-items: center;
-    gap: 8px;
-    transition:
-      background 80ms linear,
-      border-color 120ms ease,
-      backdrop-filter 120ms ease;
+    gap: 14px;
+    min-height: 30px;
   }
 
-  .dock-capsule {
-    border-radius: 16px;
-    height: 44px;
-    padding-inline: 14px;
+  .tint-row {
+    flex-wrap: wrap;
+    row-gap: 10px;
   }
 
-  .dock-tray {
-    position: absolute;
-    inset-inline-end: 14px;
-    bottom: 12px;
-    border-radius: 14px;
-  }
-
-  .tb-side-left {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11.5px;
+  .ctrl-key {
+    min-width: 62px;
+    font-size: 13px;
     font-weight: 550;
-  }
-
-  .tb-icons-cluster {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-  }
-
-  .tb-icons-cluster.left-anchored {
-    grid-column: 1 / 3;
-    justify-content: flex-start;
-  }
-
-  .tb-side-right {
-    display: inline-flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-
-  .sun-dot {
-    width: 11px;
-    height: 11px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #fde047, #f59e0b);
+    color: var(--text-secondary);
     flex-shrink: 0;
   }
 
-  .win-logo {
-    flex-shrink: 0;
-  }
-
-  .tb-search {
-    height: 26px;
-    padding-inline: 10px 26px;
-    border-radius: var(--radius-pill);
-    border: 1px solid;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11.5px;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
-  .tb-app-item {
-    position: relative;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .tb-app-item.running::after {
-    content: '';
-    position: absolute;
-    bottom: 1px;
-    width: 12px;
-    height: 2.5px;
-    border-radius: var(--radius-pill);
-    background: #60a5fa;
-  }
-
-  .tray-time {
-    font-size: 11.5px;
-    font-weight: 600;
-  }
-
-  /* Live Start Menu Preview Scene */
-  .live-sm-scene {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-end;
-    padding: 36px 24px 0;
-    gap: 10px;
-  }
-
-  .live-sm-panel {
-    width: min(360px, 76%);
-    border: 1px solid;
-    padding: 14px 16px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    transition:
-      background 80ms linear,
-      border-color 120ms ease,
-      backdrop-filter 120ms ease;
-  }
-
-  .live-sm-panel.side-by-side {
-    width: min(468px, 86%);
-  }
-
-  .live-sm-panel.compact-panel {
-    width: min(340px, 72%);
-  }
-
-  .sm-search-bar {
-    height: 28px;
-    padding-inline: 11px;
-    border-radius: var(--radius-pill);
-    border: 1px solid;
+  /* Slim Precision Slider */
+  .slider-track-wrap {
+    flex: 1;
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 11px;
-    white-space: nowrap;
-    overflow: hidden;
+    min-width: 120px;
   }
 
-  .sm-block {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .sm-sec-lbl {
-    font-size: 10.5px;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-  }
-
-  .sm-split {
-    display: grid;
-    grid-template-columns: 1.3fr 1fr;
-    gap: 12px;
-  }
-
-  .sm-split.reversed {
-    grid-template-columns: 1fr 1.3fr;
-  }
-
-  .sm-split.reversed .sm-all-col {
-    order: -1;
-    border-inline-start: 0;
-    border-inline-end: 1px solid var(--border-subtle);
-    padding-inline-start: 0;
-    padding-inline-end: 12px;
-  }
-
-  .sm-col {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .sm-all-col {
-    border-inline-start: 1px solid;
-    padding-inline-start: 12px;
-  }
-
-  .sm-app-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px 6px;
-  }
-
-  .sm-app-cell {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .sm-app-cell span {
-    font-size: 9.5px;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .sm-list-rows {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .sm-list-row {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 10.5px;
-  }
-
-  .sm-rec-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .sm-rec-item {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 8px;
-    border-radius: 7px;
-    font-size: 10.5px;
-  }
-
-  .sm-panel-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-top: 9px;
-    border-top: 1px solid;
-  }
-
-  .sm-user {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 11px;
-    font-weight: 550;
-  }
-
-  .user-avatar {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 10.5px;
-    font-weight: 700;
-  }
-
-  .power-orb {
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .power-orb.aero-orb {
-    border-radius: 50%;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
-  }
-
-  .sm-anchor-bar {
+  .precision-slider {
+    -webkit-appearance: none;
+    appearance: none;
     width: 100%;
-    height: 30px;
-    background: rgba(14, 17, 24, 0.72);
-    backdrop-filter: blur(14px);
-    border-top: 1px solid rgba(255, 255, 255, 0.14);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
+    height: 3px;
+    border-radius: var(--radius-pill);
+    background: linear-gradient(
+      to right,
+      rgba(245, 245, 247, 0.88) 0%,
+      rgba(245, 245, 247, 0.88) var(--pct, 50%),
+      rgba(255, 255, 255, 0.14) var(--pct, 50%),
+      rgba(255, 255, 255, 0.14) 100%
+    );
+    cursor: pointer;
   }
 
-  /* Controls Section */
-  .controls-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-    padding: 16px 18px;
-    border-radius: var(--radius-lg);
-    background: var(--bg-canvas);
-    border: 1px solid var(--border-subtle);
+  :root[dir='rtl'] .precision-slider {
+    background: linear-gradient(
+      to left,
+      rgba(245, 245, 247, 0.88) 0%,
+      rgba(245, 245, 247, 0.88) var(--pct, 50%),
+      rgba(255, 255, 255, 0.14) var(--pct, 50%),
+      rgba(255, 255, 255, 0.14) 100%
+    );
   }
 
-  .control-block {
-    display: flex;
-    flex-direction: column;
-    gap: 11px;
+  :root[data-theme='light'] .precision-slider {
+    background: linear-gradient(
+      to right,
+      #0f172a 0%,
+      #0f172a var(--pct, 50%),
+      rgba(15, 23, 42, 0.16) var(--pct, 50%),
+      rgba(15, 23, 42, 0.16) 100%
+    );
   }
 
-  .control-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+  .precision-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #f5f5f7;
+    border: 2px solid #121216;
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.28),
+      0 2px 6px rgba(0, 0, 0, 0.55);
+    transition: transform var(--dur-instant) var(--ease-press);
   }
 
-  .control-title {
-    font-size: var(--text-base);
-    font-weight: 600;
-    color: var(--text-primary);
+  :root[data-theme='light'] .precision-slider::-webkit-slider-thumb {
+    background: #ffffff;
+    border-color: #0f172a;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.26);
   }
 
-  .readout-pill {
+  .precision-slider:hover::-webkit-slider-thumb {
+    transform: scale(1.16);
+  }
+
+  .precision-slider:active::-webkit-slider-thumb {
+    transform: scale(0.98);
+  }
+
+  .value-chip {
     min-width: 48px;
     text-align: center;
-    padding: 3px 10px;
-    border-radius: var(--radius-xs);
-    background: var(--surface-interactive);
-    border: 1px solid var(--border-subtle);
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: #16161b;
+    border: 1px solid rgba(255, 255, 255, 0.08);
     color: var(--text-primary);
-    font-size: var(--text-sm);
+    font-size: 12px;
     font-weight: 600;
+    flex-shrink: 0;
   }
 
-  .hex-readout {
-    padding: 3px 10px;
-    border-radius: var(--radius-xs);
-    background: var(--surface-interactive);
-    border: 1px solid var(--border-subtle);
+  .hex-chip {
+    min-width: 68px;
     color: var(--text-secondary);
-    font-size: var(--text-xs);
-    font-weight: 550;
+    font-weight: 500;
+    font-size: 11.5px;
+    margin-inline-start: auto;
   }
 
-  .tint-controls {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
+  :root[data-theme='light'] .value-chip {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.12);
   }
 
-  .swatch-list {
+  /* Tactile Swatches & Compact Auto/Custom Pills */
+  .tint-cluster {
     display: flex;
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .swatch-strip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
   }
 
   .swatch-dot {
-    width: 28px;
-    height: 28px;
+    width: 20px;
+    height: 20px;
     border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.24);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.24);
     transition:
       transform var(--dur-instant) var(--ease-press),
       border-color var(--dur-fast) ease,
@@ -1277,40 +797,87 @@
   }
 
   :root[data-theme='light'] .swatch-dot {
-    border-color: rgba(15, 23, 42, 0.24);
+    border-color: rgba(15, 23, 42, 0.22);
   }
 
   .swatch-dot:hover {
-    transform: scale(1.12);
-    border-color: var(--border-active);
+    transform: scale(1.14);
+    border-color: rgba(255, 255, 255, 0.65);
   }
 
   .swatch-dot.selected {
-    transform: scale(1.14);
-    border-color: var(--text-primary);
-    box-shadow: 0 0 0 2.5px var(--bg-canvas), 0 0 0 4.5px var(--accent-bright);
+    transform: scale(1.12);
+    border-color: #ffffff;
+    box-shadow:
+      0 0 0 2px #0a0a0e,
+      0 0 0 3.5px rgba(245, 245, 247, 0.9);
   }
 
-  .custom-color-wrap {
+  :root[data-theme='light'] .swatch-dot.selected {
+    border-color: #0f172a;
+    box-shadow:
+      0 0 0 2px #f5f6f9,
+      0 0 0 3.5px #0f172a;
+  }
+
+  .pill-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding-inline: 10px;
+    border-radius: var(--radius-pill);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: #16161b;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    transition:
+      background var(--dur-fast) ease,
+      border-color var(--dur-fast) ease,
+      color var(--dur-fast) ease;
+  }
+
+  :root[data-theme='light'] .pill-chip {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.14);
+  }
+
+  .pill-chip:hover {
+    background: #1e1e24;
+    border-color: rgba(255, 255, 255, 0.18);
+    color: var(--text-primary);
+  }
+
+  .pill-chip.active {
+    background: #1e1e26;
+    border-color: rgba(245, 245, 247, 0.55);
+    color: var(--text-primary);
+  }
+
+  :root[data-theme='light'] .pill-chip.active {
+    background: #eef2ff;
+    border-color: #0f172a;
+    color: #0f172a;
+  }
+
+  .auto-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: conic-gradient(#38bdf8, #a855f7, #f43f5e, #38bdf8);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+  }
+
+  .custom-wrap {
     position: relative;
     display: inline-flex;
     align-items: center;
   }
 
-  .custom-color-btn {
-    background: var(--surface-interactive);
-    border-color: var(--border-subtle);
-    color: var(--text-primary);
-  }
-
-  .custom-color-btn.selected {
-    border-color: var(--accent-bright);
-    box-shadow: 0 0 0 1px var(--accent-bright);
-  }
-
-  .custom-chip {
-    width: 14px;
-    height: 14px;
+  .custom-dot {
+    width: 11px;
+    height: 11px;
     border-radius: 50%;
     border: 1px solid rgba(255, 255, 255, 0.35);
     flex-shrink: 0;
