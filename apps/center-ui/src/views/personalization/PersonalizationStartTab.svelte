@@ -4,30 +4,11 @@
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import Toggle from '../../components/ui/Toggle.svelte';
+  import { START_MENU_PREVIEWS } from '../../lib/previewAssets';
   import { store } from '../../lib/store.svelte';
   import type { ShellPresetMetaDto, StartMenuStylePreset } from '../../lib/types';
   import FluentPreviewDefs from './FluentPreviewDefs.svelte';
-  import FluentPreviewIcon, {
-    START_LIST_ICONS,
-    START_PINNED_ICONS,
-    START_REC_ICONS,
-    type FluentIconId,
-  } from './FluentPreviewIcon.svelte';
-
-  type StartLayoutKind =
-    | 'initial'
-    | 'stacked'
-    | 'liquid'
-    | 'sbs'
-    | 'sbs_rev'
-    | 'sbs_min'
-    | 'no_rec'
-    | 'university'
-    | 'down_aero'
-    | 'everblush'
-    | 'fluent2'
-    | 'compact'
-    | 'pinned_focus';
+  import FluentPreviewIcon, { START_PINNED_ICONS } from './FluentPreviewIcon.svelte';
 
   interface StartVisualSpec {
     id: StartMenuStylePreset;
@@ -35,7 +16,6 @@
     ar: string;
     descEn: string;
     descAr: string;
-    layout: StartLayoutKind;
     bg: string;
     border: string;
     accent: string;
@@ -50,7 +30,6 @@
       ar: 'الإعداد الافتراضي',
       descEn: 'Native Windows 11 Start Menu untouched',
       descAr: 'قائمة ابدأ الأصلية في ويندوز 11 بدون تغيير',
-      layout: 'initial',
       bg: 'rgba(26,30,40,0.92)',
       border: 'rgba(255,255,255,0.14)',
       accent: '#38bdf8',
@@ -63,7 +42,6 @@
       ar: 'شفاف زجاجي',
       descEn: 'Airy frosted HostBackdrop glass Start Menu with luminous hairline border',
       descAr: 'قائمة ابدأ زجاجية شفافة بحواف مستديرة ناعمة',
-      layout: 'stacked',
       bg: 'rgba(18,24,34,0.56)',
       border: 'rgba(255,255,255,0.28)',
       accent: '#38bdf8',
@@ -76,7 +54,6 @@
       ar: 'زجاج سائل',
       descEn: 'Optical stained glass with Fresnel specular rim, soft caustic sheen, and 22px curves',
       descAr: 'زجاج سائل بصري بحواف لامعة وانعكاس ضوئي ناعم واستدارة عميقة',
-      layout: 'liquid',
       bg: 'linear-gradient(135deg, rgba(255,255,255,0.22) 0%, rgba(160,214,255,0.10) 45%, rgba(20,30,48,0.44) 100%)',
       border: 'rgba(220,242,255,0.68)',
       accent: '#7dd3fc',
@@ -89,7 +66,6 @@
       ar: 'جنباً إلى جنب',
       descEn: 'Dual-column Start Menu placing Pinned & Recommended on the left and All Apps on the right',
       descAr: 'تخطيط بعمودين يضع المثبتة يساراً وكل التطبيقات يميناً',
-      layout: 'sbs',
       bg: 'rgba(22,27,38,0.86)',
       border: 'rgba(255,255,255,0.2)',
       accent: '#38bdf8',
@@ -102,7 +78,6 @@
       ar: 'جنباً إلى جنب معكوس',
       descEn: 'Mirrored dual-column Start Menu with All Apps on the left and Pinned apps on the right',
       descAr: 'تخطيط معكوس بعمودين يضع التطبيقات يساراً والمثبتة يميناً',
-      layout: 'sbs_rev',
       bg: 'rgba(22,27,38,0.86)',
       border: 'rgba(255,255,255,0.2)',
       accent: '#60a5fa',
@@ -115,7 +90,6 @@
       ar: 'جنباً إلى جنب مبسّط',
       descEn: 'Clean distraction-free split with slim All Apps list on the left and Pinned grid on the right',
       descAr: 'تخطيط مقسّم نقي بقائمة تطبيقات نحيفة يساراً والمثبتة يميناً بدون المقترحات',
-      layout: 'sbs_min',
       bg: 'rgba(20,25,34,0.74)',
       border: 'rgba(255,255,255,0.22)',
       accent: '#94a3b8',
@@ -128,7 +102,6 @@
       ar: 'بدون قسم المقترحات',
       descEn: 'Cleanly hides the Recommended suggestions block while honoring tint and opacity',
       descAr: 'يُخفي قسم المقترحات بالكامل من قائمة ابدأ مع دعم اللون والشفافية',
-      layout: 'no_rec',
       bg: 'rgba(24,28,38,0.88)',
       border: 'rgba(255,255,255,0.18)',
       accent: '#60a5fa',
@@ -141,7 +114,6 @@
       ar: 'القائمة الجامعية',
       descEn: 'Compact structured Start card with crisp 8px corners, 6-column Pinned grid, and clean search',
       descAr: 'بطاقة ابدأ مدمجة ومنظمة بحواف حادة 8px وشبكة 6 أعمدة واضحة',
-      layout: 'university',
       bg: 'rgba(28,34,46,0.9)',
       border: 'rgba(255,255,255,0.24)',
       accent: '#93c5fd',
@@ -154,7 +126,6 @@
       ar: 'أيرو زجاجي',
       descEn: 'Compact luminous Aero blue glass card with bright specular bevel and circular power orb',
       descAr: 'واجهة أيرو زجاجية لامعة ومدمجة بإطار مضيء وزر طاقة دائري',
-      layout: 'down_aero',
       bg: 'linear-gradient(180deg, rgba(84,158,224,0.68) 0%, rgba(28,76,126,0.78) 48%, rgba(16,42,74,0.88) 100%)',
       border: 'rgba(196,232,255,0.72)',
       accent: '#7dd3fc',
@@ -167,7 +138,6 @@
       ar: 'إيفر بلاش',
       descEn: 'Deep charcoal Everblush (#141B1E) with mint-to-sky gradient rim and dark pill search',
       descAr: 'ألوان Everblush الداكنة (#141B1E) مع إطار نعناعي سماوي متدرج',
-      layout: 'everblush',
       bg: '#141b1e',
       border: 'rgba(140,207,126,0.6)',
       accent: '#8ccf7e',
@@ -180,7 +150,6 @@
       ar: 'مستوحى من Fluent 2',
       descEn: 'High-luminosity WinUI acrylic surface with accent gradient rim and full-pill search',
       descAr: 'أكريليك Fluent 2 حديث بإطار متدرج بلون التمييز وشريط بحث كبسولي',
-      layout: 'fluent2',
       bg: 'rgba(26,31,42,0.9)',
       border: 'rgba(56,189,248,0.54)',
       accent: '#38bdf8',
@@ -193,7 +162,6 @@
       ar: 'مضغوط وبسيط',
       descEn: 'Streamlined compact Start Menu hiding Recommended and companion toggle',
       descAr: 'قائمة ابدأ مدمجة وأنيقة بدون المقترحات أو اللوح الجانبي',
-      layout: 'compact',
       bg: 'rgba(18,22,32,0.82)',
       border: 'rgba(255,255,255,0.2)',
       accent: '#94a3b8',
@@ -206,7 +174,6 @@
       ar: 'تركيز التطبيقات المثبتة',
       descEn: 'Distraction-free launcher showing only Pinned apps and search without All Apps clutter',
       descAr: 'مظهر نقي يعرض التطبيقات المثبتة والبحث فقط دون تشتيت',
-      layout: 'pinned_focus',
       bg: 'rgba(20,24,34,0.86)',
       border: 'rgba(255,255,255,0.22)',
       accent: '#38bdf8',
@@ -255,65 +222,6 @@
   let tintRgb = $derived<number | null>(pers?.start_menu_tint_rgb ?? null);
   let folderMorph = $derived(pers?.start_menu_folder_morph ?? true);
 
-  interface ResolvedStartSurface {
-    bg: string;
-    border: string;
-    isLight: boolean;
-  }
-
-  function scaleRgbaAlpha(color: string, alphaScale: number): string {
-    return color.replace(
-      /rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)/g,
-      (_m, r, g, b, a) => {
-        const next = Math.max(0.08, Math.min(0.96, Number(a) * alphaScale));
-        return `rgba(${r}, ${g}, ${b}, ${next.toFixed(2)})`;
-      },
-    );
-  }
-
-  function resolveStartSurface(preset: StartVisualSpec, isActive: boolean): ResolvedStartSurface {
-    if (!isActive) {
-      return { bg: preset.bg, border: preset.border, isLight: false };
-    }
-    const canTint = preset.supportsCustomTint ?? preset.id !== 'initial_setting';
-    const canOpacity = preset.supportsCustomOpacity ?? preset.id !== 'initial_setting';
-    const hasCustomTint = canTint && tintRgb !== null;
-    const hasCustomOpacity = canOpacity && opacityPct !== 82;
-
-    if (!hasCustomTint && !hasCustomOpacity) {
-      return { bg: preset.bg, border: preset.border, isLight: false };
-    }
-
-    if (hasCustomTint && tintRgb !== null) {
-      const r = (tintRgb >> 16) & 0xff;
-      const g = (tintRgb >> 8) & 0xff;
-      const b = tintRgb & 0xff;
-      const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-      const alpha = Math.max(0.14, Math.min(0.95, canOpacity ? opacityPct / 100 : 0.84));
-      const isLight = luminance > 0.62 && alpha >= 0.36;
-      const bg =
-        preset.layout === 'liquid' || preset.layout === 'down_aero'
-          ? `linear-gradient(145deg, rgba(${Math.min(255, r + 72)}, ${Math.min(255, g + 72)}, ${Math.min(255, b + 72)}, ${Math.min(0.76, alpha * 0.68).toFixed(2)}), rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)}))`
-          : `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`;
-      return {
-        bg,
-        border: isLight ? 'rgba(15, 23, 42, 0.2)' : preset.border,
-        isLight,
-      };
-    }
-
-    const alphaScale = Math.max(0.12, opacityPct / 82);
-    if (preset.bg.startsWith('#') && preset.bg.length === 7) {
-      const r = parseInt(preset.bg.slice(1, 3), 16);
-      const g = parseInt(preset.bg.slice(3, 5), 16);
-      const b = parseInt(preset.bg.slice(5, 7), 16);
-      const alpha = Math.max(0.12, Math.min(0.98, opacityPct / 100));
-      return { bg: `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`, border: preset.border, isLight: false };
-    }
-    return { bg: scaleRgbaAlpha(preset.bg, alphaScale), border: preset.border, isLight: false };
-  }
-
-  // Strictly build-gated from `assets/shell_styles/profiles.json`.
   let presets = $derived.by(() => {
     const catalog: ShellPresetMetaDto[] = store.data?.start_menu_presets ?? [];
     if (catalog.length > 0) {
@@ -349,6 +257,10 @@
     const match = (store.data?.catalogs.wallpapers ?? []).find((w) => w.path === activeWp);
     return match?.thumb_url ?? store.data?.catalogs.wallpapers?.[0]?.thumb_url ?? null;
   });
+
+  function hexCss(rgb: number): string {
+    return `#${(rgb & 0xffffff).toString(16).padStart(6, '0')}`;
+  }
 
   async function selectPreset(preset: StartVisualSpec) {
     if (safeDisabled && preset.id !== 'initial_setting') {
@@ -422,20 +334,22 @@
   </section>
 {/if}
 
-<section class="controls-bar sheet">
+<section class="controls-bar glass-panel">
   <div class="ctrl-row">
-    <div class="ctrl-item" class:ctrl-disabled={!opacitySupported}>
+    <div class="ctrl-item slider-item" class:ctrl-disabled={!opacitySupported}>
       <span class="ctrl-label">
         {store.l('Opacity', 'الشفافية')}
-        <strong class="tabular">{opacityPct}%</strong>
+        <strong class="readout tabular">{opacityPct}%</strong>
       </span>
       <input
         type="range"
+        class="field-range"
         min="0"
         max="100"
         step="1"
         value={opacityPct}
         disabled={!opacitySupported}
+        style:--pct={`${opacityPct}%`}
         title={opacitySupported
           ? store.l('Adjust Start Menu surface transparency & opacity', 'تعديل شفافية سطح قائمة ابدأ')
           : store.l(
@@ -466,6 +380,8 @@
       />
     </div>
 
+    <span class="ctrl-sep" aria-hidden="true"></span>
+
     <div class="ctrl-item" class:ctrl-disabled={!tintSupported}>
       <span class="ctrl-label">{store.l('Tint', 'اللون')}</span>
       <div class="swatch-row">
@@ -487,8 +403,11 @@
       </div>
     </div>
 
+    <span class="ctrl-sep" aria-hidden="true"></span>
+
     <div class="ctrl-item" class:ctrl-disabled={activePreset === 'initial_setting'}>
       <Toggle
+        compact={true}
         checked={folderMorph}
         disabled={activePreset === 'initial_setting'}
         label={store.l('Folder Morph', 'حركة المجلدات')}
@@ -503,7 +422,7 @@
       <div class="reset-cell">
         <button
           type="button"
-          class="btn btn-ghost btn-sm"
+          class="btn btn-sm"
           onclick={() => selectPreset(VISUAL_SPECS[0])}
         >
           <RotateCcw size={12.5} strokeWidth={1.7} />
@@ -526,164 +445,65 @@
 
 <FluentPreviewDefs ns="sm" />
 
-{#snippet startPinnedGrid(icons: readonly FluentIconId[], sixCol: boolean, iconSize: number, dense: boolean)}
-  <div class="m-dots" class:six={sixCol} class:dense>
-    {#each icons as icon, idx (`${icon}-${idx}`)}
-      <span class="m-tile">
-        <FluentPreviewIcon name={icon} size={iconSize} ns="sm" />
-        {#if !dense}
-          <span class="m-tile-lbl"></span>
-        {/if}
-      </span>
-    {/each}
-  </div>
-{/snippet}
-
-{#snippet startIconRow(icon: FluentIconId)}
-  <span class="m-row">
-    <FluentPreviewIcon name={icon} size={8} ns="sm" />
-    <span class="m-row-line"></span>
-  </span>
-{/snippet}
-
-<section class="start-grid">
+<section class="start-grid" aria-label={store.l('Start Menu presets', 'أنماط قائمة ابدأ')}>
   {#each presets as preset (preset.id)}
     {@const isActive = activePreset === preset.id}
-    {@const surface = resolveStartSurface(preset, isActive)}
+    {@const shotSrc = START_MENU_PREVIEWS[preset.id] ?? null}
     <button
       type="button"
       class="sm-card"
       class:active={isActive}
+      aria-pressed={isActive}
       onclick={() => selectPreset(preset)}
     >
-      <div
-        class="sm-stage"
-        style:background-image={previewBackdrop
-          ? `linear-gradient(180deg, rgba(10,14,22,0.16), rgba(10,14,22,0.48)), url("${previewBackdrop}")`
-          : 'linear-gradient(135deg, #1b2845, #0f172a)'}
-      >
-        {#if isActive}
-          <span class="active-pill">
-            <Check size={11} strokeWidth={2.5} />
-            <span>{store.l('Active', 'نشط')}</span>
-          </span>
-        {/if}
-
-        <div
-          class="mini-start-panel"
-          class:wide={preset.layout === 'sbs' || preset.layout === 'sbs_rev' || preset.layout === 'sbs_min'}
-          class:narrow={preset.layout === 'compact' || preset.layout === 'university' || preset.layout === 'down_aero'}
-          class:compact={preset.layout === 'no_rec' ||
-            preset.layout === 'compact' ||
-            preset.layout === 'pinned_focus' ||
-            preset.layout === 'university' ||
-            preset.layout === 'down_aero'}
-          class:pill-search={preset.layout === 'fluent2' || preset.layout === 'liquid' || preset.layout === 'stacked'}
-          class:is-liquid={preset.layout === 'liquid'}
-          class:is-aero={preset.layout === 'down_aero'}
-          class:is-sharp={preset.layout === 'university'}
-          class:is-light={surface.isLight}
-          style:background={surface.bg}
-          style:border-color={surface.border}
-        >
-          <div class="m-search" style:border-color={preset.accent}>
-            <svg class="m-search-ico" width="6.5" height="6.5" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-              <circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.9" />
-              <path d="M10.6 10.6L14 14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
-            </svg>
-            <span class="m-search-bar"></span>
-          </div>
-
-          {#if preset.layout === 'sbs'}
-            <div class="m-split">
-              <div class="m-col">
-                {@render startPinnedGrid(START_PINNED_ICONS.slice(0, 8), false, 11, false)}
-                <div class="m-rec">
-                  {#each START_REC_ICONS.slice(0, 2) as icon, idx (`sbs-rec-${idx}`)}
-                    {@render startIconRow(icon)}
-                  {/each}
-                </div>
-              </div>
-              <div class="m-list">
-                {#each START_LIST_ICONS.slice(0, 5) as icon, idx (`sbs-list-${idx}`)}
-                  {@render startIconRow(icon)}
-                {/each}
-              </div>
-            </div>
-          {:else if preset.layout === 'sbs_rev'}
-            <div class="m-split rev">
-              <div class="m-list">
-                {#each START_LIST_ICONS.slice(0, 5) as icon, idx (`sbsr-list-${idx}`)}
-                  {@render startIconRow(icon)}
-                {/each}
-              </div>
-              <div class="m-col">
-                {@render startPinnedGrid(START_PINNED_ICONS.slice(0, 8), false, 11, false)}
-                <div class="m-rec">
-                  {#each START_REC_ICONS.slice(0, 2) as icon, idx (`sbsr-rec-${idx}`)}
-                    {@render startIconRow(icon)}
-                  {/each}
-                </div>
-              </div>
-            </div>
-          {:else if preset.layout === 'sbs_min'}
-            <div class="m-split rev">
-              <div class="m-list">
-                {#each START_LIST_ICONS.slice(0, 6) as icon, idx (`sbsm-list-${idx}`)}
-                  {@render startIconRow(icon)}
-                {/each}
-              </div>
-              {@render startPinnedGrid(START_PINNED_ICONS.slice(0, 12), false, 10.5, true)}
-            </div>
-          {:else if preset.layout === 'pinned_focus'}
-            {@render startPinnedGrid(START_PINNED_ICONS.slice(0, 18), true, 10.5, true)}
-          {:else}
-            {@render startPinnedGrid(
-              START_PINNED_ICONS.slice(0, 12),
-              true,
-              preset.layout === 'compact' || preset.layout === 'university' || preset.layout === 'down_aero' ? 10.5 : 11.5,
-              false,
-            )}
-            {#if preset.layout !== 'no_rec' && preset.layout !== 'compact' && preset.layout !== 'university' && preset.layout !== 'down_aero'}
-              <div class="m-rec">
-                {#each START_REC_ICONS as icon, idx (`rec-${idx}`)}
-                  {@render startIconRow(icon)}
-                {/each}
-              </div>
-            {/if}
-          {/if}
-
-          <div class="m-foot">
-            <span class="m-user-wrap">
-              <svg class="m-avatar" width="9" height="9" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                <circle cx="8" cy="8" r="7.5" fill="rgba(56, 189, 248, 0.28)" stroke="rgba(255,255,255,0.4)" stroke-width="0.9" />
-                <circle cx="8" cy="6.1" r="2.3" fill="currentColor" opacity="0.88" />
-                <path d="M3.8 13.1C4.6 10.9 6.1 9.9 8 9.9C9.9 9.9 11.4 10.9 12.2 13.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.88" />
-              </svg>
-              <span class="m-user"></span>
-            </span>
-            <span
-              class="m-pwr"
-              class:orb={preset.layout === 'down_aero' || preset.layout === 'liquid'}
-              style:border-color={preset.accent}
+      <div class="sm-stage">
+        {#if shotSrc}
+          <img
+            class="sm-shot"
+            src={shotSrc}
+            alt={store.l(`${preset.en} Windows 11 Start Menu preview`, `معاينة قائمة ابدأ: ${preset.ar}`)}
+            decoding="async"
+            draggable="false"
+          />
+        {:else}
+          <div
+            class="sm-fallback"
+            style:background-image={previewBackdrop
+              ? `linear-gradient(180deg, rgba(10,14,22,0.16), rgba(10,14,22,0.48)), url("${previewBackdrop}")`
+              : 'linear-gradient(135deg, #1b2845, #0f172a)'}
+          >
+            <div
+              class="mini-start-panel"
+              style:background={preset.bg}
+              style:border-color={preset.border}
             >
-              <svg width="7.5" height="7.5" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                <path
-                  d="M8 2.2V7.5M11.4 4.2C12.7 5.2 13.5 6.8 13.5 8.5C13.5 11.5 11 14 8 14C5 14 2.5 11.5 2.5 8.5C2.5 6.8 3.3 5.2 4.6 4.2"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.75"
-                  stroke-linecap="round"
-                />
-              </svg>
-            </span>
+              <div class="m-search" style:border-color={preset.accent}></div>
+              <div class="m-dots">
+                {#each START_PINNED_ICONS.slice(0, 12) as icon, idx (`${icon}-${idx}`)}
+                  <FluentPreviewIcon name={icon} size={12} ns="sm" />
+                {/each}
+              </div>
+            </div>
           </div>
-        </div>
+        {/if}
       </div>
 
       <div class="sm-foot">
-        <strong>{store.l(preset.en, preset.ar)}</strong>
-        <span>{store.l(preset.descEn, preset.descAr)}</span>
+        <div class="sm-title-row">
+          <strong>{store.l(preset.en, preset.ar)}</strong>
+          <div class="sm-badges">
+            {#if isActive && tintSupported && tintRgb !== null}
+              <span class="live-tint-chip" style:background={hexCss(tintRgb)} aria-hidden="true"></span>
+            {/if}
+            {#if isActive}
+              <span class="active-pill">
+                <Check size={10.5} strokeWidth={2.5} />
+                <span>{store.l('Active', 'نشط')}</span>
+              </span>
+            {/if}
+          </div>
+        </div>
+        <span class="sm-desc">{store.l(preset.descEn, preset.descAr)}</span>
       </div>
     </button>
   {/each}
@@ -698,8 +518,8 @@
     flex-wrap: wrap;
     padding: 13px 16px;
     border-radius: var(--radius-lg);
-    background: rgba(239, 68, 68, 0.14);
-    border: 1px solid rgba(239, 68, 68, 0.42);
+    background: var(--status-danger-bg);
+    border: 1px solid rgba(248, 113, 113, 0.34);
     color: var(--text-primary);
   }
 
@@ -714,13 +534,20 @@
   .kill-left strong {
     font-size: var(--text-sm);
     font-weight: 600;
-    color: #fca5a5;
+    color: var(--status-danger);
   }
 
   .kill-left p {
-    margin-top: 2px;
+    margin: 2px 0 0;
     font-size: var(--text-xs);
     color: var(--text-secondary);
+  }
+
+  .glass-panel {
+    background: var(--surface-glass);
+    backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
   }
 
   .controls-bar {
@@ -728,40 +555,58 @@
     flex-direction: column;
     gap: 12px;
     padding: 14px 16px;
-    border-radius: var(--radius-lg);
   }
 
   .ctrl-row {
     display: flex;
     align-items: center;
-    gap: 18px;
+    gap: 12px 16px;
     flex-wrap: wrap;
   }
 
   .ctrl-item {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 10px;
   }
 
+  .ctrl-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--hairline);
+    flex-shrink: 0;
+  }
+
   .ctrl-label {
     font-size: var(--text-xs);
+    font-weight: 500;
     color: var(--text-secondary);
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    white-space: nowrap;
   }
 
-  .ctrl-item input[type='range'] {
-    width: 118px;
-    accent-color: var(--accent-bright);
+  .readout {
+    min-width: 34px;
+    text-align: center;
+    padding: 1px 6px;
+    border-radius: var(--radius-xs);
+    background: var(--surface-interactive);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .slider-item input[type='range'] {
+    width: 120px;
   }
 
   .ctrl-item.ctrl-disabled {
-    opacity: 0.48;
+    opacity: 0.45;
   }
 
-  .ctrl-item.ctrl-disabled input[type='range'],
   .ctrl-item.ctrl-disabled .tint-dot {
     cursor: not-allowed;
   }
@@ -773,16 +618,29 @@
   }
 
   .tint-dot {
-    width: 18px;
-    height: 18px;
+    width: 19px;
+    height: 19px;
     border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.28);
-    transition: transform var(--dur-instant) ease;
+    border: 1.5px solid rgba(255, 255, 255, 0.22);
+    transition:
+      transform var(--dur-instant) var(--ease-press),
+      border-color var(--dur-fast) ease,
+      box-shadow var(--dur-fast) ease;
+  }
+
+  :root[data-theme='light'] .tint-dot {
+    border-color: rgba(15, 23, 42, 0.22);
+  }
+
+  .tint-dot:hover:not(:disabled) {
+    transform: scale(1.12);
+    border-color: var(--border-active);
   }
 
   .tint-dot.selected {
-    transform: scale(1.18);
-    box-shadow: 0 0 0 2px var(--accent-bright);
+    transform: scale(1.14);
+    border-color: var(--text-primary);
+    box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 3.5px var(--accent-bright);
   }
 
   .reset-cell {
@@ -791,322 +649,194 @@
 
   .guard-note {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     font-size: 11.5px;
     color: var(--text-muted);
-    padding-top: 8px;
-    border-top: 1px solid var(--border-subtle);
-    line-height: 1.45;
+    padding-top: 10px;
+    border-top: 1px solid var(--hairline-subtle);
+    line-height: 1.48;
   }
 
+  .guard-note :global(svg) {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--text-secondary);
+  }
+
+  /* Well-proportioned Start Menu Preview Grid */
   .start-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(292px, 1fr));
+    gap: 16px;
   }
 
   .sm-card {
     display: flex;
     flex-direction: column;
-    gap: 8px;
     text-align: start;
-    transition: transform var(--dur-fast) var(--ease-press);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+    box-shadow: var(--shadow-card);
+    transition:
+      transform var(--dur-fast) var(--ease-press),
+      background var(--dur-fast) var(--ease-press),
+      border-color var(--dur-fast) var(--ease-press),
+      box-shadow var(--dur-fast) var(--ease-press);
   }
 
   .sm-card:hover {
     transform: translateY(-2px);
+    background: var(--surface-interactive);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-card-hover);
+  }
+
+  .sm-card:active {
+    transform: translateY(0) scale(0.992);
+  }
+
+  .sm-card.active {
+    background: var(--surface-interactive);
+    border-color: var(--accent-bright);
+    box-shadow:
+      0 0 0 1px var(--accent-bright),
+      var(--shadow-card);
   }
 
   .sm-stage {
     position: relative;
-    aspect-ratio: 4 / 3;
-    border-radius: var(--radius-lg);
+    width: 100%;
+    aspect-ratio: 1240 / 985;
     overflow: hidden;
-    background-size: cover;
-    background-position: center;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    padding: 12px 12px 10px;
-    box-shadow: inset 0 0 0 1px var(--border-subtle);
+    background: #0c0e14;
+    border-bottom: 1px solid var(--hairline-subtle);
   }
 
-  .sm-card.active .sm-stage {
-    box-shadow: 0 0 0 2px var(--accent-bright);
-  }
-
-  .active-pill {
-    position: absolute;
-    top: 8px;
-    inset-inline-start: 8px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    border-radius: var(--radius-pill);
-    background: rgba(16, 185, 129, 0.94);
-    color: #fff;
-    font-size: 10.5px;
-    font-weight: 600;
-    z-index: 2;
-  }
-
-  .mini-start-panel {
-    position: relative;
-    width: 74%;
-    height: 84%;
-    border-radius: 10px;
-    border: 1px solid;
-    padding: 7px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    color: rgba(248, 250, 252, 0.9);
-    backdrop-filter: blur(8px);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
-    overflow: hidden;
-  }
-
-  .mini-start-panel.is-light {
-    color: rgba(15, 23, 42, 0.88);
-  }
-
-  .mini-start-panel.is-liquid {
-    border-radius: 14px;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.55),
-      inset 0 -1px 0 rgba(125, 211, 252, 0.35),
-      0 10px 24px rgba(0, 0, 0, 0.38);
-  }
-
-  .mini-start-panel.is-liquid::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(125deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.04) 42%, transparent 62%);
-    pointer-events: none;
-  }
-
-  .mini-start-panel.is-aero::before {
-    content: '';
-    position: absolute;
-    inset: 0 0 50% 0;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.04));
-    pointer-events: none;
-  }
-
-  .mini-start-panel.is-sharp {
-    border-radius: 5px;
-  }
-
-  .mini-start-panel.wide {
-    width: 90%;
-  }
-
-  .mini-start-panel.narrow {
-    width: 66%;
-  }
-
-  .mini-start-panel.compact {
-    height: 70%;
-  }
-
-  .m-search {
-    height: 11px;
-    padding-inline: 5px;
-    border-radius: 4px;
-    background: rgba(0, 0, 0, 0.28);
-    border: 1px solid;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
-  }
-
-  .mini-start-panel.is-light .m-search {
-    background: rgba(255, 255, 255, 0.78);
-  }
-
-  .mini-start-panel.pill-search .m-search {
-    border-radius: 999px;
-  }
-
-  .m-search-ico {
+  .sm-shot {
     display: block;
-    flex-shrink: 0;
-    opacity: 0.78;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center bottom;
+    transform: translateZ(0);
+    transition: transform 300ms var(--ease-smooth);
   }
 
-  .m-search-bar {
-    width: 34%;
-    height: 2.5px;
-    border-radius: 999px;
-    background: currentColor;
-    opacity: 0.34;
-  }
-
-  .m-dots {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 3px;
-    flex: 1;
-    align-content: center;
-    min-height: 0;
-  }
-
-  .m-dots.six {
-    grid-template-columns: repeat(6, 1fr);
-    gap: 3px 2px;
-  }
-
-  .m-dots.dense {
-    gap: 2.5px 2px;
-  }
-
-  .m-tile {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    min-width: 0;
-    padding: 1.5px 0;
-    border-radius: 3px;
-  }
-
-  .m-tile-lbl {
-    width: 9px;
-    height: 1.6px;
-    border-radius: 999px;
-    background: currentColor;
-    opacity: 0.32;
-  }
-
-  .m-rec {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 3px;
-  }
-
-  .m-col {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .m-split {
-    display: grid;
-    grid-template-columns: 1.25fr 0.95fr;
-    gap: 6px;
-    flex: 1;
-    min-height: 0;
-  }
-
-  .m-split.rev {
-    grid-template-columns: 0.95fr 1.25fr;
-  }
-
-  .m-list {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 3.5px;
-    min-width: 0;
-  }
-
-  .m-row {
-    display: flex;
-    align-items: center;
-    gap: 3.5px;
-    min-width: 0;
-    padding: 1px 2px;
-    border-radius: 2.5px;
-    background: rgba(255, 255, 255, 0.06);
-  }
-
-  .mini-start-panel.is-light .m-row {
-    background: rgba(15, 23, 42, 0.06);
-  }
-
-  .m-row-line {
-    flex: 1;
-    height: 2.2px;
-    border-radius: 999px;
-    background: currentColor;
-    opacity: 0.34;
-    min-width: 8px;
-  }
-
-  .m-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding-top: 3px;
-    border-top: 1px solid rgba(255, 255, 255, 0.14);
-    flex-shrink: 0;
-  }
-
-  .mini-start-panel.is-light .m-foot {
-    border-top-color: rgba(15, 23, 42, 0.14);
-  }
-
-  .m-user-wrap {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .m-avatar {
-    display: block;
-    flex-shrink: 0;
-  }
-
-  .m-user {
-    width: 24px;
-    height: 3px;
-    border-radius: 999px;
-    background: currentColor;
-    opacity: 0.38;
-  }
-
-  .m-pwr {
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(255, 255, 255, 0.12);
-    border: 1px solid transparent;
-  }
-
-  .mini-start-panel.is-light .m-pwr {
-    background: rgba(15, 23, 42, 0.08);
-  }
-
-  .m-pwr.orb {
-    background: rgba(125, 211, 252, 0.24);
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
+  .sm-card:hover .sm-shot {
+    transform: scale(1.028) translateZ(0);
   }
 
   .sm-foot {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding-inline: 2px;
+    gap: 4px;
+    padding: 12px 14px 14px;
   }
 
-  .sm-foot strong {
-    font-size: var(--text-sm);
+  .sm-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .sm-title-row strong {
+    font-size: var(--text-base);
     font-weight: 600;
     color: var(--text-primary);
+    letter-spacing: -0.01em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .sm-foot span {
+  .sm-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .live-tint-chip {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+  }
+
+  .active-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3.5px;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--status-live-soft);
+    border: 1px solid var(--status-live-border);
+    color: var(--status-live);
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .sm-desc {
     font-size: var(--text-xs);
-    color: var(--text-secondary);
-    line-height: 1.35;
+    color: var(--text-muted);
+    line-height: 1.44;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  /* Fallback renderer for any future unmapped preset */
+  .sm-fallback {
+    width: 100%;
+    height: 100%;
+    background-size: cover;
+    background-position: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+  }
+
+  .mini-start-panel {
+    width: 72%;
+    border-radius: 12px;
+    border: 1px solid;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    backdrop-filter: blur(10px);
+  }
+
+  .m-search {
+    height: 14px;
+    border-radius: 999px;
+    border: 1px solid;
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .m-dots {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    justify-items: center;
+  }
+
+  @media (max-width: 820px) {
+    .ctrl-sep {
+      display: none;
+    }
+
+    .reset-cell {
+      margin-inline-start: 0;
+    }
   }
 </style>

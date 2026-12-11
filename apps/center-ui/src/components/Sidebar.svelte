@@ -212,6 +212,7 @@
     width: var(--sidebar-w);
     flex-shrink: 0;
     background: var(--bg-void);
+    border-inline-end: 1px solid var(--hairline-subtle);
     display: flex;
     flex-direction: column;
     padding: 12px 10px 12px;
@@ -232,6 +233,7 @@
     inset-inline: 0;
     border-radius: 10px;
     background: var(--surface-interactive);
+    border: 1px solid var(--border-subtle);
     pointer-events: none;
     will-change: transform;
   }
@@ -329,8 +331,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-inline: 4px;
-    padding-top: 6px;
+    padding-inline: 2px;
+    padding-top: 10px;
+    border-top: 1px solid var(--hairline-subtle);
   }
 
   .dock-btn {
@@ -341,10 +344,12 @@
     height: 28px;
     padding-inline: 9px;
     border-radius: var(--radius-sm);
+    border: 1px solid transparent;
     font-size: var(--text-xs);
     color: var(--text-muted);
     transition:
       background var(--dur-fast) var(--ease-press),
+      border-color var(--dur-fast) var(--ease-press),
       color var(--dur-fast) var(--ease-press),
       transform var(--dur-instant) var(--ease-press);
   }
@@ -355,7 +360,8 @@
   }
 
   .dock-btn:hover {
-    background: var(--surface-elevated);
+    background: var(--surface-interactive);
+    border-color: var(--border-subtle);
     color: var(--text-primary);
   }
 

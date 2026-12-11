@@ -97,6 +97,7 @@
     grid-template-columns: var(--sidebar-w) 1fr auto;
     align-items: center;
     background: var(--bg-void);
+    border-bottom: 1px solid var(--hairline-subtle);
     transition: opacity var(--dur-fast) ease;
     flex-shrink: 0;
   }
@@ -131,7 +132,7 @@
 
   .status-dot.live {
     background: var(--status-live);
-    box-shadow: 0 0 8px rgba(52, 211, 153, 0.5);
+    box-shadow: 0 0 0 3px var(--status-live-soft);
   }
 
   .center-slot {
@@ -146,21 +147,24 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    height: 26px;
-    width: min(268px, 100%);
-    padding-inline: 10px 6px;
+    height: 27px;
+    width: min(292px, 100%);
+    padding-inline: 11px 6px;
     border-radius: var(--radius-pill);
+    border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
     color: var(--text-muted);
     font-size: var(--text-xs);
     transition:
       background var(--dur-fast) var(--ease-press),
+      border-color var(--dur-fast) var(--ease-press),
       color var(--dur-fast) var(--ease-press),
       transform var(--dur-instant) var(--ease-press);
   }
 
   .cmd-trigger:hover {
     background: var(--surface-interactive);
+    border-color: var(--border-strong);
     color: var(--text-secondary);
   }
 

@@ -105,6 +105,7 @@
     width: min(410px, 92vw);
     height: 100%;
     background: var(--bg-canvas);
+    border-inline-start: 1px solid var(--border-subtle);
     box-shadow: var(--shadow-drawer);
     display: flex;
     flex-direction: column;

@@ -103,7 +103,6 @@
     flex: 1;
     min-width: 0;
     background: var(--bg-canvas);
-    border-start-start-radius: 14px;
     display: flex;
     flex-direction: column;
   }
@@ -112,7 +111,7 @@
     width: 100%;
     max-width: 1120px;
     margin-inline: auto;
-    padding: 26px 32px 44px;
+    padding: 24px 30px 44px;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -180,9 +179,11 @@
     display: inline-flex;
     align-items: center;
     gap: 10px;
-    padding: 9px 14px;
+    padding: 9px 15px;
     border-radius: var(--radius-pill);
-    background: var(--surface-active);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-glass);
+    backdrop-filter: blur(18px) saturate(140%);
     color: var(--text-primary);
     font-size: var(--text-sm);
     box-shadow: var(--shadow-popover);

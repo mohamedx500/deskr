@@ -51,6 +51,13 @@
     void tick().then(() => syncIndicator(false));
   });
 
+  $effect(() => {
+    if (!trackEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => syncIndicator(true));
+    ro.observe(trackEl);
+    return () => ro.disconnect();
+  });
+
   onDestroy(() => {
     xSpring?.destroy();
     wSpring?.destroy();
@@ -89,8 +96,15 @@
     align-items: center;
     padding: 3px;
     border-radius: var(--radius-pill);
+    border: 1px solid var(--border-subtle);
     background: var(--surface-interactive);
     max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .seg-track::-webkit-scrollbar {
+    display: none;
   }
 
   .seg-thumb {
@@ -100,6 +114,7 @@
     height: calc(100% - 6px);
     border-radius: var(--radius-pill);
     background: var(--cta-bg);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
     pointer-events: none;
     will-change: transform, width;
   }

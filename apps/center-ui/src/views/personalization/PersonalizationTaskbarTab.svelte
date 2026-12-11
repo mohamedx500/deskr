@@ -5,6 +5,7 @@
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import SegmentedControl from '../../components/ui/SegmentedControl.svelte';
   import Toggle from '../../components/ui/Toggle.svelte';
+  import { TASKBAR_INITIAL_LEFT_PREVIEW, TASKBAR_PREVIEWS } from '../../lib/previewAssets';
   import { store } from '../../lib/store.svelte';
   import type { ShellPresetMetaDto, TaskbarAlignment, TaskbarStylePreset } from '../../lib/types';
   import FluentPreviewDefs from './FluentPreviewDefs.svelte';
@@ -81,73 +82,6 @@
   let tintRgb = $derived<number | null>(pers?.taskbar_tint_rgb ?? null);
   let alignment = $derived<TaskbarAlignment>(pers?.taskbar_alignment ?? 'center');
 
-  interface ResolvedBarSurface {
-    bg: string;
-    border: string;
-    lightText: boolean;
-  }
-
-  function scaleRgbaAlpha(color: string, alphaScale: number): string {
-    return color.replace(
-      /rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)/g,
-      (_m, r, g, b, a) => {
-        const next = Math.max(0.06, Math.min(0.96, Number(a) * alphaScale));
-        return `rgba(${r}, ${g}, ${b}, ${next.toFixed(2)})`;
-      },
-    );
-  }
-
-  function resolveBarSurface(preset: TaskbarVisualSpec, isActive: boolean): ResolvedBarSurface {
-    const baseLight = Boolean(preset.lightText);
-    if (!isActive) {
-      return { bg: preset.barBg, border: preset.barBorder, lightText: baseLight };
-    }
-
-    const canTint =
-      preset.supportsCustomTint ??
-      (preset.id !== 'initial_setting' && preset.id !== 'transparent_clear');
-    const canOpacity =
-      preset.supportsCustomOpacity ??
-      (preset.id !== 'initial_setting' && preset.id !== 'transparent_clear');
-
-    const hasCustomTint = canTint && tintRgb !== null;
-    const hasCustomOpacity = canOpacity && opacityPct !== 82;
-
-    if (!hasCustomTint && !hasCustomOpacity) {
-      return { bg: preset.barBg, border: preset.barBorder, lightText: baseLight };
-    }
-
-    if (hasCustomTint && tintRgb !== null) {
-      const r = (tintRgb >> 16) & 0xff;
-      const g = (tintRgb >> 8) & 0xff;
-      const b = tintRgb & 0xff;
-      const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-      const isTranslucentPreset = preset.id.startsWith('transparent_');
-      const rawAlpha = canOpacity ? opacityPct / 100 : 0.82;
-      const alpha = Math.max(
-        0.08,
-        Math.min(0.95, isTranslucentPreset ? rawAlpha * 0.78 : rawAlpha),
-      );
-      const isLight = luminance > 0.62 && alpha >= 0.34;
-      const bg =
-        preset.id === 'window_glass'
-          ? `linear-gradient(180deg, rgba(${Math.min(255, r + 95)}, ${Math.min(255, g + 95)}, ${Math.min(255, b + 95)}, ${Math.min(0.68, alpha * 0.6).toFixed(2)}), rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)}))`
-          : `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`;
-      return {
-        bg,
-        border: isLight ? 'rgba(15, 23, 42, 0.18)' : 'rgba(255, 255, 255, 0.24)',
-        lightText: isLight,
-      };
-    }
-
-    const alphaScale = Math.max(0.08, opacityPct / 82);
-    return {
-      bg: scaleRgbaAlpha(preset.barBg, alphaScale),
-      border: preset.barBorder,
-      lightText: baseLight && opacityPct >= 30,
-    };
-  }
-
   let presets = $derived.by(() => {
     const catalog: ShellPresetMetaDto[] = store.data?.taskbar_presets ?? [];
     if (catalog.length === 0) return VISUAL_SPECS;
@@ -173,12 +107,27 @@
     activePresetSpec?.supportsCustomOpacity ??
       (activePreset !== 'initial_setting' && activePreset !== 'transparent_clear'),
   );
+  let tintSupported = $derived(
+    activePresetSpec?.supportsCustomTint ??
+      (activePreset !== 'initial_setting' && activePreset !== 'transparent_clear'),
+  );
 
   let previewBackdrop = $derived.by(() => {
     const activeWp = store.data?.config.wallpaper.default_image;
     const match = (store.data?.catalogs.wallpapers ?? []).find((w) => w.path === activeWp);
     return match?.thumb_url ?? store.data?.catalogs.wallpapers?.[0]?.thumb_url ?? null;
   });
+
+  function getPreviewScreenshot(id: TaskbarStylePreset): string | null {
+    if (id === 'initial_setting' && alignment === 'left') {
+      return TASKBAR_INITIAL_LEFT_PREVIEW;
+    }
+    return TASKBAR_PREVIEWS[id] ?? null;
+  }
+
+  function hexCss(rgb: number): string {
+    return `#${(rgb & 0xffffff).toString(16).padStart(6, '0')}`;
+  }
 
   async function selectPreset(preset: TaskbarVisualSpec) {
     if (safeDisabled && preset.id !== 'initial_setting') {
@@ -247,7 +196,7 @@
   </section>
 {/if}
 
-<section class="controls-bar sheet">
+<section class="controls-bar glass-panel">
   <div class="ctrl-row">
     <div class="ctrl-item">
       <span class="ctrl-label">{store.l('Alignment', 'المحاذاة')}</span>
@@ -265,18 +214,22 @@
       />
     </div>
 
-    <div class="ctrl-item" class:ctrl-disabled={!opacitySupported}>
+    <span class="ctrl-sep" aria-hidden="true"></span>
+
+    <div class="ctrl-item slider-item" class:ctrl-disabled={!opacitySupported}>
       <span class="ctrl-label">
         {store.l('Opacity', 'الشفافية')}
-        <strong class="tabular">{opacityPct}%</strong>
+        <strong class="readout tabular">{opacityPct}%</strong>
       </span>
       <input
         type="range"
+        class="field-range"
         min="0"
         max="100"
         step="1"
         value={opacityPct}
         disabled={!opacitySupported}
+        style:--pct={`${opacityPct}%`}
         title={opacitySupported
           ? store.l('Adjust taskbar surface opacity', 'تعديل شفافية سطح شريط المهام')
           : store.l(
@@ -307,7 +260,9 @@
       />
     </div>
 
-    <div class="ctrl-item">
+    <span class="ctrl-sep" aria-hidden="true"></span>
+
+    <div class="ctrl-item" class:ctrl-disabled={!tintSupported}>
       <span class="ctrl-label">{store.l('Tint', 'اللون')}</span>
       <div class="swatch-row">
         {#each TINT_SWATCHES as sw (sw.label)}
@@ -315,6 +270,7 @@
             type="button"
             class="tint-dot"
             class:selected={(pers?.taskbar_tint_rgb ?? null) === sw.rgb}
+            disabled={!tintSupported}
             style:background={sw.color}
             title={sw.label}
             aria-label={sw.label}
@@ -329,6 +285,7 @@
 
     <div class="toggle-cell">
       <Toggle
+        compact={true}
         checked={pers?.taskbar_auto_hide ?? false}
         label={store.l('Auto-Hide', 'إخفاء تلقائي')}
         onchange={(checked) =>
@@ -352,7 +309,7 @@
 
 <FluentPreviewDefs ns="tb" />
 
-{#snippet taskbarIcons(compact: boolean)}
+{#snippet taskbarFallbackIcons(compact: boolean)}
   <span class="tb-slot tb-start-slot">
     <FluentPreviewIcon name="win11" size={compact ? 12.5 : 13.5} ns="tb" />
   </span>
@@ -371,100 +328,71 @@
     <span class="tb-search-label">{store.l('Search', 'بحث')}</span>
   </span>
   {#each TASKBAR_APP_ICONS as app (app.id)}
-    <span
-      class="tb-slot tb-app-slot"
-      class:is-active-app={app.state === 'active'}
-      class:is-running-app={app.state === 'running'}
-    >
+    <span class="tb-slot tb-app-slot">
       <FluentPreviewIcon name={app.id} size={compact ? 12.5 : 13.5} ns="tb" />
     </span>
   {/each}
 {/snippet}
 
-{#snippet taskbarTray()}
-  <svg class="mini-chev-svg" width="8" height="8" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
-    <path
-      d="M2.5 7.5L6 4L9.5 7.5"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.6"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    />
-  </svg>
-  <span class="mini-lang">ENG</span>
-  <span class="mini-clk tabular">2:47</span>
-{/snippet}
-
-<section class="tb-grid">
+<section class="tb-list" aria-label={store.l('Taskbar presets', 'أنماط شريط المهام')}>
   {#each presets as preset (preset.id)}
     {@const isActive = activePreset === preset.id}
-    {@const surface = resolveBarSurface(preset, isActive)}
+    {@const shotSrc = getPreviewScreenshot(preset.id)}
     <button
       type="button"
       class="tb-card"
       class:active={isActive}
+      aria-pressed={isActive}
       onclick={() => selectPreset(preset)}
     >
-      <div
-        class="tb-stage"
-        style:background-image={previewBackdrop
-          ? `linear-gradient(180deg, rgba(10,14,22,0.12), rgba(10,14,22,0.45)), url("${previewBackdrop}")`
-          : 'linear-gradient(135deg, #1d3557, #0f172a)'}
-      >
-        {#if isActive}
-          <span class="active-pill">
-            <Check size={11} strokeWidth={2.5} />
-            <span>{store.l('Active', 'نشط')}</span>
-          </span>
-        {/if}
+      <div class="tb-head">
+        <div class="tb-meta">
+          <strong>{store.l(preset.en, preset.ar)}</strong>
+          <span>{store.l(preset.descEn, preset.descAr)}</span>
+        </div>
 
-        <!-- Miniature Preview of Real Windows 11 Taskbar Style -->
-        <div
-          class="tb-preview"
-          class:is-bubbles={preset.kind === 'bubbles'}
-          class:is-dock={preset.kind === 'dock'}
-          class:is-matter={preset.kind === 'matter'}
-          class:is-squircle={preset.kind === 'squircle'}
-          class:is-left={alignment === 'left'}
-          class:light-text={surface.lightText}
-        >
-          {#if preset.kind === 'bubbles'}
-            <div
-              class="tb-island apps-island"
-              style:background={surface.bg}
-              style:border-color={surface.border}
-            >
-              {@render taskbarIcons(true)}
-            </div>
-            <div
-              class="tb-island tray-island"
-              style:background={surface.bg}
-              style:border-color={surface.border}
-            >
-              {@render taskbarTray()}
-            </div>
-          {:else}
-            <div
-              class="tb-full"
-              class:gloss={preset.gloss}
-              style:background={surface.bg}
-              style:border-color={surface.border}
-            >
-              <div class="tb-apps-group">
-                {@render taskbarIcons(false)}
-              </div>
-              <div class="tb-tray-group">
-                {@render taskbarTray()}
-              </div>
-            </div>
+        <div class="tb-badges">
+          {#if isActive && opacitySupported && opacityPct !== 82}
+            <span class="live-chip tabular">{opacityPct}%</span>
+          {/if}
+          {#if isActive && tintSupported && tintRgb !== null}
+            <span class="live-tint-chip" style:background={hexCss(tintRgb)} aria-hidden="true"></span>
+          {/if}
+          {#if isActive}
+            <span class="active-pill">
+              <Check size={11} strokeWidth={2.5} />
+              <span>{store.l('Active', 'نشط')}</span>
+            </span>
           {/if}
         </div>
       </div>
 
-      <div class="tb-foot">
-        <strong>{store.l(preset.en, preset.ar)}</strong>
-        <span>{store.l(preset.descEn, preset.descAr)}</span>
+      <div class="tb-stage">
+        {#if shotSrc}
+          <img
+            class="tb-shot"
+            src={shotSrc}
+            alt={store.l(`${preset.en} Windows 11 taskbar preview`, `معاينة شريط المهام: ${preset.ar}`)}
+            decoding="async"
+            draggable="false"
+          />
+        {:else}
+          <div
+            class="tb-fallback"
+            style:background-image={previewBackdrop
+              ? `linear-gradient(180deg, rgba(10,14,22,0.12), rgba(10,14,22,0.45)), url("${previewBackdrop}")`
+              : 'linear-gradient(135deg, #1d3557, #0f172a)'}
+          >
+            <div
+              class="tb-fallback-bar"
+              class:light-text={Boolean(preset.lightText)}
+              style:background={preset.barBg}
+              style:border-color={preset.barBorder}
+            >
+              {@render taskbarFallbackIcons(false)}
+            </div>
+          </div>
+        {/if}
       </div>
     </button>
   {/each}
@@ -479,8 +407,8 @@
     flex-wrap: wrap;
     padding: 13px 16px;
     border-radius: var(--radius-lg);
-    background: rgba(239, 68, 68, 0.14);
-    border: 1px solid rgba(239, 68, 68, 0.42);
+    background: var(--status-danger-bg);
+    border: 1px solid rgba(248, 113, 113, 0.34);
     color: var(--text-primary);
   }
 
@@ -495,54 +423,80 @@
   .kill-left strong {
     font-size: var(--text-sm);
     font-weight: 600;
-    color: #fca5a5;
+    color: var(--status-danger);
   }
 
   .kill-left p {
-    margin-top: 2px;
+    margin: 2px 0 0;
     font-size: var(--text-xs);
     color: var(--text-secondary);
+  }
+
+  .glass-panel {
+    background: var(--surface-glass);
+    backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
   }
 
   .controls-bar {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 15px 16px;
-    border-radius: var(--radius-lg);
+    gap: 12px;
+    padding: 14px 16px;
   }
 
   .ctrl-row {
     display: flex;
     align-items: center;
-    gap: 20px;
+    gap: 12px 16px;
     flex-wrap: wrap;
   }
 
   .ctrl-item {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 10px;
   }
 
+  .ctrl-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--hairline);
+    flex-shrink: 0;
+  }
+
   .ctrl-label {
     font-size: var(--text-xs);
+    font-weight: 500;
     color: var(--text-secondary);
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    white-space: nowrap;
   }
 
-  .ctrl-item input[type='range'] {
-    width: 110px;
-    accent-color: var(--accent-bright);
+  .readout {
+    min-width: 34px;
+    text-align: center;
+    padding: 1px 6px;
+    border-radius: var(--radius-xs);
+    background: var(--surface-interactive);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .slider-item input[type='range'] {
+    width: 116px;
   }
 
   .ctrl-item.ctrl-disabled {
-    opacity: 0.48;
+    opacity: 0.45;
   }
 
-  .ctrl-item.ctrl-disabled input[type='range'] {
+  .ctrl-item.ctrl-disabled .tint-dot {
     cursor: not-allowed;
   }
 
@@ -553,315 +507,247 @@
   }
 
   .tint-dot {
-    width: 18px;
-    height: 18px;
+    width: 19px;
+    height: 19px;
     border-radius: 50%;
-    border: 1.5px solid rgba(255, 255, 255, 0.28);
-    transition: transform var(--dur-instant) ease;
+    border: 1.5px solid rgba(255, 255, 255, 0.22);
+    transition:
+      transform var(--dur-instant) var(--ease-press),
+      border-color var(--dur-fast) ease,
+      box-shadow var(--dur-fast) ease;
+  }
+
+  :root[data-theme='light'] .tint-dot {
+    border-color: rgba(15, 23, 42, 0.22);
+  }
+
+  .tint-dot:hover:not(:disabled) {
+    transform: scale(1.12);
+    border-color: var(--border-active);
   }
 
   .tint-dot.selected {
-    transform: scale(1.18);
-    box-shadow: 0 0 0 2px var(--accent-bright);
+    transform: scale(1.14);
+    border-color: var(--text-primary);
+    box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 3.5px var(--accent-bright);
   }
 
   .toggle-cell {
     margin-inline-start: auto;
+    display: inline-flex;
+    align-items: center;
   }
 
   .guard-note {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     font-size: 11.5px;
     color: var(--text-muted);
-    padding-top: 8px;
-    border-top: 1px solid var(--border-subtle);
-    line-height: 1.45;
+    padding-top: 10px;
+    border-top: 1px solid var(--hairline-subtle);
+    line-height: 1.48;
   }
 
-  .tb-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-    gap: 14px;
+  .guard-note :global(svg) {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--text-secondary);
+  }
+
+  /* Wide Showcase Taskbar Cards: full 1920x100 ratio uncropped & unstretched */
+  .tb-list {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
   }
 
   .tb-card {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
+    width: 100%;
+    padding: 12px 14px 13px;
     text-align: start;
     border-radius: var(--radius-lg);
-    transition: transform var(--dur-fast) var(--ease-press);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+    box-shadow: var(--shadow-card);
+    transition:
+      transform var(--dur-fast) var(--ease-press),
+      background var(--dur-fast) var(--ease-press),
+      border-color var(--dur-fast) var(--ease-press),
+      box-shadow var(--dur-fast) var(--ease-press);
   }
 
   .tb-card:hover {
-    transform: translateY(-2px);
+    transform: translateY(-1px);
+    background: var(--surface-interactive);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-card-hover);
   }
 
-  .tb-stage {
-    position: relative;
-    height: 92px;
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-    background-size: cover;
-    background-position: center;
+  .tb-card:active {
+    transform: translateY(0) scale(0.996);
+  }
+
+  .tb-card.active {
+    background: var(--surface-interactive);
+    border-color: var(--accent-bright);
+    box-shadow:
+      0 0 0 1px var(--accent-bright),
+      var(--shadow-card);
+  }
+
+  .tb-head {
     display: flex;
-    align-items: flex-end;
-    box-shadow: inset 0 0 0 1px var(--border-subtle);
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
   }
 
-  .tb-card.active .tb-stage {
-    box-shadow: 0 0 0 2px var(--accent-bright);
+  .tb-meta {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    min-width: 0;
   }
 
-  .active-pill {
-    position: absolute;
-    top: 8px;
-    inset-inline-start: 8px;
+  .tb-meta strong {
+    font-size: var(--text-base);
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: -0.01em;
+  }
+
+  .tb-meta span {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.4;
+  }
+
+  .tb-badges {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .live-chip {
+    padding: 2px 7px;
     border-radius: var(--radius-pill);
-    background: rgba(16, 185, 129, 0.92);
-    color: #fff;
+    background: var(--surface-hover);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
     font-size: 10.5px;
     font-weight: 600;
   }
 
-  .tb-preview {
-    width: 100%;
-    color: #f4f7fc;
-    display: flex;
+  .live-tint-chip {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+  }
+
+  .active-pill {
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
+    gap: 4px;
+    padding: 2px 9px;
+    border-radius: var(--radius-pill);
+    background: var(--status-live-soft);
+    border: 1px solid var(--status-live-border);
+    color: var(--status-live);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .tb-stage {
     position: relative;
+    width: 100%;
+    border-radius: 9px;
+    overflow: hidden;
+    background: #0c0e14;
+    border: 1px solid var(--hairline);
   }
 
-  .tb-preview.light-text {
-    color: #121824;
+  .tb-shot {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1920 / 100;
+    object-fit: cover;
+    object-position: center bottom;
+    transform: translateZ(0);
+    transition: transform 280ms var(--ease-smooth);
   }
 
-  .tb-full {
+  .tb-card:hover .tb-shot {
+    transform: scale(1.012) translateZ(0);
+  }
+
+  /* Fallback renderer for any future unmapped preset */
+  .tb-fallback {
+    height: 54px;
+    display: flex;
+    align-items: flex-end;
+    background-size: cover;
+    background-position: center;
+  }
+
+  .tb-fallback-bar {
     width: 100%;
     height: 30px;
     padding-inline: 10px;
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 3px;
     border-top: 1px solid;
+    color: #f4f7fc;
     backdrop-filter: blur(8px);
-    position: relative;
   }
 
-  .tb-preview.is-dock .tb-full {
-    width: calc(100% - 16px);
-    margin: 0 auto 5px;
-    border-radius: 15px;
-    border: 1px solid;
-  }
-
-  .tb-preview.is-matter .tb-full {
-    width: calc(100% - 12px);
-    margin: 0 auto 4px;
-    border-radius: 9px;
-    border: 1px solid;
-  }
-
-  .tb-preview.is-squircle .tb-full {
-    width: calc(100% - 14px);
-    margin: 0 auto 5px;
-    border-radius: 12px;
-    border: 1px solid;
-  }
-
-  .tb-preview.is-squircle .tb-slot {
-    border-radius: 6px;
-  }
-
-  .tb-full.gloss {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
-  }
-
-  .tb-preview.is-left .tb-full {
-    justify-content: flex-start;
-  }
-
-  .tb-apps-group {
-    display: flex;
-    align-items: center;
-    gap: 1.5px;
-  }
-
-  .tb-tray-group {
-    position: absolute;
-    inset-inline-end: 8px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 9px;
-    opacity: 0.92;
-  }
-
-  .tb-preview.is-bubbles {
-    padding: 0 8px 6px;
-    justify-content: space-between;
-  }
-
-  .tb-island {
-    height: 28px;
-    padding-inline: 7px;
-    display: flex;
-    align-items: center;
-    gap: 1.5px;
-    border: 1px solid;
-    backdrop-filter: blur(8px);
-    border-radius: 14px;
-    font-size: 9px;
-  }
-
-  .tray-island {
-    gap: 4px;
-    padding-inline: 8px;
-  }
-
-  .apps-island {
-    margin-inline-start: auto;
-    margin-inline-end: auto;
-  }
-
-  .tb-preview.is-left .apps-island {
-    margin-inline-start: 0;
+  .tb-fallback-bar.light-text {
+    color: #121824;
   }
 
   .tb-slot {
     width: 20px;
-    height: 21px;
-    padding-bottom: 2px;
-    border-radius: 5px;
+    height: 20px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    position: relative;
-    flex-shrink: 0;
-  }
-
-  .tb-island .tb-slot {
-    width: 19px;
-    height: 20px;
-    padding-bottom: 2px;
-  }
-
-  .tb-app-slot.is-active-app {
-    background: rgba(255, 255, 255, 0.11);
-    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
-  }
-
-  .tb-preview.light-text .tb-app-slot.is-active-app {
-    background: rgba(15, 23, 42, 0.075);
-    box-shadow: inset 0 0 0 0.5px rgba(15, 23, 42, 0.1);
-  }
-
-  .tb-app-slot.is-active-app::after {
-    content: '';
-    position: absolute;
-    bottom: 1px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 9px;
-    height: 2px;
-    border-radius: 999px;
-    background: #60cdff;
-  }
-
-  .tb-preview.light-text .tb-app-slot.is-active-app::after {
-    background: #0067c0;
-  }
-
-  .tb-app-slot.is-running-app::after {
-    content: '';
-    position: absolute;
-    bottom: 1px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 4px;
-    height: 2px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.58);
-  }
-
-  .tb-preview.light-text .tb-app-slot.is-running-app::after {
-    background: rgba(15, 23, 42, 0.44);
   }
 
   .tb-search-pill {
     height: 17px;
-    padding-inline: 5px 6px;
-    margin-inline: 1px;
-    border-radius: 999px;
+    padding-inline: 6px;
+    border-radius: var(--radius-pill);
+    background: rgba(255, 255, 255, 0.14);
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    flex-shrink: 0;
-    background: rgba(255, 255, 255, 0.13);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
-    color: rgba(248, 250, 252, 0.9);
-    font-size: 7.5px;
-    font-weight: 500;
-    line-height: 1;
-  }
-
-  .tb-search-pill.compact {
-    height: 16px;
-    padding-inline: 4.5px 5.5px;
-    margin-inline: 1px;
-    font-size: 7px;
-    gap: 2.5px;
-  }
-
-  .tb-preview.light-text .tb-search-pill {
-    background: rgba(255, 255, 255, 0.82);
-    border-color: rgba(15, 23, 42, 0.16);
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.07);
-    color: rgba(15, 23, 42, 0.84);
+    gap: 4px;
+    font-size: 8px;
   }
 
   .tb-search-glyph {
-    display: block;
-    flex-shrink: 0;
-    opacity: 0.9;
+    opacity: 0.85;
   }
 
   .tb-search-label {
-    white-space: nowrap;
+    font-weight: 500;
   }
 
-  .mini-chev-svg {
-    display: block;
-    flex-shrink: 0;
-    opacity: 0.82;
-  }
+  @media (max-width: 820px) {
+    .ctrl-sep {
+      display: none;
+    }
 
-  .mini-lang {
-    font-weight: 600;
-    font-size: 8.5px;
-  }
-
-  .tb-foot {
-    display: flex;
-    flex-direction: column;
-    padding-inline: 2px;
-  }
-
-  .tb-foot strong {
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-
-  .tb-foot span {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
+    .toggle-cell {
+      margin-inline-start: 0;
+    }
   }
 </style>

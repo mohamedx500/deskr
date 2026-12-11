@@ -200,6 +200,7 @@
       <span>{store.l('Match Now', 'مطابقة الآن')}</span>
     </button>
     <Toggle
+      compact={true}
       checked={pers?.auto_match_wallpaper_accent ?? false}
       label={store.l('Auto-Match', 'تلقائي')}
       onchange={toggleAutoMatch}
@@ -320,6 +321,8 @@
     gap: 16px;
     padding: 14px 16px;
     border-radius: var(--radius-lg);
+    background: var(--surface-glass);
+    backdrop-filter: blur(18px) saturate(140%);
     flex-wrap: wrap;
   }
 

@@ -2,12 +2,13 @@
   interface Props {
     checked: boolean;
     disabled?: boolean;
+    compact?: boolean;
     label: string;
     description?: string;
     onchange: (next: boolean) => void;
   }
 
-  let { checked, disabled = false, label, description, onchange }: Props = $props();
+  let { checked, disabled = false, compact = false, label, description, onchange }: Props = $props();
 
   function toggle() {
     if (disabled) return;
@@ -15,42 +16,76 @@
   }
 </script>
 
-<div class="setting-row toggle-wrap" class:disabled>
-  <div class="setting-copy">
-    <span class="setting-title">{label}</span>
-    {#if description}
-      <span class="setting-desc">{description}</span>
-    {/if}
+{#if compact}
+  <div class="toggle-compact" class:disabled>
+    <span class="compact-label">{label}</span>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      {disabled}
+      class="switch switch-compact"
+      class:on={checked}
+      onclick={toggle}
+    >
+      <span class="thumb"></span>
+    </button>
   </div>
+{:else}
+  <div class="setting-row toggle-wrap" class:disabled>
+    <div class="setting-copy">
+      <span class="setting-title">{label}</span>
+      {#if description}
+        <span class="setting-desc">{description}</span>
+      {/if}
+    </div>
 
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
-    aria-label={label}
-    {disabled}
-    class="switch"
-    class:on={checked}
-    onclick={toggle}
-  >
-    <span class="thumb"></span>
-  </button>
-</div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      {disabled}
+      class="switch"
+      class:on={checked}
+      onclick={toggle}
+    >
+      <span class="thumb"></span>
+    </button>
+  </div>
+{/if}
 
 <style>
-  .toggle-wrap.disabled {
+  .toggle-wrap.disabled,
+  .toggle-compact.disabled {
     opacity: 0.45;
+  }
+
+  .toggle-compact {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .compact-label {
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--text-secondary);
+    white-space: nowrap;
   }
 
   .switch {
     position: relative;
     flex-shrink: 0;
-    width: 42px;
-    height: 24px;
+    width: 40px;
+    height: 22px;
     border-radius: var(--radius-pill);
+    border: 1px solid var(--border-subtle);
     background: var(--surface-active);
     transition:
       background var(--dur-fast) var(--ease-press),
+      border-color var(--dur-fast) var(--ease-press),
       transform var(--dur-instant) var(--ease-press);
   }
 
@@ -60,24 +95,25 @@
 
   .switch.on {
     background: var(--accent);
+    border-color: transparent;
   }
 
   .thumb {
     position: absolute;
-    top: 3px;
-    inset-inline-start: 3px;
-    width: 18px;
-    height: 18px;
+    top: 2px;
+    inset-inline-start: 2px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     background: #ffffff;
-    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.32);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.34);
     transition:
       transform 220ms cubic-bezier(0.22, 1.18, 0.36, 1),
       width var(--dur-instant) var(--ease-press);
   }
 
   .switch:active:not(:disabled) .thumb {
-    width: 21px;
+    width: 19px;
   }
 
   .switch.on .thumb {

@@ -65,8 +65,8 @@
         )}
       </p>
     </div>
-    <button type="button" class="btn btn-ghost" onclick={resetInitial}>
-      <RotateCcw size={14} strokeWidth={1.6} />
+    <button type="button" class="btn btn-sm reset-btn" onclick={resetInitial}>
+      <RotateCcw size={13} strokeWidth={1.65} />
       <span>{store.l('Initial Setting', 'الإعداد الافتراضي')}</span>
     </button>
   </header>
@@ -113,15 +113,27 @@
   }
 
   .hub-head h1 {
+    margin: 0;
     font-size: var(--text-xl);
-    font-weight: 600;
-    letter-spacing: -0.02em;
+    font-weight: 650;
+    letter-spacing: -0.025em;
+    line-height: var(--leading-tight);
   }
 
   .hub-sub {
-    margin-top: 4px;
+    margin: 5px 0 0;
     font-size: var(--text-sm);
     color: var(--text-secondary);
+    max-width: 64ch;
+  }
+
+  .reset-btn {
+    background: var(--surface-elevated);
+    color: var(--text-secondary);
+  }
+
+  .reset-btn:hover:not(:disabled) {
+    color: var(--text-primary);
   }
 
   .hub-tabs {
