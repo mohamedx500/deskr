@@ -10,6 +10,8 @@ pub mod autostart;
 #[cfg(windows)]
 pub mod autostart_msix;
 #[cfg(windows)]
+mod autostart_reg;
+#[cfg(windows)]
 pub mod backdrop_window;
 #[cfg(windows)]
 pub mod catalog_winhttp;
@@ -23,6 +25,8 @@ pub mod clipboard;
 pub mod console;
 #[cfg(windows)]
 pub mod context_menu;
+#[cfg(windows)]
+mod context_menu_popup;
 #[cfg(windows)]
 pub mod crash_dump;
 #[cfg(windows)]
@@ -42,7 +46,13 @@ pub mod desktop_surface;
 #[cfg(windows)]
 pub mod desktop_window;
 #[cfg(windows)]
+mod desktop_window_create;
+#[cfg(windows)]
+mod desktop_window_overlay;
+#[cfg(windows)]
 mod desktop_window_pointer;
+#[cfg(windows)]
+mod desktop_window_pump;
 #[cfg(windows)]
 pub mod desktop_window_state;
 #[cfg(windows)]
@@ -72,11 +82,17 @@ pub mod layered_dib;
 #[cfg(windows)]
 mod lifecycle_classify;
 #[cfg(windows)]
+mod lifecycle_hooks;
+#[cfg(windows)]
 pub mod lifecycle_monitor;
 #[cfg(windows)]
 pub mod live_wallpaper_engine;
 #[cfg(windows)]
+mod live_wallpaper_host;
+#[cfg(windows)]
 mod live_wallpaper_mf;
+#[cfg(windows)]
+mod live_wallpaper_mf_blit;
 #[cfg(windows)]
 mod live_wallpaper_mf_setup;
 #[cfg(windows)]
@@ -112,6 +128,8 @@ pub mod security;
 #[cfg(windows)]
 pub mod shell_context_menu;
 #[cfg(windows)]
+mod shell_context_menu_sparse;
+#[cfg(windows)]
 pub mod shell_desktop_view;
 #[cfg(windows)]
 pub mod shell_dialogs;
@@ -132,6 +150,8 @@ pub mod update_install;
 #[cfg(windows)]
 pub mod update_winhttp;
 #[cfg(windows)]
+mod update_winhttp_raw;
+#[cfg(windows)]
 pub mod visual_prefs;
 #[cfg(windows)]
 pub mod wallpaper_accent;
@@ -149,6 +169,10 @@ pub mod webview2_probe;
 pub mod wic_preblur;
 #[cfg(windows)]
 mod wic_preblur_io;
+#[cfg(all(windows, test))]
+mod wic_preblur_tests;
+#[cfg(windows)]
+mod win32_raii;
 #[cfg(windows)]
 pub mod xaml_styler_host;
 #[cfg(windows)]
@@ -156,11 +180,11 @@ mod xaml_styler_io;
 #[cfg(windows)]
 mod xaml_styler_pipe;
 #[cfg(windows)]
-mod xaml_styler_worker;
-#[cfg(all(windows, test))]
-mod wic_preblur_tests;
+mod xaml_styler_proc;
 #[cfg(windows)]
-mod win32_raii;
+mod xaml_styler_sync;
+#[cfg(windows)]
+mod xaml_styler_worker;
 
 use deskr_core::BoxId;
 use deskr_core::brand::PRODUCT_NAME;

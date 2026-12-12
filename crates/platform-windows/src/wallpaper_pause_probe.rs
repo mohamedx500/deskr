@@ -137,8 +137,7 @@ unsafe extern "system" fn enum_coverage_proc(hwnd: HWND, lparam: LPARAM) -> BOOL
     // SAFETY: Reads extended style bits to exclude tool/no-activate and click-through layered overlays.
     let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
     if (ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0)) != 0
-        || (ex & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0))
-            == (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0)
+        || (ex & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0)) == (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0)
     {
         return BOOL(1);
     }

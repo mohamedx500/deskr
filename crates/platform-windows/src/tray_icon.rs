@@ -192,7 +192,11 @@ fn taskbar_tray_icon_size_px() -> (i32, i32) {
     let dpi = unsafe {
         let taskbar = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok();
         let raw = taskbar.map_or(0, |h| GetDpiForWindow(h));
-        if raw >= 96 { raw } else { GetDpiForSystem().max(96) }
+        if raw >= 96 {
+            raw
+        } else {
+            GetDpiForSystem().max(96)
+        }
     };
     // SAFETY: Returns exact DPI-scaled small tray icon dimensions (16/20/24/32 px).
     let (cx, cy) = unsafe {
@@ -206,7 +210,10 @@ fn taskbar_tray_icon_size_px() -> (i32, i32) {
 
 /// Selects the sharpest icon frame from a multi-resolution `.ico` container for `target_px`.
 fn select_ico_frame(ico: &[u8], target_px: u32) -> Option<(u32, &[u8])> {
-    if ico.len() < 6 || u16::from_le_bytes([ico[0], ico[1]]) != 0 || u16::from_le_bytes([ico[2], ico[3]]) != 1 {
+    if ico.len() < 6
+        || u16::from_le_bytes([ico[0], ico[1]]) != 0
+        || u16::from_le_bytes([ico[2], ico[3]]) != 1
+    {
         return None;
     }
     let count = usize::from(u16::from_le_bytes([ico[4], ico[5]]));
@@ -217,10 +224,21 @@ fn select_ico_frame(ico: &[u8], target_px: u32) -> Option<(u32, &[u8])> {
         if base + 16 > ico.len() {
             break;
         }
-        let w = match ico[base] { 0 => 256u32, n => u32::from(n) };
-        let sz = u32::from_le_bytes([ico[base + 8], ico[base + 9], ico[base + 10], ico[base + 11]]) as usize;
-        let off = u32::from_le_bytes([ico[base + 12], ico[base + 13], ico[base + 14], ico[base + 15]]) as usize;
-        let Some(frame) = ico.get(off..off.saturating_add(sz)) else { continue; };
+        let w = match ico[base] {
+            0 => 256u32,
+            n => u32::from(n),
+        };
+        let sz = u32::from_le_bytes([ico[base + 8], ico[base + 9], ico[base + 10], ico[base + 11]])
+            as usize;
+        let off = u32::from_le_bytes([
+            ico[base + 12],
+            ico[base + 13],
+            ico[base + 14],
+            ico[base + 15],
+        ]) as usize;
+        let Some(frame) = ico.get(off..off.saturating_add(sz)) else {
+            continue;
+        };
         if w >= target_px && best_ge.is_none_or(|(bw, _)| w < bw) {
             best_ge = Some((w, frame));
         }
@@ -239,8 +257,9 @@ fn build_deskr_tray_hicon() -> Result<HICON, PlatformError> {
 
 fn build_deskr_tray_hicon_for_size(cx: i32, cy: i32) -> Result<HICON, PlatformError> {
     let target = cx.max(cy).max(16) as u32;
-    let (_, frame) = select_ico_frame(DESKR_APP_ICO, target)
-        .ok_or_else(|| PlatformError::OperationFailed("embedded Deskr ICO has no valid frame".into()))?;
+    let (_, frame) = select_ico_frame(DESKR_APP_ICO, target).ok_or_else(|| {
+        PlatformError::OperationFailed("embedded Deskr ICO has no valid frame".into())
+    })?;
     // SAFETY: `frame` is a valid PNG/DIB icon image slice decoded by Win32 at `(cx, cy)` with full alpha.
     unsafe { CreateIconFromResourceEx(frame, true, 0x0003_0000, cx, cy, LR_DEFAULTCOLOR) }
         .map_err(|e| PlatformError::OperationFailed(format!("CreateIconFromResourceEx(tray): {e}")))
@@ -371,7 +390,11 @@ mod tests {
     #[test]
     fn tray_tooltip_uses_capitalized_deskr_brand() {
         let nid = build_nid(HWND::default(), HICON::default());
-        let end = nid.szTip.iter().position(|&c| c == 0).unwrap_or(nid.szTip.len());
+        let end = nid
+            .szTip
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(nid.szTip.len());
         assert_eq!(String::from_utf16_lossy(&nid.szTip[..end]), "Deskr");
     }
 }

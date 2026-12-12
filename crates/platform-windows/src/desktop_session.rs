@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use deskr_platform::{DesktopSessionProbe, DesktopSurfaceOps, PlatformError};
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, HANDLE, HWND,
-    WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, HANDLE, HWND, WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_EXCLUDED_FROM_PEEK, DwmSetWindowAttribute};
 use windows::Win32::System::Com::{

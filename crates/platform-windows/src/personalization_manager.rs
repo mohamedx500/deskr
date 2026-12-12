@@ -86,8 +86,9 @@ impl WindowsPersonalizationManager {
             let k = create_key_write(sk)?;
             return write_dword_val(k.0, "AutoHide", u32::from(auto_hide));
         }
-        // SAFETY: Queries existing `Shell_TrayWnd` handle for `APPBARDATA.hWnd`.
-        let tray_hwnd = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.unwrap_or_default();
+        let tray_hwnd =
+            // SAFETY: Queries existing `Shell_TrayWnd` handle for `APPBARDATA.hWnd`.
+            unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.unwrap_or_default();
         let mut abd = APPBARDATA {
             cbSize: std::mem::size_of::<APPBARDATA>() as u32,
             hWnd: tray_hwnd,
@@ -211,8 +212,18 @@ impl PersonalizationManager for WindowsPersonalizationManager {
         }
         if !tracked || snapshot.modified_icon_spacing {
             let met = create_key_write(self.key_for(METRICS_SUBKEY))?;
-            write_or_delete_str(met.0, "IconSpacing", snapshot.original_icon_spacing.as_deref(), false)?;
-            write_or_delete_str(met.0, "IconVerticalSpacing", snapshot.original_icon_v_spacing.as_deref(), false)?;
+            write_or_delete_str(
+                met.0,
+                "IconSpacing",
+                snapshot.original_icon_spacing.as_deref(),
+                false,
+            )?;
+            write_or_delete_str(
+                met.0,
+                "IconVerticalSpacing",
+                snapshot.original_icon_v_spacing.as_deref(),
+                false,
+            )?;
         }
         if (!tracked || snapshot.modified_auto_hide)
             && let Some(orig_ah) = snapshot.original_auto_hide
@@ -234,7 +245,10 @@ impl PersonalizationManager for WindowsPersonalizationManager {
         Ok(())
     }
 
-    fn extract_wallpaper_theme(&self, image_path: &Path) -> Result<WallpaperThemeExtract, PlatformError> {
+    fn extract_wallpaper_theme(
+        &self,
+        image_path: &Path,
+    ) -> Result<WallpaperThemeExtract, PlatformError> {
         extract_wallpaper_theme_wic(image_path)
     }
 }

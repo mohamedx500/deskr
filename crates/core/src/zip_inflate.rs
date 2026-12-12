@@ -32,7 +32,12 @@ struct BitReader<'a> {
 
 impl<'a> BitReader<'a> {
     const fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0, buf: 0, bits: 0 }
+        Self {
+            data,
+            pos: 0,
+            buf: 0,
+            bits: 0,
+        }
     }
 
     fn read_bits(&mut self, count: u8) -> Result<u32, CoreError> {
@@ -44,7 +49,11 @@ impl<'a> BitReader<'a> {
             self.pos += 1;
             self.bits += 8;
         }
-        let mask = if count == 32 { u32::MAX } else { (1u32 << count) - 1 };
+        let mask = if count == 32 {
+            u32::MAX
+        } else {
+            (1u32 << count) - 1
+        };
         let val = self.buf & mask;
         self.buf >>= count;
         self.bits -= count;
@@ -158,7 +167,10 @@ fn decode_stored_block(
     }
     let count = usize::from(len);
     if out.len().saturating_add(count) > max_out {
-        return Err(val_err("zip.inflate", "decompressed block exceeds size cap"));
+        return Err(val_err(
+            "zip.inflate",
+            "decompressed block exceeds size cap",
+        ));
     }
     for _ in 0..count {
         out.push(br.read_bits(8)? as u8);
@@ -173,7 +185,10 @@ fn fixed_tables() -> Result<(HuffTable, HuffTable), CoreError> {
     lit[256..280].fill(7);
     lit[280..288].fill(8);
     let dist = [5u8; 32];
-    Ok((HuffTable::from_lengths(&lit)?, HuffTable::from_lengths(&dist)?))
+    Ok((
+        HuffTable::from_lengths(&lit)?,
+        HuffTable::from_lengths(&dist)?,
+    ))
 }
 
 fn read_dynamic_tables(br: &mut BitReader<'_>) -> Result<(HuffTable, HuffTable), CoreError> {
@@ -181,7 +196,10 @@ fn read_dynamic_tables(br: &mut BitReader<'_>) -> Result<(HuffTable, HuffTable),
     let hdist = br.read_bits(5)? as usize + 1;
     let hclen = br.read_bits(4)? as usize + 4;
     if hlit > 286 || hdist > 30 {
-        return Err(val_err("zip.inflate", "dynamic huffman header out of range"));
+        return Err(val_err(
+            "zip.inflate",
+            "dynamic huffman header out of range",
+        ));
     }
     let mut cl_lens = [0u8; 19];
     for &idx in &CODE_LEN_ORDER[..hclen] {
@@ -194,9 +212,9 @@ fn read_dynamic_tables(br: &mut BitReader<'_>) -> Result<(HuffTable, HuffTable),
         match sym {
             0..=15 => lens.push(sym as u8),
             16 => {
-                let prev = *lens
-                    .last()
-                    .ok_or_else(|| val_err("zip.inflate", "repeat code 16 with no previous length"))?;
+                let prev = *lens.last().ok_or_else(|| {
+                    val_err("zip.inflate", "repeat code 16 with no previous length")
+                })?;
                 let rep = br.read_bits(2)? as usize + 3;
                 lens.resize((lens.len() + rep).min(hlit + hdist), prev);
             }
@@ -264,7 +282,9 @@ mod tests {
     #[test]
     fn inflate_handles_stored_fixed_and_rejects_oversized_cap() {
         // Raw DEFLATE stored block for b"deskr!" (BFINAL=1, BTYPE=00 -> 0x01, LEN=6, NLEN=!6)
-        let stored = [0x01, 0x06, 0x00, 0xF9, 0xFF, b'd', b'e', b's', b'k', b'r', b'!'];
+        let stored = [
+            0x01, 0x06, 0x00, 0xF9, 0xFF, b'd', b'e', b's', b'k', b'r', b'!',
+        ];
         assert_eq!(inflate_raw_bounded(&stored, 32).expect("stored"), b"deskr!");
         assert!(inflate_raw_bounded(&stored, 4).is_err());
 

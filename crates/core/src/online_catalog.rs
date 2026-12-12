@@ -236,10 +236,10 @@ mod tests {
             title: "ISS Orbital Aurora".into(),
             category: "space_aurora".into(),
             quality_tier: "4K".into(),
-            download_url: "https://images-assets.nasa.gov/image/iss039e018322/iss039e018322~orig.jpg"
-                .into(),
-            preview_url: "https://images-assets.nasa.gov/image/iss039e018322/iss039e018322~medium.jpg"
-                .into(),
+            download_url:
+                "https://images-assets.nasa.gov/image/iss039e018322/iss039e018322~orig.jpg".into(),
+            preview_url:
+                "https://images-assets.nasa.gov/image/iss039e018322/iss039e018322~medium.jpg".into(),
             local_preview: Some("previews/iss_orbital_aurora.webp".into()),
             file_name: "iss_orbital_aurora.jpg".into(),
             file_size_bytes: 2_500_000,

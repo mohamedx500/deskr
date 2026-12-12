@@ -9,8 +9,7 @@ use deskr_core::{CursorRasterJobSpec, CursorRole, CursorSnapshot, validate_curso
 use deskr_platform::{CursorManager, PlatformError};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
+    OpenProcess, PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyCursor, GetForegroundWindow, GetWindowThreadProcessId, LoadCursorFromFileW,
@@ -161,10 +160,8 @@ impl CursorManager for WindowsCursorManager {
         fs::write(&manifest_path, payload.as_bytes())
             .map_err(|e| PlatformError::OperationFailed(format!("write cursor job: {e}")))?;
         let job_arg = format!("cursor-svg:{}", manifest_path.display());
-        let child = crate::desktop_attach::spawn_on_default_desktop(
-            &exe,
-            &["--worker", "--job", &job_arg],
-        );
+        let child =
+            crate::desktop_attach::spawn_on_default_desktop(&exe, &["--worker", "--job", &job_arg]);
         let res = match child {
             Ok(c) => match c.wait_timeout(8_000) {
                 Ok(Some(0)) => Ok(()),

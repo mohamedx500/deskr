@@ -48,7 +48,10 @@ pub(crate) fn sync_host_live_wallpaper(
     engine.pin_bottom();
 }
 
-fn resolve_live_bounds_px(monitors: &[MonitorDescriptor], fit: WallpaperPosition) -> Option<RectI32> {
+fn resolve_live_bounds_px(
+    monitors: &[MonitorDescriptor],
+    fit: WallpaperPosition,
+) -> Option<RectI32> {
     if fit == WallpaperPosition::Span && monitors.len() > 1 {
         let min_x = monitors.iter().map(|m| m.bounds_px.x).min()?;
         let min_y = monitors.iter().map(|m| m.bounds_px.y).min()?;

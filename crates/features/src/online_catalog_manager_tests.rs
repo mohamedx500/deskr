@@ -2,9 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use deskr_core::sha256::sha256_hex;
-use deskr_core::{
-    CatalogDownloadPhase, OnlineAssetKind, OnlineCatalogEntry, StoragePaths,
-};
+use deskr_core::{CatalogDownloadPhase, OnlineAssetKind, OnlineCatalogEntry, StoragePaths};
 use deskr_platform::{CatalogDownloader, PlatformError};
 
 use super::{CatalogDownloadTracker, download_and_install_catalog_entry};
@@ -24,7 +22,8 @@ impl CatalogDownloader for MockDownloader {
         if self.payload.len() > max_bytes {
             return Err(PlatformError::OperationFailed("exceeds max_bytes".into()));
         }
-        fs::write(dest_path, &self.payload).map_err(|e| PlatformError::OperationFailed(e.to_string()))?;
+        fs::write(dest_path, &self.payload)
+            .map_err(|e| PlatformError::OperationFailed(e.to_string()))?;
         let n = self.payload.len() as u64;
         on_progress(n, n);
         Ok(n)
@@ -38,8 +37,16 @@ fn minimal_webp_vp8x(w: u32, h: u32) -> Vec<u8> {
     b.extend_from_slice(&10u32.to_le_bytes());
     b.extend_from_slice(&[0u8; 4]);
     let (w1, h1) = (w - 1, h - 1);
-    b.extend_from_slice(&[(w1 & 0xFF) as u8, ((w1 >> 8) & 0xFF) as u8, ((w1 >> 16) & 0xFF) as u8]);
-    b.extend_from_slice(&[(h1 & 0xFF) as u8, ((h1 >> 8) & 0xFF) as u8, ((h1 >> 16) & 0xFF) as u8]);
+    b.extend_from_slice(&[
+        (w1 & 0xFF) as u8,
+        ((w1 >> 8) & 0xFF) as u8,
+        ((w1 >> 16) & 0xFF) as u8,
+    ]);
+    b.extend_from_slice(&[
+        (h1 & 0xFF) as u8,
+        ((h1 >> 8) & 0xFF) as u8,
+        ((h1 >> 16) & 0xFF) as u8,
+    ]);
     b
 }
 
@@ -74,7 +81,9 @@ fn downloads_verifies_sha256_installs_wallpaper_and_rejects_tampered_bytes() {
     };
 
     let tracker = CatalogDownloadTracker::default();
-    let ok_dl = MockDownloader { payload: good_bytes };
+    let ok_dl = MockDownloader {
+        payload: good_bytes,
+    };
     let installed = download_and_install_catalog_entry(&entry, &paths, &ok_dl, &tracker)
         .expect("verified install");
     assert!(installed.is_file());
@@ -83,7 +92,9 @@ fn downloads_verifies_sha256_installs_wallpaper_and_rejects_tampered_bytes() {
         Some(CatalogDownloadPhase::Completed)
     );
 
-    let bad_dl = MockDownloader { payload: b"tampered-bytes".to_vec() };
+    let bad_dl = MockDownloader {
+        payload: b"tampered-bytes".to_vec(),
+    };
     assert!(download_and_install_catalog_entry(&entry, &paths, &bad_dl, &tracker).is_err());
     assert_eq!(
         tracker.get("test_alpine_4k").map(|p| p.phase),

@@ -9,8 +9,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
-    VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F2, VK_F5, VK_HOME, VK_LEFT,
-    VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
+    VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F2, VK_HOME, VK_LEFT, VK_MENU,
+    VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, HTTRANSPARENT, MA_ACTIVATE, MA_NOACTIVATE, WM_CAPTURECHANGED, WM_CHAR,
@@ -19,9 +19,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::context_menu::try_forward_context_menu_msg;
+use crate::desktop_window_overlay::handle_overlay_msg;
 
 /// Win32 `WM_MOUSELEAVE` (`0x02A3`) delivered after `TrackMouseEvent(TME_LEAVE)`.
-const WM_MOUSELEAVE: u32 = 0x02A3;
+pub(crate) const WM_MOUSELEAVE: u32 = 0x02A3;
 
 /// Pointer, keyboard, focus, and animated clipping state attached to a `DesktopLayerWindow`.
 #[derive(Default)]
@@ -86,15 +87,15 @@ pub(crate) fn handle_pointer_and_key_msg(
         return Some(handle_mouse_activate(hwnd, input));
     }
     let Some(box_id) = input.box_id.get() else {
-        return input.is_unboxed_overlay.get().then(|| handle_overlay_msg(hwnd, msg, wparam, lparam, input)).flatten();
+        return input
+            .is_unboxed_overlay
+            .get()
+            .then(|| handle_overlay_msg(hwnd, msg, wparam, lparam, input))
+            .flatten();
     };
     match msg {
         WM_MOUSEMOVE => {
-            ensure_track_mouse_leave(hwnd, input);
-            let (x_dip, y_dip) = lparam_to_dip(lparam, input.last_dpi.get());
-            input.emit(HostInputEvent::PointerMovedBox {
-                box_id, x_dip, y_dip, screen_px: client_to_screen_px(hwnd, lparam), modifiers: sample_modifiers(),
-            });
+            handle_mouse_move(hwnd, lparam, box_id, input);
             Some(LRESULT(0))
         }
         WM_MOUSELEAVE => {
@@ -112,7 +113,11 @@ pub(crate) fn handle_pointer_and_key_msg(
         }
         WM_LBUTTONDBLCLK => {
             let (x_dip, y_dip) = lparam_to_dip(lparam, input.last_dpi.get());
-            input.emit(HostInputEvent::DoubleClickBox { box_id, x_dip, y_dip });
+            input.emit(HostInputEvent::DoubleClickBox {
+                box_id,
+                x_dip,
+                y_dip,
+            });
             Some(LRESULT(0))
         }
         WM_CONTEXTMENU => {
@@ -121,6 +126,18 @@ pub(crate) fn handle_pointer_and_key_msg(
         }
         _ => handle_key_and_wheel_msg(hwnd, msg, wparam, lparam, box_id, input),
     }
+}
+
+fn handle_mouse_move(hwnd: HWND, lparam: LPARAM, box_id: BoxId, input: &WindowInputState) {
+    ensure_track_mouse_leave(hwnd, input);
+    let (x_dip, y_dip) = lparam_to_dip(lparam, input.last_dpi.get());
+    input.emit(HostInputEvent::PointerMovedBox {
+        box_id,
+        x_dip,
+        y_dip,
+        screen_px: client_to_screen_px(hwnd, lparam),
+        modifiers: sample_modifiers(),
+    });
 }
 
 fn emit_context_menu_msg(hwnd: HWND, lparam: LPARAM, box_id: BoxId, input: &WindowInputState) {
@@ -137,8 +154,11 @@ fn emit_context_menu_msg(hwnd: HWND, lparam: LPARAM, box_id: BoxId, input: &Wind
     let _ = unsafe { ScreenToClient(hwnd, &raw mut client) };
     let scale = 96.0 / input.last_dpi.get().max(96) as f32;
     input.emit(HostInputEvent::ContextMenuBox {
-        box_id, x_dip: client.x as f32 * scale, y_dip: client.y as f32 * scale,
-        screen_x: pt.x, screen_y: pt.y,
+        box_id,
+        x_dip: client.x as f32 * scale,
+        y_dip: client.y as f32 * scale,
+        screen_x: pt.x,
+        screen_y: pt.y,
     });
 }
 
@@ -166,13 +186,20 @@ fn handle_key_and_wheel_msg(
         }
         WM_MOUSEWHEEL => {
             let delta = ((wparam.0 >> 16) as u16 as i16) as f32 / 120.0 * 36.0;
-            input.emit(HostInputEvent::WheelBox { box_id, delta_y: delta });
+            input.emit(HostInputEvent::WheelBox {
+                box_id,
+                delta_y: delta,
+            });
             Some(LRESULT(0))
         }
         WM_KEYDOWN => {
             let modifiers = sample_modifiers();
             let key = map_virtual_key(wparam.0 as u16, modifiers);
-            input.emit(HostInputEvent::KeyDownBox { box_id, key, modifiers });
+            input.emit(HostInputEvent::KeyDownBox {
+                box_id,
+                key,
+                modifiers,
+            });
             Some(LRESULT(0))
         }
         WM_CHAR => {
@@ -259,8 +286,12 @@ fn handle_mouse_up(hwnd: HWND, msg: u32, lparam: LPARAM, box_id: BoxId, input: &
         MouseButton::Right
     };
     input.emit(HostInputEvent::MouseUpBox {
-        box_id, button, x_dip, y_dip,
-        screen_px: client_to_screen_px(hwnd, lparam), modifiers: sample_modifiers(),
+        box_id,
+        button,
+        x_dip,
+        y_dip,
+        screen_px: client_to_screen_px(hwnd, lparam),
+        modifiers: sample_modifiers(),
     });
     if msg == WM_LBUTTONUP
         && crate::desktop_surface::window_rect(hwnd)
@@ -271,86 +302,27 @@ fn handle_mouse_up(hwnd: HWND, msg: u32, lparam: LPARAM, box_id: BoxId, input: &
     }
 }
 
-fn handle_overlay_msg(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, input: &WindowInputState) -> Option<LRESULT> {
-    let (x_dip, y_dip) = lparam_to_dip(lparam, input.last_dpi.get());
-    let screen_px = || client_to_screen_px(hwnd, lparam);
-    match msg {
-        WM_MOUSEMOVE => {
-            ensure_track_mouse_leave(hwnd, input);
-            input.emit(HostInputEvent::OverlayPointerMoved { x_dip, y_dip, screen_px: screen_px() });
-            Some(LRESULT(0))
-        }
-        WM_MOUSELEAVE => {
-            input.mouse_tracked.set(false);
-            input.emit(HostInputEvent::OverlayPointerLeft);
-            Some(LRESULT(0))
-        }
-        WM_LBUTTONDOWN | WM_RBUTTONDOWN => handle_overlay_button_down(hwnd, msg, x_dip, y_dip, screen_px(), input),
-        WM_LBUTTONUP | WM_RBUTTONUP => handle_overlay_button_up(msg, x_dip, y_dip, screen_px(), input),
-        WM_CAPTURECHANGED => {
-            if lparam.0 != hwnd.0 as isize && input.left_captured.replace(false) {
-                input.emit(HostInputEvent::OverlayMouseUp { button: MouseButton::Left, x_dip: 0.0, y_dip: 0.0, screen_px: None });
-            }
-            Some(LRESULT(0))
-        }
-        WM_LBUTTONDBLCLK => {
-            input.emit(HostInputEvent::OverlayDoubleClick { x_dip, y_dip });
-            Some(LRESULT(0))
-        }
-        WM_KEYDOWN if wparam.0 as u16 == VK_F5.0 => {
-            input.emit(HostInputEvent::DesktopRefreshRequested);
-            Some(LRESULT(0))
-        }
-        WM_CONTEXTMENU => {
-            let pt = POINT { x: (lparam.0 & 0xFFFF) as i16 as i32, y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32 };
-            let mut client = pt;
-            // SAFETY: Converts screen point to overlay client pixels.
-            let _ = unsafe { ScreenToClient(hwnd, &raw mut client) };
-            let scale = 96.0 / input.last_dpi.get().max(96) as f32;
-            input.emit(HostInputEvent::OverlayContextMenu { x_dip: client.x as f32 * scale, y_dip: client.y as f32 * scale, screen_x: pt.x, screen_y: pt.y });
-            Some(LRESULT(0))
-        }
-        _ => None,
-    }
-}
-
-fn handle_overlay_button_down(hwnd: HWND, msg: u32, x_dip: f32, y_dip: f32, screen_px: Option<(i32, i32)>, input: &WindowInputState) -> Option<LRESULT> {
-    let button = if msg == WM_LBUTTONDOWN {
-        // SAFETY: Captures pointer drag across empty desktop and Boxes on `hwnd`.
-        unsafe { let _ = SetCapture(hwnd); }
-        input.left_captured.set(true);
-        MouseButton::Left
-    } else {
-        MouseButton::Right
+pub(crate) fn client_to_screen_px(hwnd: HWND, lparam: LPARAM) -> Option<(i32, i32)> {
+    let mut pt = POINT {
+        x: (lparam.0 & 0xFFFF) as i16 as i32,
+        y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
     };
-    input.emit(HostInputEvent::OverlayMouseDown { button, x_dip, y_dip, screen_px, modifiers: sample_modifiers() });
-    Some(LRESULT(0))
-}
-
-fn handle_overlay_button_up(msg: u32, x_dip: f32, y_dip: f32, screen_px: Option<(i32, i32)>, input: &WindowInputState) -> Option<LRESULT> {
-    let button = if msg == WM_LBUTTONUP {
-        input.left_captured.set(false);
-        // SAFETY: Releases mouse capture paired with `WM_LBUTTONDOWN`.
-        let _ = unsafe { ReleaseCapture() };
-        MouseButton::Left
-    } else {
-        MouseButton::Right
-    };
-    input.emit(HostInputEvent::OverlayMouseUp { button, x_dip, y_dip, screen_px });
-    (msg == WM_LBUTTONUP).then_some(LRESULT(0))
-}
-
-fn client_to_screen_px(hwnd: HWND, lparam: LPARAM) -> Option<(i32, i32)> {
-    let mut pt = POINT { x: (lparam.0 & 0xFFFF) as i16 as i32, y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32 };
     // SAFETY: Converts `WM_*` client coordinates into stable virtual-screen physical pixels.
-    unsafe { ClientToScreen(hwnd, &raw mut pt) }.as_bool().then_some((pt.x, pt.y))
+    unsafe { ClientToScreen(hwnd, &raw mut pt) }
+        .as_bool()
+        .then_some((pt.x, pt.y))
 }
 
-fn ensure_track_mouse_leave(hwnd: HWND, input: &WindowInputState) {
+pub(crate) fn ensure_track_mouse_leave(hwnd: HWND, input: &WindowInputState) {
     if input.mouse_tracked.replace(true) {
         return;
     }
-    let mut tme = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+    let mut tme = TRACKMOUSEEVENT {
+        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+        dwFlags: TME_LEAVE,
+        hwndTrack: hwnd,
+        dwHoverTime: 0,
+    };
     // SAFETY: Arms one-shot `WM_MOUSELEAVE` delivery without polling.
     if unsafe { TrackMouseEvent(&raw mut tme) }.is_err() {
         input.mouse_tracked.set(false);
@@ -359,12 +331,15 @@ fn ensure_track_mouse_leave(hwnd: HWND, input: &WindowInputState) {
     }
 }
 
-fn lparam_to_dip(lparam: LPARAM, dpi: u32) -> (f32, f32) {
+pub(crate) fn lparam_to_dip(lparam: LPARAM, dpi: u32) -> (f32, f32) {
     let scale = 96.0 / dpi.max(96) as f32;
-    ((lparam.0 & 0xFFFF) as i16 as f32 * scale, ((lparam.0 >> 16) & 0xFFFF) as i16 as f32 * scale)
+    (
+        (lparam.0 & 0xFFFF) as i16 as f32 * scale,
+        ((lparam.0 >> 16) & 0xFFFF) as i16 as f32 * scale,
+    )
 }
 
-fn sample_modifiers() -> KeyModifiers {
+pub(crate) fn sample_modifiers() -> KeyModifiers {
     // SAFETY: `GetKeyState` reads synchronous thread input modifier state.
     unsafe {
         KeyModifiers {

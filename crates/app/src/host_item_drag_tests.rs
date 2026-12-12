@@ -101,6 +101,28 @@ fn sample_obs(file_id: u128, name: &str) -> ItemObservation {
     }
 }
 
+fn sample_unboxed_entry(file_id: u128, name: &str) -> UnboxedDesktopEntry {
+    let path = format!(r"C:\Users\u\Desktop\{name}");
+    UnboxedDesktopEntry {
+        identity: ShellItemIdentity::filesystem(
+            Some(FileObjectId {
+                volume_serial: 1,
+                file_id_128: file_id,
+            }),
+            &path,
+            false,
+        ),
+        source: IconSourceKey::FileId {
+            volume_serial: 1,
+            file_id,
+        },
+        path: PathBuf::from(path),
+        display_name: name.into(),
+        original_pos_px: None,
+        content_stamp: None,
+    }
+}
+
 #[test]
 fn box_to_desktop_drag_out_removes_item_and_snaps_to_drop_coordinates() {
     let mut doc = DesktopDocument::new(4);
@@ -114,14 +136,28 @@ fn box_to_desktop_drag_out_removes_item_and_snaps_to_drop_coordinates() {
             },
         )
         .expect("b1");
-    let item_id = doc.add_item(t1, sample_obs(777, "GL.png"), 100).expect("add");
+    let item_id = doc
+        .add_item(t1, sample_obs(777, "GL.png"), 100)
+        .expect("add");
     let mut env = DragTestEnv::new(doc);
     {
         let mut hctx = env.ctx();
         begin_box_item_drag(b1, vec![item_id], &mut hctx);
         assert!(hctx.render.active_item_drag.is_some());
-        assert!(step_box_item_drag(b1, 700.0, 420.0, Some((740, 460)), &mut hctx));
-        assert!(finish_box_item_drag(b1, 700.0, 420.0, Some((740, 460)), &mut hctx));
+        assert!(step_box_item_drag(
+            b1,
+            700.0,
+            420.0,
+            Some((740, 460)),
+            &mut hctx
+        ));
+        assert!(finish_box_item_drag(
+            b1,
+            700.0,
+            420.0,
+            Some((740, 460)),
+            &mut hctx
+        ));
     }
     assert!(env.doc.state().boxes[0].tabs[0].item_ids.is_empty());
     assert!(env.doc.state().items.is_empty());
@@ -130,19 +166,9 @@ fn box_to_desktop_drag_out_removes_item_and_snaps_to_drop_coordinates() {
     let work = env.monitors[0].work_area_px;
     let grid = DesktopGridSpec::for_work_area(work, 96);
     let (col, row) = grid.cursor_px_to_cell(740, 460);
-    let entry = UnboxedDesktopEntry {
-        identity: ShellItemIdentity::filesystem(
-            Some(FileObjectId { volume_serial: 1, file_id_128: 777 }),
-            r"C:\Users\u\Desktop\GL.png",
-            false,
-        ),
-        source: IconSourceKey::FileId { volume_serial: 1, file_id: 777 },
-        path: PathBuf::from(r"C:\Users\u\Desktop\GL.png"),
-        display_name: "GL.png".into(),
-        original_pos_px: None,
-        content_stamp: None,
-    };
-    let placed = layout_unboxed_entries_with_saved(&[entry], env.unboxed.saved_positions(), work, 96);
+    let entry = sample_unboxed_entry(777, "GL.png");
+    let placed =
+        layout_unboxed_entries_with_saved(&[entry], env.unboxed.saved_positions(), work, 96);
     assert_eq!(placed[0].1, grid.cell_rect(col, row));
 }
 
@@ -169,12 +195,20 @@ fn box_to_box_drag_moves_item_between_manual_tabs() {
             },
         )
         .expect("b2");
-    let item_id = doc.add_item(t1, sample_obs(888, "notes.txt"), 100).expect("add");
+    let item_id = doc
+        .add_item(t1, sample_obs(888, "notes.txt"), 100)
+        .expect("add");
     let mut env = DragTestEnv::new(doc);
     {
         let mut hctx = env.ctx();
         begin_box_item_drag(b1, vec![item_id], &mut hctx);
-        assert!(finish_box_item_drag(b1, 560.0, 120.0, Some((600, 120)), &mut hctx));
+        assert!(finish_box_item_drag(
+            b1,
+            560.0,
+            120.0,
+            Some((600, 120)),
+            &mut hctx
+        ));
     }
     assert!(env.doc.state().boxes[0].tabs[0].item_ids.is_empty());
     assert_eq!(env.doc.state().boxes[1].tabs[0].item_ids, vec![item_id]);
@@ -186,10 +220,17 @@ fn return_to_desktop_menu_restores_remembered_slot_without_shifting_other_icons(
     use deskr_features::unboxed_grid::lookup_saved_position;
 
     let mut doc = DesktopDocument::new(4);
-    let (b1, t1) = doc.create_box("One", "Main", BoxPlacement::default()).expect("b1");
-    let item_id = doc.add_item(t1, sample_obs(999, "Restored.txt"), 100).expect("add");
+    let (b1, t1) = doc
+        .create_box("One", "Main", BoxPlacement::default())
+        .expect("b1");
+    let item_id = doc
+        .add_item(t1, sample_obs(999, "Restored.txt"), 100)
+        .expect("add");
     let remembered = ShellItemIdentity::filesystem(
-        Some(FileObjectId { volume_serial: 1, file_id_128: 999 }),
+        Some(FileObjectId {
+            volume_serial: 1,
+            file_id_128: 999,
+        }),
         r"C:\Users\u\Desktop\Restored.txt",
         false,
     );

@@ -103,73 +103,103 @@ fn sample_probe_adapter(displayed: bool, overlay_healthy: bool) -> SurfaceProbeA
     }
 }
 
-#[test]
-fn desktop_icons_never_hide_without_displayed_surfaces_and_restore_on_render_failure() {
+fn setup_hide_ctx(unboxed_stay_visible: bool) -> HostRuntimeContext {
     let mut ctx = sample_host_ctx();
     ctx.safe_mode = false;
     ctx.desktop_icons_hidden = false;
     ctx.config.general.hide_desktop_icons = true;
-    ctx.config.general.unboxed_icons_stay_visible = true;
-    let mut jh = MockHost { defview_visible: true };
-    let jstore = MockJournalStore { host: RefCell::new(&mut jh), saved: RefCell::new(None), corrupt: false };
+    ctx.config.general.unboxed_icons_stay_visible = unboxed_stay_visible;
+    ctx
+}
+
+fn reconcile(
+    ctx: &mut HostRuntimeContext,
+    adapter: &mut SurfaceProbeAdapter,
+    jstore: &MockJournalStore<'_>,
+    journal: &mut StateJournal,
+) {
+    crate::event_loop_sync::reconcile_desktop_icon_safety(ctx, adapter, jstore, journal);
+}
+
+#[test]
+fn desktop_icons_never_hide_without_displayed_surfaces_and_restore_on_render_failure() {
+    let mut ctx = setup_hide_ctx(true);
+    let mut jh = MockHost {
+        defview_visible: true,
+    };
+    let jstore = MockJournalStore {
+        host: RefCell::new(&mut jh),
+        saved: RefCell::new(None),
+        corrupt: false,
+    };
     let mut journal = StateJournal::new(1, 1, 1);
     let mut adapter = sample_probe_adapter(true, true);
 
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
 
-    let _ = ctx.doc.create_box("Work", "Main", deskr_core::BoxPlacement::default());
+    let _ = ctx
+        .doc
+        .create_box("Work", "Main", deskr_core::BoxPlacement::default());
     adapter.displayed = false;
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
 
     adapter.displayed = true;
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
     assert_eq!(journal.observed_explorer_pid, Some(777));
 
     adapter.displayed = false;
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
 }
 
 #[test]
 fn unhealthy_unboxed_overlay_forces_visible_native_icons_fallback() {
-    let mut ctx = sample_host_ctx();
-    ctx.safe_mode = false;
-    ctx.desktop_icons_hidden = false;
-    ctx.config.general.hide_desktop_icons = true;
-    ctx.config.general.unboxed_icons_stay_visible = true;
-    let _ = ctx.doc.create_box("Work", "Main", deskr_core::BoxPlacement::default());
-    let mut jh = MockHost { defview_visible: true };
-    let jstore = MockJournalStore { host: RefCell::new(&mut jh), saved: RefCell::new(None), corrupt: false };
+    let mut ctx = setup_hide_ctx(true);
+    let _ = ctx
+        .doc
+        .create_box("Work", "Main", deskr_core::BoxPlacement::default());
+    let mut jh = MockHost {
+        defview_visible: true,
+    };
+    let jstore = MockJournalStore {
+        host: RefCell::new(&mut jh),
+        saved: RefCell::new(None),
+        corrupt: false,
+    };
     let mut journal = StateJournal::new(1, 1, 1);
     let mut adapter = sample_probe_adapter(true, false);
 
     // Unhealthy unboxed overlay prevents hiding even when Boxes are displayed.
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
 
     // Once overlay renders cleanly, hiding succeeds; if it fails later, native icons auto-restore.
     adapter.overlay_healthy = true;
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
 
     adapter.overlay_healthy = false;
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
 }
 
 #[test]
 fn restore_and_explorer_restart_never_overwrite_manual_user_hide_setting() {
-    let mut ctx = sample_host_ctx();
-    ctx.safe_mode = false;
-    ctx.desktop_icons_hidden = false;
-    ctx.config.general.hide_desktop_icons = true;
-    ctx.config.general.unboxed_icons_stay_visible = false;
-    let _ = ctx.doc.create_box("Work", "Main", deskr_core::BoxPlacement::default());
-    let mut jh = MockHost { defview_visible: true };
-    let jstore = MockJournalStore { host: RefCell::new(&mut jh), saved: RefCell::new(None), corrupt: false };
+    let mut ctx = setup_hide_ctx(false);
+    let _ = ctx
+        .doc
+        .create_box("Work", "Main", deskr_core::BoxPlacement::default());
+    let mut jh = MockHost {
+        defview_visible: true,
+    };
+    let jstore = MockJournalStore {
+        host: RefCell::new(&mut jh),
+        saved: RefCell::new(None),
+        corrupt: false,
+    };
     let mut journal = StateJournal::new(1, 1, 1);
     journal.desktop_icons = Some(deskr_core::DesktopIconSnapshot {
         original_registry_hide_icons: Some(0),
@@ -191,7 +221,7 @@ fn restore_and_explorer_restart_never_overwrite_manual_user_hide_setting() {
     });
 
     // User manually set Explorer HideIcons = 1 -> restore must NOT flip icons back on.
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(!adapter.icons_visible && !ctx.desktop_icons_hidden);
 
     // Explorer restart (`TaskbarCreated`) also respects manual HideIcons = 1 without fighting Explorer.
@@ -242,21 +272,23 @@ fn dual_crash_self_heal_is_idempotent_across_repeated_replays() {
 
 #[test]
 fn explorer_refresh_reshowing_defview_is_rehidden_and_deleting_last_box_restores() {
-    let mut ctx = sample_host_ctx();
-    ctx.safe_mode = false;
-    ctx.desktop_icons_hidden = false;
-    ctx.config.general.hide_desktop_icons = true;
-    ctx.config.general.unboxed_icons_stay_visible = true;
+    let mut ctx = setup_hide_ctx(true);
     let (box_id, _) = ctx
         .doc
         .create_box("Desk", "Main", deskr_core::BoxPlacement::default())
         .expect("create");
-    let mut jh = MockHost { defview_visible: true };
-    let jstore = MockJournalStore { host: RefCell::new(&mut jh), saved: RefCell::new(None), corrupt: false };
+    let mut jh = MockHost {
+        defview_visible: true,
+    };
+    let jstore = MockJournalStore {
+        host: RefCell::new(&mut jh),
+        saved: RefCell::new(None),
+        corrupt: false,
+    };
     let mut journal = StateJournal::new(1, 1, 1);
     let mut adapter = sample_probe_adapter(true, true);
 
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
 
     // Simulate Explorer F5/Refresh unexpectedly flipping SHELLDLL_DefView visible again.
@@ -268,29 +300,33 @@ fn explorer_refresh_reshowing_defview_is_rehidden_and_deleting_last_box_restores
         defview_visible: true,
         listview_visible: true,
     });
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
 
     // Deleting the last remaining box immediately restores native Windows desktop icons.
     ctx.doc.delete_box(box_id, 100).expect("delete");
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
 }
 
 #[test]
 fn quick_hide_keeps_native_icons_hidden_while_backdrop_valid_and_restores_if_backdrop_fails() {
-    let mut ctx = sample_host_ctx();
-    ctx.safe_mode = false;
-    ctx.desktop_icons_hidden = false;
-    ctx.config.general.hide_desktop_icons = true;
-    ctx.config.general.unboxed_icons_stay_visible = true;
-    let _ = ctx.doc.create_box("Desk", "Main", deskr_core::BoxPlacement::default());
-    let mut jh = MockHost { defview_visible: true };
-    let jstore = MockJournalStore { host: RefCell::new(&mut jh), saved: RefCell::new(None), corrupt: false };
+    let mut ctx = setup_hide_ctx(true);
+    let _ = ctx
+        .doc
+        .create_box("Desk", "Main", deskr_core::BoxPlacement::default());
+    let mut jh = MockHost {
+        defview_visible: true,
+    };
+    let jstore = MockJournalStore {
+        host: RefCell::new(&mut jh),
+        saved: RefCell::new(None),
+        corrupt: false,
+    };
     let mut journal = StateJournal::new(1, 1, 1);
     let mut adapter = sample_probe_adapter(true, true);
 
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
 
     // Quick-Hide (double-click empty desktop): boxes + overlay hide, backdrop stays alive -> icons stay hidden.
@@ -298,14 +334,14 @@ fn quick_hide_keeps_native_icons_hidden_while_backdrop_valid_and_restores_if_bac
     adapter.displayed = false;
     adapter.overlay_healthy = false;
     adapter.backdrop_valid = true;
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
 
     // Second double-click restores boxes + overlay cleanly without ever exposing boxed native icons.
     ctx.boxes_visible = true;
     adapter.displayed = true;
     adapter.overlay_healthy = true;
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
 
     // Safety fallback: if quick-hide backdrop fails/disappears while hidden, native icons restore immediately.
@@ -313,6 +349,6 @@ fn quick_hide_keeps_native_icons_hidden_while_backdrop_valid_and_restores_if_bac
     adapter.displayed = false;
     adapter.overlay_healthy = false;
     adapter.backdrop_valid = false;
-    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
 }

@@ -94,10 +94,7 @@ fn window_tabs_around_active<'a>(
         .floor()
         .max(1.0) as usize;
     let count = max_count.min(tabs.len());
-    let active_idx = tabs
-        .iter()
-        .position(|t| t.id == active_tab)
-        .unwrap_or(0);
+    let active_idx = tabs.iter().position(|t| t.id == active_tab).unwrap_or(0);
     let end = (active_idx + 1).max(count).min(tabs.len());
     let start = end.saturating_sub(count);
     let gaps = TAB_GAP_DIP * (count.saturating_sub(1) as f32);
@@ -152,14 +149,24 @@ fn push_add_tab_button(
 
 #[allow(clippy::too_many_arguments)]
 fn push_tab_pill(
-    input: &BoxSceneInput<'_>, tokens: &DesignTokens, dir: LayoutDirection, locale: &str,
-    tab: &BoxTabPillView<'_>, pill: Rect, scene: &mut FrameScene, hit: &mut BoxHitMap,
+    input: &BoxSceneInput<'_>,
+    tokens: &DesignTokens,
+    dir: LayoutDirection,
+    locale: &str,
+    tab: &BoxTabPillView<'_>,
+    pill: Rect,
+    scene: &mut FrameScene,
+    hit: &mut BoxHitMap,
 ) {
     let is_active = tab.id == input.active_tab;
     scene.push(DrawOp::FillRoundedRect {
         rect: pill,
         radius: tokens.radii.sm,
-        color: if is_active { tokens.selected_bg } else { tokens.hover_bg },
+        color: if is_active {
+            tokens.selected_bg
+        } else {
+            tokens.hover_bg
+        },
     });
     if is_active {
         push_active_tab_chrome(input, tokens, pill, scene);
@@ -171,8 +178,16 @@ fn push_tab_pill(
             style: TextStyle {
                 font_family: tokens.font_family.clone(),
                 font_size: 11.5 * tokens.text_scale,
-                weight: if is_active { FontWeight::SemiBold } else { FontWeight::Regular },
-                color: if is_active { tokens.text_primary } else { tokens.text_secondary },
+                weight: if is_active {
+                    FontWeight::SemiBold
+                } else {
+                    FontWeight::Regular
+                },
+                color: if is_active {
+                    tokens.text_primary
+                } else {
+                    tokens.text_secondary
+                },
                 align: TextAlign::Center,
                 direction: TextDirection::from_layout(dir),
                 locale: locale.to_owned(),
@@ -180,11 +195,18 @@ fn push_tab_pill(
             single_line: true,
         },
     });
-    hit.entries.push(HitRectEntry { rect: pill, target: BoxHitTarget::TabPill(tab.id), grants_focus: true });
+    hit.entries.push(HitRectEntry {
+        rect: pill,
+        target: BoxHitTarget::TabPill(tab.id),
+        grants_focus: true,
+    });
 }
 
 fn push_active_tab_chrome(
-    input: &BoxSceneInput<'_>, tokens: &DesignTokens, pill: Rect, scene: &mut FrameScene,
+    input: &BoxSceneInput<'_>,
+    tokens: &DesignTokens,
+    pill: Rect,
+    scene: &mut FrameScene,
 ) {
     let ind_w = (pill.width - 12.0) * input.tab_switch_progress.clamp(0.2, 1.0);
     let ind_x = pill.x + (pill.width - ind_w) * 0.5;
@@ -195,7 +217,12 @@ fn push_active_tab_chrome(
     });
     if input.tab_renaming {
         scene.push(DrawOp::StrokeRoundedRect {
-            rect: Rect::new(pill.x + 0.5, pill.y + 0.5, pill.width - 1.0, pill.height - 1.0),
+            rect: Rect::new(
+                pill.x + 0.5,
+                pill.y + 0.5,
+                pill.width - 1.0,
+                pill.height - 1.0,
+            ),
             radius: tokens.radii.sm,
             stroke_width: 1.25,
             color: tokens.accent,

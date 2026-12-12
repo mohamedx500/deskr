@@ -117,7 +117,13 @@ fn create_text_format(
 ) -> Result<IDWriteTextFormat, UiError> {
     let locale_w = utf16_z(&req.style.locale);
     let weight = DWRITE_FONT_WEIGHT(i32::from(req.style.weight.numeric()));
-    let primary = create_raw_text_format(dwrite, &req.style.font_family, weight, req.style.font_size, &locale_w);
+    let primary = create_raw_text_format(
+        dwrite,
+        &req.style.font_family,
+        weight,
+        req.style.font_size,
+        &locale_w,
+    );
     let fmt = match primary {
         Ok(f) => f,
         Err(_) if !req.style.font_family.eq_ignore_ascii_case("Segoe UI") => {

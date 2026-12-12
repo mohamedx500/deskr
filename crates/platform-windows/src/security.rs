@@ -258,7 +258,9 @@ fn query_rtl_build_number() -> Option<u32> {
     // SAFETY: Looks up `RtlGetVersion` export (immune to compatibility shim lies).
     let proc_addr = unsafe { GetProcAddress(ntdll, s!("RtlGetVersion")) }?;
     // SAFETY: Standard NT `NTSTATUS RtlGetVersion(PRTL_OSVERSIONINFOW)` signature.
-    let func: unsafe extern "system" fn(*mut RtlOsVersionInfoW) -> i32 = unsafe { std::mem::transmute(proc_addr) };
+    type FnRtlGetVersion = unsafe extern "system" fn(*mut RtlOsVersionInfoW) -> i32;
+    // SAFETY: `RtlGetVersion` export matches `FnRtlGetVersion` ABI on every Windows version.
+    let func: FnRtlGetVersion = unsafe { std::mem::transmute(proc_addr) };
     let mut info = RtlOsVersionInfoW {
         dw_os_version_info_size: std::mem::size_of::<RtlOsVersionInfoW>() as u32,
         dw_major_version: 0,

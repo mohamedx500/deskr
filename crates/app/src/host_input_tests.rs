@@ -343,19 +343,31 @@ fn quick_add_tab_switches_starts_rename_and_marks_workspace_changed() {
 #[test]
 fn double_click_desktop_toggles_repeatably_between_overlay_and_backdrop() {
     let mut doc = DesktopDocument::new(4);
-    let _ = doc.create_box("Desk", "Main", BoxPlacement::default()).expect("box");
+    let _ = doc
+        .create_box("Desk", "Main", BoxPlacement::default())
+        .expect("box");
     let mut cfg = Config::default();
     cfg.boxes.double_click_desktop_toggles = true;
     let mut h = TestHarness::new(doc, cfg);
     let (tx, rx) = std::sync::mpsc::channel();
     for cycle in 0..4 {
-        assert!(h.boxes_visible, "cycle {cycle}: expected visible before hide");
-        tx.send(HostInputEvent::OverlayDoubleClick { x_dip: 10.0, y_dip: 10.0 }).expect("send");
+        assert!(
+            h.boxes_visible,
+            "cycle {cycle}: expected visible before hide"
+        );
+        tx.send(HostInputEvent::OverlayDoubleClick {
+            x_dip: 10.0,
+            y_dip: 10.0,
+        })
+        .expect("send");
         {
             let mut hctx = h.ctx();
             crate::host_input::drain_host_inputs(&rx, &mut hctx);
         }
-        assert!(!h.boxes_visible, "cycle {cycle}: expected hidden after 1st double-click");
+        assert!(
+            !h.boxes_visible,
+            "cycle {cycle}: expected hidden after 1st double-click"
+        );
         assert!(h.layout_dirty);
         h.layout_dirty = false;
 
@@ -364,7 +376,10 @@ fn double_click_desktop_toggles_repeatably_between_overlay_and_backdrop() {
             let mut hctx = h.ctx();
             crate::host_input::drain_host_inputs(&rx, &mut hctx);
         }
-        assert!(h.boxes_visible, "cycle {cycle}: expected visible after 2nd double-click");
+        assert!(
+            h.boxes_visible,
+            "cycle {cycle}: expected visible after 2nd double-click"
+        );
         assert!(h.layout_dirty);
         h.layout_dirty = false;
     }

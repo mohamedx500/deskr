@@ -30,13 +30,17 @@ fn isolated_registry_roundtrips_os_theme_dwm_accent_and_32byte_accent_palette() 
     assert!(cfg.validate().is_ok());
     assert!(cfg.wants_deskr_taskbar_surface());
     assert!(cfg.wants_deskr_start_menu());
-    mgr.apply_personalization(&cfg).expect("apply personalization");
+    mgr.apply_personalization(&cfg)
+        .expect("apply personalization");
 
     let after = mgr.capture_snapshot().expect("capture mutated");
     assert_eq!(after.original_apps_light_theme, Some(0));
     assert_eq!(after.original_system_light_theme, Some(0));
     assert_eq!(after.original_dwm_accent_color, Some(0xFFF8_BD38));
-    assert_eq!(after.original_accent_palette.as_ref().map(Vec::len), Some(32));
+    assert_eq!(
+        after.original_accent_palette.as_ref().map(Vec::len),
+        Some(32)
+    );
 
     snap.modified_fields_tracked = true;
     snap.modified_os_theme = true;
@@ -60,7 +64,9 @@ fn live_wallpaper_wic_accent_extraction_succeeds() {
         .join("kiruna_arctic_aurora.webp");
     if wp.is_file() {
         let mgr = WindowsPersonalizationManager::new();
-        let ex = mgr.extract_wallpaper_theme(&wp).expect("extract OKLab accent");
+        let ex = mgr
+            .extract_wallpaper_theme(&wp)
+            .expect("extract OKLab accent");
         assert!(ex.is_dark);
         assert_eq!(ex.palette_stops.len(), 8);
     }

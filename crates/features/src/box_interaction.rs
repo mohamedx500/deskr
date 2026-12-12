@@ -142,7 +142,10 @@ impl BoxInteractionState {
         self.selected.clear();
         self.selected.insert(item_id);
         self.focused = Some(item_id);
-        self.rename = Some(InlineRenameState { item_id, buffer: current_name.to_owned() });
+        self.rename = Some(InlineRenameState {
+            item_id,
+            buffer: current_name.to_owned(),
+        });
     }
 
     /// Focuses the in-box instant filter input (`Ctrl+F` or filter icon click).
@@ -154,7 +157,9 @@ impl BoxInteractionState {
 
     /// Returns `true` when any box move/resize/scrollbar/rubber-band interaction is active.
     #[must_use]
-    pub fn is_dragging_box(&self) -> bool { self.box_drag.is_some() }
+    pub fn is_dragging_box(&self) -> bool {
+        self.box_drag.is_some()
+    }
 
     /// Returns `true` when box should stay expanded and never auto-rollup prematurely.
     #[must_use]

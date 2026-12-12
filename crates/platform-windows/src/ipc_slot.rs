@@ -182,19 +182,17 @@ impl PipeSlot {
                 )));
             }
             let mut transferred = 0u32;
-            // SAFETY: Bounded 1500ms overlapped wait prevents hung IPC clients from stalling host/shutdown.
-            let wait = unsafe {
-                GetOverlappedResultEx(self.pipe.0, &ov, &mut transferred, 1500, false)
-            };
+            let wait =
+                // SAFETY: Bounded 1500ms overlapped wait prevents hung IPC clients from stalling host/shutdown.
+                unsafe { GetOverlappedResultEx(self.pipe.0, &ov, &mut transferred, 1500, false) };
             if let Err(err) = wait {
                 if err.code() == WIN32_ERROR(WAIT_TIMEOUT.0).to_hresult() {
                     // SAFETY: Cancels pending write before draining overlapped completion.
                     let _ = unsafe { CancelIoEx(self.pipe.0, Some(&ov)) };
                     let mut dummy = 0u32;
-                    // SAFETY: Waits for kernel release of stack `ov` before returning.
-                    let _ = unsafe {
-                        GetOverlappedResultEx(self.pipe.0, &ov, &mut dummy, 500, false)
-                    };
+                    let _ =
+                        // SAFETY: Waits for kernel release of stack `ov` before returning.
+                        unsafe { GetOverlappedResultEx(self.pipe.0, &ov, &mut dummy, 500, false) };
                     return Err(PlatformError::OperationFailed(
                         "pipe write timed out after 1500ms".into(),
                     ));

@@ -104,7 +104,8 @@ pub fn launch_update_handoff(plan: &UpdateInstallPlan) -> Result<PathBuf, Platfo
     let script_path = std::env::temp_dir().join(format!(
         "deskr-apply-update-{}-{}.ps1",
         std::process::id(),
-        plan.version.replace(|c: char| !c.is_ascii_alphanumeric(), "_")
+        plan.version
+            .replace(|c: char| !c.is_ascii_alphanumeric(), "_")
     ));
     let script = render_update_script(plan)?;
     fs::write(&script_path, script.as_bytes())
@@ -137,8 +138,16 @@ pub fn render_update_script(plan: &UpdateInstallPlan) -> Result<String, Platform
         UpdateArtifactKind::SetupExe => "exe",
     };
     let is_portable = if plan.is_portable { "$true" } else { "$false" };
-    let relaunch_center = if plan.relaunch_center { "$true" } else { "$false" };
-    let skip_relaunch = if plan.skip_relaunch { "$true" } else { "$false" };
+    let relaunch_center = if plan.relaunch_center {
+        "$true"
+    } else {
+        "$false"
+    };
+    let skip_relaunch = if plan.skip_relaunch {
+        "$true"
+    } else {
+        "$false"
+    };
     Ok(UPDATE_SCRIPT_TEMPLATE
         .replace("__ARTIFACT__", &artifact)
         .replace("__INSTALL_DIR__", &install_dir)
@@ -262,19 +271,7 @@ try {
 mod tests {
     use super::*;
 
-    #[test]
-    fn safe_filename_and_zip_swap_preserve_user_data_without_file_locks() {
-        assert_eq!(
-            safe_artifact_filename("https://github.com/a/b/releases/download/v1.2.0/deskr-1.2.0-windows-x64-portable.zip", "1.2.0"),
-            "deskr-1.2.0-windows-x64-portable.zip"
-        );
-        assert_eq!(
-            safe_artifact_filename("https://github.com/a/b/releases/download/v1.2.0/bad.bat", "1.2.0"),
-            "deskr-1.2.0-update.zip"
-        );
-
-        let root = std::env::temp_dir().join(format!("deskr_upd_test_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+    fn stage_zip_update_fixture(root: &Path) -> (PathBuf, PathBuf) {
         let install_dir = root.join("install");
         let payload_dir = root.join("payload").join("deskr-1.1.0-portable");
         fs::create_dir_all(install_dir.join("data")).expect("install data");
@@ -282,11 +279,19 @@ mod tests {
 
         fs::write(install_dir.join("deskr.exe"), b"old-engine").expect("old exe");
         fs::write(install_dir.join("portable.flag"), b"portable\n").expect("flag");
-        fs::write(install_dir.join("data").join("config.toml"), b"user_boxes = 42\n").expect("cfg");
+        fs::write(
+            install_dir.join("data").join("config.toml"),
+            b"user_boxes = 42\n",
+        )
+        .expect("cfg");
 
         fs::write(payload_dir.join("deskr.exe"), b"new-engine-v1.1.0").expect("new exe");
         fs::write(payload_dir.join("deskr_shell_menu.dll"), b"new-dll").expect("new dll");
-        fs::write(payload_dir.join("locales").join("en.toml"), b"title = \"Deskr\"\n").expect("en");
+        fs::write(
+            payload_dir.join("locales").join("en.toml"),
+            b"title = \"Deskr\"\n",
+        )
+        .expect("en");
         let zip_path = root.join("deskr-1.1.0-portable.zip");
         let st = Command::new("tar.exe")
             .args(["-a", "-cf"])
@@ -296,7 +301,50 @@ mod tests {
             .status()
             .expect("tar zip");
         assert!(st.success());
+        (install_dir, zip_path)
+    }
 
+    fn execute_rendered_update_script(root: &Path, plan: &UpdateInstallPlan) {
+        let script_path = root.join("run-update.ps1");
+        fs::write(&script_path, render_update_script(plan).expect("render")).expect("write");
+        let run = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&script_path)
+            .output()
+            .expect("run updater");
+        assert!(
+            run.status.success(),
+            "stderr={}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+    }
+
+    #[test]
+    fn safe_filename_and_zip_swap_preserve_user_data_without_file_locks() {
+        assert_eq!(
+            safe_artifact_filename(
+                "https://github.com/a/b/releases/download/v1.2.0/deskr-1.2.0-windows-x64-portable.zip",
+                "1.2.0"
+            ),
+            "deskr-1.2.0-windows-x64-portable.zip"
+        );
+        assert_eq!(
+            safe_artifact_filename(
+                "https://github.com/a/b/releases/download/v1.2.0/bad.bat",
+                "1.2.0"
+            ),
+            "deskr-1.2.0-update.zip"
+        );
+
+        let root = std::env::temp_dir().join(format!("deskr_upd_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (install_dir, zip_path) = stage_zip_update_fixture(&root);
         let plan = UpdateInstallPlan {
             version: "1.1.0".to_owned(),
             artifact_path: zip_path,
@@ -305,16 +353,15 @@ mod tests {
             relaunch_center: false,
             skip_relaunch: true,
         };
-        let script_path = root.join("run-update.ps1");
-        fs::write(&script_path, render_update_script(&plan).expect("render")).expect("write");
-        let run = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&script_path)
-            .output()
-            .expect("run updater");
-        assert!(run.status.success(), "stderr={}", String::from_utf8_lossy(&run.stderr));
-        assert_eq!(fs::read(install_dir.join("deskr.exe")).expect("new exe"), b"new-engine-v1.1.0");
-        assert_eq!(fs::read(install_dir.join("deskr_shell_menu.dll")).expect("new dll"), b"new-dll");
+        execute_rendered_update_script(&root, &plan);
+        assert_eq!(
+            fs::read(install_dir.join("deskr.exe")).expect("new exe"),
+            b"new-engine-v1.1.0"
+        );
+        assert_eq!(
+            fs::read(install_dir.join("deskr_shell_menu.dll")).expect("new dll"),
+            b"new-dll"
+        );
         assert_eq!(
             fs::read(install_dir.join("data").join("config.toml")).expect("preserved data"),
             b"user_boxes = 42\n"

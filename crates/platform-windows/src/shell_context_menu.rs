@@ -10,27 +10,21 @@
 //!
 //! Both tiers are cleaned up unconditionally on exit, `--restore-defaults`, and `--guard` recovery.
 
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use deskr_platform::PlatformError;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE,
-    REG_DWORD, REG_VALUE_TYPE, RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
-};
-use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, GetWindowThreadProcessId, PostMessageW, SetForegroundWindow,
     WM_CONTEXTMENU,
 };
-use windows::core::{PCWSTR, PWSTR, w};
 
 use crate::desktop_hierarchy::detect_desktop_hierarchy;
 use crate::reg_hkcu::{
-    create_key_write, delete_tree, open_key_read, read_dword_val, to_wide, write_dword_val,
-    write_string_val,
+    create_key_write, delete_tree, open_key_read, read_dword_val, write_dword_val, write_string_val,
+};
+use crate::shell_context_menu_sparse::{
+    is_sparse_package_installed, try_register_sparse_package, unregister_sparse_package,
 };
 
 /// Default per-user HKCU cascading desktop background shell menu subtree.
@@ -81,8 +75,15 @@ pub fn open_native_desktop_context_menu(screen_x: i32, screen_y: i32) -> Result<
     let y16 = (screen_y as i16) as u16 as usize;
     let lparam = LPARAM(((y16 << 16) | x16) as isize);
     // SAFETY: Posts standard `WM_CONTEXTMENU` with signed screen coordinates to `SHELLDLL_DefView`.
-    unsafe { PostMessageW(Some(defview), WM_CONTEXTMENU, WPARAM(defview.0 as usize), lparam) }
-        .map_err(|e| PlatformError::OperationFailed(format!("PostMessageW(WM_CONTEXTMENU): {e}")))
+    unsafe {
+        PostMessageW(
+            Some(defview),
+            WM_CONTEXTMENU,
+            WPARAM(defview.0 as usize),
+            lparam,
+        )
+    }
+    .map_err(|e| PlatformError::OperationFailed(format!("PostMessageW(WM_CONTEXTMENU): {e}")))
 }
 
 /// Resolves the best available Deskr icon spec (`"<path>,0"`) for Explorer context menu entries.
@@ -117,7 +118,9 @@ pub struct WindowsShellContextMenu {
 }
 
 impl Default for WindowsShellContextMenu {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl WindowsShellContextMenu {
@@ -142,7 +145,10 @@ impl WindowsShellContextMenu {
 
     /// Creates an isolated test manager writing only under temporary `Software\deskr_test_*` keys.
     #[must_use]
-    pub fn with_test_roots(hkcu_shell_root: impl Into<String>, state_root: impl Into<String>) -> Self {
+    pub fn with_test_roots(
+        hkcu_shell_root: impl Into<String>,
+        state_root: impl Into<String>,
+    ) -> Self {
         Self {
             hkcu_shell_root: hkcu_shell_root.into(),
             state_root: state_root.into(),
@@ -162,7 +168,9 @@ impl WindowsShellContextMenu {
         labels: &DesktopContextMenuLabels,
     ) -> Result<(), PlatformError> {
         let exe_key = (exe_path.to_path_buf(), icon_spec.to_owned());
-        if self.last_labels.as_ref() == Some(labels) && self.last_exe_icon.as_ref() == Some(&exe_key) {
+        if self.last_labels.as_ref() == Some(labels)
+            && self.last_exe_icon.as_ref() == Some(&exe_key)
+        {
             return Ok(());
         }
         write_runtime_state(&self.state_root, exe_path, icon_spec, labels)?;
@@ -200,7 +208,9 @@ impl WindowsShellContextMenu {
 
     /// Returns `true` when Tier 1 top-level Windows 11 Sparse MSIX registration is active.
     #[must_use]
-    pub const fn is_sparse_package_active(&self) -> bool { self.sparse_active }
+    pub const fn is_sparse_package_active(&self) -> bool {
+        self.sparse_active
+    }
 
     /// Unregisters all HKCU shell entries, runtime state, and any registered Sparse MSIX package.
     pub fn unregister(&mut self) {
@@ -217,7 +227,9 @@ impl WindowsShellContextMenu {
 }
 
 impl Drop for WindowsShellContextMenu {
-    fn drop(&mut self) { self.unregister(); }
+    fn drop(&mut self) {
+        self.unregister();
+    }
 }
 
 /// Removes all production Deskr desktop context menu registrations (exit, `--guard`, `--restore-defaults`).
@@ -244,7 +256,12 @@ fn write_runtime_state(
     write_string_val(key.0, "TitleCreateBox", &labels.create_box, false)?;
     write_string_val(key.0, "TitleToggleBoxes", &labels.toggle_boxes, false)?;
     write_string_val(key.0, "TitleSettings", &labels.settings, false)?;
-    write_string_val(key.0, "TitleRestoreDefaults", &labels.restore_defaults, false)?;
+    write_string_val(
+        key.0,
+        "TitleRestoreDefaults",
+        &labels.restore_defaults,
+        false,
+    )?;
     Ok(())
 }
 
@@ -261,9 +278,24 @@ fn write_hkcu_cascading_menu(
 
     let exe = exe_path.to_string_lossy();
     let items: [(&str, &str, String, Option<u32>); 4] = [
-        ("01_create_box", &labels.create_box, format!("\"{exe}\" --desktop-action create-box"), None),
-        ("02_toggle_boxes", &labels.toggle_boxes, format!("\"{exe}\" --desktop-action toggle-boxes"), None),
-        ("03_settings", &labels.settings, format!("\"{exe}\" --center --tab settings"), None),
+        (
+            "01_create_box",
+            &labels.create_box,
+            format!("\"{exe}\" --desktop-action create-box"),
+            None,
+        ),
+        (
+            "02_toggle_boxes",
+            &labels.toggle_boxes,
+            format!("\"{exe}\" --desktop-action toggle-boxes"),
+            None,
+        ),
+        (
+            "03_settings",
+            &labels.settings,
+            format!("\"{exe}\" --center --tab settings"),
+            None,
+        ),
         (
             "04_restore_defaults",
             &labels.restore_defaults,
@@ -282,116 +314,6 @@ fn write_hkcu_cascading_menu(
         write_string_val(cmd_key.0, "", &cmd, false)?;
     }
     Ok(())
-}
-
-fn is_developer_mode_enabled() -> bool {
-    let mut hkey = HKEY::default();
-    let subkey = w!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock");
-    // SAFETY: Opens HKLM AppModelUnlock policy key read-only to check Developer Mode.
-    let rc = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey, Some(0), KEY_QUERY_VALUE, &raw mut hkey) };
-    if rc.is_err() {
-        return false;
-    }
-    let mut val = 0u32;
-    let mut len = 4u32;
-    let mut ty = REG_VALUE_TYPE::default();
-    // SAFETY: Queries DWORD value `AllowDevelopmentWithoutDevLicense` into stack `val`.
-    let q = unsafe {
-        RegQueryValueExW(
-            hkey, w!("AllowDevelopmentWithoutDevLicense"), None, Some(&raw mut ty),
-            Some((&raw mut val).cast::<u8>()), Some(&raw mut len),
-        )
-    };
-    // SAFETY: Closes opened HKLM handle unconditionally.
-    let _ = unsafe { RegCloseKey(hkey) };
-    q.is_ok() && ty == REG_DWORD && val == 1
-}
-
-fn find_sparse_manifest(exe_dir: &Path) -> Option<PathBuf> {
-    let direct = exe_dir.join("assets").join("shell_menu").join("AppxManifest.xml");
-    if direct.is_file() {
-        return Some(direct);
-    }
-    let repo_rel = exe_dir
-        .parent()
-        .and_then(Path::parent)
-        .map(|r| r.join("assets").join("shell_menu").join("AppxManifest.xml"));
-    repo_rel.filter(|p| p.is_file())
-}
-
-fn try_register_sparse_package(exe_path: &Path) -> bool {
-    let Some(exe_dir) = exe_path.parent() else {
-        return false;
-    };
-    if !exe_dir.join("deskr_shell_menu.dll").is_file() {
-        return false;
-    }
-    let ext_loc = exe_dir.to_string_lossy().replace('\'', "''");
-    let signed_msix = exe_dir.join("deskr_shell_menu.msix");
-    let ps_cmd = if signed_msix.is_file() {
-        let p = signed_msix.to_string_lossy().replace('\'', "''");
-        format!("Add-AppxPackage -Path '{p}' -ExternalLocation '{ext_loc}' -ErrorAction Stop")
-    } else if is_developer_mode_enabled()
-        && let Some(manifest) = find_sparse_manifest(exe_dir)
-    {
-        let p = manifest.to_string_lossy().replace('\'', "''");
-        format!("Add-AppxPackage -Register '{p}' -ExternalLocation '{ext_loc}' -ErrorAction Stop")
-    } else {
-        return false;
-    };
-    run_hidden_powershell(&ps_cmd)
-}
-
-fn unregister_sparse_package() {
-    let cmd = format!(
-        "Get-AppxPackage -Name '{SPARSE_PACKAGE_NAME}' -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue"
-    );
-    let _ = run_hidden_powershell(&cmd);
-}
-
-fn run_hidden_powershell(script: &str) -> bool {
-    Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
-        .creation_flags(CREATE_NO_WINDOW.0)
-        .output()
-        .is_ok_and(|o| o.status.success())
-}
-
-fn is_sparse_package_installed() -> bool {
-    let sub = to_wide(
-        r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages",
-    );
-    let mut hkey = HKEY::default();
-    // SAFETY: Opens per-user AppModel package repository key read-only to check presence quickly.
-    let rc = unsafe {
-        RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(sub.as_ptr()), Some(0), KEY_ENUMERATE_SUB_KEYS, &raw mut hkey)
-    };
-    if rc.is_err() {
-        return false;
-    }
-    let prefix = format!("{SPARSE_PACKAGE_NAME}_");
-    let mut found = false;
-    let mut idx = 0u32;
-    let mut buf = [0u16; 256];
-    loop {
-        let mut len = buf.len() as u32;
-        // SAFETY: Enumerates subkey names into writable stack `buf`.
-        let er = unsafe {
-            RegEnumKeyExW(hkey, idx, Some(PWSTR(buf.as_mut_ptr())), &raw mut len, None, None, None, None)
-        };
-        if er.is_err() {
-            break;
-        }
-        let name = String::from_utf16_lossy(&buf[..len as usize]);
-        if name.starts_with(&prefix) {
-            found = true;
-            break;
-        }
-        idx = idx.saturating_add(1);
-    }
-    // SAFETY: Closes opened HKCU package key unconditionally.
-    let _ = unsafe { RegCloseKey(hkey) };
-    found
 }
 
 #[cfg(test)]

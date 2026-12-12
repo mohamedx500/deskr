@@ -21,9 +21,15 @@ pub fn draw_styled_icon_frame(
     }
     let exponent = style.superellipse_exponent();
     let alpha_pct = f32::from(style.backing_opacity_pct.min(100)) / 100.0;
-    let fill_a = (255.0 * alpha_pct * opacity.clamp(0.0, 1.0)).round().clamp(0.0, 255.0) as u8;
+    let fill_a = (255.0 * alpha_pct * opacity.clamp(0.0, 1.0))
+        .round()
+        .clamp(0.0, 255.0) as u8;
     if fill_a > 0 {
-        let fallback_rgb = if tokens.surface_bg.r < 128 { 0x1E2330 } else { 0xF8FAFC };
+        let fallback_rgb = if tokens.surface_bg.r < 128 {
+            0x1E2330
+        } else {
+            0xF8FAFC
+        };
         let base_rgb = style.backing_tint_rgb.unwrap_or(fallback_rgb);
         let fill = Color::rgba(
             ((base_rgb >> 16) & 0xFF) as u8,
@@ -72,7 +78,10 @@ mod tests {
         let r = Rect::new(10.0, 10.0, 48.0, 48.0);
         let mut scene = FrameScene::default();
         let initial = DesktopIconStyleConfig::default();
-        assert_eq!(draw_styled_icon_frame(r, &initial, 1.0, &tokens, &mut scene), r);
+        assert_eq!(
+            draw_styled_icon_frame(r, &initial, 1.0, &tokens, &mut scene),
+            r
+        );
         assert!(scene.ops.is_empty());
 
         for preset in [
@@ -84,8 +93,18 @@ mod tests {
             let cfg = DesktopIconStyleConfig::defaults_for_preset(preset);
             let inner = draw_styled_icon_frame(r, &cfg, 1.0, &tokens, &mut scene);
             assert!(inner.width < r.width && inner.x > r.x);
-            assert!(scene.ops.iter().any(|op| matches!(op, DrawOp::FillSuperEllipse { .. })));
-            assert!(scene.ops.iter().any(|op| matches!(op, DrawOp::StrokeSuperEllipse { .. })));
+            assert!(
+                scene
+                    .ops
+                    .iter()
+                    .any(|op| matches!(op, DrawOp::FillSuperEllipse { .. }))
+            );
+            assert!(
+                scene
+                    .ops
+                    .iter()
+                    .any(|op| matches!(op, DrawOp::StrokeSuperEllipse { .. }))
+            );
         }
     }
 }

@@ -138,8 +138,9 @@ fn contained_path_and_manifest_pin_and_antidowngrade_work() {
     assert!(verify_pinned_manifest_bytes(raw_manifest, &pin).is_ok());
     assert!(verify_pinned_manifest_bytes(b"tampered", &pin).is_err());
 
-    let parsed = AssetManifest::<WallpaperManifestEntry>::parse_json_bytes(raw_manifest, "wallpapers")
-        .expect("parse");
+    let parsed =
+        AssetManifest::<WallpaperManifestEntry>::parse_json_bytes(raw_manifest, "wallpapers")
+            .expect("parse");
     assert_eq!(parsed.catalog_version, 2);
 
     let mut state = CatalogTrustState::default();
@@ -160,25 +161,27 @@ fn contained_path_and_manifest_pin_and_antidowngrade_work() {
         signature_p256_hex: "aa".repeat(64),
     };
     assert!(env.validate().is_ok());
-    assert!(validate_wallpaper_entry(&WallpaperManifestEntry {
-        id: "test_wall".into(),
-        title: "Test".into(),
-        file: "test.webp".into(),
-        thumb: "thumbs/test.webp".into(),
-        source_url: "https://commons.wikimedia.org/wiki/File:Test.jpg".into(),
-        author: "Tester".into(),
-        license: "CC0-1.0".into(),
-        license_url: "https://creativecommons.org/publicdomain/zero/1.0/".into(),
-        attribution: String::new(),
-        sha256: "ab".repeat(32),
-        thumb_sha256: "cd".repeat(32),
-        width: 2560,
-        height: 1440,
-        tone: "dark".into(),
-        category: "nature".into(),
-        quality_tier: "1440p".into(),
-        pair_id: None,
-    })
-    .is_ok());
+    assert!(
+        validate_wallpaper_entry(&WallpaperManifestEntry {
+            id: "test_wall".into(),
+            title: "Test".into(),
+            file: "test.webp".into(),
+            thumb: "thumbs/test.webp".into(),
+            source_url: "https://commons.wikimedia.org/wiki/File:Test.jpg".into(),
+            author: "Tester".into(),
+            license: "CC0-1.0".into(),
+            license_url: "https://creativecommons.org/publicdomain/zero/1.0/".into(),
+            attribution: String::new(),
+            sha256: "ab".repeat(32),
+            thumb_sha256: "cd".repeat(32),
+            width: 2560,
+            height: 1440,
+            tone: "dark".into(),
+            category: "nature".into(),
+            quality_tier: "1440p".into(),
+            pair_id: None,
+        })
+        .is_ok()
+    );
     let _ = fs::remove_dir_all(&root);
 }

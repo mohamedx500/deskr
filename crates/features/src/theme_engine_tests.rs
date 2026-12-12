@@ -141,20 +141,32 @@ fn xaml_only_taskbar_and_start_tweaks_do_not_trigger_os_registry_broadcasts() {
         taskbar_tint_rgb: Some(0x1D4ED8),
         ..PersonalizationConfig::default()
     };
-    assert!(!eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal).expect("t1"));
+    assert!(
+        !eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal)
+            .expect("t1")
+    );
     assert_eq!(pmgr.applied, 0);
 
     pcfg.taskbar_style = deskr_core::TaskbarStylePreset::Bubbles;
     pcfg.taskbar_opacity_pct = 62;
-    assert!(!eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal).expect("t2"));
+    assert!(
+        !eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal)
+            .expect("t2")
+    );
     assert_eq!(pmgr.applied, 0);
 
     // Changing an actual OS registry field (`taskbar_alignment`) applies ONCE and skips subsequent XAML tweaks.
     pcfg.taskbar_alignment = Some(TaskbarAlignment::Left);
-    assert!(eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal).expect("t3"));
+    assert!(
+        eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal)
+            .expect("t3")
+    );
     assert_eq!(pmgr.applied, 1);
 
     pcfg.taskbar_style = deskr_core::TaskbarStylePreset::Squircle;
-    assert!(!eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal).expect("t4"));
+    assert!(
+        !eng.sync_personalization(&pcfg, false, &mut pmgr, &jstore, &mut journal)
+            .expect("t4")
+    );
     assert_eq!(pmgr.applied, 1);
 }

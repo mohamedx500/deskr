@@ -39,7 +39,8 @@ pub(crate) struct D3dVideoBlitter {
     pub(crate) out_view: ID3D11VideoProcessorOutputView,
 }
 
-pub(crate) fn create_video_d3d_device() -> Result<(ID3D11Device, ID3D11DeviceContext), PlatformError> {
+pub(crate) fn create_video_d3d_device() -> Result<(ID3D11Device, ID3D11DeviceContext), PlatformError>
+{
     let levels = [
         D3D_FEATURE_LEVEL_11_1,
         D3D_FEATURE_LEVEL_11_0,
@@ -93,7 +94,10 @@ pub(crate) fn create_comp_swapchain(
         Width: width,
         Height: height,
         Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
         BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
         BufferCount: 2,
         Scaling: DXGI_SCALING_STRETCH,
@@ -156,7 +160,11 @@ fn configure_video_only_rgb32(reader: &IMFSourceReader) -> Result<(), PlatformEr
             .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)
             .map_err(|e| PlatformError::OperationFailed(format!("SetGUID(RGB32): {e}")))?;
         reader
-            .SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, None, &out_type)
+            .SetCurrentMediaType(
+                MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
+                None,
+                &out_type,
+            )
             .map_err(|e| PlatformError::OperationFailed(format!("SetCurrentMediaType: {e}")))?;
     }
     Ok(())
@@ -217,8 +225,8 @@ pub(crate) fn create_video_blitter(
         vdev.CreateVideoProcessorOutputView(&back, &enumerator, &out_desc, Some(&raw mut out_view))
     }
     .map_err(|e| PlatformError::OperationFailed(format!("CreateVPOutView: {e}")))?;
-    let out_view = out_view
-        .ok_or_else(|| PlatformError::OperationFailed("null VP output view".into()))?;
+    let out_view =
+        out_view.ok_or_else(|| PlatformError::OperationFailed("null VP output view".into()))?;
     Ok(D3dVideoBlitter {
         vdev,
         vctx,

@@ -6,7 +6,9 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{APPMODEL_ERROR_NO_PACKAGE, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
+use windows::Win32::Foundation::{
+    APPMODEL_ERROR_NO_PACKAGE, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS,
+};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::core::{PCSTR, s, w};
 
@@ -46,7 +48,8 @@ fn query_package_runtime_info() -> PackageRuntimeInfo {
         return PackageRuntimeInfo::default();
     };
     let package_family_name = query_kernel32_package_string(s!("GetCurrentPackageFamilyName"));
-    let package_path = query_kernel32_package_string(s!("GetCurrentPackagePath")).map(PathBuf::from);
+    let package_path =
+        query_kernel32_package_string(s!("GetCurrentPackagePath")).map(PathBuf::from);
     PackageRuntimeInfo {
         is_packaged: true,
         package_full_name: Some(package_full_name),
@@ -66,7 +69,8 @@ fn query_kernel32_package_string(export: PCSTR) -> Option<String> {
     let mut len = 0u32;
     // SAFETY: Size probe with null output pointer per AppModel Win32 contract.
     let rc = unsafe { func(&raw mut len, std::ptr::null_mut()) };
-    if rc == APPMODEL_ERROR_NO_PACKAGE.0 || (rc != ERROR_INSUFFICIENT_BUFFER.0 && rc != ERROR_SUCCESS.0)
+    if rc == APPMODEL_ERROR_NO_PACKAGE.0
+        || (rc != ERROR_INSUFFICIENT_BUFFER.0 && rc != ERROR_SUCCESS.0)
         || len == 0
     {
         return None;

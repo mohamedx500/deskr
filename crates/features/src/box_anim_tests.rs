@@ -192,7 +192,10 @@ fn step_anim_frames(
 #[test]
 fn auto_rollup_expands_full_height_respects_grace_delay_and_hold_open() {
     let mut doc = DesktopDocument::new(4);
-    let pl = BoxPlacement { rect_dip: RectDip::new(20.0, 20.0, 340.0, 340.0), ..BoxPlacement::default() };
+    let pl = BoxPlacement {
+        rect_dip: RectDip::new(20.0, 20.0, 340.0, 340.0),
+        ..BoxPlacement::default()
+    };
     let (box_id, _) = doc.create_box("Auto", "Main", pl.clone()).expect("create");
     doc.set_box_auto_rollup(box_id, true).expect("enable auto");
     let (motion, os) = (MotionConfig::default(), OsVisualPreferences::default());
@@ -215,7 +218,11 @@ fn auto_rollup_expands_full_height_respects_grace_delay_and_hold_open() {
 
     t += Duration::from_millis(610);
     reg.sync_hold_open(box_id, false, t, &motion, false);
-    assert!(reg.step(t + Duration::from_millis(50), &motion, &os).next_deadline.is_some());
+    assert!(
+        reg.step(t + Duration::from_millis(50), &motion, &os)
+            .next_deadline
+            .is_some()
+    );
     assert!(!reg.snapshot(box_id).expect("grace").is_rolled_up);
 
     t += Duration::from_millis(AUTO_ROLLUP_DELAY_MS + 10);
@@ -223,7 +230,8 @@ fn auto_rollup_expands_full_height_respects_grace_delay_and_hold_open() {
     let s_closed = reg.snapshot(box_id).expect("closed");
     assert!(s_closed.is_rolled_up && s_closed.animated_height <= 40.0);
 
-    doc.set_box_auto_rollup(box_id, false).expect("disable auto");
+    doc.set_box_auto_rollup(box_id, false)
+        .expect("disable auto");
     step_anim_frames(&mut reg, &doc, &pls, &mut t, &motion, &os);
     let s_off = reg.snapshot(box_id).expect("off");
     assert!(!s_off.is_rolled_up && (s_off.animated_height - 340.0).abs() < 2.0);
@@ -232,7 +240,10 @@ fn auto_rollup_expands_full_height_respects_grace_delay_and_hold_open() {
 #[test]
 fn auto_rollup_fast_tracks_far_departure_and_expedite() {
     let mut doc = DesktopDocument::new(4);
-    let pl = BoxPlacement { rect_dip: RectDip::new(20.0, 20.0, 340.0, 300.0), ..BoxPlacement::default() };
+    let pl = BoxPlacement {
+        rect_dip: RectDip::new(20.0, 20.0, 340.0, 300.0),
+        ..BoxPlacement::default()
+    };
     let (box_id, _) = doc.create_box("Fast", "Main", pl.clone()).expect("create");
     doc.set_box_auto_rollup(box_id, true).expect("enable auto");
     let (motion, os) = (MotionConfig::default(), OsVisualPreferences::default());
@@ -247,7 +258,11 @@ fn auto_rollup_fast_tracks_far_departure_and_expedite() {
     // Far leave collapses immediately after AUTO_ROLLUP_FAR_DELAY_MS (20ms), not 120ms.
     reg.on_pointer_leave_with_proximity(box_id, t, false, 800, false, true, &motion, false);
     assert!(reg.has_pending_rollup_deadline());
-    let _ = reg.step(t + Duration::from_millis(AUTO_ROLLUP_FAR_DELAY_MS + 2), &motion, &os);
+    let _ = reg.step(
+        t + Duration::from_millis(AUTO_ROLLUP_FAR_DELAY_MS + 2),
+        &motion,
+        &os,
+    );
     assert!(reg.snapshot(box_id).expect("far closed").is_rolled_up);
     assert!(!reg.has_pending_rollup_deadline());
 

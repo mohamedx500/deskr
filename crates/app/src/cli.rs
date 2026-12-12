@@ -267,7 +267,9 @@ where
     let action = match val.as_str() {
         "create-box" => DesktopAction::CreateBox,
         "toggle-boxes" => DesktopAction::ToggleBoxes,
-        other => bail!("invalid --desktop-action '{other}'; expected 'create-box' or 'toggle-boxes'"),
+        other => {
+            bail!("invalid --desktop-action '{other}'; expected 'create-box' or 'toggle-boxes'")
+        }
     };
     reject_trailing(iter, "--desktop-action")?;
     Ok(Command::DesktopAction(action))

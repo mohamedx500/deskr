@@ -11,26 +11,25 @@ pub const OFFICIAL_CATALOG_KEY_ID: &str = "deskr-catalog-2026-p256";
 /// Official pinned uncompressed ECDSA NIST P-256 catalog public key (`X || Y`, 64 bytes hex).
 ///
 /// Mirrors [`crate::update_manifest::OFFICIAL_SIGNING_PUBKEY_P256_HEX`] until release key rotation.
-pub const OFFICIAL_CATALOG_PUBKEY_P256_HEX: &str =
-    "0000000000000000000000000000000000000000000000000000000000000000\
+pub const OFFICIAL_CATALOG_PUBKEY_P256_HEX: &str = "0000000000000000000000000000000000000000000000000000000000000000\
      0000000000000000000000000000000000000000000000000000000000000000";
 
 /// Compiled-in SHA-256 pin of read-only `assets/wallpapers/manifest.json`.
 pub const STARTER_WALLPAPER_MANIFEST_SHA256: &str =
-    "14e203348de91b8450335f832d17022e8319756615ec45d001cb66825e160653";
+    "e9bcddd5243cc2512412c16930acb505a8d47d82119ba4fdc9f15920e373f415";
 
 /// Compiled-in SHA-256 pin of read-only `assets/cursors/manifest.json`.
 pub const STARTER_CURSOR_MANIFEST_SHA256: &str =
-    "138004f28c68d6b8fa28cea25c7035a07f212df51b3b905eb31030477a8223ab";
+    "e494f17be669dd80fda23ab9b4f0d43c4bc20ed69cef12ecf85b3ee28bcc1d58";
 
 /// Compiled-in SHA-256 pin of read-only `assets/themes/manifest.json`.
 pub const STARTER_THEME_MANIFEST_SHA256: &str =
-    "089ea6429de220ec9e1c28ef08ce4c74ba5e3af40113410e013bb3894b67a739";
+    "f142b430e91fc03b8648dc204f77da8574cdce044578de7d32904d2a2167c8fe";
 
 /// Compiled-in SHA-256 pin of read-only `assets/live_wallpapers/manifest.json`.
 pub const STARTER_LIVE_WALLPAPER_MANIFEST_SHA256: &str =
-    "4d859b3ddf3eda8f90f31bd61749c873117b6ab83d8b02ebec5cf286dc776323";
+    "86a0eb470270b376396e9f401f8f1ea7c0d679bf6065c9539bdfff5af666944d";
 
 /// Compiled-in SHA-256 pin of read-only `assets/catalog/online_catalog.json`.
 pub const STARTER_ONLINE_CATALOG_SHA256: &str =
-    "d214ee864c3d7cfe0bd6547ff98e530fdac11ee5e7371cf36d9cfaa6fb9a4ef9";
+    "d7feafd3b917689e200d6f2932693e2b6f79b05e703fe83157b4400f14696a05";

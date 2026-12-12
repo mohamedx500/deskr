@@ -148,8 +148,14 @@ fn encode_jpeg_file(
     let frame = frame_opt
         .ok_or_else(|| PlatformError::OperationFailed("WIC CreateNewFrame returned None".into()))?;
     if let Some(ref bag) = bag_opt {
-        let mut prop_name: Vec<u16> = "ImageQuality".encode_utf16().chain(std::iter::once(0)).collect();
-        let prop = PROPBAG2 { pstrName: PWSTR(prop_name.as_mut_ptr()), ..Default::default() };
+        let mut prop_name: Vec<u16> = "ImageQuality"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let prop = PROPBAG2 {
+            pstrName: PWSTR(prop_name.as_mut_ptr()),
+            ..Default::default()
+        };
         let val = VARIANT::from(0.96f32);
         // SAFETY: Configures WIC JPEG `ImageQuality = 0.96` on valid `IPropertyBag2`.
         let _ = unsafe { bag.Write(1, &raw const prop, &raw const val) };
@@ -166,8 +172,7 @@ fn encode_jpeg_file(
             encoder.Commit()
         }
     })();
-    commit_res
-        .map_err(|e| PlatformError::OperationFailed(format!("WIC JPEG encode commit: {e}")))
+    commit_res.map_err(|e| PlatformError::OperationFailed(format!("WIC JPEG encode commit: {e}")))
 }
 
 fn pbgra_to_bgr24(pbgra: &[u8]) -> Vec<u8> {

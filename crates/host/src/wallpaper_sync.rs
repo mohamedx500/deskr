@@ -46,6 +46,29 @@ fn sync_live_surface(
     );
 }
 
+fn build_wallpaper_env(
+    safe_mode: bool,
+    mode: WallpaperMode,
+    lifecycle: &HostLifecycleState,
+    mgr: &dyn WallpaperManager,
+) -> WallpaperRuntimeEnv {
+    let probe = if mode == WallpaperMode::Disabled {
+        Default::default()
+    } else {
+        mgr.probe_pause_state()
+    };
+    WallpaperRuntimeEnv {
+        safe_mode,
+        suspended: lifecycle.suspended,
+        session_locked: lifecycle.session_locked,
+        in_secure_desktop: lifecycle.in_secure_desktop,
+        is_remote: lifecycle.is_remote,
+        display_off: lifecycle.display_off,
+        battery_saver_event: lifecycle.battery_saver,
+        probe,
+    }
+}
+
 pub(crate) fn sync_host_wallpaper(
     ctx: &mut HostRuntimeContext,
     lifecycle: &HostLifecycleState,
@@ -57,7 +80,10 @@ pub(crate) fn sync_host_wallpaper(
 ) {
     if ctx.config.wallpaper.mode == WallpaperMode::Disabled
         && ctx.wallpaper.engine.state() == deskr_features::FeatureState::Disabled
-        && !journal.wallpaper.as_ref().is_some_and(|w| w.modified_by_deskr)
+        && !journal
+            .wallpaper
+            .as_ref()
+            .is_some_and(|w| w.modified_by_deskr)
     {
         sync_live_surface(ctx, lifecycle, adapter, true);
         ctx.wallpaper.dirty = false;
@@ -68,25 +94,13 @@ pub(crate) fn sync_host_wallpaper(
         return;
     }
     ctx.wallpaper.dirty = false;
+    let safe_mode = ctx.safe_mode;
+    let mode = ctx.config.wallpaper.mode;
     let Some(ref mut mgr) = ctx.wallpaper.manager else {
         ctx.wallpaper.next_deadline_ms = None;
         return;
     };
-    let probe = if ctx.config.wallpaper.mode == WallpaperMode::Disabled {
-        Default::default()
-    } else {
-        mgr.probe_pause_state()
-    };
-    let env = WallpaperRuntimeEnv {
-        safe_mode: ctx.safe_mode,
-        suspended: lifecycle.suspended,
-        session_locked: lifecycle.session_locked,
-        in_secure_desktop: lifecycle.in_secure_desktop,
-        is_remote: lifecycle.is_remote,
-        display_off: lifecycle.display_off,
-        battery_saver_event: lifecycle.battery_saver,
-        probe,
-    };
+    let env = build_wallpaper_env(safe_mode, mode, lifecycle, mgr.as_ref());
     if let Ok(changed) = ctx.wallpaper.engine.sync_and_step(
         &ctx.config.wallpaper,
         &env,

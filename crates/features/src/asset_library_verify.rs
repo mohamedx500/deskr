@@ -17,7 +17,10 @@ use crate::asset_library::{CursorPackLibraryItem, ThemeLibraryItem, WallpaperLib
 
 /// Computes the canonical SHA-256 digest of a cursor pack (`LICENSE`, `pack.toml`, and mapped cursors).
 #[must_use]
-pub fn compute_cursor_pack_digest(pack_dir: &Path, manifest: &CursorPackManifest) -> Option<String> {
+pub fn compute_cursor_pack_digest(
+    pack_dir: &Path,
+    manifest: &CursorPackManifest,
+) -> Option<String> {
     let mut rel_files: BTreeSet<String> = BTreeSet::new();
     rel_files.insert("pack.toml".to_owned());
     if pack_dir.join("LICENSE").is_file() {
@@ -56,7 +59,8 @@ pub fn load_manifest_wallpapers(
         tracing::warn!(dir = %wp_dir.display(), error = %e, "rejected tampered wallpaper manifest");
         return Vec::new();
     }
-    let Ok(manifest) = AssetManifest::<WallpaperManifestEntry>::parse_json_bytes(&raw, "wallpapers")
+    let Ok(manifest) =
+        AssetManifest::<WallpaperManifestEntry>::parse_json_bytes(&raw, "wallpapers")
     else {
         tracing::warn!(dir = %wp_dir.display(), "invalid wallpaper manifest.json");
         return Vec::new();
@@ -127,7 +131,10 @@ fn verify_wallpaper_entry(
 
 /// Scans writable user wallpaper files in `wp_dir`, skipping corrupt, symlink, or oversized images.
 #[must_use]
-pub fn scan_unmanifested_wallpapers(wp_dir: &Path, is_user_asset: bool) -> Vec<WallpaperLibraryItem> {
+pub fn scan_unmanifested_wallpapers(
+    wp_dir: &Path,
+    is_user_asset: bool,
+) -> Vec<WallpaperLibraryItem> {
     let Ok(entries) = fs::read_dir(wp_dir) else {
         return Vec::new();
     };

@@ -10,9 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use deskr_core::inspect_video_file_header;
-use deskr_platform::{
-    LivePlaybackState, LiveWallpaperEngine, LiveWallpaperSpec, PlatformError,
-};
+use deskr_platform::{LivePlaybackState, LiveWallpaperEngine, LiveWallpaperSpec, PlatformError};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Threading::INFINITE;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -294,14 +292,35 @@ fn wait_pumping_messages(sig: &WorkerSignal, timeout_ms: u32) {
     let handles = [sig.wake_event.raw()];
     // SAFETY: Waits at 0% idle CPU until either `wake_event` is signaled, a Win32 message arrives, or `timeout_ms` elapses.
     let _ = unsafe {
-        MsgWaitForMultipleObjectsEx(
-            Some(&handles),
-            timeout_ms,
-            QS_ALLINPUT,
-            MWMO_INPUTAVAILABLE,
-        )
+        MsgWaitForMultipleObjectsEx(Some(&handles), timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
     };
     pump_pending_messages();
+}
+
+fn apply_pending_control(
+    sig: &WorkerSignal,
+    window: &mut LiveWallpaperWindow,
+) -> Option<(bool, bool)> {
+    let mut g = sig.control.lock().ok()?;
+    let _ = sig.wake_event.reset();
+    let (paused, stop, reattach, reposition, pin) = (
+        g.paused,
+        g.stop,
+        g.pending_reattach.take(),
+        g.pending_reposition.take(),
+        std::mem::replace(&mut g.pending_pin, false),
+    );
+    drop(g);
+    if let Some(root) = reattach {
+        window.reattach(root);
+    }
+    if let Some(bounds) = reposition {
+        window.reposition_px(bounds);
+    }
+    if pin {
+        window.pin_behind_icons();
+    }
+    Some((paused, stop))
 }
 
 fn drive_playback_loop(
@@ -316,20 +335,12 @@ fn drive_playback_loop(
     let mut frame_ticks: u64 = 0;
     loop {
         pump_pending_messages();
-        let Ok(mut g) = sig.control.lock() else { break };
-        let _ = sig.wake_event.reset();
-        let (paused, stop, reattach, reposition, pin) = (
-            g.paused,
-            g.stop,
-            g.pending_reattach.take(),
-            g.pending_reposition.take(),
-            std::mem::replace(&mut g.pending_pin, false),
-        );
-        drop(g);
-        if let Some(root) = reattach { window.reattach(root); }
-        if let Some(bounds) = reposition { window.reposition_px(bounds); }
-        if pin { window.pin_behind_icons(); }
-        if stop { break; }
+        let Some((paused, stop)) = apply_pending_control(sig, window) else {
+            break;
+        };
+        if stop {
+            break;
+        }
         if paused {
             was_paused = true;
             state_atom.store(STATE_PAUSED, Ordering::Release);

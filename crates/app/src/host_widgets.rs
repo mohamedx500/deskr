@@ -1,25 +1,26 @@
 //! Single-process desktop widget surface manager reusing `WindowsDesktopManager` and `D2dRenderer` (`M3`).
 #![cfg(windows)]
 
+#[path = "host_widgets_input.rs"]
+mod input;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
 
 use deskr_core::{BoxId, Config, MonitorDescriptor, RectI32, WidgetId};
 use deskr_features::i18n::LocaleCatalog;
 use deskr_features::widget_host::WidgetHost;
-use deskr_platform::{HostInputEvent, MouseButton, OsVisualPreferences};
+use deskr_platform::{HostInputEvent, OsVisualPreferences};
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_platform_windows::desktop_window::DesktopWindowConfig;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::{
-    FrameScene, NativeSurfaceHandle, Point, RendererBackend, SurfaceConfig, WidgetHitRegion,
+    FrameScene, NativeSurfaceHandle, RendererBackend, SurfaceConfig, WidgetHitRegion,
     WidgetSceneInput, build_widget_scene,
 };
 
 use crate::host_widgets_ops::{
-    WidgetDragState, apply_drag_move, build_widget_specs, current_local_wall_time,
-    dispatch_widget_hit_action, on_note_char, on_note_key, reposition_existing_widgets,
+    WidgetDragState, build_widget_specs, current_local_wall_time, reposition_existing_widgets,
     resolve_widget_tokens, sync_widget_focus_rects,
 };
 
@@ -142,9 +143,44 @@ impl HostWidgetSurfaces {
         }
         self.dirty = false;
         self.render_active_widgets(
-            config, widget_host, catalog, visual_prefs, os_build, renderer, now_epoch_secs,
+            config,
+            widget_host,
+            catalog,
+            visual_prefs,
+            os_build,
+            renderer,
+            now_epoch_secs,
         );
         z_changed
+    }
+
+    fn prune_stale_surfaces(
+        &mut self,
+        desired: &BTreeSet<WidgetId>,
+        renderer: &mut D2dRenderer,
+    ) -> bool {
+        let stale: Vec<WidgetId> = self
+            .surface_ids
+            .keys()
+            .copied()
+            .filter(|id| {
+                !desired.contains(id)
+                    || self
+                        .manager
+                        .get(BoxId(id.0))
+                        .is_none_or(|w| !w.is_valid_and_visible())
+            })
+            .collect();
+        for wid in &stale {
+            if let Some(sid) = self.surface_ids.remove(wid) {
+                let _ = renderer.destroy_surface(sid);
+            }
+            self.hwnd_to_widget.retain(|_, &mut v| v != *wid);
+            self.scenes.remove(wid);
+            self.hits.remove(wid);
+            self.dirty = true;
+        }
+        !stale.is_empty()
     }
 
     fn reconcile_surfaces(
@@ -155,26 +191,24 @@ impl HostWidgetSurfaces {
         config: &Config,
         renderer: &mut D2dRenderer,
     ) -> bool {
-        let mut z_changed = false;
         let desired: BTreeSet<WidgetId> = specs.iter().map(|(b, _)| WidgetId(b.0)).collect();
-        let stale: Vec<WidgetId> = self.surface_ids.keys().copied()
-            .filter(|id| !desired.contains(id) || self.manager.get(BoxId(id.0)).is_none_or(|w| !w.is_valid_and_visible()))
-            .collect();
-        for wid in &stale {
-            if let Some(sid) = self.surface_ids.remove(wid) { let _ = renderer.destroy_surface(sid); }
-            self.hwnd_to_widget.retain(|_, &mut v| v != *wid);
-            self.scenes.remove(wid);
-            self.hits.remove(wid);
-            self.dirty = true;
-            z_changed = true;
-        }
+        let pruned = self.prune_stale_surfaces(&desired, renderer);
+        let mut z_changed = pruned;
         let root_changed = self.last_root != Some(root);
         let needs_sync = root_changed
-            || !stale.is_empty()
+            || pruned
             || specs.len() != self.manager.hwnd_entries().len()
-            || specs.iter().any(|(bid, _)| self.manager.get(*bid).is_none_or(|w| !w.is_valid_and_visible()));
+            || specs.iter().any(|(bid, _)| {
+                self.manager
+                    .get(*bid)
+                    .is_none_or(|w| !w.is_valid_and_visible())
+            });
         if needs_sync {
-            let res = if root_changed { self.manager.reattach_or_recreate_all(root, specs) } else { self.manager.sync_boxes(root, specs) };
+            let res = if root_changed {
+                self.manager.reattach_or_recreate_all(root, specs)
+            } else {
+                self.manager.sync_boxes(root, specs)
+            };
             self.last_root = Some(root);
             z_changed = true;
             if let Ok(recreated) = res {
@@ -270,113 +304,5 @@ impl HostWidgetSurfaces {
         if drew_any {
             let _ = renderer.commit_batch();
         }
-    }
-
-    pub(crate) fn drain_inputs(
-        &mut self,
-        config: &mut Config,
-        widget_host: &mut WidgetHost,
-        monitors: &[MonitorDescriptor],
-        now_mono: Duration,
-    ) -> bool {
-        let mut mutated = false;
-        while let Ok(ev) = self.input_rx.try_recv() {
-            if self.apply_single_input(ev, config, widget_host, monitors, now_mono) {
-                mutated = true;
-                self.dirty = true;
-            }
-        }
-        mutated
-    }
-
-    fn apply_single_input(
-        &mut self,
-        ev: HostInputEvent,
-        config: &mut Config,
-        widget_host: &mut WidgetHost,
-        monitors: &[MonitorDescriptor],
-        now_mono: Duration,
-    ) -> bool {
-        match ev {
-            HostInputEvent::MouseDownBox {
-                box_id,
-                button: MouseButton::Left,
-                x_dip,
-                y_dip,
-                ..
-            } => self.on_mouse_down(
-                WidgetId(box_id.0),
-                x_dip,
-                y_dip,
-                config,
-                widget_host,
-                now_mono,
-            ),
-            HostInputEvent::PointerMovedBox {
-                box_id,
-                x_dip,
-                y_dip,
-                ..
-            } => apply_drag_move(
-                &mut self.drag,
-                WidgetId(box_id.0),
-                x_dip,
-                y_dip,
-                config,
-                &self.manager,
-                monitors,
-            ),
-            HostInputEvent::MouseUpBox {
-                button: MouseButton::Left,
-                ..
-            } => self.drag.take().is_some(),
-            HostInputEvent::CharBox { box_id, ch } => {
-                on_note_char(WidgetId(box_id.0), ch, config, widget_host)
-            }
-            HostInputEvent::KeyDownBox { box_id, key, .. } => {
-                on_note_key(WidgetId(box_id.0), key, config, widget_host)
-            }
-            HostInputEvent::FocusLostBox { box_id }
-                if widget_host.focused_note() == Some(WidgetId(box_id.0)) =>
-            {
-                widget_host.set_focused_note(None);
-                self.dirty = true;
-                false
-            }
-            _ => false,
-        }
-    }
-
-    fn on_mouse_down(
-        &mut self,
-        wid: WidgetId,
-        x_dip: f32,
-        y_dip: f32,
-        config: &mut Config,
-        widget_host: &mut WidgetHost,
-        now_mono: Duration,
-    ) -> bool {
-        let Some(hit_list) = self.hits.get(&wid) else {
-            return false;
-        };
-        let Some(hit) = hit_list
-            .iter()
-            .find(|h| h.rect.contains(Point::new(x_dip, y_dip)))
-        else {
-            return false;
-        };
-        let owner = self.manager.get(BoxId(wid.0)).map_or(0, |w| w.raw_hwnd());
-        dispatch_widget_hit_action(
-            hit.action,
-            wid,
-            x_dip,
-            y_dip,
-            owner,
-            &mut self.drag,
-            &mut self.dirty,
-            config,
-            widget_host,
-            now_mono,
-        )
     }
 }

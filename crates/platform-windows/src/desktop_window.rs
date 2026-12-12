@@ -10,24 +10,23 @@ use deskr_platform::{
     AccessibleSurfaceRole, DesktopLifecycleEvent, HostInputEvent, PlatformError,
     SurfacePresentationMode,
 };
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, GWLP_HWNDPARENT, HWND_BOTTOM, IsWindow, IsWindowVisible, MA_NOACTIVATE,
-    RegisterWindowMessageW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CLOSE,
-    WM_DPICHANGED, WM_MOUSEACTIVATE, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP,
+    GWLP_HWNDPARENT, HWND_BOTTOM, IsWindow, IsWindowVisible, MA_NOACTIVATE, RegisterWindowMessageW,
+    SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CLOSE, WM_DPICHANGED, WM_MOUSEACTIVATE,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::w;
 
 use crate::desktop_session::set_excluded_from_peek;
 use crate::desktop_surface::{
     ZOrderPlacement, has_desktop_layer_ex_styles_for, inspect_z_order, is_window_cloaked,
     paint_layered_argb_surface, window_rect,
 };
+use crate::desktop_window_create::{create_layer_hwnd, pin_above_desktop_root};
 pub use crate::desktop_window_state::{DesktopWindowConfig, pump_pending_messages};
 use crate::desktop_window_state::{WindowState, layer_wndproc, wait_idle_pumping_messages};
 use crate::win32_raii::{OwnedHwnd, RegisteredClass};
@@ -218,7 +217,9 @@ impl DesktopLayerWindow {
     /// Returns the Chebyshev pixel distance of the physical OS cursor outside this window (`0` if inside).
     #[must_use]
     pub fn cursor_distance_outside_px(&self) -> Option<i32> {
-        self.bounds().ok().and_then(crate::desktop_window_pointer::cursor_distance_outside_bounds)
+        self.bounds()
+            .ok()
+            .and_then(crate::desktop_window_pointer::cursor_distance_outside_bounds)
     }
 
     /// Returns `true` if the physical OS cursor is currently inside this window's screen bounds.
@@ -228,11 +229,27 @@ impl DesktopLayerWindow {
     }
 
     /// Repositions and resizes the window in physical pixels while preserving relative Z-order.
-    pub fn reposition_px(&self, x: i32, y: i32, width: i32, height: i32) -> Result<(), PlatformError> {
+    pub fn reposition_px(
+        &self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> Result<(), PlatformError> {
         let flags = SWP_NOACTIVATE | SWP_NOZORDER;
         // SAFETY: `self.handle.hwnd()` is a valid top-level `HWND` owned by this thread.
-        unsafe { SetWindowPos(self.handle.hwnd(), None, x, y, width.max(1), height.max(1), flags) }
-            .map_err(|e| PlatformError::OperationFailed(format!("reposition_px failed: {e}")))
+        unsafe {
+            SetWindowPos(
+                self.handle.hwnd(),
+                None,
+                x,
+                y,
+                width.max(1),
+                height.max(1),
+                flags,
+            )
+        }
+        .map_err(|e| PlatformError::OperationFailed(format!("reposition_px failed: {e}")))
     }
 
     /// Moves ONLY the window origin in physical pixels (`SWP_NOSIZE`), avoiding D2D/DWM resize work.
@@ -252,8 +269,9 @@ impl DesktopLayerWindow {
         if visible {
             let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
             self.state.pinning_bottom.set(true);
-            // SAFETY: Shows owned desktop-layer `HWND` strictly at `HWND_BOTTOM` without activation.
-            let _ = unsafe { SetWindowPos(self.handle.hwnd(), Some(HWND_BOTTOM), 0, 0, 0, 0, flags) };
+            let _ =
+                // SAFETY: Shows owned desktop-layer `HWND` strictly at `HWND_BOTTOM` without activation.
+                unsafe { SetWindowPos(self.handle.hwnd(), Some(HWND_BOTTOM), 0, 0, 0, 0, flags) };
             self.state.pinning_bottom.set(false);
         } else {
             // SAFETY: Hides owned `HWND` cleanly without activating.
@@ -347,52 +365,4 @@ impl DesktopLayerWindow {
             self.state.close_requested.get(),
         )
     }
-}
-
-fn create_layer_hwnd(
-    desktop_root_hwnd: isize,
-    hinstance: HINSTANCE,
-    class_name: PCWSTR,
-    cfg: &DesktopWindowConfig,
-) -> Result<HWND, PlatformError> {
-    let title_w: Vec<u16> = cfg.title.encode_utf16().chain(std::iter::once(0)).collect();
-    let owner = HWND(desktop_root_hwnd as *mut std::ffi::c_void);
-    let mode_flag = match cfg.presentation {
-        SurfacePresentationMode::LayeredBitmap => WS_EX_LAYERED,
-        SurfacePresentationMode::DirectComposition => WS_EX_NOREDIRECTIONBITMAP,
-    };
-    // SAFETY: `class_name` is registered with `hinstance`; `lpCreateParams` is attached later.
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | mode_flag,
-            class_name,
-            PCWSTR(title_w.as_ptr()),
-            WS_POPUP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-            cfg.x,
-            cfg.y,
-            cfg.width,
-            cfg.height,
-            Some(owner),
-            None,
-            Some(hinstance),
-            None,
-        )
-    };
-    match hwnd {
-        Ok(h) if !h.0.is_null() => Ok(h),
-        Ok(_) | Err(_) => Err(PlatformError::OperationFailed(
-            "CreateWindowExW for DesktopLayerWindow failed".into(),
-        )),
-    }
-}
-
-fn pin_above_desktop_root(hwnd: HWND, state: &WindowState) -> Result<(), PlatformError> {
-    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
-    state.pinning_bottom.set(true);
-    // SAFETY: `HWND_BOTTOM` pins the owned window immediately above its `desktop_root_hwnd` owner.
-    let res = unsafe { SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, flags) };
-    state.pinning_bottom.set(false);
-    res.map_err(|e| {
-        PlatformError::OperationFailed(format!("SetWindowPos(HWND_BOTTOM) failed: {e}"))
-    })
 }

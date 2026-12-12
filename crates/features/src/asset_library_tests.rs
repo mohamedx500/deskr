@@ -14,13 +14,19 @@ use crate::asset_library::{
 use crate::asset_library_live::{discover_live_wallpaper_library, discover_online_catalog};
 use crate::asset_library_verify::{load_manifest_cursor_packs, load_manifest_wallpapers};
 
-#[test]
-fn verified_starter_assets_pass_manifest_pins_licenses_and_binary_validation() {
+fn verify_starter_cursor_packs() {
     let empty = std::env::temp_dir().join("deskr_empty_user_cursors_v2");
     let packs = discover_cursor_pack_library(&empty);
-    assert_eq!(packs.len(), 12, "expected 12 open-source cursor packs, got {}", packs.len());
+    assert_eq!(
+        packs.len(),
+        12,
+        "expected 12 open-source cursor packs, got {}",
+        packs.len()
+    );
     assert!(
-        packs.iter().all(|p| p.manifest.id != BUILTIN_VECTOR_PACK_ID),
+        packs
+            .iter()
+            .all(|p| p.manifest.id != BUILTIN_VECTOR_PACK_ID),
         "procedural deskr_vector must not appear in gallery"
     );
     for item in &packs {
@@ -34,20 +40,46 @@ fn verified_starter_assets_pass_manifest_pins_licenses_and_binary_validation() {
             validate_cursor_bytes(&raw).expect("valid .cur/.ani");
         }
     }
+}
+
+fn verify_starter_wallpapers_and_themes() {
     let walls = discover_wallpaper_library();
-    assert_eq!(walls.len(), 24, "expected 24 CC0 WebP wallpapers, got {}", walls.len());
-    assert!(walls.iter().all(|w| w.license == "CC0-1.0" && w.thumb_path.as_ref().is_some_and(|t| t.is_file())));
+    assert_eq!(
+        walls.len(),
+        24,
+        "expected 24 CC0 WebP wallpapers, got {}",
+        walls.len()
+    );
+    assert!(
+        walls
+            .iter()
+            .all(|w| w.license == "CC0-1.0" && w.thumb_path.as_ref().is_some_and(|t| t.is_file()))
+    );
     assert!(walls.iter().any(|w| w.night_pair_path.is_some()));
     let live = discover_live_wallpaper_library();
-    assert_eq!(live.len(), 8, "expected 8 live wallpapers, got {}", live.len());
+    assert_eq!(
+        live.len(),
+        8,
+        "expected 8 live wallpapers, got {}",
+        live.len()
+    );
     assert!(live.iter().all(|l| {
         l.video_path.is_file()
             && l.poster_path.as_ref().is_some_and(|p| p.is_file())
             && l.thumb_path.as_ref().is_some_and(|p| p.is_file())
     }));
     let online = discover_online_catalog();
-    assert_eq!(online.len(), 121, "expected 121 online catalog entries, got {}", online.len());
-    assert!(online.iter().all(|o| o.local_preview_path.as_ref().is_some_and(|p| p.is_file())));
+    assert_eq!(
+        online.len(),
+        121,
+        "expected 121 online catalog entries, got {}",
+        online.len()
+    );
+    assert!(
+        online
+            .iter()
+            .all(|o| o.local_preview_path.as_ref().is_some_and(|p| p.is_file()))
+    );
     let themes = curated_theme_library();
     assert_eq!(themes.len(), 8);
     for t in &themes {
@@ -58,11 +90,21 @@ fn verified_starter_assets_pass_manifest_pins_licenses_and_binary_validation() {
 }
 
 #[test]
+fn verified_starter_assets_pass_manifest_pins_licenses_and_binary_validation() {
+    verify_starter_cursor_packs();
+    verify_starter_wallpapers_and_themes();
+}
+
+#[test]
 fn tampered_manifest_pin_and_corrupt_user_assets_are_rejected_without_panic() {
     let assets = resolve_bundled_assets_dir().expect("bundled assets");
     let wrong_pin = "ff".repeat(32);
-    assert!(load_manifest_wallpapers(&assets.join("wallpapers"), Some(&wrong_pin), false).is_empty());
-    assert!(load_manifest_cursor_packs(&assets.join("cursors"), Some(&wrong_pin), false).is_empty());
+    assert!(
+        load_manifest_wallpapers(&assets.join("wallpapers"), Some(&wrong_pin), false).is_empty()
+    );
+    assert!(
+        load_manifest_cursor_packs(&assets.join("cursors"), Some(&wrong_pin), false).is_empty()
+    );
     assert_ne!(STARTER_WALLPAPER_MANIFEST_SHA256, wrong_pin);
     assert_ne!(STARTER_CURSOR_MANIFEST_SHA256, wrong_pin);
     assert_ne!(STARTER_THEME_MANIFEST_SHA256, wrong_pin);

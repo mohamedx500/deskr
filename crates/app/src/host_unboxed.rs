@@ -1,18 +1,21 @@
 //! Rendered, interactive `UnboxedDesktopOverlay` surface manager with marquee & multi-select.
 #![cfg(windows)]
 
+#[path = "host_unboxed_gestures.rs"]
+mod gestures;
 #[path = "host_unboxed_input.rs"]
 mod input;
+#[path = "host_unboxed_render.rs"]
+mod render;
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use deskr_core::{
-    DesktopDocument, DesktopIconStyleConfig, MonitorDescriptor, RectI32, WorkspaceState, px_to_dip,
-};
-use deskr_features::icon_viewport::{IconViewportCoordinator, UnboxedIconQuery};
+use deskr_core::{DesktopDocument, MonitorDescriptor, RectI32, WorkspaceState};
 use deskr_features::store::RedbStore;
-use deskr_features::unboxed_grid::{DesktopGridSpec, reconcile_unboxed_layout, stable_identity_key};
+use deskr_features::unboxed_grid::{
+    DesktopGridSpec, reconcile_unboxed_layout, stable_identity_key,
+};
 use deskr_features::unboxed_items::{UnboxedDesktopEntry, compute_unboxed_entries};
 use deskr_platform::{DesktopFolders, DirectoryScanner, SurfacePresentationMode};
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
@@ -20,14 +23,10 @@ use deskr_platform_windows::desktop_window::DesktopWindowConfig;
 use deskr_platform_windows::filesystem::WindowsFilesystem;
 use deskr_platform_windows::shell_desktop_view::read_native_desktop_items;
 use deskr_render_d2d::D2dRenderer;
-use deskr_ui_kit::{
-    DesignTokens, FrameScene, LayoutDirection, NativeSurfaceHandle, Rect, RendererBackend,
-    SurfaceConfig, UnboxedTileView, build_unboxed_overlay_scene_styled,
-};
+use deskr_ui_kit::{FrameScene, NativeSurfaceHandle, Rect, RendererBackend, SurfaceConfig};
 
 use crate::host_unboxed_drag::{
-    ExternalBoxDragPreview, UnboxedDragState, UnboxedMarqueeState, build_active_drag_ghost,
-    rect_px_to_dip,
+    ExternalBoxDragPreview, UnboxedDragState, UnboxedMarqueeState, rect_px_to_dip,
 };
 
 /// Outcome returned from [`HostUnboxedState::handle_input`] to the host input dispatcher.
@@ -104,7 +103,10 @@ impl HostUnboxedState {
     }
 
     pub(crate) fn dragged_screen_px(&self) -> Option<(i32, i32)> {
-        self.drag.as_ref().filter(|d| d.active).and_then(|d| d.screen_px)
+        self.drag
+            .as_ref()
+            .filter(|d| d.active)
+            .and_then(|d| d.screen_px)
     }
 
     pub(crate) fn has_dirty_positions(&self) -> bool {
@@ -131,7 +133,12 @@ impl HostUnboxedState {
         } else {
             fallback_wa
         };
-        let dpi = if self.work_area_px.width > 0 { self.dpi } else { fallback_dpi }.max(96);
+        let dpi = if self.work_area_px.width > 0 {
+            self.dpi
+        } else {
+            fallback_dpi
+        }
+        .max(96);
         let samples = self.native_position_samples();
         DesktopGridSpec::from_native_positions(wa, dpi, &samples)
     }
@@ -170,7 +177,9 @@ impl HostUnboxedState {
         }
         self.last_render_ok
             && self.surface_id.is_some()
-            && manager.unboxed_overlay().is_some_and(|w| w.is_valid_and_visible())
+            && manager
+                .unboxed_overlay()
+                .is_some_and(|w| w.is_valid_and_visible())
     }
 
     /// Recomputes unboxed desktop items, syncs the overlay HWND + hit rects, and binds D2D surface.
@@ -205,7 +214,13 @@ impl HostUnboxedState {
         };
         if let Ok(Some(hwnd)) = manager.sync_unboxed_overlay(desktop_root, Some(&cfg), hit_rects_px)
         {
-            self.ensure_surface(hwnd, cfg.width as u32, cfg.height as u32, self.dpi, renderer);
+            self.ensure_surface(
+                hwnd,
+                cfg.width as u32,
+                cfg.height as u32,
+                self.dpi,
+                renderer,
+            );
         } else {
             self.last_render_ok = false;
         }
@@ -240,7 +255,11 @@ impl HostUnboxedState {
             self.positions_dirty.set(true);
         }
         self.tile_rects_px = placed.iter().map(|(_, r)| *r).collect();
-        self.tile_rects_dip = self.tile_rects_px.iter().map(|r| rect_px_to_dip(*r, self.dpi)).collect();
+        self.tile_rects_dip = self
+            .tile_rects_px
+            .iter()
+            .map(|r| rect_px_to_dip(*r, self.dpi))
+            .collect();
         self.hovered_idx = self.hovered_idx.filter(|&i| i < self.entries.len());
         let live_keys: BTreeSet<String> = self
             .entries
@@ -253,7 +272,12 @@ impl HostUnboxedState {
         self.tile_rects_px.clone()
     }
 
-    fn teardown(&mut self, manager: &mut WindowsDesktopManager, renderer: &mut D2dRenderer, desktop_root: isize) {
+    fn teardown(
+        &mut self,
+        manager: &mut WindowsDesktopManager,
+        renderer: &mut D2dRenderer,
+        desktop_root: isize,
+    ) {
         if let Some(sid) = self.surface_id.take() {
             let _ = renderer.destroy_surface(sid);
         }
@@ -272,7 +296,14 @@ impl HostUnboxedState {
         let _ = manager.sync_unboxed_overlay(desktop_root, None, Vec::new());
     }
 
-    fn ensure_surface(&mut self, hwnd: isize, width: u32, height: u32, dpi: u32, renderer: &mut D2dRenderer) {
+    fn ensure_surface(
+        &mut self,
+        hwnd: isize,
+        width: u32,
+        height: u32,
+        dpi: u32,
+        renderer: &mut D2dRenderer,
+    ) {
         if self.bound_hwnd == Some(hwnd)
             && let Some(sid) = self.surface_id
         {
@@ -282,7 +313,12 @@ impl HostUnboxedState {
         if let Some(old_sid) = self.surface_id.take() {
             let _ = renderer.destroy_surface(old_sid);
         }
-        let sc = SurfaceConfig { width: width.max(1), height: height.max(1), dpi: dpi as f32, premultiplied_alpha: true };
+        let sc = SurfaceConfig {
+            width: width.max(1),
+            height: height.max(1),
+            dpi: dpi as f32,
+            premultiplied_alpha: true,
+        };
         if let Ok(sid) = renderer.create_surface(NativeSurfaceHandle(hwnd), sc) {
             self.surface_id = Some(sid);
             self.bound_hwnd = Some(hwnd);
@@ -292,104 +328,22 @@ impl HostUnboxedState {
         }
     }
 
-    /// Renders the overlay frame if dirty, returning `(dcomp_drew, became_visible)`.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn render_if_dirty(
-        &mut self,
-        enabled: bool,
-        boxes_visible: bool,
-        manager: &WindowsDesktopManager,
-        renderer: &mut D2dRenderer,
-        icons: &mut IconViewportCoordinator,
-        icon_style: &DesktopIconStyleConfig,
-        tokens: &DesignTokens,
-        dir: LayoutDirection,
-        locale: &str,
-    ) -> (bool, bool) {
-        if !enabled {
-            self.last_render_ok = true;
-            return (false, false);
-        }
-        let has_content = !self.entries.is_empty()
-            || self.external_drag.is_some()
-            || self.marquee.as_ref().is_some_and(|m| m.active);
-        let want_vis = boxes_visible && has_content;
-        let became_visible = manager.unboxed_overlay().is_some_and(|w| w.set_visible(want_vis) && want_vis);
-        if !has_content || !self.dirty {
-            self.last_render_ok = true;
-            self.dirty = false;
-            return (false, became_visible);
-        }
-        let Some(sid) = self.surface_id else {
-            self.last_render_ok = false;
-            return (false, became_visible);
-        };
-        let ok = self.draw_overlay_scene(sid, renderer, icons, icon_style, tokens, dir, locale);
-        self.last_render_ok = ok;
-        self.dirty = false;
-        (ok, became_visible)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn draw_overlay_scene(
-        &mut self,
-        sid: u64,
-        renderer: &mut D2dRenderer,
-        icons: &mut IconViewportCoordinator,
-        icon_style: &DesktopIconStyleConfig,
-        tokens: &DesignTokens,
-        dir: LayoutDirection,
-        locale: &str,
-    ) -> bool {
-        let dpi_f = self.dpi.max(96) as f32;
-        let icon_reqs: Vec<UnboxedIconQuery> = self
-            .entries
-            .iter()
-            .map(|e| (e.source.clone(), e.path.clone(), e.content_stamp))
-            .collect();
-        let bitmaps = icons.resolve_unboxed_icons(&icon_reqs, 48.0, dpi_f, renderer);
-        let ext_icon = self.external_drag.as_ref().and_then(|ext| {
-            let q = [(ext.source.clone(), ext.path.clone(), ext.content_stamp)];
-            icons.resolve_unboxed_icons(&q, 48.0, dpi_f, renderer).into_iter().next().flatten()
-        });
-        let drag_active = self.drag.as_ref().is_some_and(|d| d.active);
-        let marquee_rect = self.marquee.as_ref().filter(|m| m.active).map(UnboxedMarqueeState::rect_dip);
-        let tiles: Vec<UnboxedTileView<'_>> = self
-            .entries
-            .iter()
-            .zip(self.tile_rects_dip.iter())
-            .zip(bitmaps.iter())
-            .enumerate()
-            .map(|(idx, ((entry, &rect_dip), &icon))| UnboxedTileView {
-                rect_dip,
-                label: &entry.display_name,
-                icon,
-                is_hovered: self.hovered_idx == Some(idx) && !drag_active && marquee_rect.is_none(),
-                is_selected: self.selected_keys.contains(&stable_identity_key(&entry.identity)),
-                is_drag_source: drag_active && self.drag.as_ref().is_some_and(|d| d.contains_idx(idx)),
-            })
-            .collect();
-        let ghost = build_active_drag_ghost(
-            self.drag.as_ref(), self.external_drag.as_ref(), &self.entries,
-            &self.tile_rects_dip, &bitmaps, ext_icon,
-        );
-        let w_dip = px_to_dip(self.work_area_px.width.max(1), self.dpi.max(96));
-        let h_dip = px_to_dip(self.work_area_px.height.max(1), self.dpi.max(96));
-        build_unboxed_overlay_scene_styled(
-            w_dip, h_dip, &tiles, ghost.as_ref(), marquee_rect, icon_style, tokens, dir, locale,
-            &mut self.scene,
-        );
-        renderer.render_frame_deferred(sid, &self.scene).is_ok()
-    }
-
     pub(super) fn hit_test_dip(&self, x_dip: f32, y_dip: f32) -> Option<usize> {
-        self.tile_rects_dip.iter().position(|r| x_dip >= r.x && y_dip >= r.y && x_dip < r.right() && y_dip < r.bottom())
+        self.tile_rects_dip
+            .iter()
+            .position(|r| x_dip >= r.x && y_dip >= r.y && x_dip < r.right() && y_dip < r.bottom())
     }
 }
 
-fn scan_desktop_entries(desktop_folders: Option<&DesktopFolders>) -> Vec<deskr_platform::ScannedEntry> {
-    let Some(f) = desktop_folders else { return Vec::new(); };
-    let mut out = WindowsFilesystem.scan_directory(&f.user_desktop, Default::default()).unwrap_or_default();
+fn scan_desktop_entries(
+    desktop_folders: Option<&DesktopFolders>,
+) -> Vec<deskr_platform::ScannedEntry> {
+    let Some(f) = desktop_folders else {
+        return Vec::new();
+    };
+    let mut out = WindowsFilesystem
+        .scan_directory(&f.user_desktop, Default::default())
+        .unwrap_or_default();
     if let Some(ref pub_dir) = f.public_desktop
         && let Ok(p) = WindowsFilesystem.scan_directory(pub_dir, Default::default())
     {

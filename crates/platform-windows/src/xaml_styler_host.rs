@@ -324,7 +324,11 @@ impl Drop for WindowsXamlStylerHost {
     }
 }
 
-fn build_dedup_key(cfg: &PersonalizationConfig, accent_rgb: u32, safe_mode: bool) -> TargetDedupKey {
+fn build_dedup_key(
+    cfg: &PersonalizationConfig,
+    accent_rgb: u32,
+    safe_mode: bool,
+) -> TargetDedupKey {
     let active = cfg.enabled && !safe_mode && !cfg.xaml_styler_safe_disabled;
     TargetDedupKey {
         safe_mode,

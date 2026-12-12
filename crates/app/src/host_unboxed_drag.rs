@@ -1,20 +1,22 @@
 //! Marquee selection, multi-icon drag-to-reposition, and Box-drop helpers for `UnboxedDesktopOverlay`.
 #![cfg(windows)]
 
+#[path = "host_unboxed_drop.rs"]
+mod drop;
+pub(crate) use drop::{
+    add_unboxed_entries_to_box, build_active_drag_ghost, reposition_unboxed_entries_at_drop,
+};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use deskr_core::{
-    BoxId, BoxPlacement, DesktopDocument, IconSourceKey, ItemKind, ItemMetadata, ItemObservation,
-    MonitorDescriptor, RectI32, ShellItemIdentity, TabSource, dip_to_px, placement_to_screen_px,
-    px_to_dip,
+    BoxId, BoxPlacement, DesktopDocument, IconSourceKey, MonitorDescriptor, RectI32,
+    ShellItemIdentity, dip_to_px, placement_to_screen_px, px_to_dip,
 };
-use deskr_features::unboxed_grid::{DesktopGridSpec, record_saved_position, stable_identity_key};
+use deskr_features::unboxed_grid::{DesktopGridSpec, stable_identity_key};
 use deskr_features::unboxed_items::UnboxedDesktopEntry;
-use deskr_platform::{DirectoryScanner, IconProvider, ScanOptions};
-use deskr_platform_windows::filesystem::WindowsFilesystem;
-use deskr_platform_windows::icon_extract::WindowsIconProvider;
-use deskr_ui_kit::{BitmapId, Rect, UnboxedDragGhost};
+use deskr_ui_kit::Rect;
 
 /// Squared DIP movement threshold (`4 DIP`) distinguishing click from drag/marquee on desktop.
 pub(crate) const UNBOXED_DRAG_THRESHOLD_SQ: f32 = 16.0;
@@ -41,8 +43,14 @@ impl UnboxedMarqueeState {
         base_selected_keys: BTreeSet<String>,
     ) -> Self {
         Self {
-            start_x_dip: x_dip, start_y_dip: y_dip, cur_x_dip: x_dip, cur_y_dip: y_dip,
-            active: false, ctrl_held, shift_held, base_selected_keys,
+            start_x_dip: x_dip,
+            start_y_dip: y_dip,
+            cur_x_dip: x_dip,
+            cur_y_dip: y_dip,
+            active: false,
+            ctrl_held,
+            shift_held,
+            base_selected_keys,
         }
     }
 
@@ -103,12 +111,18 @@ impl UnboxedDragState {
         let mut items = Vec::with_capacity(selected_indices.len().max(1));
         if let Some(anchor) = entries.get(anchor_idx) {
             items.push(DraggedUnboxedItem {
-                entry_idx: anchor_idx, identity: anchor.identity.clone(), rel_col: 0, rel_row: 0,
+                entry_idx: anchor_idx,
+                identity: anchor.identity.clone(),
+                rel_col: 0,
+                rel_row: 0,
             });
         }
         for &idx in selected_indices {
-            if idx != anchor_idx && let (Some(entry), Some(r)) = (entries.get(idx), tile_rects_px.get(idx)) {
-                let cell = grid.screen_px_to_cell(grid.work_area_px.x + r.x, grid.work_area_px.y + r.y);
+            if idx != anchor_idx
+                && let (Some(entry), Some(r)) = (entries.get(idx), tile_rects_px.get(idx))
+            {
+                let cell =
+                    grid.screen_px_to_cell(grid.work_area_px.x + r.x, grid.work_area_px.y + r.y);
                 items.push(DraggedUnboxedItem {
                     entry_idx: idx,
                     identity: entry.identity.clone(),
@@ -118,10 +132,17 @@ impl UnboxedDragState {
             }
         }
         Self {
-            anchor_idx, items, start_x_dip: x_dip, start_y_dip: y_dip,
+            anchor_idx,
+            items,
+            start_x_dip: x_dip,
+            start_y_dip: y_dip,
             grab_offset_x: (x_dip - tile_rect.x).clamp(0.0, tile_rect.width.max(1.0)),
             grab_offset_y: (y_dip - tile_rect.y).clamp(0.0, tile_rect.height.max(1.0)),
-            cur_x_dip: x_dip, cur_y_dip: y_dip, screen_px, active: false, collapse_on_click_up,
+            cur_x_dip: x_dip,
+            cur_y_dip: y_dip,
+            screen_px,
+            active: false,
+            collapse_on_click_up,
             target_cells_dip: Vec::new(),
         }
     }
@@ -173,7 +194,12 @@ pub(crate) fn apply_marquee_selection(
 #[must_use]
 pub(crate) fn rect_px_to_dip(r: RectI32, dpi: u32) -> Rect {
     let eff = dpi.max(96);
-    Rect::new(px_to_dip(r.x, eff), px_to_dip(r.y, eff), px_to_dip(r.width, eff), px_to_dip(r.height, eff))
+    Rect::new(
+        px_to_dip(r.x, eff),
+        px_to_dip(r.y, eff),
+        px_to_dip(r.width, eff),
+        px_to_dip(r.height, eff),
+    )
 }
 
 /// Hit-tests `screen_px` against visible Boxes (topmost first), honoring rolled-up heights.
@@ -188,18 +214,31 @@ pub(crate) fn resolve_box_at_screen_px(
     if !boxes_visible {
         return None;
     }
-    let fallback = monitors.iter().find(|m| m.is_primary).or(monitors.first())?;
+    let fallback = monitors
+        .iter()
+        .find(|m| m.is_primary)
+        .or(monitors.first())?;
     let (sx, sy) = screen_px;
     for dbox in doc.state().boxes.iter().rev() {
-        let Some(pl) = cached_placements.get(&dbox.id).or_else(|| doc.state().default_layouts.get(&dbox.id)) else {
+        let Some(pl) = cached_placements
+            .get(&dbox.id)
+            .or_else(|| doc.state().default_layouts.get(&dbox.id))
+        else {
             continue;
         };
         if !pl.visible {
             continue;
         }
-        let mon = monitors.iter().find(|m| m.stable_id == pl.monitor_id).unwrap_or(fallback);
+        let mon = monitors
+            .iter()
+            .find(|m| m.stable_id == pl.monitor_id)
+            .unwrap_or(fallback);
         let (x, y, w, full_h) = placement_to_screen_px(pl, mon);
-        let h = if pl.rolled_up { dip_to_px(36.0, mon.dpi.max(96)).min(full_h) } else { full_h };
+        let h = if pl.rolled_up {
+            dip_to_px(36.0, mon.dpi.max(96)).min(full_h)
+        } else {
+            full_h
+        };
         if sx >= x && sy >= y && sx < x + w && sy < y + h {
             return Some(dbox.id);
         }
@@ -219,7 +258,8 @@ pub(crate) fn occupied_cells_from_rects_excluding(
         if excluded.contains(&idx) {
             continue;
         }
-        occupied.insert(grid.screen_px_to_cell(grid.work_area_px.x + r.x, grid.work_area_px.y + r.y));
+        occupied
+            .insert(grid.screen_px_to_cell(grid.work_area_px.x + r.x, grid.work_area_px.y + r.y));
     }
     occupied
 }
@@ -276,111 +316,15 @@ pub(crate) fn preview_multi_drop_cells(
         if let Some((c, r)) = grid.nearest_free_cell(pref_c, pref_r, &occupied) {
             occupied.insert((c, r));
             let rect_px = grid.cell_rect(c, r);
-            out.push((item.entry_idx, (c, r), rect_px, rect_px_to_dip(rect_px, grid.dpi)));
+            out.push((
+                item.entry_idx,
+                (c, r),
+                rect_px,
+                rect_px_to_dip(rect_px, grid.dpi),
+            ));
         }
     }
     out
-}
-
-/// Repositions all `items` to `drop_screen_px` preserving relative grid offsets without shifting unselected icons.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn reposition_unboxed_entries_at_drop(
-    items: &[DraggedUnboxedItem],
-    tile_rects_px: &mut [RectI32],
-    tile_rects_dip: &mut [Rect],
-    saved_positions: &mut BTreeMap<String, (i32, i32)>,
-    drop_screen_px: (i32, i32),
-    grid: &DesktopGridSpec,
-) -> bool {
-    let placed = preview_multi_drop_cells(drop_screen_px, items, tile_rects_px, grid);
-    if placed.is_empty() {
-        return false;
-    }
-    for (item, (_entry_idx, (col, row), rect_px, rect_dip)) in items.iter().zip(placed) {
-        if let Some(slot) = tile_rects_px.get_mut(item.entry_idx) { *slot = rect_px; }
-        if let Some(slot) = tile_rects_dip.get_mut(item.entry_idx) { *slot = rect_dip; }
-        record_saved_position(saved_positions, &item.identity, grid.cell_screen_origin(col, row));
-    }
-    true
-}
-
-/// Moves ALL non-virtual dragged desktop items into `target_box`'s active manual tab in one batch.
-pub(crate) fn add_unboxed_entries_to_box(
-    items: &[DraggedUnboxedItem],
-    entries: &[UnboxedDesktopEntry],
-    target_box: BoxId,
-    doc: &mut DesktopDocument,
-    now_epoch_secs: u64,
-) -> Vec<String> {
-    let Some(tab_id) = doc.state().boxes.iter()
-        .find(|b| b.id == target_box)
-        .and_then(|b| b.tabs.iter().find(|t| t.id == b.active_tab))
-        .filter(|t| matches!(t.source, TabSource::Manual))
-        .map(|t| t.id)
-    else { return Vec::new(); };
-    let opts = ScanOptions { recursive: false, include_hidden: true, include_system: true };
-    let mut moved_keys = Vec::new();
-    for item in items {
-        let Some(entry) = entries.get(item.entry_idx) else { continue; };
-        if !entry.identity.is_virtual() && doc.add_item(tab_id, build_box_observation(entry, opts), now_epoch_secs).is_ok() {
-            moved_keys.push(stable_identity_key(&entry.identity));
-        }
-    }
-    moved_keys
-}
-
-fn build_box_observation(entry: &UnboxedDesktopEntry, opts: ScanOptions) -> ItemObservation {
-    match WindowsFilesystem.inspect_entry(&entry.path, opts) {
-        Ok(Some(scanned)) => {
-            let mut o = scanned.to_observation();
-            if let Ok(src) = WindowsIconProvider.resolve_source_key(&entry.path) {
-                o.source = src;
-            }
-            o
-        }
-        _ => ItemObservation {
-            source: entry.source.clone(),
-            path: entry.path.to_string_lossy().into_owned(),
-            display_name: entry.display_name.clone(),
-            kind: if entry.path.is_dir() { ItemKind::Directory } else { ItemKind::File },
-            metadata: ItemMetadata::default(),
-        },
-    }
-}
-
-/// Builds the active `UnboxedDragGhost` from either an internal desktop multi-drag or Box drag-out.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build_active_drag_ghost<'a>(
-    drag: Option<&'a UnboxedDragState>,
-    external: Option<&'a ExternalBoxDragPreview>,
-    entries: &'a [UnboxedDesktopEntry],
-    tile_rects_dip: &[Rect],
-    bitmaps: &[Option<BitmapId>],
-    external_icon: Option<BitmapId>,
-) -> Option<UnboxedDragGhost<'a>> {
-    if let Some(d) = drag
-        && d.active
-        && let Some(entry) = entries.get(d.anchor_idx)
-    {
-        let base = tile_rects_dip
-            .get(d.anchor_idx)
-            .copied()
-            .unwrap_or_else(|| Rect::new(0.0, 0.0, 74.0, 96.0));
-        return Some(UnboxedDragGhost {
-            rect_dip: Rect::new(d.cur_x_dip - d.grab_offset_x, d.cur_y_dip - d.grab_offset_y, base.width, base.height),
-            label: &entry.display_name,
-            icon: bitmaps.get(d.anchor_idx).copied().flatten(),
-            target_cells_dip: &d.target_cells_dip,
-            item_count: d.items.len().max(1),
-        });
-    }
-    external.map(|ext| UnboxedDragGhost {
-        rect_dip: Rect::new(ext.cursor_local_dip.0 - 37.0, ext.cursor_local_dip.1 - 32.0, 74.0, 96.0),
-        label: &ext.label,
-        icon: external_icon,
-        target_cells_dip: &ext.target_cells_dip,
-        item_count: ext.item_count.max(1),
-    })
 }
 
 #[cfg(test)]

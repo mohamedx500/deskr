@@ -68,6 +68,34 @@ pub(crate) fn load_config_and_doc(paths: &StoragePaths) -> LoadedHostState {
     }
 }
 
+struct RuntimeSubsystems {
+    persistence: DebouncedPersistence,
+    wallpaper: HostWallpaperRuntime,
+    cursors: HostCursorRuntime,
+    themes: HostThemeRuntime,
+    widgets: deskr_host::HostWidgetRuntime,
+    catalog: HostCatalogRuntime,
+}
+
+fn build_runtime_subsystems(config: &Config) -> RuntimeSubsystems {
+    RuntimeSubsystems {
+        persistence: DebouncedPersistence::new(Duration::from_secs(
+            config.performance.persistence_debounce_secs,
+        )),
+        wallpaper: build_wallpaper_runtime(config),
+        cursors: build_cursor_runtime(config),
+        themes: build_theme_runtime(config),
+        widgets: deskr_host::HostWidgetRuntime {
+            dirty: config.widgets.enabled,
+            ..Default::default()
+        },
+        catalog: HostCatalogRuntime {
+            tracker: Default::default(),
+            downloader: Some(Arc::new(WindowsCatalogDownloader)),
+        },
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_host_context(
     pid: u32,
@@ -79,13 +107,7 @@ pub(crate) fn build_host_context(
     log_level_handle: Option<LogLevelHandle>,
 ) -> HostRuntimeContext {
     let motion = read_motion_or_default(&paths.motion_toml);
-    let widgets_enabled = loaded.config.widgets.enabled;
-    let wallpaper = build_wallpaper_runtime(&loaded.config);
-    let cursors = build_cursor_runtime(&loaded.config);
-    let themes = build_theme_runtime(&loaded.config);
-    let persistence = DebouncedPersistence::new(Duration::from_secs(
-        loaded.config.performance.persistence_debounce_secs,
-    ));
+    let sub = build_runtime_subsystems(&loaded.config);
     HostRuntimeContext {
         host_pid: pid,
         safe_mode: heal.safe_mode_active,
@@ -93,7 +115,7 @@ pub(crate) fn build_host_context(
         recent_crash_count: heal.recent_crash_count,
         dump_file_count: count_local_dump_files(&paths.logs_dir),
         paths: paths.clone(),
-        persistence,
+        persistence: sub.persistence,
         config: loaded.config,
         motion,
         doc: loaded.doc,
@@ -110,21 +132,20 @@ pub(crate) fn build_host_context(
         rescan_requested: false,
         pending_events: heal
             .safe_mode_active
-            .then_some(IpcEvent::SafeModeEntered { crash_count: heal.recent_crash_count })
+            .then_some(IpcEvent::SafeModeEntered {
+                crash_count: heal.recent_crash_count,
+            })
             .into_iter()
             .collect(),
         autostart_entry_name: WindowsAutostartManager::default_entry_name().to_owned(),
         autostart_command: WindowsAutostartManager::current_host_command().ok(),
         autostart_mgr: Some(Box::new(active_windows_autostart_manager())),
         frame_wait_hint: FrameWaitHint::default(),
-        wallpaper,
-        cursors,
-        themes,
-        widgets: deskr_host::HostWidgetRuntime { dirty: widgets_enabled, ..Default::default() },
-        catalog: HostCatalogRuntime {
-            tracker: Default::default(),
-            downloader: Some(Arc::new(WindowsCatalogDownloader)),
-        },
+        wallpaper: sub.wallpaper,
+        cursors: sub.cursors,
+        themes: sub.themes,
+        widgets: sub.widgets,
+        catalog: sub.catalog,
     }
 }
 

@@ -40,7 +40,11 @@ pub fn sync_host_personalization(
     journal_store: &dyn JournalStore,
     journal: &mut StateJournal,
 ) {
-    if ctx.config.themes.personalization.auto_match_wallpaper_accent
+    if ctx
+        .config
+        .themes
+        .personalization
+        .auto_match_wallpaper_accent
         && !ctx.safe_mode
         && ctx.config.wallpaper.default_image != ctx.themes.last_auto_accent_wallpaper
         && let Some(mgr) = ctx.themes.manager.as_deref()
@@ -95,8 +99,9 @@ pub fn sync_host_xaml_styler(
         ctx.themes.xaml_status.safe_disabled = true;
         ctx.themes.xaml_status.disable_reason = p.xaml_styler_disable_reason.clone();
         let _ = persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
-        ctx.pending_events
-            .push(IpcEvent::ConfigReloaded { locale_changed: false });
+        ctx.pending_events.push(IpcEvent::ConfigReloaded {
+            locale_changed: false,
+        });
     }
 }
 
@@ -147,9 +152,15 @@ pub(crate) fn try_handle_theme_ipc(
     }
 }
 
-fn handle_extract_wallpaper_accent(ctx: &mut HostRuntimeContext, now_mono: Duration) -> IpcResponse {
+fn handle_extract_wallpaper_accent(
+    ctx: &mut HostRuntimeContext,
+    now_mono: Duration,
+) -> IpcResponse {
     let Some(mgr) = ctx.themes.manager.as_deref() else {
-        return err_resp(IpcErrorCode::Internal, "personalization manager unavailable");
+        return err_resp(
+            IpcErrorCode::Internal,
+            "personalization manager unavailable",
+        );
     };
     match apply_auto_adaptive_wallpaper_theme(&mut ctx.config, mgr) {
         Ok(_) => {

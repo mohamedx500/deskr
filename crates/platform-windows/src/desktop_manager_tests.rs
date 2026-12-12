@@ -36,13 +36,8 @@ fn desktop_z_order_places_live_wallpaper_and_overlay_strictly_below_widgets_and_
             DesktopZLayerEntry::Backdrop,
         ]
     );
-    let full = compute_desktop_z_order_pin_sequence_full(
-        &[BoxId(1)],
-        &[BoxId(10)],
-        true,
-        true,
-        true,
-    );
+    let full =
+        compute_desktop_z_order_pin_sequence_full(&[BoxId(1)], &[BoxId(10)], true, true, true);
     assert_eq!(
         full,
         vec![
@@ -110,34 +105,97 @@ impl Drop for TestNormalAppWindow {
     }
 }
 
+fn make_ztest_cfg(title: &str) -> DesktopWindowConfig {
+    DesktopWindowConfig {
+        title: title.to_owned(),
+        x: -32_000,
+        y: -32_000,
+        width: 120,
+        height: 120,
+        presentation: SurfacePresentationMode::LayeredBitmap,
+        corner_radius_px: 0,
+    }
+}
+
+fn attempt_external_raise(hwnd: isize) {
+    // SAFETY: Simulated external raise attempt on our Box HWND — WM_WINDOWPOSCHANGING must clamp it!
+    let _ = unsafe {
+        SetWindowPos(
+            HWND(hwnd as *mut _),
+            Some(HWND_TOP),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    };
+}
+
+fn assert_desktop_z_order(
+    pos: &BTreeMap<isize, usize>,
+    app_hwnd: isize,
+    box2_hwnd: isize,
+    box1_hwnd: isize,
+    wid_hwnd: isize,
+    ov_hwnd: isize,
+) {
+    let (z_app, z_b2, z_b1, z_wid, z_ov) = (
+        pos[&app_hwnd],
+        pos[&box2_hwnd],
+        pos[&box1_hwnd],
+        pos[&wid_hwnd],
+        pos[&ov_hwnd],
+    );
+    assert!(
+        z_app < z_b2,
+        "normal app ({z_app}) MUST stay above top Box ({z_b2})"
+    );
+    assert!(
+        z_b2 < z_b1,
+        "top Box ({z_b2}) MUST stay above lower Box ({z_b1})"
+    );
+    assert!(
+        z_b1 < z_wid,
+        "lower Box ({z_b1}) MUST stay above Widget ({z_wid})"
+    );
+    assert!(
+        z_wid < z_ov,
+        "Widget ({z_wid}) MUST stay above UnboxedOverlay ({z_ov})"
+    );
+}
+
 #[test]
 fn live_win32_z_order_keeps_normal_apps_above_boxes_above_widgets_above_overlay() {
-    let root = crate::desktop_hierarchy::detect_desktop_hierarchy()
-        .map_or(0, |h| h.desktop_root_hwnd);
-    let mk_cfg = |title: &str| DesktopWindowConfig {
-        title: title.to_owned(), x: -32_000, y: -32_000, width: 120, height: 120,
-        presentation: SurfacePresentationMode::LayeredBitmap, corner_radius_px: 0,
-    };
+    let root =
+        crate::desktop_hierarchy::detect_desktop_hierarchy().map_or(0, |h| h.desktop_root_hwnd);
     let app = TestNormalAppWindow::create();
     let app_hwnd = app.0.0 as isize;
-    let (mut boxes_mgr, mut widgets_mgr) =
-        (WindowsDesktopManager::new(None, None), WindowsDesktopManager::new(None, None));
+    let (mut boxes_mgr, mut widgets_mgr) = (
+        WindowsDesktopManager::new(None, None),
+        WindowsDesktopManager::new(None, None),
+    );
     boxes_mgr
-        .sync_boxes(root, &[(BoxId(1), mk_cfg("deskr_ztest_box1")), (BoxId(2), mk_cfg("deskr_ztest_box2"))])
+        .sync_boxes(
+            root,
+            &[
+                (BoxId(1), make_ztest_cfg("deskr_ztest_box1")),
+                (BoxId(2), make_ztest_cfg("deskr_ztest_box2")),
+            ],
+        )
         .expect("boxes");
     let ov_hwnd = boxes_mgr
-        .sync_unboxed_overlay(root, Some(&mk_cfg("deskr_ztest_ov")), Vec::new())
+        .sync_unboxed_overlay(root, Some(&make_ztest_cfg("deskr_ztest_ov")), Vec::new())
         .expect("ov")
         .expect("ov hwnd");
-    widgets_mgr.sync_boxes(root, &[(BoxId(10), mk_cfg("deskr_ztest_widget"))]).expect("widget");
+    widgets_mgr
+        .sync_boxes(root, &[(BoxId(10), make_ztest_cfg("deskr_ztest_widget"))])
+        .expect("widget");
     let box1_hwnd = boxes_mgr.get(BoxId(1)).expect("box1").raw_hwnd();
     let box2_hwnd = boxes_mgr.get(BoxId(2)).expect("box2").raw_hwnd();
     let wid_hwnd = widgets_mgr.get(BoxId(10)).expect("wid").raw_hwnd();
 
-    // SAFETY: Simulated external raise attempt on our Box HWND — WM_WINDOWPOSCHANGING must clamp it!
-    let _ = unsafe {
-        SetWindowPos(HWND(box1_hwnd as *mut _), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
-    };
+    attempt_external_raise(box1_hwnd);
     let ov_win = boxes_mgr.unboxed_overlay().expect("ov win");
     ov_win.set_visible(false);
     ov_win.set_visible(true);
@@ -145,10 +203,5 @@ fn live_win32_z_order_keeps_normal_apps_above_boxes_above_widgets_above_overlay(
 
     boxes_mgr.restack_desktop_stack_atomic(&[BoxId(1), BoxId(2)], Some(&widgets_mgr), None);
     let pos = z_order_positions(&[app_hwnd, box2_hwnd, box1_hwnd, wid_hwnd, ov_hwnd]);
-    let (z_app, z_b2, z_b1, z_wid, z_ov) =
-        (pos[&app_hwnd], pos[&box2_hwnd], pos[&box1_hwnd], pos[&wid_hwnd], pos[&ov_hwnd]);
-    assert!(z_app < z_b2, "normal app ({z_app}) MUST stay above top Box ({z_b2})");
-    assert!(z_b2 < z_b1, "top Box ({z_b2}) MUST stay above lower Box ({z_b1})");
-    assert!(z_b1 < z_wid, "lower Box ({z_b1}) MUST stay above Widget ({z_wid})");
-    assert!(z_wid < z_ov, "Widget ({z_wid}) MUST stay above UnboxedOverlay ({z_ov})");
+    assert_desktop_z_order(&pos, app_hwnd, box2_hwnd, box1_hwnd, wid_hwnd, ov_hwnd);
 }

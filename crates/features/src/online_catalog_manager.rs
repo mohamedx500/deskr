@@ -18,31 +18,85 @@ use deskr_platform::CatalogDownloader;
 use crate::FeatureError;
 
 const FUL1E5_ROLE_MAP: &[(&str, &[&str], &str)] = &[
-    ("arrow", &["Pointer.cur", "Default.cur", "normal-select.cur"], "arrow.cur"),
+    (
+        "arrow",
+        &["Pointer.cur", "Default.cur", "normal-select.cur"],
+        "arrow.cur",
+    ),
     ("help", &["Help.cur", "help-select.cur"], "help.cur"),
-    ("app_starting", &["Work.ani", "working-in-background.ani"], "app_starting.ani"),
+    (
+        "app_starting",
+        &["Work.ani", "working-in-background.ani"],
+        "app_starting.ani",
+    ),
     ("wait", &["Busy.ani", "busy.ani"], "wait.ani"),
-    ("crosshair", &["Cross.cur", "precision-select.cur"], "crosshair.cur"),
-    ("ibeam", &["Text.cur", "IBeam.cur", "text-select.cur"], "ibeam.cur"),
-    ("nw_pen", &["Handwriting.cur", "handwriting.cur"], "nw_pen.cur"),
-    ("no", &["Unavailable.cur", "Unavailiable.cur", "unavailable.cur"], "no.cur"),
-    ("size_ns", &["Vert.cur", "Vertical.cur", "vertical-resize.cur"], "size_ns.cur"),
-    ("size_we", &["Horz.cur", "Horizontal.cur", "horizontal-resize.cur"], "size_we.cur"),
+    (
+        "crosshair",
+        &["Cross.cur", "precision-select.cur"],
+        "crosshair.cur",
+    ),
+    (
+        "ibeam",
+        &["Text.cur", "IBeam.cur", "text-select.cur"],
+        "ibeam.cur",
+    ),
+    (
+        "nw_pen",
+        &["Handwriting.cur", "handwriting.cur"],
+        "nw_pen.cur",
+    ),
+    (
+        "no",
+        &["Unavailable.cur", "Unavailiable.cur", "unavailable.cur"],
+        "no.cur",
+    ),
+    (
+        "size_ns",
+        &["Vert.cur", "Vertical.cur", "vertical-resize.cur"],
+        "size_ns.cur",
+    ),
+    (
+        "size_we",
+        &["Horz.cur", "Horizontal.cur", "horizontal-resize.cur"],
+        "size_we.cur",
+    ),
     (
         "size_nwse",
-        &["Dgn1.cur", "Dng1.cur", "Diagonal_1.cur", "diagonal-resize-1.cur"],
+        &[
+            "Dgn1.cur",
+            "Dng1.cur",
+            "Diagonal_1.cur",
+            "diagonal-resize-1.cur",
+        ],
         "size_nwse.cur",
     ),
     (
         "size_nesw",
-        &["Dgn2.cur", "Dng2.cur", "Diagonal_2.cur", "diagonal-resize-2.cur"],
+        &[
+            "Dgn2.cur",
+            "Dng2.cur",
+            "Diagonal_2.cur",
+            "diagonal-resize-2.cur",
+        ],
         "size_nesw.cur",
     ),
     ("size_all", &["Move.cur", "move.cur"], "size_all.cur"),
-    ("up_arrow", &["Alternate.cur", "alt-select.cur"], "up_arrow.cur"),
+    (
+        "up_arrow",
+        &["Alternate.cur", "alt-select.cur"],
+        "up_arrow.cur",
+    ),
     ("hand", &["Link.cur", "link-select.cur"], "hand.cur"),
-    ("pin", &["Pin.cur", "Link.cur", "link-select.cur"], "pin.cur"),
-    ("person", &["Person.cur", "Link.cur", "link-select.cur"], "person.cur"),
+    (
+        "pin",
+        &["Pin.cur", "Link.cur", "link-select.cur"],
+        "pin.cur",
+    ),
+    (
+        "person",
+        &["Person.cur", "Link.cur", "link-select.cur"],
+        "person.cur",
+    ),
 ];
 
 /// Thread-safe progress tracker shared between background download workers and IPC status queries.
@@ -108,7 +162,9 @@ pub fn download_and_install_catalog_entry(
             error: None,
         });
     };
-    if let Err(err) = downloader.download_to_file(&entry.download_url, &staged, max_bytes, &mut on_progress) {
+    if let Err(err) =
+        downloader.download_to_file(&entry.download_url, &staged, max_bytes, &mut on_progress)
+    {
         let _ = fs::remove_file(&staged);
         record_failed(tracker, entry, &err.to_string());
         return Err(FeatureError::Platform(err));
@@ -213,8 +269,7 @@ fn install_staged_cursor_zip(
         .map_err(|e| CoreError::Io(format!("mkdir user_cursors_dir: {e}")))?;
     let pack_dir = validate_contained_path(&paths.user_cursors_dir, &entry.id)?;
     let _ = fs::remove_dir_all(&pack_dir);
-    fs::create_dir_all(&pack_dir)
-        .map_err(|e| CoreError::Io(format!("mkdir cursor pack: {e}")))?;
+    fs::create_dir_all(&pack_dir).map_err(|e| CoreError::Io(format!("mkdir cursor pack: {e}")))?;
     let mut roles = BTreeMap::new();
     for &(role, candidates, dst_name) in FUL1E5_ROLE_MAP {
         let Some(data) = candidates.iter().find_map(|c| files.get(*c)) else {

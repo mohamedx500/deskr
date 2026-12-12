@@ -1,6 +1,8 @@
 //! Item grid/list rendering, scrollbar, and resize edge hit areas for [`super::box_scene`].
 
-use deskr_core::{DesktopIconStyleConfig, RectDip, ViewMode, compute_item_slots, compute_max_scroll_dip};
+use deskr_core::{
+    DesktopIconStyleConfig, RectDip, ViewMode, compute_item_slots, compute_max_scroll_dip,
+};
 
 use crate::LayoutDirection;
 use crate::box_hit::{BoxHitMap, BoxHitTarget, HitRectEntry, ResizeEdgeKind};

@@ -27,7 +27,9 @@ mod u128_json_compat {
         serializer.serialize_str(&val.to_string())
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u128, D::Error> {
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<u128, D::Error> {
         struct U128Visitor;
         impl Visitor<'_> for U128Visitor {
             type Value = u128;
@@ -240,10 +242,7 @@ pub fn reconcile_shell_identity(
     }
 }
 
-fn match_virtual(
-    stored: &[ShellItemIdentity],
-    observed: &ShellItemIdentity,
-) -> ShellIdentityMatch {
+fn match_virtual(stored: &[ShellItemIdentity], observed: &ShellItemIdentity) -> ShellIdentityMatch {
     let target_key = observed.normalized_lookup_key();
     let mut matched: Option<usize> = None;
     for (idx, cand) in stored.iter().enumerate() {
@@ -254,7 +253,10 @@ fn match_virtual(
             matched = Some(idx);
         }
     }
-    matched.map_or(ShellIdentityMatch::NoMatch, ShellIdentityMatch::ExactVirtual)
+    matched.map_or(
+        ShellIdentityMatch::NoMatch,
+        ShellIdentityMatch::ExactVirtual,
+    )
 }
 
 fn match_shortcut(
@@ -303,9 +305,13 @@ fn match_filesystem(
         };
     }
     let obs_path = observed.normalized_lookup_key();
-    match_by_path(stored, &obs_path, obs_fid, allow_rebind, |c| {
-        matches!(c, ShellItemIdentity::FileSystem { is_directory, .. } if *is_directory == obs_dir)
-    })
+    match_by_path(
+        stored,
+        &obs_path,
+        obs_fid,
+        allow_rebind,
+        |c| matches!(c, ShellItemIdentity::FileSystem { is_directory, .. } if *is_directory == obs_dir),
+    )
 }
 
 fn match_by_path<F: Fn(&ShellItemIdentity) -> bool>(

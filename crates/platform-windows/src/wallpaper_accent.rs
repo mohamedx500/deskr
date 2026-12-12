@@ -16,7 +16,9 @@ const SAMPLE_W: u32 = 64;
 const SAMPLE_H: u32 = 36;
 
 /// Decodes `image_path` via WIC into a `64x36` RGBA buffer and extracts perceptual OKLab theme data.
-pub fn extract_wallpaper_theme_wic(image_path: &Path) -> Result<WallpaperThemeExtract, PlatformError> {
+pub fn extract_wallpaper_theme_wic(
+    image_path: &Path,
+) -> Result<WallpaperThemeExtract, PlatformError> {
     let _com = StaComGuard::ensure_sta();
     let factory = create_wic_factory()?;
     let frame = decode_first_frame(&factory, image_path)?;

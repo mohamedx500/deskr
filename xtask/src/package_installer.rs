@@ -166,7 +166,13 @@ fn build_iexpress_exe(stage_dir: &Path, out_exe: &Path) -> anyhow::Result<()> {
     let sed_path = scratch.join("deskr.sed");
     fs::write(
         &sed_path,
-        render_iexpress_sed(&payload_dir, &built_exe, has_center, has_xaml, has_shell_menu),
+        render_iexpress_sed(
+            &payload_dir,
+            &built_exe,
+            has_center,
+            has_xaml,
+            has_shell_menu,
+        ),
     )?;
     let status = Command::new("iexpress.exe")
         .args(["/N", "/Q"])
@@ -175,7 +181,11 @@ fn build_iexpress_exe(stage_dir: &Path, out_exe: &Path) -> anyhow::Result<()> {
         .status()
         .context("invoke iexpress.exe")?;
     anyhow::ensure!(status.success(), "iexpress.exe failed with status {status}");
-    anyhow::ensure!(built_exe.is_file(), "iexpress did not produce {}", built_exe.display());
+    anyhow::ensure!(
+        built_exe.is_file(),
+        "iexpress did not produce {}",
+        built_exe.display()
+    );
     fs::copy(&built_exe, out_exe)?;
     let _ = fs::remove_dir_all(&scratch);
     Ok(())
@@ -230,7 +240,9 @@ fn render_iexpress_sed(
         .enumerate()
         .map(|(i, f)| format!("FILE{i}=\"{f}\"\r\n"))
         .collect();
-    let file_refs: String = (0..files.len()).map(|i| format!("%FILE{i}%=\r\n")).collect();
+    let file_refs: String = (0..files.len())
+        .map(|i| format!("%FILE{i}%=\r\n"))
+        .collect();
     format!(
         "[Version]\r\nClass=IEXPRESS\r\nSEDVersion=3\r\n\
          [Options]\r\nPackagePurpose=InstallApp\r\nShowInstallProgramWindow=1\r\n\

@@ -132,15 +132,6 @@ pub use live_wallpaper::{
     VideoContainerKind, inspect_video_file_header, inspect_video_header,
     is_supported_live_video_extension, validate_live_wallpaper_entry,
 };
-pub use oklab::{
-    WallpaperThemeExtract, build_win11_accent_palette, encode_accent_palette_bytes,
-    extract_wallpaper_theme_from_rgba, oklab_to_rgb_u32, srgb_to_oklab,
-};
-pub use online_catalog::{
-    ALLOWED_CATALOG_HOSTS, CatalogDownloadPhase, CatalogDownloadProgress,
-    MAX_ONLINE_CURSOR_ZIP_BYTES, OnlineAssetKind, OnlineCatalogEntry, max_bytes_for_online_kind,
-    parse_allowed_catalog_https_url, validate_online_catalog_entry,
-};
 pub use model::{
     BoxId, IconSourceKey, ItemId, SnapshotId, SortMode, TabId, TabSort, ThemeTokens,
     validate_non_empty_name,
@@ -150,6 +141,15 @@ pub use motion::{
     TransitionDurations, fuzz_parse_motion,
 };
 pub use motion_reload::MotionHotReload;
+pub use oklab::{
+    WallpaperThemeExtract, build_win11_accent_palette, encode_accent_palette_bytes,
+    extract_wallpaper_theme_from_rgba, oklab_to_rgb_u32, srgb_to_oklab,
+};
+pub use online_catalog::{
+    ALLOWED_CATALOG_HOSTS, CatalogDownloadPhase, CatalogDownloadProgress,
+    MAX_ONLINE_CURSOR_ZIP_BYTES, OnlineAssetKind, OnlineCatalogEntry, max_bytes_for_online_kind,
+    parse_allowed_catalog_https_url, validate_online_catalog_entry,
+};
 pub use paths::{PORTABLE_FLAG_FILE, StoragePaths, resolve_bundled_assets_dir};
 pub use preblur::{
     MAX_PREBLUR_EDGE_PX, PreblurCacheKeyInput, PreblurCropPlan, PreblurJobSpec, WallpaperPosition,
@@ -165,11 +165,10 @@ pub use shell_identity::{
     reconcile_shell_identity,
 };
 pub use shell_styles::{
-    ShellBuildProfile, ShellElementSelector, ShellPresetDef, ShellStyleProfiles,
-    ShellStyleRuleRaw, ShellTemplateParams, XamlCrashCircuitBreaker,
-    apply_start_menu_folder_morph_overrides, expand_shell_preset_rules, load_shell_style_profiles,
-    parse_windows_build_number, select_shell_profile, select_shell_profile_candidates,
-    start_menu_folder_morph_rules,
+    ShellBuildProfile, ShellElementSelector, ShellPresetDef, ShellStyleProfiles, ShellStyleRuleRaw,
+    ShellTemplateParams, XamlCrashCircuitBreaker, apply_start_menu_folder_morph_overrides,
+    expand_shell_preset_rules, load_shell_style_profiles, parse_windows_build_number,
+    select_shell_profile, select_shell_profile_candidates, start_menu_folder_morph_rules,
 };
 pub use snapshot::{
     CleanupScope, DesktopBox, DestructiveAction, SnapshotKind, SnapshotRecord, TitleVisibility,

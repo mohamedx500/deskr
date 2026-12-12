@@ -386,6 +386,7 @@ def fetch_wallpapers() -> list[dict[str, Any]]:
     (wp_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=True) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     return entries
 
@@ -556,6 +557,7 @@ def fetch_live_wallpapers() -> list[dict[str, Any]]:
     (live_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=True) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     return entries
 
@@ -585,7 +587,7 @@ def write_pack_toml(pack_dir: Path, spec: dict[str, Any], roles: dict[str, str])
     ]
     for role in sorted(roles):
         lines.append(f'{role} = "{roles[role]}"')
-    (pack_dir / "pack.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (pack_dir / "pack.toml").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
 def fetch_cursors(gpl_license_bytes: bytes) -> list[dict[str, Any]]:
@@ -642,6 +644,7 @@ def fetch_cursors(gpl_license_bytes: bytes) -> list[dict[str, Any]]:
     (cur_root / "manifest.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=True) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     return entries
 
@@ -750,6 +753,7 @@ def build_themes() -> list[dict[str, Any]]:
     (themes_dir / "manifest.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=True) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     return entries
 
@@ -868,6 +872,7 @@ def build_online_catalog() -> list[dict[str, Any]]:
     (cat_dir / "online_catalog.json").write_text(
         json.dumps(catalog, indent=2, ensure_ascii=True) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     return entries
 

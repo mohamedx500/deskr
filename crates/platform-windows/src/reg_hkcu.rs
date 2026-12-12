@@ -288,7 +288,13 @@ pub(crate) fn write_or_delete_binary(
         let name_w = to_wide(name);
         // SAFETY: Writes `REG_BINARY` payload under open `hkey`.
         let rc = unsafe {
-            RegSetValueExW(hkey, PCWSTR(name_w.as_ptr()), Some(0), REG_BINARY, Some(bytes))
+            RegSetValueExW(
+                hkey,
+                PCWSTR(name_w.as_ptr()),
+                Some(0),
+                REG_BINARY,
+                Some(bytes),
+            )
         };
         if rc.is_err() {
             return Err(PlatformError::OperationFailed(format!(

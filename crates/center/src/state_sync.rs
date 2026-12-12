@@ -104,8 +104,8 @@ fn refresh_asset_catalogs(state: &mut CenterState) {
     state.available_cursor_packs = discover_cursor_pack_manifests(&cursors_dir);
     state.available_theme_manifests = list_available_themes(&themes_dir);
 
-    let user_wp_dir = (!data_root.as_os_str().is_empty())
-        .then(|| data_root.join("assets").join("wallpapers"));
+    let user_wp_dir =
+        (!data_root.as_os_str().is_empty()).then(|| data_root.join("assets").join("wallpapers"));
     let mut walls = discover_wallpaper_library_merged(user_wp_dir.as_deref());
     for raw in &state.config.wallpaper.imported_images {
         let p = PathBuf::from(raw);

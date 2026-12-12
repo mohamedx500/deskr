@@ -156,7 +156,10 @@ pub fn inspect_image_file_header(path: &Path) -> Result<ImageHeaderInfo, CoreErr
     let meta = fs::symlink_metadata(path)
         .map_err(|e| val_err("image.io", &format!("stat image failed: {e}")))?;
     if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err(val_err("image.io", "image must be a regular non-symlink file"));
+        return Err(val_err(
+            "image.io",
+            "image must be a regular non-symlink file",
+        ));
     }
     let file_len = usize::try_from(meta.len())
         .map_err(|_| val_err("image.size", "image file size overflow"))?;
@@ -166,8 +169,8 @@ pub fn inspect_image_file_header(path: &Path) -> Result<ImageHeaderInfo, CoreErr
             "image file empty or exceeds 12 MiB limit",
         ));
     }
-    let mut f = File::open(path)
-        .map_err(|e| val_err("image.io", &format!("open image failed: {e}")))?;
+    let mut f =
+        File::open(path).map_err(|e| val_err("image.io", &format!("open image failed: {e}")))?;
     let probe_len = file_len.min(MAX_HEADER_PROBE_BYTES);
     let mut buf = vec![0u8; probe_len];
     f.read_exact(&mut buf)
@@ -244,12 +247,14 @@ fn parse_webp_header(bytes: &[u8]) -> Result<ImageHeaderInfo, CoreError> {
     let chunk = &bytes[12..16];
     let (width, height) = match chunk {
         b"VP8X" => {
-            let w = 1 + (u32::from(bytes[24])
-                | (u32::from(bytes[25]) << 8)
-                | (u32::from(bytes[26]) << 16));
-            let h = 1 + (u32::from(bytes[27])
-                | (u32::from(bytes[28]) << 8)
-                | (u32::from(bytes[29]) << 16));
+            let w = 1
+                + (u32::from(bytes[24])
+                    | (u32::from(bytes[25]) << 8)
+                    | (u32::from(bytes[26]) << 16));
+            let h = 1
+                + (u32::from(bytes[27])
+                    | (u32::from(bytes[28]) << 8)
+                    | (u32::from(bytes[29]) << 16));
             (w, h)
         }
         b"VP8L" => {
@@ -323,18 +328,7 @@ fn parse_jpeg_header(bytes: &[u8]) -> Result<ImageHeaderInfo, CoreError> {
 const fn is_jpeg_sof_marker(m: u8) -> bool {
     matches!(
         m,
-        0xC0 | 0xC1
-            | 0xC2
-            | 0xC3
-            | 0xC5
-            | 0xC6
-            | 0xC7
-            | 0xC9
-            | 0xCA
-            | 0xCB
-            | 0xCD
-            | 0xCE
-            | 0xCF
+        0xC0 | 0xC1 | 0xC2 | 0xC3 | 0xC5 | 0xC6 | 0xC7 | 0xC9 | 0xCA | 0xCB | 0xCD | 0xCE | 0xCF
     )
 }
 

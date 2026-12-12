@@ -232,8 +232,7 @@ fn capture_initial_desktop_context(journal: &mut deskr_core::StateJournal) {
     if crate::host_adapter::is_headless_test_desktop() {
         return;
     }
-    journal.observed_explorer_pid =
-        deskr_platform_windows::icon_visibility::current_explorer_pid();
+    journal.observed_explorer_pid = deskr_platform_windows::icon_visibility::current_explorer_pid();
     let monitors = WindowsDesktopHost.enumerate_monitors().unwrap_or_default();
     if let Ok(items) =
         deskr_platform_windows::shell_desktop_view::read_native_desktop_items(&monitors)
@@ -266,6 +265,40 @@ fn spawn_guard_companion(
     Ok((clean_event, guard_child))
 }
 
+fn init_lifecycle_and_surfaces(
+    ctx: &mut HostRuntimeContext,
+    journal: &deskr_core::StateJournal,
+    wakeup: &HostWakeupSignal,
+    snap_cfg: &SnapConfig,
+) -> (
+    HostLifecycleState,
+    crate::host_surface::WindowsSurfaceAdapter,
+    Option<deskr_features::portal_inbox::PortalInboxCoordinator>,
+    mpsc::Receiver<DesktopLifecycleEvent>,
+) {
+    let mut lifecycle = HostLifecycleState::default();
+    let (window_events_tx, window_events_rx) = mpsc::channel();
+    let mut adapter = crate::host_adapter::create_windows_adapter(
+        ctx,
+        &journal.desktop_item_contexts,
+        window_events_tx,
+        wakeup,
+    );
+    let _ = lifecycle.initialize(&adapter, ctx.doc.state(), snap_cfg);
+    lifecycle.is_remote = deskr_platform_windows::desktop_session::is_remote_session();
+    let coordinator =
+        crate::host_portal::init_windows_portal_coordinator(ctx, &mut lifecycle, wakeup, snap_cfg);
+    if let Some(ref h) = lifecycle.hierarchy {
+        adapter.sync_initial_surfaces(
+            h.desktop_root_hwnd,
+            ctx.doc.state(),
+            &lifecycle.active_placements,
+            &lifecycle.monitors,
+        );
+    }
+    (lifecycle, adapter, coordinator, window_events_rx)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn drive_host_loop(
     sid: &str,
@@ -279,24 +312,33 @@ fn drive_host_loop(
     crash_store: &JsonCrashHistoryStore,
 ) -> anyhow::Result<()> {
     let _ole_guard = OleStaGuard::init().ok();
-    let mut lifecycle = HostLifecycleState::default();
     let snap_cfg = SnapConfig::default();
-    let (window_events_tx, window_events_rx) = mpsc::channel();
-    let mut adapter = crate::host_adapter::create_windows_adapter(ctx, &journal.desktop_item_contexts, window_events_tx, &wakeup);
-    let _ = lifecycle.initialize(&adapter, ctx.doc.state(), &snap_cfg);
-    lifecycle.is_remote = deskr_platform_windows::desktop_session::is_remote_session();
-    let mut coordinator = crate::host_portal::init_windows_portal_coordinator(ctx, &mut lifecycle, &wakeup, &snap_cfg);
-    if let Some(ref h) = lifecycle.hierarchy {
-        adapter.sync_initial_surfaces(h.desktop_root_hwnd, ctx.doc.state(), &lifecycle.active_placements, &lifecycle.monitors);
-    }
+    let (mut lifecycle, mut adapter, mut coordinator, window_events_rx) =
+        init_lifecycle_and_surfaces(ctx, journal, &wakeup, &snap_cfg);
     // Open the IPC pipe only once initial desktop surfaces are ready so Control Center gets instant responses.
-    *ipc_server_slot = Some(WindowsIpcServer::start(user_pipe_name(sid), Some(wakeup.notifier()))?);
+    *ipc_server_slot = Some(WindowsIpcServer::start(
+        user_pipe_name(sid),
+        Some(wakeup.notifier()),
+    )?);
     clear_last_host_error(&ctx.paths.logs_dir);
-    let mut driver = WindowsLoopDriver { monitor, window_events_rx, wakeup };
+    let mut driver = WindowsLoopDriver {
+        monitor,
+        window_events_rx,
+        wakeup,
+    };
     let loop_res = match ipc_server_slot.as_mut() {
         Some(ipc_server) => run_host_event_loop(
-            ctx, &mut lifecycle, &mut driver, &mut adapter, ipc_server,
-            host_only, journal_store, journal, crash_store, coordinator.as_mut(), &snap_cfg,
+            ctx,
+            &mut lifecycle,
+            &mut driver,
+            &mut adapter,
+            ipc_server,
+            host_only,
+            journal_store,
+            journal,
+            crash_store,
+            coordinator.as_mut(),
+            &snap_cfg,
         ),
         None => Ok(()),
     };

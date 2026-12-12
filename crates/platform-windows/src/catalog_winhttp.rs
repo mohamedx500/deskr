@@ -85,10 +85,17 @@ fn open_https_request(
     let host_w = to_wide_nul(host);
     // SAFETY: Connects strictly over HTTPS port 443 to validated `host`.
     let conn = unsafe {
-        WinHttpConnect(session, PCWSTR(host_w.as_ptr()), INTERNET_DEFAULT_HTTPS_PORT, 0)
+        WinHttpConnect(
+            session,
+            PCWSTR(host_w.as_ptr()),
+            INTERNET_DEFAULT_HTTPS_PORT,
+            0,
+        )
     };
     if conn.is_null() {
-        return Err(PlatformError::OperationFailed("WinHttpConnect failed".into()));
+        return Err(PlatformError::OperationFailed(
+            "WinHttpConnect failed".into(),
+        ));
     }
     let cg = WinHttpHandle(conn);
     let path_w = to_wide_nul(path);
@@ -105,7 +112,9 @@ fn open_https_request(
         )
     };
     if req.is_null() {
-        return Err(PlatformError::OperationFailed("WinHttpOpenRequest failed".into()));
+        return Err(PlatformError::OperationFailed(
+            "WinHttpOpenRequest failed".into(),
+        ));
     }
     let rg = WinHttpHandle(req);
     disable_auto_redirects(req);
@@ -129,7 +138,10 @@ fn fetch_once(
         .map_err(|e| PlatformError::OperationFailed(format!("WinHttpReceiveResponse: {e}")))?;
     let status = query_u32_header(req, WINHTTP_QUERY_STATUS_CODE)?;
     if matches!(status, 301 | 302 | 303 | 307 | 308) {
-        return Ok(FetchStep::Redirect(query_string_header(req, WINHTTP_QUERY_LOCATION)?));
+        return Ok(FetchStep::Redirect(query_string_header(
+            req,
+            WINHTTP_QUERY_LOCATION,
+        )?));
     }
     if status != 200 {
         return Err(PlatformError::OperationFailed(format!(
@@ -154,7 +166,11 @@ fn configure_session_tls(session: *mut c_void) {
     let tls_buf = unsafe { std::slice::from_raw_parts((&raw const tls_protos).cast::<u8>(), 4) };
     // SAFETY: Enforces TLS 1.2/1.3 on `session` while keeping strict certificate verification.
     let _ = unsafe {
-        WinHttpSetOption(Some(session.cast_const()), WINHTTP_OPTION_SECURE_PROTOCOLS, Some(tls_buf))
+        WinHttpSetOption(
+            Some(session.cast_const()),
+            WINHTTP_OPTION_SECURE_PROTOCOLS,
+            Some(tls_buf),
+        )
     };
 }
 
@@ -164,7 +180,11 @@ fn disable_auto_redirects(req: *mut c_void) {
     let rd_buf = unsafe { std::slice::from_raw_parts((&raw const no_redir).cast::<u8>(), 4) };
     // SAFETY: Disables implicit redirects so every hop is re-checked against the host allowlist.
     let _ = unsafe {
-        WinHttpSetOption(Some(req.cast_const()), WINHTTP_OPTION_DISABLE_FEATURE, Some(rd_buf))
+        WinHttpSetOption(
+            Some(req.cast_const()),
+            WINHTTP_OPTION_DISABLE_FEATURE,
+            Some(rd_buf),
+        )
     };
 }
 

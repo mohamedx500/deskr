@@ -19,11 +19,17 @@ fn mk_entry(id: u128, name: &str, orig_pos: Option<(i32, i32)>) -> UnboxedDeskto
     let path = format!(r"C:\Users\u\Desktop\{name}");
     UnboxedDesktopEntry {
         identity: ShellItemIdentity::filesystem(
-            Some(FileObjectId { volume_serial: 1, file_id_128: id }),
+            Some(FileObjectId {
+                volume_serial: 1,
+                file_id_128: id,
+            }),
             &path,
             false,
         ),
-        source: IconSourceKey::FileId { volume_serial: 1, file_id: id },
+        source: IconSourceKey::FileId {
+            volume_serial: 1,
+            file_id: id,
+        },
         path: PathBuf::from(path),
         display_name: name.to_owned(),
         original_pos_px: orig_pos,
@@ -47,7 +53,14 @@ fn marquee_rect_selects_multiple_icons_and_ctrl_toggles_cleanly() {
 
     // Plain marquee over A, B, and C (excludes distant D).
     let marquee = Rect::new(5.0, 0.0, 120.0, 140.0);
-    let sel = apply_marquee_selection(marquee, &entries, &rects_dip, &BTreeSet::new(), false, false);
+    let sel = apply_marquee_selection(
+        marquee,
+        &entries,
+        &rects_dip,
+        &BTreeSet::new(),
+        false,
+        false,
+    );
     assert_eq!(sel.len(), 3);
     assert!(sel.contains(&stable_identity_key(&entries[0].identity)));
     assert!(sel.contains(&stable_identity_key(&entries[1].identity)));
@@ -79,9 +92,20 @@ fn multi_icon_drag_into_box_moves_all_selected_and_preserves_remaining_anchors()
     let rects_dip: Vec<Rect> = rects_px.iter().map(|r| rect_px_to_dip(*r, 96)).collect();
 
     let mut doc = DesktopDocument::new(4);
-    let (box_id, _) = doc.create_box("Work", "Main", BoxPlacement::default()).expect("box");
+    let (box_id, _) = doc
+        .create_box("Work", "Main", BoxPlacement::default())
+        .expect("box");
     let drag = UnboxedDragState::pending_multi(
-        0, &[0, 1, 2], &entries, &rects_px, 30.0, 30.0, Some((30, 30)), rects_dip[0], &grid, false,
+        0,
+        &[0, 1, 2],
+        &entries,
+        &rects_px,
+        30.0,
+        30.0,
+        Some((30, 30)),
+        rects_dip[0],
+        &grid,
+        false,
     );
     let moved = add_unboxed_entries_to_box(&drag.items, &entries, box_id, &mut doc, 100);
     assert_eq!(moved.len(), 3);
@@ -98,9 +122,9 @@ fn multi_icon_drag_to_desktop_preserves_relative_offsets_without_moving_unselect
     let work = RectI32::new(0, 0, 1920, 1032);
     let grid = DesktopGridSpec::for_work_area(work, 96);
     let entries = vec![
-        mk_entry(1, "A.txt", Some((14, 2))),     // (0, 0)
-        mk_entry(2, "B.txt", Some((14, 102))),   // (0, 1) -> rel (0, +1)
-        mk_entry(3, "C.txt", Some((90, 2))),     // (1, 0) -> rel (+1, 0)
+        mk_entry(1, "A.txt", Some((14, 2))),       // (0, 0)
+        mk_entry(2, "B.txt", Some((14, 102))),     // (0, 1) -> rel (0, +1)
+        mk_entry(3, "C.txt", Some((90, 2))),       // (1, 0) -> rel (+1, 0)
         mk_entry(4, "Keep.txt", Some((394, 302))), // (5, 3) unselected anchor!
     ];
     let mut saved = BTreeMap::new();
@@ -109,11 +133,25 @@ fn multi_icon_drag_to_desktop_preserves_relative_offsets_without_moving_unselect
     let mut rects_dip: Vec<Rect> = rects_px.iter().map(|r| rect_px_to_dip(*r, 96)).collect();
 
     let drag = UnboxedDragState::pending_multi(
-        0, &[0, 1, 2], &entries, &rects_px, 30.0, 30.0, Some((30, 30)), rects_dip[0], &grid, false,
+        0,
+        &[0, 1, 2],
+        &entries,
+        &rects_px,
+        30.0,
+        30.0,
+        Some((30, 30)),
+        rects_dip[0],
+        &grid,
+        false,
     );
     // Drop anchor at col 10, row 2 -> (14 + 10*76 + 10, 2 + 2*100 + 10) = (784, 212).
     assert!(reposition_unboxed_entries_at_drop(
-        &drag.items, &mut rects_px, &mut rects_dip, &mut saved, (784, 212), &grid,
+        &drag.items,
+        &mut rects_px,
+        &mut rects_dip,
+        &mut saved,
+        (784, 212),
+        &grid,
     ));
     assert_eq!(rects_px[0], grid.cell_rect(10, 2));
     assert_eq!(rects_px[1], grid.cell_rect(10, 3));
@@ -130,7 +168,10 @@ fn multi_icon_drag_to_desktop_preserves_relative_offsets_without_moving_unselect
 #[test]
 fn unboxed_drag_reposition_snaps_and_persists_across_redb_restart() {
     let work = RectI32::new(0, 0, 1920, 1032);
-    let entries = vec![mk_entry(10, "Alpha.txt", None), mk_entry(20, "Beta.txt", None)];
+    let entries = vec![
+        mk_entry(10, "Alpha.txt", None),
+        mk_entry(20, "Beta.txt", None),
+    ];
     let mut saved = BTreeMap::new();
     let grid = DesktopGridSpec::for_work_area(work, 96);
     let (placed, _) = reconcile_unboxed_layout(&entries, &mut saved, &grid);
@@ -138,10 +179,24 @@ fn unboxed_drag_reposition_snaps_and_persists_across_redb_restart() {
     let mut rects_dip: Vec<Rect> = rects_px.iter().map(|r| rect_px_to_dip(*r, 96)).collect();
 
     let drag = UnboxedDragState::pending_multi(
-        0, &[0], &entries, &rects_px, 20.0, 20.0, Some((20, 20)), rects_dip[0], &grid, false,
+        0,
+        &[0],
+        &entries,
+        &rects_px,
+        20.0,
+        20.0,
+        Some((20, 20)),
+        rects_dip[0],
+        &grid,
+        false,
     );
     assert!(reposition_unboxed_entries_at_drop(
-        &drag.items, &mut rects_px, &mut rects_dip, &mut saved, (420, 340), &grid,
+        &drag.items,
+        &mut rects_px,
+        &mut rects_dip,
+        &mut saved,
+        (420, 340),
+        &grid,
     ));
     let expected_rect = rects_px[0];
     assert!(expected_rect.x >= 350 && expected_rect.y >= 280);
@@ -151,7 +206,9 @@ fn unboxed_drag_reposition_snaps_and_persists_across_redb_restart() {
     let db_path = dir.join("deskr.redb");
     {
         let store = RedbStore::open_or_create(&db_path).expect("open store");
-        store.save_unboxed_positions(&saved).expect("save positions");
+        store
+            .save_unboxed_positions(&saved)
+            .expect("save positions");
     }
     let reloaded = RedbStore::open_or_create(&db_path)
         .expect("reopen store")
@@ -169,7 +226,10 @@ fn resolve_box_at_screen_px_hits_topmost_visible_box_and_misses_empty_desktop() 
         .create_box(
             "One",
             "Main",
-            BoxPlacement { rect_dip: RectDip::new(100.0, 100.0, 300.0, 220.0), ..BoxPlacement::default() },
+            BoxPlacement {
+                rect_dip: RectDip::new(100.0, 100.0, 300.0, 220.0),
+                ..BoxPlacement::default()
+            },
         )
         .expect("b1");
     let mon = vec![MonitorDescriptor {
@@ -180,7 +240,16 @@ fn resolve_box_at_screen_px_hits_topmost_visible_box_and_misses_empty_desktop() 
         is_primary: true,
     }];
     let empty = BTreeMap::new();
-    assert_eq!(resolve_box_at_screen_px((200, 200), &doc, &empty, &mon, true), Some(b1));
-    assert_eq!(resolve_box_at_screen_px((900, 600), &doc, &empty, &mon, true), None);
-    assert_eq!(resolve_box_at_screen_px((200, 200), &doc, &empty, &mon, false), None);
+    assert_eq!(
+        resolve_box_at_screen_px((200, 200), &doc, &empty, &mon, true),
+        Some(b1)
+    );
+    assert_eq!(
+        resolve_box_at_screen_px((900, 600), &doc, &empty, &mon, true),
+        None
+    );
+    assert_eq!(
+        resolve_box_at_screen_px((200, 200), &doc, &empty, &mon, false),
+        None
+    );
 }

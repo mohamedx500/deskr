@@ -10,6 +10,8 @@ pub mod guard_process;
 mod ipc_center_handlers;
 pub mod ipc_dispatch;
 mod ipc_doc_handlers;
+mod ipc_first_run;
+mod lifecycle_adapter;
 pub mod lifecycle_handlers;
 pub mod session;
 pub mod theme_sync;

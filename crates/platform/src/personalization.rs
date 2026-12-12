@@ -19,7 +19,10 @@ pub trait PersonalizationManager: Send {
     -> Result<(), PlatformError>;
 
     /// Extracts perceptual OKLab accent & light/dark theme metadata from an image file on disk.
-    fn extract_wallpaper_theme(&self, _image_path: &Path) -> Result<WallpaperThemeExtract, PlatformError> {
+    fn extract_wallpaper_theme(
+        &self,
+        _image_path: &Path,
+    ) -> Result<WallpaperThemeExtract, PlatformError> {
         Err(PlatformError::Unsupported(
             "wallpaper theme extraction requires WIC backend",
         ))

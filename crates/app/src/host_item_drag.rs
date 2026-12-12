@@ -4,14 +4,15 @@
 use std::path::PathBuf;
 
 use deskr_core::{
-    BoxId, FileObjectId, IconSourceKey, ItemId, ItemKind, ItemRef, RectI32, ShellItemIdentity,
-    TabId, TabSource, dip_to_px, placement_to_screen_px, px_to_dip,
+    BoxId, FileObjectId, IconSourceKey, ItemId, ItemKind, ItemRef, MonitorDescriptor, RectI32,
+    ShellItemIdentity, TabId, TabSource, dip_to_px, placement_to_screen_px, px_to_dip,
 };
 use deskr_platform::ShellFileOps;
 use deskr_platform_windows::shell_ops::WindowsShellOps;
 use deskr_ui_kit::BoxHitTarget;
 
 use crate::host_input::HostInputContext;
+use crate::host_unboxed::HostUnboxedState;
 use crate::host_unboxed_drag::{
     ExternalBoxDragPreview, preview_target_cell, resolve_box_at_screen_px,
 };
@@ -66,7 +67,13 @@ pub(crate) fn begin_box_item_drag(
     if !matches!(tab.source, TabSource::Manual) {
         let paths: Vec<PathBuf> = items
             .iter()
-            .filter_map(|id| hctx.doc.state().items.get(id).map(|i| PathBuf::from(&i.path)))
+            .filter_map(|id| {
+                hctx.doc
+                    .state()
+                    .items
+                    .get(id)
+                    .map(|i| PathBuf::from(&i.path))
+            })
             .collect();
         let _ = hctx.dnd.start_outbound_drag(box_id, tab_id, items, paths);
         hctx.render.mark_box_dirty(box_id);
@@ -91,7 +98,10 @@ pub(crate) fn begin_box_item_drag(
         label,
         source: first.source,
         path: PathBuf::from(&first.path),
-        content_stamp: Some((first.metadata.size_bytes, first.metadata.modified_epoch_secs)),
+        content_stamp: Some((
+            first.metadata.size_bytes,
+            first.metadata.modified_epoch_secs,
+        )),
         hovered_box: None,
     });
     hctx.render.mark_box_dirty(box_id);
@@ -110,38 +120,57 @@ pub(crate) fn step_box_item_drag(
     }
     let pt = screen_px.unwrap_or_else(|| box_dip_to_screen_px(box_id, x_dip, y_dip, hctx));
     let target_box = resolve_box_at_screen_px(
-        pt, hctx.doc, hctx.cached_placements, hctx.monitors, *hctx.boxes_visible,
+        pt,
+        hctx.doc,
+        hctx.cached_placements,
+        hctx.monitors,
+        *hctx.boxes_visible,
     );
     let next_hover = target_box.filter(|&id| id != box_id);
-    let (prev_hover, preview_info) = {
-        let Some(ref mut drag) = hctx.render.active_item_drag else { return false; };
+    let (prev_hover, preview) = {
+        let Some(ref mut drag) = hctx.render.active_item_drag else {
+            return false;
+        };
         let prev = std::mem::replace(&mut drag.hovered_box, next_hover);
-        let info = target_box.is_none().then(|| {
-            (drag.label.clone(), drag.source.clone(), drag.path.clone(), drag.content_stamp, drag.items.len())
-        });
-        (prev, info)
+        let preview = target_box
+            .is_none()
+            .then(|| build_external_drag_preview(drag, pt, hctx.unboxed, hctx.monitors));
+        (prev, preview)
     };
     if prev_hover != next_hover {
         hctx.dnd.shared.borrow_mut().active_hover_box = next_hover;
-        if let Some(p) = prev_hover { hctx.render.mark_box_dirty(p); }
-        if let Some(n) = next_hover { hctx.render.mark_box_dirty(n); }
+        if let Some(p) = prev_hover {
+            hctx.render.mark_box_dirty(p);
+        }
+        if let Some(n) = next_hover {
+            hctx.render.mark_box_dirty(n);
+        }
     }
-    if let Some((label, source, path, content_stamp, item_count)) = preview_info {
-        let (wa, dpi) = overlay_work_area_and_dpi(hctx);
-        let grid = hctx.unboxed.active_grid(wa, dpi);
-        let target_cells_dip: Vec<_> =
-            preview_target_cell(pt, hctx.unboxed.tile_rects_px(), None, &grid)
-                .map(|(_, _, r)| r)
-                .into_iter()
-                .collect();
-        let cursor_local_dip = (px_to_dip(pt.0 - wa.x, dpi), px_to_dip(pt.1 - wa.y, dpi));
-        hctx.unboxed.set_external_drag_preview(Some(ExternalBoxDragPreview {
-            label, source, path, content_stamp, cursor_local_dip, target_cells_dip, item_count,
-        }));
-    } else {
-        hctx.unboxed.set_external_drag_preview(None);
-    }
+    hctx.unboxed.set_external_drag_preview(preview);
     true
+}
+
+fn build_external_drag_preview(
+    drag: &ActiveBoxItemDrag,
+    pt: (i32, i32),
+    unboxed: &HostUnboxedState,
+    monitors: &[MonitorDescriptor],
+) -> ExternalBoxDragPreview {
+    let (wa, dpi) = overlay_work_area_and_dpi(unboxed, monitors);
+    let grid = unboxed.active_grid(wa, dpi);
+    let target_cells_dip: Vec<_> = preview_target_cell(pt, unboxed.tile_rects_px(), None, &grid)
+        .map(|(_, _, r)| r)
+        .into_iter()
+        .collect();
+    ExternalBoxDragPreview {
+        label: drag.label.clone(),
+        source: drag.source.clone(),
+        path: drag.path.clone(),
+        content_stamp: drag.content_stamp,
+        cursor_local_dip: (px_to_dip(pt.0 - wa.x, dpi), px_to_dip(pt.1 - wa.y, dpi)),
+        target_cells_dip,
+        item_count: drag.items.len(),
+    }
 }
 
 /// Completes a Box item drag on release: reorders in same Box, moves to target Box, or returns to Desktop.
@@ -186,7 +215,13 @@ pub(crate) fn finish_box_item_drag(
         }
         Some(target) => move_items_to_target_box(&drag, target, hctx),
         None => {
-            return_items_to_desktop(drag.source_box, drag.source_tab, &drag.items, Some(drop_px), hctx);
+            return_items_to_desktop(
+                drag.source_box,
+                drag.source_tab,
+                &drag.items,
+                Some(drop_px),
+                hctx,
+            );
         }
     }
     true
@@ -215,7 +250,12 @@ pub(crate) fn return_items_to_desktop(
     let mut identities = Vec::with_capacity(items.len());
     let mut removed_any = false;
     for &id in items {
-        let ident = hctx.doc.state().items.get(&id).map(item_ref_to_shell_identity);
+        let ident = hctx
+            .doc
+            .state()
+            .items
+            .get(&id)
+            .map(item_ref_to_shell_identity);
         if matches!(hctx.doc.remove_item_from_manual_tab(tab_id, id), Ok(true)) {
             removed_any = true;
             if let Some(sh) = ident {
@@ -230,7 +270,7 @@ pub(crate) fn return_items_to_desktop(
     for &id in items {
         inter.selected.remove(&id);
     }
-    let (wa, dpi) = overlay_work_area_and_dpi(hctx);
+    let (wa, dpi) = overlay_work_area_and_dpi(hctx.unboxed, hctx.monitors);
     hctx.unboxed
         .place_returned_items(&identities, drop_screen_px, wa, dpi);
     hctx.persistence.mark_dirty(hctx.now_mono);
@@ -279,7 +319,13 @@ fn move_items_to_target_box(
             let paths: Vec<PathBuf> = drag
                 .items
                 .iter()
-                .filter_map(|id| hctx.doc.state().items.get(id).map(|i| PathBuf::from(&i.path)))
+                .filter_map(|id| {
+                    hctx.doc
+                        .state()
+                        .items
+                        .get(id)
+                        .map(|i| PathBuf::from(&i.path))
+                })
                 .collect();
             if !paths.is_empty() {
                 let _ = WindowsShellOps.copy_items(&paths, &PathBuf::from(root_path));
@@ -289,15 +335,18 @@ fn move_items_to_target_box(
     }
 }
 
-fn overlay_work_area_and_dpi(hctx: &HostInputContext<'_>) -> (RectI32, u32) {
-    let (wa, dpi) = hctx.unboxed.work_area_and_dpi();
+fn overlay_work_area_and_dpi(
+    unboxed: &HostUnboxedState,
+    monitors: &[MonitorDescriptor],
+) -> (RectI32, u32) {
+    let (wa, dpi) = unboxed.work_area_and_dpi();
     if wa.width > 0 && wa.height > 0 {
         return (wa, dpi.max(96));
     }
-    hctx.monitors
+    monitors
         .iter()
         .find(|m| m.is_primary)
-        .or_else(|| hctx.monitors.first())
+        .or_else(|| monitors.first())
         .map_or((RectI32::new(0, 0, 1920, 1032), 96), |m| {
             (m.work_area_px, m.dpi.max(96))
         })

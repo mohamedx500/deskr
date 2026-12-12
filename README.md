@@ -6,8 +6,6 @@ Deskr (`v1.0.0`) is a free, open-source desktop organization and Windows 11 styl
 
 It organizes desktop clutter into animated tabbed Desktop Boxes, brings live Taskbar and Start Menu styling to Windows 11, and runs strictly as a standard user with **0.0% idle CPU/GPU**, **zero telemetry**, and transactional OS restoration on exit, crash, or uninstall.
 
-![Deskr Control Center Preview](docs/screenshots/deskr_overview.gif)
-
 ---
 
 ## Key Capabilities

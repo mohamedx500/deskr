@@ -7,12 +7,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
 use crate::cursors::CursorSnapshot;
-pub(crate) use crate::journal_io::{
-    ensure_parent_dir, quarantine_corrupt_file, write_atomic_bytes,
-};
 use crate::journal_io::upgrade_v1_in_place;
 pub use crate::journal_io::{
     default_journal_path, should_guard_replay, should_restore_desktop_icons,
+};
+pub(crate) use crate::journal_io::{
+    ensure_parent_dir, quarantine_corrupt_file, write_atomic_bytes,
 };
 use crate::preblur::WallpaperPosition;
 use crate::shell_identity::JournaledDesktopItem;

@@ -34,7 +34,11 @@ pub(crate) fn handle_box_context_menu(
         return;
     };
     let hwnd = win.raw_hwnd();
-    let hit = hctx.render.hit_maps.get(&box_id).map(|m| m.hit_test(x_dip, y_dip));
+    let hit = hctx
+        .render
+        .hit_maps
+        .get(&box_id)
+        .map(|m| m.hit_test(x_dip, y_dip));
     let clicked_items = match hit {
         Some(BoxHitTarget::ItemTile { item_id, .. }) => {
             collect_selected_or_clicked_items(box_id, item_id, hctx)
@@ -45,17 +49,47 @@ pub(crate) fn handle_box_context_menu(
     let entries = build_box_menu_entries(box_id, is_manual && !clicked_items.is_empty(), hctx);
     let os_reduce = hctx.render.visual_prefs.reduce_animations;
     hctx.render.menu_open_box = Some(box_id);
-    hctx.render
-        .anim
-        .sync_hold_open(box_id, true, std::time::Instant::now(), hctx.motion, os_reduce);
-    let cmd = show_box_or_item_menu(hwnd, box_id, hit, &clicked_items, &entries, screen_x, screen_y, hctx);
+    hctx.render.anim.sync_hold_open(
+        box_id,
+        true,
+        std::time::Instant::now(),
+        hctx.motion,
+        os_reduce,
+    );
+    let cmd = show_box_or_item_menu(
+        hwnd,
+        box_id,
+        hit,
+        &clicked_items,
+        &entries,
+        screen_x,
+        screen_y,
+        hctx,
+    );
     hctx.render.menu_open_box = None;
     reconcile_cursor_after_menu(box_id, os_reduce, hctx);
-    let Some(id) = cmd else { return; };
+    let Some(id) = cmd else {
+        return;
+    };
+    apply_box_menu_selection(box_id, id, &clicked_items, hctx);
+}
+
+fn apply_box_menu_selection(
+    box_id: BoxId,
+    id: u16,
+    clicked_items: &[ItemId],
+    hctx: &mut HostInputContext<'_>,
+) {
     if id == CMD_RETURN_TO_DESKTOP
-        && let Some(tab_id) = hctx.doc.state().boxes.iter().find(|b| b.id == box_id).map(|b| b.active_tab)
+        && let Some(tab_id) = hctx
+            .doc
+            .state()
+            .boxes
+            .iter()
+            .find(|b| b.id == box_id)
+            .map(|b| b.active_tab)
     {
-        crate::host_item_drag::return_items_to_desktop(box_id, tab_id, &clicked_items, None, hctx);
+        crate::host_item_drag::return_items_to_desktop(box_id, tab_id, clicked_items, None, hctx);
         return;
     }
     dispatch_deskr_menu_cmd(box_id, id, hctx);
@@ -67,13 +101,21 @@ fn reconcile_cursor_after_menu(box_id: BoxId, os_reduce: bool, hctx: &mut HostIn
         .get(box_id)
         .is_some_and(deskr_platform_windows::desktop_window::DesktopLayerWindow::is_cursor_inside);
     if inside {
-        hctx.render.anim.on_pointer_enter(box_id, hctx.motion, os_reduce);
+        hctx.render
+            .anim
+            .on_pointer_enter(box_id, hctx.motion, os_reduce);
     } else {
         let hold = crate::host_input_actions::box_holds_open(box_id, hctx);
         let far = crate::host_input_actions::is_cursor_far_from_box(hctx.manager, box_id);
         hctx.render.anim.on_pointer_leave_with_proximity(
-            box_id, std::time::Instant::now(), hctx.config.boxes.cursor_away_fade_enabled,
-            hctx.config.boxes.cursor_away_delay_ms, hold, far, hctx.motion, os_reduce,
+            box_id,
+            std::time::Instant::now(),
+            hctx.config.boxes.cursor_away_fade_enabled,
+            hctx.config.boxes.cursor_away_delay_ms,
+            hold,
+            far,
+            hctx.motion,
+            os_reduce,
         );
     }
     hctx.render.mark_box_dirty(box_id);
@@ -93,13 +135,23 @@ fn show_box_or_item_menu(
     if let Some(BoxHitTarget::ItemTile { item_id, .. }) = hit {
         let paths: Vec<PathBuf> = clicked_items
             .iter()
-            .filter_map(|id| hctx.doc.state().items.get(id).map(|i| PathBuf::from(&i.path)))
+            .filter_map(|id| {
+                hctx.doc
+                    .state()
+                    .items
+                    .get(id)
+                    .map(|i| PathBuf::from(&i.path))
+            })
             .collect();
         match show_item_context_menu(hwnd, screen_x, screen_y, &paths, entries, PRODUCT_NAME) {
             Ok(ContextMenuOutcome::DeskrCommand(id)) => Some(id),
             Ok(ContextMenuOutcome::ShellRenameIntercepted) => {
                 if let Some(it) = hctx.doc.state().items.get(&item_id) {
-                    hctx.render.interactions.entry(box_id).or_default().begin_rename(item_id, &it.display_name);
+                    hctx.render
+                        .interactions
+                        .entry(box_id)
+                        .or_default()
+                        .begin_rename(item_id, &it.display_name);
                     hctx.render.mark_box_dirty(box_id);
                 }
                 None
@@ -107,7 +159,9 @@ fn show_box_or_item_menu(
             _ => None,
         }
     } else {
-        show_popup_menu(hwnd, screen_x, screen_y, entries).ok().flatten()
+        show_popup_menu(hwnd, screen_x, screen_y, entries)
+            .ok()
+            .flatten()
     }
 }
 
@@ -308,86 +362,5 @@ pub(crate) fn handle_backdrop_menu(screen_x: i32, screen_y: i32) {
 pub(crate) use crate::host_menus_build::run_desktop_action_ipc;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::host_dnd::HostDndCoordinator;
-    use crate::host_render::HostRenderState;
-    use deskr_core::{
-        BoxPlacement, Config, DesktopDocument, MonitorDescriptor, MotionConfig, RectI32,
-    };
-    use deskr_features::persistence::DebouncedPersistence;
-    use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
-    use deskr_render_d2d::D2dRenderer;
-    use std::time::Duration;
-
-    fn test_monitors() -> Vec<MonitorDescriptor> {
-        vec![
-            MonitorDescriptor {
-                stable_id: "MON-1".into(),
-                bounds_px: RectI32::new(0, 0, 1920, 1080),
-                work_area_px: RectI32::new(0, 0, 1920, 1032),
-                dpi: 96,
-                is_primary: true,
-            },
-            MonitorDescriptor {
-                stable_id: "MON-2".into(),
-                bounds_px: RectI32::new(1920, 0, 2160, 1440),
-                work_area_px: RectI32::new(1920, 0, 2160, 1440),
-                dpi: 144,
-                is_primary: false,
-            },
-        ]
-    }
-
-    #[test]
-    fn maximize_freeze_and_view_preserve_state_and_mark_layout_dirty() {
-        let mut doc = DesktopDocument::new(4);
-        let pl = BoxPlacement {
-            monitor_id: "MON-2".into(),
-            ..BoxPlacement::default()
-        };
-        let (box_id, tab_id) = doc.create_box("Work", "Main", pl).expect("create");
-        let (mut config, motion) = (Config::default(), MotionConfig::default());
-        let (mut persistence, mut boxes_visible, mut layout_dirty) =
-            (DebouncedPersistence::default(), true, false);
-        let (mut shutdown, mut restore) = (false, false);
-        let (monitors, mut cached_placements) = (test_monitors(), std::collections::BTreeMap::new());
-        let (manager, mut renderer) = (WindowsDesktopManager::new(None, None), D2dRenderer::default());
-        let mut render = HostRenderState::new(&config, std::env::temp_dir(), "Win11".into(), None);
-        let (mut unboxed, mut dnd) =
-            (crate::host_unboxed::HostUnboxedState::default(), HostDndCoordinator::default());
-        let mut hctx = HostInputContext {
-            doc: &mut doc, config: &mut config, motion: &motion, persistence: &mut persistence,
-            boxes_visible: &mut boxes_visible, layout_dirty: &mut layout_dirty,
-            shutdown_requested: &mut shutdown, restore_defaults_requested: &mut restore,
-            monitors: &monitors, cached_placements: &mut cached_placements,
-            manager: &manager, renderer: &mut renderer, render: &mut render,
-            unboxed: &mut unboxed, dnd: &mut dnd, tray: None,
-            now_mono: Duration::from_secs(1), now_epoch_secs: 100,
-        };
-
-        dispatch_deskr_menu_cmd(box_id, CMD_ICON_LARGE, &mut hctx);
-        dispatch_deskr_menu_cmd(box_id, CMD_SHOW_NAMES, &mut hctx);
-        dispatch_deskr_menu_cmd(box_id, CMD_VIEW_LIST, &mut hctx);
-        let tab = hctx.doc.state().boxes[0].tabs[0].view;
-        assert_eq!(tab.kind, BoxViewKind::List);
-        assert_eq!(tab.icon_size, IconSize::Large);
-        assert!(!tab.show_names);
-        assert_eq!(hctx.doc.state().boxes[0].tabs[0].id, tab_id);
-
-        dispatch_deskr_menu_cmd(box_id, CMD_MAXIMIZE, &mut hctx);
-        assert!(*hctx.layout_dirty);
-        let maxed = &hctx.doc.state().default_layouts[&box_id];
-        assert!(maxed.maximized);
-        // 2160 px at 144 DPI = 1440 DIP; minus 16 DIP margin = 1424 DIP.
-        assert!((maxed.rect_dip.width - 1424.0).abs() < 0.5);
-
-        *hctx.layout_dirty = false;
-        dispatch_deskr_menu_cmd(box_id, CMD_FREEZE, &mut hctx);
-        assert!(*hctx.layout_dirty);
-        assert!(hctx.doc.state().default_layouts[&box_id].frozen);
-        dispatch_deskr_menu_cmd(box_id, CMD_AUTO_ROLLUP, &mut hctx);
-        assert!(hctx.doc.state().boxes[0].auto_rollup);
-        assert!(hctx.render.workspace_changed);
-    }
-}
+#[path = "host_menus_tests.rs"]
+mod tests;

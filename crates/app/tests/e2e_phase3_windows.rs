@@ -181,7 +181,11 @@ fn verify_curated_oss_assets(client: &mut WindowsIpcClient) -> anyhow::Result<()
         "expected >= 6 real cursor packs, got {:?}",
         cs.available_packs
     );
-    assert!(cs.available_packs.iter().any(|p| p == "bibata_modern_classic"));
+    assert!(
+        cs.available_packs
+            .iter()
+            .any(|p| p == "bibata_modern_classic")
+    );
     assert!(cs.available_packs.iter().any(|p| p == "aero_modern_dark"));
     assert!(cs.available_packs.iter().all(|p| p != "deskr_vector"));
 

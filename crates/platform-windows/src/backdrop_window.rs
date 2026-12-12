@@ -349,16 +349,12 @@ mod tests {
 
     #[test]
     fn backdrop_window_is_valid_visible_and_emits_double_click() {
-        let root = crate::desktop_hierarchy::detect_desktop_hierarchy()
-            .map_or(0, |h| h.desktop_root_hwnd);
+        let root =
+            crate::desktop_hierarchy::detect_desktop_hierarchy().map_or(0, |h| h.desktop_root_hwnd);
         let (tx, rx) = mpsc::channel();
-        let bd = DesktopBackdropWindow::create(
-            root,
-            RectI32::new(-32_000, -32_000, 64, 64),
-            tx,
-            None,
-        )
-        .expect("backdrop");
+        let bd =
+            DesktopBackdropWindow::create(root, RectI32::new(-32_000, -32_000, 64, 64), tx, None)
+                .expect("backdrop");
         assert!(bd.is_valid_and_visible());
         // SAFETY: Synthetic `WM_LBUTTONDBLCLK` on our own test backdrop HWND verifies message routing.
         unsafe {

@@ -3,27 +3,24 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
 
 use deskr_core::RectI32;
 use deskr_platform::{AccessibleSurfaceRole, DesktopLifecycleEvent, SurfacePresentationMode};
-use windows::Win32::Foundation::{
-    HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
-};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ValidateRect;
-use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, GWLP_USERDATA, GetClassNameW,
-    GetWindowLongPtrW, GetWindowRect, HTCLIENT, HTTRANSPARENT, HWND_BOTTOM, MSG,
-    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
-    SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos,
-    TranslateMessage, WINDOWPOS, WM_ACTIVATE, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
+    DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, GetWindowRect, HTCLIENT,
+    HTTRANSPARENT, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW,
+    SetWindowPos, WINDOWPOS, WM_ACTIVATE, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
     WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_SETCURSOR, WM_WINDOWPOSCHANGING,
 };
-use windows::core::BOOL;
 
 use crate::desktop_window_pointer::{
     WindowInputState, handle_pointer_and_key_msg, nchittest_animated_height,
+};
+pub use crate::desktop_window_pump::{
+    count_deskr_windows_on_current_desktop, current_os_thread_id, pump_pending_messages,
+    wait_idle_pumping_messages,
 };
 
 /// Configuration for creating a desktop-layer surface window.
@@ -200,72 +197,6 @@ fn point_outside_rounded_corners(lx: i32, ly: i32, w: i32, h: i32, r: i32) -> bo
     dx * dx + dy * dy > r * r
 }
 
-/// Drains currently queued Win32 messages on the calling thread.
-pub fn pump_pending_messages() {
-    let mut msg = MSG::default();
-    // SAFETY: `PeekMessageW` / `TranslateMessage` / `DispatchMessageW` operate on `msg`.
-    while unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
-        // SAFETY: Standard Win32 message dispatch for `msg`.
-        unsafe {
-            let _ = TranslateMessage(&msg);
-            let _ = DispatchMessageW(&msg);
-        }
-    }
-}
-
-/// Returns the Win32 OS thread ID of the calling thread.
-#[must_use]
-pub fn current_os_thread_id() -> u32 {
-    // SAFETY: `GetCurrentThreadId` has no preconditions.
-    unsafe { GetCurrentThreadId() }
-}
-
-/// Blocks event-driven via `MsgWaitForMultipleObjectsEx` for `duration`, returning message wakeups.
-pub fn wait_idle_pumping_messages(duration: Duration) -> u32 {
-    pump_pending_messages();
-    let start = Instant::now();
-    let mut wakeups = 0u32;
-    while start.elapsed() < duration {
-        let rem = duration.saturating_sub(start.elapsed());
-        let ms = u32::try_from(rem.as_millis()).unwrap_or(u32::MAX);
-        if ms == 0 {
-            break;
-        }
-        // SAFETY: Waits cleanly at 0% CPU until `QS_ALLINPUT` arrives or `ms` elapses.
-        let rc = unsafe { MsgWaitForMultipleObjectsEx(None, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
-        if rc == WAIT_TIMEOUT {
-            break;
-        }
-        if rc == WAIT_OBJECT_0 {
-            wakeups = wakeups.saturating_add(1);
-            pump_pending_messages();
-        }
-    }
-    wakeups
-}
-
-/// Counts top-level windows whose class name starts with `"Deskr"` on the current thread desktop.
-#[must_use]
-pub fn count_deskr_windows_on_current_desktop() -> usize {
-    let mut count = 0usize;
-    let ptr = (&raw mut count) as isize;
-    // SAFETY: `enum_deskr_class_proc` mutates `count` solely during synchronous `EnumWindows`.
-    let _ = unsafe { EnumWindows(Some(enum_deskr_class_proc), LPARAM(ptr)) };
-    count
-}
-// SAFETY: Called synchronously by `EnumWindows` with `LPARAM` pointing to `usize` counter.
-unsafe extern "system" fn enum_deskr_class_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    let mut buf = [0u16; 64];
-    // SAFETY: `buf` is a writable stack buffer for the class name.
-    let len = unsafe { GetClassNameW(hwnd, &mut buf) };
-    if len > 0 && String::from_utf16_lossy(&buf[..len as usize]).starts_with("Deskr") {
-        let count = lparam.0 as *mut usize;
-        // SAFETY: `count` points to caller's stack `usize` during synchronous `EnumWindows`.
-        unsafe { *count += 1; }
-    }
-    BOOL(1)
-}
-
 // SAFETY: Standard Win32 window procedure invoked by `DispatchMessageW` / `SendMessageW`.
 pub(crate) unsafe extern "system" fn layer_wndproc(
     hwnd: HWND,
@@ -311,7 +242,9 @@ fn handle_state_msg(
             .set(state.taskbar_created_count.get().saturating_add(1));
         return LRESULT(0);
     }
-    if msg == WM_SETCURSOR && let Some(res) = crate::win32_raii::handle_client_setcursor(lparam) {
+    if msg == WM_SETCURSOR
+        && let Some(res) = crate::win32_raii::handle_client_setcursor(lparam)
+    {
         return res;
     }
     if let Some(res) = handle_pointer_and_key_msg(hwnd, msg, wparam, lparam, &state.input) {
@@ -367,10 +300,15 @@ fn clamp_windowpos_bottom(lparam: LPARAM, state: &WindowState) -> LRESULT {
 
 fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM, state: &WindowState) -> LRESULT {
     let dpi = u32::try_from((wparam.0 >> 16) & 0xFFFF).unwrap_or(96);
-    state.dpi_changed_count.set(state.dpi_changed_count.get().saturating_add(1));
+    state
+        .dpi_changed_count
+        .set(state.dpi_changed_count.get().saturating_add(1));
     state.last_dpi.set(dpi);
     state.input.last_dpi.set(dpi);
-    state.corner_radius_px.set(scale_corner_radius_for_dpi(state.base_corner_radius_96dpi, dpi));
+    state.corner_radius_px.set(scale_corner_radius_for_dpi(
+        state.base_corner_radius_96dpi,
+        dpi,
+    ));
     // SAFETY: `lparam` points to the suggested `RECT` for `WM_DPICHANGED`.
     let rect = unsafe { &*(lparam.0 as *const RECT) };
     // SAFETY: Applies the OS-suggested DPI rect while keeping Z-order pinned.

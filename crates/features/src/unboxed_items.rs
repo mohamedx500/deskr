@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use deskr_core::{
-    DesktopDocument, FileObjectId, IconSourceKey, JournaledDesktopItem, RectI32,
-    ShellItemIdentity, normalize_path_key,
+    DesktopDocument, FileObjectId, IconSourceKey, JournaledDesktopItem, RectI32, ShellItemIdentity,
+    normalize_path_key,
 };
 use deskr_platform::ScannedEntry;
 
@@ -109,9 +109,7 @@ fn index_non_virtual_shell_items(
     (by_path, by_fid)
 }
 
-fn collect_virtual_shell_entries(
-    shell_items: &[JournaledDesktopItem],
-) -> Vec<UnboxedDesktopEntry> {
+fn collect_virtual_shell_entries(shell_items: &[JournaledDesktopItem]) -> Vec<UnboxedDesktopEntry> {
     let mut seen_virtual = BTreeSet::new();
     let mut out = Vec::new();
     for si in shell_items {

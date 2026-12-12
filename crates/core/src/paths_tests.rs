@@ -37,10 +37,16 @@ fn portable_flag_redirects_all_storage_paths_to_exe_data_dir() {
     assert_eq!(paths.icon_cache_dir, data.join("icon_cache"));
     assert_eq!(paths.preblur_cache_dir, data.join("preblur_cache"));
     assert_eq!(paths.assets_dir, data.join("assets"));
-    assert_eq!(paths.user_wallpapers_dir, data.join("assets").join("wallpapers"));
+    assert_eq!(
+        paths.user_wallpapers_dir,
+        data.join("assets").join("wallpapers")
+    );
     assert_eq!(paths.user_cursors_dir, data.join("assets").join("cursors"));
     assert_eq!(paths.user_themes_dir, data.join("assets").join("themes"));
-    assert_eq!(paths.asset_trust_state_json, data.join("assets").join("trust_state.json"));
+    assert_eq!(
+        paths.asset_trust_state_json,
+        data.join("assets").join("trust_state.json")
+    );
     assert_eq!(paths.logs_dir, data.join("logs"));
 
     let _ = fs::remove_dir_all(&base);
@@ -68,9 +74,18 @@ fn installed_mode_routes_all_storage_paths_under_local_app_data() {
     assert_eq!(paths.icon_cache_dir, app_root.join("icon_cache"));
     assert_eq!(paths.preblur_cache_dir, app_root.join("preblur_cache"));
     assert_eq!(paths.assets_dir, app_root.join("assets"));
-    assert_eq!(paths.user_wallpapers_dir, app_root.join("assets").join("wallpapers"));
-    assert_eq!(paths.user_cursors_dir, app_root.join("assets").join("cursors"));
-    assert_eq!(paths.user_themes_dir, app_root.join("assets").join("themes"));
+    assert_eq!(
+        paths.user_wallpapers_dir,
+        app_root.join("assets").join("wallpapers")
+    );
+    assert_eq!(
+        paths.user_cursors_dir,
+        app_root.join("assets").join("cursors")
+    );
+    assert_eq!(
+        paths.user_themes_dir,
+        app_root.join("assets").join("themes")
+    );
     assert_eq!(paths.logs_dir, app_root.join("logs"));
 
     let _ = fs::remove_dir_all(&base);

@@ -281,7 +281,9 @@ fn handle_center_msg(
     lparam: LPARAM,
     state: &CenterState,
 ) -> LRESULT {
-    if msg == WM_SETCURSOR && let Some(res) = crate::win32_raii::handle_client_setcursor(lparam) {
+    if msg == WM_SETCURSOR
+        && let Some(res) = crate::win32_raii::handle_client_setcursor(lparam)
+    {
         return res;
     }
     match msg {

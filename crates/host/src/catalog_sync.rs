@@ -28,9 +28,9 @@ pub(crate) fn try_handle_catalog_ipc(
     req: &IpcRequest,
 ) -> Option<IpcResponse> {
     match req {
-        IpcRequest::GetCatalogDownloadStatus => {
-            Some(IpcResponse::CatalogDownloads(ctx.catalog.tracker.snapshot()))
-        }
+        IpcRequest::GetCatalogDownloadStatus => Some(IpcResponse::CatalogDownloads(
+            ctx.catalog.tracker.snapshot(),
+        )),
         IpcRequest::DownloadOnlineCatalogAsset { asset_id } => {
             Some(start_online_catalog_download(ctx, asset_id))
         }
@@ -79,7 +79,8 @@ fn start_online_catalog_download(ctx: &mut HostRuntimeContext, asset_id: &str) -
     let _ = thread::Builder::new()
         .name(format!("deskr-dl-{}", entry.id))
         .spawn(move || {
-            let _ = download_and_install_catalog_entry(&entry, &paths, downloader.as_ref(), &tracker);
+            let _ =
+                download_and_install_catalog_entry(&entry, &paths, downloader.as_ref(), &tracker);
         });
     IpcResponse::CatalogDownloads(ctx.catalog.tracker.snapshot())
 }

@@ -184,12 +184,30 @@ pub const fn classify_wts_event(wparam: u32, is_remote: bool) -> Option<DesktopL
 
 pub(crate) fn send_synthetic_lifecycle_test_messages(hwnd: HWND) {
     use windows::Win32::Foundation::WPARAM;
-    let theme: Vec<u16> = "ImmersiveColorSet".encode_utf16().chain(std::iter::once(0)).collect();
+    let theme: Vec<u16> = "ImmersiveColorSet"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     // SAFETY: Posts/sends synthetic lifecycle messages to own `LifecycleMonitor` `HWND` for unit tests.
     unsafe {
         let _ = PostMessageW(Some(hwnd), WM_DISPLAYCHANGE, WPARAM(32), LPARAM(0));
-        let _ = SendMessageW(hwnd, WM_SETTINGCHANGE, Some(WPARAM(0)), Some(LPARAM(theme.as_ptr() as isize)));
-        let _ = SendMessageW(hwnd, WM_POWERBROADCAST, Some(WPARAM(PBT_APMSUSPEND as usize)), Some(LPARAM(0)));
-        let _ = SendMessageW(hwnd, WM_POWERBROADCAST, Some(WPARAM(PBT_APMRESUMEAUTOMATIC as usize)), Some(LPARAM(0)));
+        let _ = SendMessageW(
+            hwnd,
+            WM_SETTINGCHANGE,
+            Some(WPARAM(0)),
+            Some(LPARAM(theme.as_ptr() as isize)),
+        );
+        let _ = SendMessageW(
+            hwnd,
+            WM_POWERBROADCAST,
+            Some(WPARAM(PBT_APMSUSPEND as usize)),
+            Some(LPARAM(0)),
+        );
+        let _ = SendMessageW(
+            hwnd,
+            WM_POWERBROADCAST,
+            Some(WPARAM(PBT_APMRESUMEAUTOMATIC as usize)),
+            Some(LPARAM(0)),
+        );
     }
 }

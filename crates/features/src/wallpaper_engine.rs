@@ -126,11 +126,12 @@ impl WallpaperEngine {
         self.pause_reason = next_pause;
         // Explicit user selections (static wallpaper or live poster fallback) must apply immediately
         // even when Control Center covers the desktop; auto-pause only gates live video & schedules.
-        if cfg_changed
-            && matches!(cfg.mode, WallpaperMode::StaticPerMonitor | WallpaperMode::LiveVideo)
-            && !env.safe_mode && !env.session_locked && !env.suspended && !env.in_secure_desktop
-        {
-            self.state = if self.pause_reason.is_some() { FeatureState::Suspended } else { FeatureState::Enabled };
+        if cfg_changed && should_apply_immediate_selection(cfg, env) {
+            self.state = if self.pause_reason.is_some() {
+                FeatureState::Suspended
+            } else {
+                FeatureState::Enabled
+            };
             self.due_while_paused = false;
             return self.apply_now(cfg, now_mono, false, mgr, journal_store, journal);
         }
@@ -287,7 +288,9 @@ impl WallpaperEngine {
                 &mut self.last_daytime,
                 &mut self.active_monitors,
             )?,
-            WallpaperMode::LiveVideo => apply_live_poster_fallback(cfg, mgr, &mut self.active_monitors)?,
+            WallpaperMode::LiveVideo => {
+                apply_live_poster_fallback(cfg, mgr, &mut self.active_monitors)?
+            }
         };
         if applied {
             self.last_applied_mono = Some(now_mono);
@@ -333,6 +336,16 @@ impl WallpaperEngine {
         let restored = restore_journaled_wallpaper(mgr, journal_store, journal)?;
         Ok(was_active || restored)
     }
+}
+
+fn should_apply_immediate_selection(cfg: &WallpaperConfig, env: &WallpaperRuntimeEnv) -> bool {
+    matches!(
+        cfg.mode,
+        WallpaperMode::StaticPerMonitor | WallpaperMode::LiveVideo
+    ) && !env.safe_mode
+        && !env.session_locked
+        && !env.suspended
+        && !env.in_secure_desktop
 }
 
 impl Feature for WallpaperEngine {

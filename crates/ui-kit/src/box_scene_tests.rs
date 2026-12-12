@@ -2,7 +2,74 @@ use deskr_core::{BoxId, BoxViewKind, IconSize, ItemId, TabId, TitleVisibility, V
 
 use super::*;
 use crate::box_hit::{BoxHitTarget, ResizeEdgeKind};
+use crate::scene::BitmapId;
 use crate::tokens::{Color, DesignTokens};
+
+fn sample_box_input<'a>(
+    title: &'a str,
+    tabs: &'a [BoxTabPillView<'a>],
+    items: &'a [BoxItemView<'a>],
+    view: &'a ViewMode,
+) -> BoxSceneInput<'a> {
+    BoxSceneInput {
+        box_id: BoxId(1),
+        title,
+        width: 320.0,
+        height: 240.0,
+        animated_height: 240.0,
+        surface_opacity: 0.9,
+        rolled_up: false,
+        frozen: false,
+        title_visibility: TitleVisibility::Always,
+        pointer_inside: false,
+        box_color_rgb: None,
+        title_font_family: None,
+        title_font_size_dip: None,
+        backdrop: None,
+        tabs,
+        active_tab: TabId(1),
+        tab_switch_progress: 1.0,
+        tab_renaming: false,
+        items,
+        view,
+        scroll_offset_dip: 0.0,
+        filter_text: "",
+        filter_focused: false,
+        filter_placeholder: "Filter...",
+        empty_hint: "Empty",
+        rubber_band: None,
+        drag_over_box: false,
+    }
+}
+
+fn six_sample_tabs() -> [BoxTabPillView<'static>; 6] {
+    [
+        BoxTabPillView {
+            id: TabId(1),
+            label: "Main",
+        },
+        BoxTabPillView {
+            id: TabId(2),
+            label: "Work",
+        },
+        BoxTabPillView {
+            id: TabId(3),
+            label: "Media",
+        },
+        BoxTabPillView {
+            id: TabId(4),
+            label: "Archive",
+        },
+        BoxTabPillView {
+            id: TabId(5),
+            label: "Scratch",
+        },
+        BoxTabPillView {
+            id: TabId(6),
+            label: "Tab 6",
+        },
+    ]
+}
 
 fn sample_items(count: usize) -> Vec<BoxItemView<'static>> {
     (0..count)
@@ -211,50 +278,32 @@ fn assert_custom_title_and_backdrop(scene: &FrameScene, hit: &BoxHitMap) {
 
 #[test]
 fn tab_strip_places_add_button_next_to_tabs_in_ltr_rtl_and_overflow() {
-    let tabs = [
-        BoxTabPillView { id: TabId(1), label: "Main" },
-        BoxTabPillView { id: TabId(2), label: "Work" },
-        BoxTabPillView { id: TabId(3), label: "Media" },
-        BoxTabPillView { id: TabId(4), label: "Archive" },
-        BoxTabPillView { id: TabId(5), label: "Scratch" },
-        BoxTabPillView { id: TabId(6), label: "Tab 6" },
-    ];
+    let tabs = six_sample_tabs();
     let view = ViewMode::default();
-    for (dir, locale) in [(LayoutDirection::Ltr, "en-US"), (LayoutDirection::Rtl, "ar")] {
-        let input = BoxSceneInput {
-            box_id: BoxId(1),
-            title: "Box",
-            width: 300.0,
-            height: 220.0,
-            animated_height: 220.0,
-            surface_opacity: 0.9,
-            rolled_up: false,
-            frozen: false,
-            title_visibility: TitleVisibility::Always,
-            pointer_inside: true,
-            box_color_rgb: None,
-            title_font_family: None,
-            title_font_size_dip: None,
-            backdrop: None,
-            tabs: &tabs,
-            active_tab: TabId(6),
-            tab_switch_progress: 1.0,
-            tab_renaming: true,
-            items: &[],
-            view: &view,
-            scroll_offset_dip: 0.0,
-            filter_text: "",
-            filter_focused: false,
-            filter_placeholder: "Filter...",
-            empty_hint: "Empty",
-            rubber_band: None,
-            drag_over_box: false,
-        };
+    for (dir, locale) in [
+        (LayoutDirection::Ltr, "en-US"),
+        (LayoutDirection::Rtl, "ar"),
+    ] {
+        let mut input = sample_box_input("Box", &tabs, &[], &view);
+        input.width = 300.0;
+        input.height = 220.0;
+        input.animated_height = 220.0;
+        input.pointer_inside = true;
+        input.active_tab = TabId(6);
+        input.tab_renaming = true;
         let tokens = DesignTokens::dark(Color::rgb(0x00, 0x78, 0xD4), dir == LayoutDirection::Rtl);
         let mut scene = FrameScene::default();
         let hit = build_box_scene(&input, &tokens, dir, locale, &mut scene);
         // Both active tab 6 and the `+` button must be hit-testable even on a narrow 300px box.
-        assert!(hit.entries.iter().any(|e| e.target == BoxHitTarget::TabPill(TabId(6))));
-        assert!(hit.entries.iter().any(|e| e.target == BoxHitTarget::AddTabButton));
+        assert!(
+            hit.entries
+                .iter()
+                .any(|e| e.target == BoxHitTarget::TabPill(TabId(6)))
+        );
+        assert!(
+            hit.entries
+                .iter()
+                .any(|e| e.target == BoxHitTarget::AddTabButton)
+        );
     }
 }

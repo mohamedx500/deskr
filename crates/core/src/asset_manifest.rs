@@ -178,7 +178,13 @@ pub fn validate_wallpaper_entry(e: &WallpaperManifestEntry) -> Result<(), CoreEr
     validate_safe_relative_path(&e.thumb)?;
     validate_sha256_hex("wallpaper.sha256", &e.sha256)?;
     validate_sha256_hex("wallpaper.thumb_sha256", &e.thumb_sha256)?;
-    validate_provenance_fields(&e.title, &e.author, &e.license, &e.source_url, &e.license_url)?;
+    validate_provenance_fields(
+        &e.title,
+        &e.author,
+        &e.license,
+        &e.source_url,
+        &e.license_url,
+    )?;
     if e.width == 0 || e.height == 0 || e.width > 8192 || e.height > 8192 {
         return Err(val_err("wallpaper.dims", "invalid wallpaper dimensions"));
     }
@@ -195,7 +201,13 @@ pub fn validate_cursor_entry(e: &CursorPackManifestEntry) -> Result<(), CoreErro
     validate_safe_relative_path(&e.preview)?;
     validate_sha256_hex("cursor.sha256", &e.sha256)?;
     validate_sha256_hex("cursor.preview_sha256", &e.preview_sha256)?;
-    validate_provenance_fields(&e.name, &e.author, &e.license, &e.source_url, &e.license_url)?;
+    validate_provenance_fields(
+        &e.name,
+        &e.author,
+        &e.license,
+        &e.source_url,
+        &e.license_url,
+    )?;
     if e.role_count == 0 || e.role_count > 32 {
         return Err(val_err("cursor.role_count", "invalid cursor role_count"));
     }
@@ -211,7 +223,13 @@ pub fn validate_theme_entry(e: &ThemeManifestEntry) -> Result<(), CoreError> {
     validate_safe_asset_id(&e.cursor_pack_id)?;
     validate_sha256_hex("theme.sha256", &e.sha256)?;
     validate_sha256_hex("theme.thumb_sha256", &e.thumb_sha256)?;
-    validate_provenance_fields(&e.name, &e.author, &e.license, &e.source_url, &e.license_url)?;
+    validate_provenance_fields(
+        &e.name,
+        &e.author,
+        &e.license,
+        &e.source_url,
+        &e.license_url,
+    )?;
     Ok(())
 }
 

@@ -6,8 +6,8 @@ use deskr_core::{
 use deskr_platform::PlatformError;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GetClassNameW, HWND_BROADCAST, SMTO_ABORTIFHUNG,
-    SW_SHOWNOACTIVATE, SendMessageTimeoutW, ShowWindowAsync, WM_SETTINGCHANGE,
+    EnumWindows, FindWindowW, GetClassNameW, HWND_BROADCAST, SMTO_ABORTIFHUNG, SW_SHOWNOACTIVATE,
+    SendMessageTimeoutW, ShowWindowAsync, WM_SETTINGCHANGE,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -16,7 +16,8 @@ use crate::reg_hkcu::{
     write_or_delete_binary, write_or_delete_dword,
 };
 
-pub(crate) const PERS_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+pub(crate) const PERS_SUBKEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 pub(crate) const DWM_SUBKEY: &str = r"Software\Microsoft\Windows\DWM";
 pub(crate) const ACCENT_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent";
 const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
@@ -100,17 +101,29 @@ pub(crate) fn restore_os_theme_and_accent(
     if !tracked || snap.modified_os_theme {
         let pers = create_key_write(test_subkey.unwrap_or(PERS_SUBKEY))?;
         write_or_delete_dword(pers.0, "AppsUseLightTheme", snap.original_apps_light_theme)?;
-        write_or_delete_dword(pers.0, "SystemUsesLightTheme", snap.original_system_light_theme)?;
+        write_or_delete_dword(
+            pers.0,
+            "SystemUsesLightTheme",
+            snap.original_system_light_theme,
+        )?;
     }
     if !tracked || snap.modified_os_accent {
         let pers = create_key_write(test_subkey.unwrap_or(PERS_SUBKEY))?;
         write_or_delete_dword(pers.0, "ColorPrevalence", snap.original_color_prevalence)?;
         let dwm = create_key_write(test_subkey.unwrap_or(DWM_SUBKEY))?;
         write_or_delete_dword(dwm.0, "AccentColor", snap.original_dwm_accent_color)?;
-        write_or_delete_dword(dwm.0, "ColorizationColor", snap.original_dwm_colorization_color)?;
+        write_or_delete_dword(
+            dwm.0,
+            "ColorizationColor",
+            snap.original_dwm_colorization_color,
+        )?;
         write_or_delete_dword(dwm.0, "ColorPrevalence", snap.original_dwm_color_prevalence)?;
         let acc = create_key_write(test_subkey.unwrap_or(ACCENT_SUBKEY))?;
-        write_or_delete_binary(acc.0, "AccentPalette", snap.original_accent_palette.as_deref())?;
+        write_or_delete_binary(
+            acc.0,
+            "AccentPalette",
+            snap.original_accent_palette.as_deref(),
+        )?;
         write_or_delete_dword(acc.0, "StartColorMenu", snap.original_start_color_menu)?;
         write_or_delete_dword(acc.0, "AccentColorMenu", snap.original_accent_color_menu)?;
     }

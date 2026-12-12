@@ -66,7 +66,13 @@ pub fn execute(args: &[String]) -> anyhow::Result<()> {
     }
 
     println!("=== deskr package Summary ({}) ===", installer.kind);
-    for p in [zip_path, installer.path, sbom_path, sums_path, manifest_template] {
+    for p in [
+        zip_path,
+        installer.path,
+        sbom_path,
+        sums_path,
+        manifest_template,
+    ] {
         let len = fs::metadata(&p)?.len();
         println!("  {} ({len} bytes)", p.display());
     }
@@ -303,8 +309,14 @@ fn smoke_test_portable_zip(zip_path: &Path) -> anyhow::Result<()> {
         .args(["--host", "--dry-run"])
         .env_remove("DESKR_DATA_DIR")
         .output()?;
-    anyhow::ensure!(dry.status.success(), "portable deskr --host --dry-run failed");
-    anyhow::ensure!(unpacked.join("data").is_dir(), "portable.flag did not create data/");
+    anyhow::ensure!(
+        dry.status.success(),
+        "portable deskr --host --dry-run failed"
+    );
+    anyhow::ensure!(
+        unpacked.join("data").is_dir(),
+        "portable.flag did not create data/"
+    );
     for rel in [
         "deskr_xaml_styler.dll",
         "deskr_shell_menu.dll",
@@ -316,7 +328,11 @@ fn smoke_test_portable_zip(zip_path: &Path) -> anyhow::Result<()> {
         anyhow::ensure!(unpacked.join(rel).is_file(), "portable.zip missing {rel}");
     }
     if !pre_exists && let Some(ref p) = local_app_deskr {
-        anyhow::ensure!(!p.exists(), "portable mode unexpectedly created {}", p.display());
+        anyhow::ensure!(
+            !p.exists(),
+            "portable mode unexpectedly created {}",
+            p.display()
+        );
     }
     let _ = fs::remove_dir_all(&scratch);
     Ok(())

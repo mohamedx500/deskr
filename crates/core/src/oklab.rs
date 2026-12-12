@@ -78,7 +78,13 @@ pub fn build_win11_accent_palette(accent_rgb: u32) -> [u32; 8] {
     let mut out = [0u32; 8];
     for (i, d) in deltas.iter().enumerate() {
         let target_l = (base_l + d).clamp(0.18, 0.90);
-        let c_scale = if *d > 0.12 { 0.78 } else if *d < -0.18 { 0.82 } else { 1.0 };
+        let c_scale = if *d > 0.12 {
+            0.78
+        } else if *d < -0.18 {
+            0.82
+        } else {
+            1.0
+        };
         out[i] = oklab_to_rgb_u32(target_l, a * c_scale, ok_b * c_scale);
     }
     out
@@ -182,7 +188,11 @@ mod tests {
         assert!(ex1.is_dark);
         let b1 = ex1.accent_rgb & 0xFF;
         let r1 = (ex1.accent_rgb >> 16) & 0xFF;
-        assert!(b1 > r1, "expected cool blue/cyan accent, got #{:06X}", ex1.accent_rgb);
+        assert!(
+            b1 > r1,
+            "expected cool blue/cyan accent, got #{:06X}",
+            ex1.accent_rgb
+        );
         assert_eq!(encode_accent_palette_bytes(&ex1.palette_stops).len(), 32);
 
         let light_amber: Vec<u8> = (0..64).flat_map(|_| [245, 208, 138, 255]).collect();
@@ -190,6 +200,10 @@ mod tests {
         assert!(!ex2.is_dark);
         let r2 = (ex2.accent_rgb >> 16) & 0xFF;
         let b2 = ex2.accent_rgb & 0xFF;
-        assert!(r2 > b2, "expected warm amber accent, got #{:06X}", ex2.accent_rgb);
+        assert!(
+            r2 > b2,
+            "expected warm amber accent, got #{:06X}",
+            ex2.accent_rgb
+        );
     }
 }

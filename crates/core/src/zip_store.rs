@@ -201,8 +201,7 @@ fn parse_central_entry(
     let name_len = u16::from_le_bytes([raw[pos + 28], raw[pos + 29]]) as usize;
     let extra_len = u16::from_le_bytes([raw[pos + 30], raw[pos + 31]]) as usize;
     let comment_len = u16::from_le_bytes([raw[pos + 32], raw[pos + 33]]) as usize;
-    let ext_attr =
-        u32::from_le_bytes([raw[pos + 38], raw[pos + 39], raw[pos + 40], raw[pos + 41]]);
+    let ext_attr = u32::from_le_bytes([raw[pos + 38], raw[pos + 39], raw[pos + 40], raw[pos + 41]]);
     let local_off =
         u32::from_le_bytes([raw[pos + 42], raw[pos + 43], raw[pos + 44], raw[pos + 45]]) as usize;
     if ((ext_attr >> 16) & 0xF000) == 0xA000 {

@@ -82,7 +82,8 @@ impl JournalStore for MockJournalStore<'_> {
     }
 
     fn restore_defaults(&self) -> Result<(), PlatformError> {
-        let _ = self.restore_for_actor(deskr_core::RecoveryActor::RestoreDefaultsCli, None, None)?;
+        let _ =
+            self.restore_for_actor(deskr_core::RecoveryActor::RestoreDefaultsCli, None, None)?;
         Ok(())
     }
 

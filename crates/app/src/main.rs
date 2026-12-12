@@ -52,9 +52,7 @@ mod host_widgets;
 mod host_widgets_ops;
 
 use cli::{Command, help_text, parse_args};
-use crash_hook::{
-    init_logging, install_panic_hook, record_last_host_error, resolve_storage_paths,
-};
+use crash_hook::{init_logging, install_panic_hook, record_last_host_error, resolve_storage_paths};
 use deskr_core::BoxId;
 use deskr_core::brand::PRODUCT_NAME;
 use deskr_core::config::LoggingConfig;
@@ -76,13 +74,20 @@ fn main() -> anyhow::Result<()> {
     };
     if matches!(
         command,
-        Command::Help | Command::Version | Command::RestoreDefaults { .. }
-            | Command::Worker { .. } | Command::Host { dry_run: true }
+        Command::Help
+            | Command::Version
+            | Command::RestoreDefaults { .. }
+            | Command::Worker { .. }
+            | Command::Host { dry_run: true }
     ) {
         attach_cli_console();
     }
     let is_host_cmd = matches!(command, Command::Host { dry_run: false });
-    let cmd_paths = (!matches!(command, Command::Help | Command::Version | Command::Host { dry_run: true })).then(|| {
+    let cmd_paths = (!matches!(
+        command,
+        Command::Help | Command::Version | Command::Host { dry_run: true }
+    ))
+    .then(|| {
         let paths = resolve_command_storage_paths(&command);
         install_panic_hook(&paths.logs_dir);
         if !is_host_cmd {
@@ -94,7 +99,10 @@ fn main() -> anyhow::Result<()> {
     if let Err(ref err) = result {
         tracing::error!(error = %err, "deskr command failed");
         if is_host_cmd && let Some(ref paths) = cmd_paths {
-            record_last_host_error(&paths.logs_dir, &format!("Host engine exited with error: {err}"));
+            record_last_host_error(
+                &paths.logs_dir,
+                &format!("Host engine exited with error: {err}"),
+            );
         }
     }
     result
@@ -154,23 +162,32 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
                 Ok(deskr_center::run(false)?)
             }
         }
-        Command::Guard { pid, session_id, journal, clean_event, crash_history } => {
-            run_guard_mode(
-                pid,
-                session_id,
-                journal.as_deref(),
-                clean_event.as_deref(),
-                crash_history.as_deref(),
-            )
-        }
+        Command::Guard {
+            pid,
+            session_id,
+            journal,
+            clean_event,
+            crash_history,
+        } => run_guard_mode(
+            pid,
+            session_id,
+            journal.as_deref(),
+            clean_event.as_deref(),
+            crash_history.as_deref(),
+        ),
         Command::Worker { job } => run_worker_mode(job.as_deref()),
         Command::RestoreDefaults { journal } => run_restore_defaults(journal.as_deref()),
         Command::Shutdown => run_shutdown_command(),
         Command::DesktopAction(action) => {
             #[cfg(windows)]
-            { host_menus::run_desktop_action_ipc(action) }
+            {
+                host_menus::run_desktop_action_ipc(action)
+            }
             #[cfg(not(windows))]
-            { let _ = action; Ok(()) }
+            {
+                let _ = action;
+                Ok(())
+            }
         }
         Command::Help => {
             println!("{}", help_text());
@@ -352,26 +369,5 @@ fn run_host_mode(dry_run: bool) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_all_four_modes_and_restore_defaults() {
-        assert_eq!(parse_args(["--host".into()]).ok(), Some(Command::Host { dry_run: false }));
-        assert_eq!(parse_args(["--host".into(), "--dry-run".into()]).ok(), Some(Command::Host { dry_run: true }));
-        assert_eq!(parse_args(["--center".into()]).ok(), Some(Command::Center { tab: None, box_id: None }));
-        assert_eq!(parse_args(["--guard".into(), "--pid".into(), "42".into()]).ok(), Some(Command::Guard { pid: Some(42), session_id: None, journal: None, clean_event: None, crash_history: None }));
-        assert_eq!(parse_args(["--guard".into(), "--pid".into(), "42".into(), "--session".into(), "77".into(), "--journal".into(), "j.json".into(), "--clean-event".into(), "Local\\ev".into()]).ok(), Some(Command::Guard { pid: Some(42), session_id: Some(77), journal: Some("j.json".into()), clean_event: Some("Local\\ev".into()), crash_history: None }));
-        assert_eq!(parse_args(["--worker".into(), "--job".into(), "preblur".into()]).ok(), Some(Command::Worker { job: Some("preblur".into()) }));
-        assert_eq!(parse_args(["--shutdown".into()]).ok(), Some(Command::Shutdown));
-        assert_eq!(parse_args(["--restore-defaults".into()]).ok(), Some(Command::RestoreDefaults { journal: None }));
-    }
-
-    #[test]
-    fn help_text_includes_central_product_name() {
-        let text = help_text();
-        assert!(text.contains(PRODUCT_NAME));
-        assert!(text.contains("--host"));
-        assert!(text.contains("--restore-defaults"));
-    }
-}
+#[path = "main_tests.rs"]
+mod tests;

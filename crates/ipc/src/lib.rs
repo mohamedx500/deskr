@@ -2,6 +2,7 @@
 //! Versioned, length-prefixed per-user IPC framing and protocol messages for `deskr`.
 
 pub mod messages;
+pub mod messages_response;
 pub mod messages_summary;
 
 use std::io::{Read, Write};

@@ -236,7 +236,9 @@ fn pump_inputs_and_drops(
     if (g.hide_desktop_icons, g.unboxed_icons_stay_visible) != prev_dedup {
         let _ = crate::autostart_sync::persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
         ctx.pending_events
-            .push(deskr_ipc::IpcEvent::ConfigReloaded { locale_changed: false });
+            .push(deskr_ipc::IpcEvent::ConfigReloaded {
+                locale_changed: false,
+            });
     }
     if adapter.take_workspace_changed() {
         ctx.pending_events

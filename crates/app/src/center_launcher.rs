@@ -30,9 +30,7 @@ fn locate_tauri_center_exe(current_exe: &Path) -> Option<PathBuf> {
         .parent()
         .and_then(Path::file_name)
         .is_some_and(|n| n == "target");
-    if in_cargo_target
-        && let Some(repo_root) = dir.parent().and_then(Path::parent)
-    {
+    if in_cargo_target && let Some(repo_root) = dir.parent().and_then(Path::parent) {
         let dev_release = repo_root
             .join("apps")
             .join("center-ui")
@@ -148,7 +146,8 @@ mod tests {
 
         // Present deskr-center.exe + WebView2 -> Tauri 2 Control Center.
         fs::write(&tauri_exe, b"").expect("tauri placeholder");
-        let tauri = resolve_center_launch_plan(&core_exe, Some("boxes"), Some(BoxId(9)), true, false);
+        let tauri =
+            resolve_center_launch_plan(&core_exe, Some("boxes"), Some(BoxId(9)), true, false);
         assert!(tauri.uses_tauri);
         assert_eq!(tauri.exe, tauri_exe);
         assert_eq!(tauri.args, vec!["--tab", "boxes", "--box", "9"]);

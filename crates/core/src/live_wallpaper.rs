@@ -155,7 +155,10 @@ pub fn inspect_video_file_header(path: &Path) -> Result<VideoContainerKind, Core
     let meta = fs::symlink_metadata(path)
         .map_err(|e| val_err("video.io", &format!("stat video failed: {e}")))?;
     if meta.file_type().is_symlink() || !meta.is_file() {
-        return Err(val_err("video.io", "video must be a regular non-symlink file"));
+        return Err(val_err(
+            "video.io",
+            "video must be a regular non-symlink file",
+        ));
     }
     let file_len = usize::try_from(meta.len())
         .map_err(|_| val_err("video.size", "video file size overflow"))?;
@@ -165,8 +168,8 @@ pub fn inspect_video_file_header(path: &Path) -> Result<VideoContainerKind, Core
             "video file empty or exceeds 50 MiB limit",
         ));
     }
-    let mut f = File::open(path)
-        .map_err(|e| val_err("video.io", &format!("open video failed: {e}")))?;
+    let mut f =
+        File::open(path).map_err(|e| val_err("video.io", &format!("open video failed: {e}")))?;
     let mut head = [0u8; 64];
     let n = f
         .read(&mut head)
@@ -184,7 +187,9 @@ mod tests {
             0x00, 0x00, 0x00, 0x18, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm',
         ];
         assert_eq!(inspect_video_header(&mp4), Ok(VideoContainerKind::Mp4));
-        let webm = [0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81, 0x01, 0, 0, 0];
+        let webm = [
+            0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81, 0x01, 0, 0, 0,
+        ];
         assert_eq!(inspect_video_header(&webm), Ok(VideoContainerKind::Webm));
         assert!(inspect_video_header(b"not a valid video").is_err());
         assert!(is_supported_live_video_extension("loop.MP4"));

@@ -4,14 +4,14 @@ use std::time::Duration;
 
 use deskr_core::brand::PRODUCT_NAME;
 use deskr_core::{
-    BoxAppearance, BoxId, BoxPlacement, Config, CoreError, DesktopDocument, ItemCategory, RectDip,
-    RuleExpr, StateJournal, TabId, TabSort, TabSource, ThemeMode, ViewMode,
+    BoxAppearance, BoxId, Config, CoreError, StateJournal, TabId, TabSort, TabSource, ViewMode,
 };
 use deskr_ipc::{BoxDetailsInfo, IpcErrorCode, IpcEvent, IpcResponse, TabDetailsInfo};
 use deskr_platform::JournalStore;
 
 use crate::autostart_sync::{apply_autostart_setting, persist_config_atomic};
 use crate::ipc_dispatch::{HostRuntimeContext, err_resp};
+pub(crate) use crate::ipc_first_run::handle_apply_first_run_preset;
 
 pub(crate) fn handle_set_autostart(
     ctx: &mut HostRuntimeContext,
@@ -124,8 +124,9 @@ pub(crate) fn handle_update_config(
     ctx.themes.dirty |= ch.themes;
     ctx.widgets.dirty |= ch.widgets || ch.appearance;
     if !only_theme_tweak {
-        ctx.pending_events
-            .push(IpcEvent::ConfigReloaded { locale_changed: ch.locale });
+        ctx.pending_events.push(IpcEvent::ConfigReloaded {
+            locale_changed: ch.locale,
+        });
     }
     IpcResponse::Ack
 }
@@ -243,137 +244,46 @@ pub(crate) fn handle_remove_tab(
 }
 
 pub(crate) fn handle_set_active_tab(
-    ctx: &mut HostRuntimeContext, box_id: BoxId, tab_id: TabId, now_mono: Duration,
+    ctx: &mut HostRuntimeContext,
+    box_id: BoxId,
+    tab_id: TabId,
+    now_mono: Duration,
 ) -> IpcResponse {
     match ctx.doc.set_active_tab(box_id, tab_id) {
-        Ok(()) => { mark_doc_updated(ctx, now_mono); IpcResponse::Ack }
+        Ok(()) => {
+            mark_doc_updated(ctx, now_mono);
+            IpcResponse::Ack
+        }
         Err(e) => map_core_err(e),
     }
 }
 
 pub(crate) fn handle_rename_tab(
-    ctx: &mut HostRuntimeContext, box_id: BoxId, tab_id: TabId, name: &str, now_mono: Duration,
+    ctx: &mut HostRuntimeContext,
+    box_id: BoxId,
+    tab_id: TabId,
+    name: &str,
+    now_mono: Duration,
 ) -> IpcResponse {
-    let owns = ctx.doc.state().boxes.iter().any(|b| b.id == box_id && b.tabs.iter().any(|t| t.id == tab_id));
+    let owns = ctx
+        .doc
+        .state()
+        .boxes
+        .iter()
+        .any(|b| b.id == box_id && b.tabs.iter().any(|t| t.id == tab_id));
     if !owns {
         return err_resp(IpcErrorCode::NotFound, "tab not found in box");
     }
     match ctx.doc.rename_tab(tab_id, name) {
-        Ok(()) => { mark_doc_updated(ctx, now_mono); IpcResponse::Ack }
+        Ok(()) => {
+            mark_doc_updated(ctx, now_mono);
+            IpcResponse::Ack
+        }
         Err(e) => map_core_err(e),
     }
 }
 
-pub(crate) fn handle_apply_first_run_preset(
-    ctx: &mut HostRuntimeContext,
-    auto_organize: bool,
-    theme_mode: ThemeMode,
-    locale: &str,
-    now_mono: Duration,
-) -> IpcResponse {
-    let mut next_cfg = ctx.config.clone();
-    next_cfg.general.locale = locale.to_owned();
-    next_cfg.general.first_run_completed = true;
-    next_cfg.appearance.theme_mode = theme_mode;
-    let will_populate = ctx.doc.state().boxes.is_empty();
-    if will_populate {
-        // Enable clean desktop deduplication by default once replacement Boxes + rendered
-        // UnboxedDesktopOverlay are verified healthy (automatically falls back on render failure).
-        next_cfg.general.hide_desktop_icons = true;
-        next_cfg.general.unboxed_icons_stay_visible = true;
-    }
-    if will_populate && auto_organize {
-        let inbox_title = if locale.eq_ignore_ascii_case("ar") {
-            "الوارد"
-        } else {
-            "Inbox"
-        };
-        next_cfg.boxes.inbox_box_name = inbox_title.to_owned();
-    }
-    if let Err(e) = next_cfg.validate() {
-        return err_resp(IpcErrorCode::Validation, &e.to_string());
-    }
-    let locale_changed = next_cfg.general.locale != ctx.config.general.locale;
-    ctx.config = next_cfg;
-    if let Err(e) = persist_config_atomic(&ctx.config, &ctx.paths.config_toml) {
-        return err_resp(IpcErrorCode::Internal, &e);
-    }
-    if will_populate {
-        let app = ctx.config.appearance.default_box_appearance();
-        populate_first_run_boxes(&mut ctx.doc, auto_organize, locale, app);
-        ctx.rescan_requested = true;
-        mark_doc_updated(ctx, now_mono);
-    }
-    ctx.layout_dirty = true;
-    ctx.pending_events
-        .push(IpcEvent::ConfigReloaded { locale_changed });
-    IpcResponse::Ack
-}
-
-fn placement_rect(x: f32, y: f32, width: f32, height: f32) -> BoxPlacement {
-    BoxPlacement {
-        rect_dip: RectDip::new(x, y, width, height),
-        ..BoxPlacement::default()
-    }
-}
-
-fn populate_first_run_boxes(
-    doc: &mut DesktopDocument,
-    auto_organize: bool,
-    locale: &str,
-    app: BoxAppearance,
-) {
-    let is_ar = locale.eq_ignore_ascii_case("ar");
-    let main_tab = if is_ar { "الرئيسية" } else { "Main" };
-    if auto_organize {
-        let media_title = if is_ar { "الوسائط" } else { "Media" };
-        let pic_tab = if is_ar { "الصور" } else { "Pictures" };
-        let vid_tab = if is_ar { "الفيديو" } else { "Videos" };
-        let inbox_title = if is_ar { "الوارد" } else { "Inbox" };
-        if let Ok((media_id, pic_id)) = doc.create_box_with_appearance(
-            media_title,
-            pic_tab,
-            placement_rect(32.0, 32.0, 340.0, 260.0),
-            app.clone(),
-        ) {
-            let _ = doc.set_tab_source(
-                pic_id,
-                TabSource::RuleBased {
-                    rules: vec![RuleExpr::Category(ItemCategory::Image)],
-                    match_all: true,
-                },
-            );
-            let _ = doc.add_tab(
-                media_id,
-                vid_tab,
-                TabSource::RuleBased {
-                    rules: vec![RuleExpr::Category(ItemCategory::Video)],
-                    match_all: true,
-                },
-            );
-        }
-        let _ = doc.create_box_with_appearance(
-            inbox_title,
-            main_tab,
-            placement_rect(396.0, 32.0, 320.0, 260.0),
-            app,
-        );
-    } else {
-        let title = if is_ar {
-            "صندوق جديد"
-        } else {
-            "New Box"
-        };
-        let _ = doc.create_box_with_appearance(
-            title,
-            main_tab,
-            placement_rect(32.0, 32.0, 320.0, 240.0),
-            app,
-        );
-    }
-}
-
-fn mark_doc_updated(ctx: &mut HostRuntimeContext, now_mono: Duration) {
+pub(crate) fn mark_doc_updated(ctx: &mut HostRuntimeContext, now_mono: Duration) {
     ctx.persistence.mark_dirty(now_mono);
     ctx.layout_dirty = true;
     ctx.pending_events.push(IpcEvent::WorkspaceChanged);

@@ -185,7 +185,10 @@ mod tests {
     #[test]
     fn client_setcursor_handles_htclient_and_defers_non_client_areas() {
         assert!(!load_arrow_cursor().0.is_null());
-        assert_eq!(handle_client_setcursor(LPARAM(HTCLIENT as isize)), Some(LRESULT(1)));
+        assert_eq!(
+            handle_client_setcursor(LPARAM(HTCLIENT as isize)),
+            Some(LRESULT(1))
+        );
         assert_eq!(handle_client_setcursor(LPARAM(HTLEFT as isize)), None);
     }
 }

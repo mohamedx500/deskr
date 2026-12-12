@@ -83,7 +83,11 @@ pub fn verify_signed_catalog_manifest(
     }
 
     trust_state
-        .record_accepted(&envelope.category, envelope.catalog_version, min_version_floor)
+        .record_accepted(
+            &envelope.category,
+            envelope.catalog_version,
+            min_version_floor,
+        )
         .map_err(|e| PlatformError::OperationFailed(e.to_string()))?;
     Ok(envelope.catalog_version)
 }

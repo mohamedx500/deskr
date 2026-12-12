@@ -9,8 +9,7 @@ use deskr_platform::PlatformError;
 use windows::Win32::Graphics::Imaging::IWICBitmapSource;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, REG_VALUE_TYPE,
-    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
-    RegSetValueExW,
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
 use windows::core::{Interface, w};
 
@@ -93,7 +92,9 @@ pub(crate) fn write_jpeg_import_quality(value: Option<u32>) {
         Some(q) => {
             let bytes = q.clamp(60, 100).to_le_bytes();
             // SAFETY: Writes 4-byte DWORD `JPEGImportQuality` to per-user registry.
-            let _ = unsafe { RegSetValueExW(key, w!("JPEGImportQuality"), None, REG_DWORD, Some(&bytes)) };
+            let _ = unsafe {
+                RegSetValueExW(key, w!("JPEGImportQuality"), None, REG_DWORD, Some(&bytes))
+            };
         }
         None => {
             // SAFETY: Deletes previously absent `JPEGImportQuality` on clean journal restore.

@@ -260,11 +260,9 @@ pub fn end_session(
         && icons.modified_by_deskr
     {
         let allow_restore = match host.desktop_icon_state() {
-            Ok(live) => should_restore_desktop_icons(
-                icons,
-                live.registry_hide_icons,
-                live.shell_hide_icons,
-            ),
+            Ok(live) => {
+                should_restore_desktop_icons(icons, live.registry_hide_icons, live.shell_hide_icons)
+            }
             Err(_) => icons.original_defview_visible,
         };
         if allow_restore {

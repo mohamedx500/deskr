@@ -13,11 +13,8 @@ fn filesystem_identity_survives_rename_via_file_id_and_rejects_dir_mismatch() {
         ShellItemIdentity::filesystem(fid(1, 100), r"C:\Users\u\Desktop\notes.txt", false),
         ShellItemIdentity::filesystem(fid(1, 200), r"C:\Users\u\Desktop\Projects", true),
     ];
-    let renamed = ShellItemIdentity::filesystem(
-        fid(1, 100),
-        r"C:\Users\u\Desktop\notes_renamed.txt",
-        false,
-    );
+    let renamed =
+        ShellItemIdentity::filesystem(fid(1, 100), r"C:\Users\u\Desktop\notes_renamed.txt", false);
     assert_eq!(
         reconcile_shell_identity(&stored, &renamed, false),
         ShellIdentityMatch::ExactFileId(0)

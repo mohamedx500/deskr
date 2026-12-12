@@ -1,0 +1,5 @@
+# Pin exact LF line endings for SHA-256-verified asset manifests, pack configs, and licenses
+# so raw byte digests match identically on Windows, Linux, and macOS checkouts.
+assets/**/*.json text eol=lf
+assets/**/*.toml text eol=lf
+assets/**/LICENSE text eol=lf

@@ -6,8 +6,8 @@ use std::path::Path;
 
 use deskr_core::{
     BUILTIN_VECTOR_PACK_ID, BoxAppearance, Config, CursorPackManifest, DESKRTHEME_EXTENSION,
-    DeskrThemeBundle, DesktopDocument, ThemeManifest, validate_contained_path,
-    validate_safe_asset_id,
+    DeskrThemeBundle, DesktopDocument, THEME_MANIFEST_SCHEMA_VERSION, ThemeManifest, WallpaperMode,
+    validate_contained_path, validate_safe_asset_id,
 };
 use deskr_platform::PlatformError;
 
@@ -190,7 +190,7 @@ pub(crate) fn unpack_bundle_assets(
     Ok(())
 }
 
-pub(crate) fn should_clear_unpacked_theme_wallpaper(
+fn should_clear_unpacked_theme_wallpaper(
     m: &ThemeManifest,
     cfg: &Config,
     themes_dir: &Path,
@@ -239,28 +239,135 @@ pub fn apply_auto_adaptive_wallpaper_theme(
 }
 
 /// Applies coordinated real Windows 11 Taskbar & Desktop Icon presets paired with each curated theme.
-pub(crate) fn apply_curated_theme_personalization(
-    m: &ThemeManifest,
-    cfg: &mut Config,
-) {
+fn apply_curated_theme_personalization(m: &ThemeManifest, cfg: &mut Config) {
     use deskr_core::{DesktopIconStyleConfig, DesktopIconStylePreset, TaskbarStylePreset};
     let pers = &mut cfg.themes.personalization;
     pers.os_theme_mode = Some(m.theme_mode);
     pers.os_accent_rgb = (!m.use_system_accent).then_some(m.accent_rgb);
     pers.auto_match_wallpaper_accent = false;
     let paired = match m.id.as_str() {
-        "abyfjorden_night" => Some((TaskbarStylePreset::AcrylicBlack, DesktopIconStylePreset::AppleStyle)),
-        "kiruna_aurora" => Some((TaskbarStylePreset::AcrylicAccented, DesktopIconStylePreset::AppleStyle)),
-        "ocean_calm" => Some((TaskbarStylePreset::WindowGlass, DesktopIconStylePreset::SamsungStyle)),
-        "pastel_horizon" => Some((TaskbarStylePreset::AcrylicWhite, DesktopIconStylePreset::AppleStyle)),
-        "midnight_drive" => Some((TaskbarStylePreset::DockLike, DesktopIconStylePreset::AppleStyle)),
-        "obsidian_monolith" => Some((TaskbarStylePreset::Matter, DesktopIconStylePreset::SamsungStyle)),
-        "nordic_minimal" => Some((TaskbarStylePreset::TransparentWhite, DesktopIconStylePreset::CircularStyle)),
-        "desert_amber" => Some((TaskbarStylePreset::Squircle, DesktopIconStylePreset::SamsungStyle)),
+        "abyfjorden_night" => Some((
+            TaskbarStylePreset::AcrylicBlack,
+            DesktopIconStylePreset::AppleStyle,
+        )),
+        "kiruna_aurora" => Some((
+            TaskbarStylePreset::AcrylicAccented,
+            DesktopIconStylePreset::AppleStyle,
+        )),
+        "ocean_calm" => Some((
+            TaskbarStylePreset::WindowGlass,
+            DesktopIconStylePreset::SamsungStyle,
+        )),
+        "pastel_horizon" => Some((
+            TaskbarStylePreset::AcrylicWhite,
+            DesktopIconStylePreset::AppleStyle,
+        )),
+        "midnight_drive" => Some((
+            TaskbarStylePreset::DockLike,
+            DesktopIconStylePreset::AppleStyle,
+        )),
+        "obsidian_monolith" => Some((
+            TaskbarStylePreset::Matter,
+            DesktopIconStylePreset::SamsungStyle,
+        )),
+        "nordic_minimal" => Some((
+            TaskbarStylePreset::TransparentWhite,
+            DesktopIconStylePreset::CircularStyle,
+        )),
+        "desert_amber" => Some((
+            TaskbarStylePreset::Squircle,
+            DesktopIconStylePreset::SamsungStyle,
+        )),
         _ => None,
     };
     if let Some((tb, icon_preset)) = paired {
         pers.taskbar_style = tb;
         pers.desktop_icon_style = DesktopIconStyleConfig::defaults_for_preset(icon_preset);
+    }
+}
+
+pub(crate) fn build_export_manifest(
+    cfg: &Config,
+    id: &str,
+    wp_entry: Option<String>,
+    cursor_pack_files: Vec<String>,
+) -> ThemeManifest {
+    ThemeManifest {
+        schema_version: THEME_MANIFEST_SCHEMA_VERSION,
+        id: id.to_owned(),
+        name: format!("Exported ({id})"),
+        author: "deskr".to_owned(),
+        license: "MIT OR Apache-2.0".to_owned(),
+        theme_mode: cfg.appearance.theme_mode,
+        use_system_accent: cfg.appearance.use_system_accent,
+        accent_rgb: cfg.appearance.custom_accent_rgb,
+        frosted_glass_enabled: cfg.appearance.frosted_glass_enabled,
+        box_appearance: cfg.appearance.default_box_appearance(),
+        wallpaper_fit: cfg.wallpaper.fit,
+        wallpaper_bg_rgb: cfg.wallpaper.background_rgb,
+        wallpaper_entry: wp_entry,
+        cursor_enabled: cfg.cursors.enabled,
+        cursor_pack_id: cfg.cursors.active_pack.clone(),
+        cursor_size_px: cfg.cursors.size_px,
+        cursor_pack_files,
+        icon_pack_id: None,
+        preview_entry: "preview.svg".to_owned(),
+        personalization: cfg
+            .themes
+            .personalization
+            .enabled
+            .then(|| cfg.themes.personalization.clone()),
+    }
+}
+
+pub(crate) fn apply_manifest_to_config_and_doc(
+    m: &ThemeManifest,
+    cfg: &mut Config,
+    doc: &mut DesktopDocument,
+    themes_dir: &Path,
+) {
+    cfg.appearance.theme_mode = m.theme_mode;
+    cfg.appearance.use_system_accent = m.use_system_accent;
+    cfg.appearance.custom_accent_rgb = m.accent_rgb;
+    cfg.appearance.frosted_glass_enabled = m.frosted_glass_enabled;
+    cfg.appearance.default_box_opacity = m.box_appearance.opacity;
+    cfg.appearance.default_away_opacity = m.box_appearance.away_opacity;
+    cfg.appearance.default_box_color_rgb = m.box_appearance.color_rgb;
+    cfg.appearance.title_visibility = m.box_appearance.title_visibility;
+    cfg.wallpaper.fit = m.wallpaper_fit;
+    cfg.wallpaper.background_rgb = m.wallpaper_bg_rgb;
+    if let Some(ref wp_rel) = m.wallpaper_entry {
+        let unpacked = themes_dir.join("unpacked").join(&m.id).join(wp_rel);
+        let resolved = if unpacked.is_file() {
+            Some(unpacked)
+        } else {
+            deskr_core::resolve_bundled_assets_dir()
+                .map(|a| a.join(wp_rel))
+                .filter(|p| p.is_file())
+        };
+        if let Some(wp_file) = resolved {
+            cfg.wallpaper.mode = WallpaperMode::StaticPerMonitor;
+            cfg.wallpaper.default_image = Some(wp_file.to_string_lossy().into_owned());
+        }
+    } else if should_clear_unpacked_theme_wallpaper(m, cfg, themes_dir) {
+        cfg.wallpaper.mode = WallpaperMode::Disabled;
+        cfg.wallpaper.default_image = None;
+    }
+    cfg.cursors.enabled = m.cursor_enabled;
+    cfg.cursors.active_pack = m.cursor_pack_id.clone();
+    cfg.cursors.size_px = m.cursor_size_px;
+    if let Some(ref pers) = m.personalization {
+        // ADR-0010 opt-in invariant: an untrusted .deskrtheme never enables personalization on its own.
+        let was_enabled = cfg.themes.personalization.enabled;
+        cfg.themes.personalization = pers.clone();
+        cfg.themes.personalization.enabled = was_enabled;
+    } else if cfg.themes.personalization.enabled {
+        apply_curated_theme_personalization(m, cfg);
+    }
+    cfg.themes.active_theme_id = Some(m.id.clone());
+
+    let box_ids: Vec<_> = doc.state().boxes.iter().map(|b| b.id).collect();
+    for id in box_ids {
+        let _ = doc.update_box_appearance(id, m.box_appearance.clone());
     }
 }

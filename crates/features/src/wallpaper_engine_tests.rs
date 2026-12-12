@@ -144,6 +144,37 @@ fn auto_pause_rules_cover_all_six_mandatory_conditions() {
     }
 }
 
+struct WpTestHarness {
+    eng: WallpaperEngine,
+    mgr: MockWallpaperMgr,
+    jstore: MemoryJournal,
+    journal: StateJournal,
+}
+
+impl WpTestHarness {
+    fn new(pid: u32, ts: u64) -> Self {
+        Self {
+            eng: WallpaperEngine::new(),
+            mgr: MockWallpaperMgr::default(),
+            jstore: MemoryJournal(RefCell::new(None)),
+            journal: StateJournal::new(1, pid, ts),
+        }
+    }
+
+    fn step(&mut self, cfg: &WallpaperConfig, env: &WallpaperRuntimeEnv, secs: u64) -> bool {
+        self.eng
+            .sync_and_step(
+                cfg,
+                env,
+                Duration::from_secs(secs),
+                &mut self.mgr,
+                &self.jstore,
+                &mut self.journal,
+            )
+            .expect("step")
+    }
+}
+
 #[test]
 fn engine_journals_before_mutation_pauses_with_zero_timers_and_restores_on_disable() {
     let dir = std::env::temp_dir().join(format!("deskr_wp_eng_{}", std::process::id()));
@@ -162,27 +193,25 @@ fn engine_journals_before_mutation_pauses_with_zero_timers_and_restores_on_disab
         1
     );
 
-    let mut eng = WallpaperEngine::new();
-    let mut mgr = MockWallpaperMgr::default();
-    let jstore = MemoryJournal(RefCell::new(None));
-    let mut journal = StateJournal::new(1, 42, 1000);
+    let mut h = WpTestHarness::new(42, 1000);
     let env = WallpaperRuntimeEnv::default();
 
-    let s1 = eng.sync_and_step(
-        &cfg,
-        &env,
-        Duration::from_secs(0),
-        &mut mgr,
-        &jstore,
-        &mut journal,
-    );
-    assert!(s1.expect("step1") && journal.needs_recovery() && mgr.applied.len() == 1);
-    let _ = mgr.journal_seen_on_first_set;
+    let s1 = h.step(&cfg, &env, 0);
+    assert!(s1 && h.journal.needs_recovery() && h.mgr.applied.len() == 1);
+    let _ = h.mgr.journal_seen_on_first_set;
     assert_eq!(
-        eng.next_deadline_ms(&cfg, Duration::from_secs(10), mgr.local_wall_time()),
+        h.eng
+            .next_deadline_ms(&cfg, Duration::from_secs(10), h.mgr.local_wall_time()),
         Some(50_000)
     );
-    verify_pause_resume_and_restore(&mut eng, &mut cfg, &env, &mut mgr, &jstore, &mut journal);
+    verify_pause_resume_and_restore(
+        &mut h.eng,
+        &mut cfg,
+        &env,
+        &mut h.mgr,
+        &h.jstore,
+        &mut h.journal,
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -230,26 +259,12 @@ fn empty_slideshow_and_daynight_have_no_deadline_or_dirty_journal() {
     };
     assert_eq!(import_wallpaper_paths(&mut cfg, &[dir.join("note.txt")]), 0);
     assert!(cfg.default_image.is_none());
-    let (mut eng, mut mgr, jstore) = (
-        WallpaperEngine::new(),
-        MockWallpaperMgr::default(),
-        MemoryJournal(RefCell::new(None)),
-    );
-    let mut j = StateJournal::new(1, 42, 1000);
+    let mut h = WpTestHarness::new(42, 1000);
     let env = WallpaperRuntimeEnv::default();
-    let applied = eng
-        .sync_and_step(
-            &cfg,
-            &env,
-            Duration::from_secs(0),
-            &mut mgr,
-            &jstore,
-            &mut j,
-        )
-        .expect("empty step");
-    assert!(!applied && !j.needs_recovery() && mgr.applied.is_empty());
+    assert!(!h.step(&cfg, &env, 0) && !h.journal.needs_recovery() && h.mgr.applied.is_empty());
     assert_eq!(
-        eng.next_deadline_ms(&cfg, Duration::from_secs(0), mgr.local_wall_time()),
+        h.eng
+            .next_deadline_ms(&cfg, Duration::from_secs(0), h.mgr.local_wall_time()),
         None
     );
     let dn = WallpaperConfig {
@@ -257,7 +272,8 @@ fn empty_slideshow_and_daynight_have_no_deadline_or_dirty_journal() {
         ..WallpaperConfig::default()
     };
     assert_eq!(
-        eng.next_deadline_ms(&dn, Duration::from_secs(0), mgr.local_wall_time()),
+        h.eng
+            .next_deadline_ms(&dn, Duration::from_secs(0), h.mgr.local_wall_time()),
         None
     );
     let _ = fs::remove_dir_all(&dir);
@@ -332,17 +348,16 @@ fn explicit_static_wallpaper_switch_from_live_applies_immediately_even_when_desk
     let dir = std::env::temp_dir().join(format!("deskr_wp_switch_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("mkdir");
-    let mp4 = dir.join("loop.mp4");
-    let poster = dir.join("poster.png");
-    let static_img = dir.join("mountain.png");
+    let (mp4, poster, static_img) = (
+        dir.join("loop.mp4"),
+        dir.join("poster.png"),
+        dir.join("mountain.png"),
+    );
     fs::write(&mp4, b"\x00\x00\x00\x18ftypmp42").expect("mp4");
     fs::write(&poster, b"poster").expect("poster");
     fs::write(&static_img, b"mountain").expect("mountain");
 
-    let mut eng = WallpaperEngine::new();
-    let mut mgr = MockWallpaperMgr::default();
-    let jstore = MemoryJournal(RefCell::new(None));
-    let mut journal = StateJournal::new(1, 99, 2000);
+    let mut h = WpTestHarness::new(99, 2000);
     let covered_env = WallpaperRuntimeEnv {
         probe: WallpaperPauseProbe {
             desktop_covered: true,
@@ -350,15 +365,17 @@ fn explicit_static_wallpaper_switch_from_live_applies_immediately_even_when_desk
         },
         ..Default::default()
     };
-
     let live_cfg = WallpaperConfig {
         mode: WallpaperMode::LiveVideo,
         live_video_path: Some(mp4.to_string_lossy().into_owned()),
         live_poster_path: Some(poster.to_string_lossy().into_owned()),
         ..WallpaperConfig::default()
     };
-    assert!(eng.sync_and_step(&live_cfg, &covered_env, Duration::from_secs(1), &mut mgr, &jstore, &mut journal).expect("live"));
-    assert_eq!(eng.pause_reason(), Some(WallpaperPauseReason::DesktopCovered));
+    assert!(h.step(&live_cfg, &covered_env, 1));
+    assert_eq!(
+        h.eng.pause_reason(),
+        Some(WallpaperPauseReason::DesktopCovered)
+    );
 
     // Switching from LiveVideo to StaticPerMonitor while Control Center covers desktop applies immediately.
     let static_cfg = WallpaperConfig {
@@ -366,7 +383,10 @@ fn explicit_static_wallpaper_switch_from_live_applies_immediately_even_when_desk
         default_image: Some(static_img.to_string_lossy().into_owned()),
         ..WallpaperConfig::default()
     };
-    assert!(eng.sync_and_step(&static_cfg, &covered_env, Duration::from_secs(2), &mut mgr, &jstore, &mut journal).expect("static"));
-    assert_eq!(mgr.applied.last().map(|(_, p)| p.as_path()), Some(static_img.as_path()));
+    assert!(h.step(&static_cfg, &covered_env, 2));
+    assert_eq!(
+        h.mgr.applied.last().map(|(_, p)| p.as_path()),
+        Some(static_img.as_path())
+    );
     let _ = fs::remove_dir_all(&dir);
 }

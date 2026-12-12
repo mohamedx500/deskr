@@ -1,25 +1,38 @@
 //! Per-box geometry sync, lazy icon resolution, scene construction, and DComp submit.
 #![cfg(windows)]
 
+#[path = "host_render_views.rs"]
+mod views;
+
 use std::collections::BTreeMap;
 
 use deskr_core::{
-    BoxId, BoxPlacement, Config, DesktopBox, DesktopDocument, ItemAvailability, ItemId, ItemKind,
-    ItemRef, MonitorDescriptor, RectDip, RectI32, TitleVisibility, dip_to_px,
+    BoxId, BoxPlacement, Config, DesktopBox, DesktopDocument, ItemRef, MonitorDescriptor, RectDip,
+    RectI32, TitleVisibility, dip_to_px,
 };
-use deskr_features::box_anim::{BoxAnimRegistry, BoxAnimSnapshot};
-use deskr_features::box_interaction::BoxInteractionState;
+use deskr_features::box_anim::BoxAnimSnapshot;
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::{
-    BOX_HEADER_HEIGHT_DIP, BoxBackdropView, BoxItemView, BoxSceneInput, BoxTabPillView,
-    DesignTokens, LayoutDirection, RendererBackend, box_content_rect_for_header,
-    build_box_scene_styled, effective_header_height,
+    BOX_HEADER_HEIGHT_DIP, BoxBackdropView, DesignTokens, LayoutDirection, RendererBackend,
+    box_content_rect_for_header, build_box_scene_styled, effective_header_height,
 };
 
 use crate::host_adapter::sync_focus_and_dnd;
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_render::HostRenderState;
+use views::{build_item_views, build_scene_input, build_tab_pills};
+
+struct BoxFrameCtx<'a> {
+    dbox: &'a DesktopBox,
+    pl: Option<&'a BoxPlacement>,
+    dpi: u32,
+    sid: u64,
+    snap: BoxAnimSnapshot,
+    config: &'a Config,
+    tokens: &'a DesignTokens,
+    dir: LayoutDirection,
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_box_entry(
@@ -61,19 +74,17 @@ pub(crate) fn render_box_entry(
         boxes_visible && pl.is_none_or(|p| p.visible),
         tokens.high_contrast,
     );
-    let backdrop = resolve_box_backdrop(
-        st,
-        renderer,
-        box_px,
+    let fctx = BoxFrameCtx {
+        dbox,
+        pl,
         dpi,
+        sid,
         snap,
         config,
-        boxes_visible,
         tokens,
-    );
-    build_and_submit_box_scene(
-        st, manager, renderer, dnd, dbox, doc, pl, dpi, sid, snap, config, tokens, dir, backdrop,
-    )
+        dir,
+    };
+    build_and_submit_box_scene(st, manager, renderer, dnd, doc, fctx, box_px, boxes_visible)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -174,26 +185,31 @@ fn build_and_submit_box_scene(
     manager: &WindowsDesktopManager,
     renderer: &mut D2dRenderer,
     dnd: &HostDndCoordinator,
-    dbox: &DesktopBox,
     doc: &DesktopDocument,
-    pl: Option<&BoxPlacement>,
-    dpi: u32,
-    sid: u64,
-    snap: BoxAnimSnapshot,
-    config: &Config,
-    tokens: &DesignTokens,
-    dir: LayoutDirection,
-    backdrop: Option<BoxBackdropView>,
+    fctx: BoxFrameCtx<'_>,
+    box_px: RectI32,
+    boxes_visible: bool,
 ) -> bool {
-    let Some(tab) = dbox
+    let backdrop = resolve_box_backdrop(
+        st,
+        renderer,
+        box_px,
+        fctx.dpi,
+        fctx.snap,
+        fctx.config,
+        boxes_visible,
+        fctx.tokens,
+    );
+    let Some(tab) = fctx
+        .dbox
         .tabs
         .iter()
-        .find(|t| t.id == dbox.active_tab)
-        .or_else(|| dbox.tabs.first())
+        .find(|t| t.id == fctx.dbox.active_tab)
+        .or_else(|| fctx.dbox.tabs.first())
     else {
         return false;
     };
-    let inter = st.interactions.entry(dbox.id).or_default();
+    let inter = st.interactions.entry(fctx.dbox.id).or_default();
     inter
         .filter
         .filter_tab_into(tab, &doc.state().items, &mut st.filter_buf);
@@ -203,11 +219,11 @@ fn build_and_submit_box_scene(
         .filter_map(|id| doc.state().items.get(id))
         .collect();
     let content_rect = compute_box_content_rect(
-        dbox,
-        pl,
-        snap,
-        tokens,
-        dir,
+        fctx.dbox,
+        fctx.pl,
+        fctx.snap,
+        fctx.tokens,
+        fctx.dir,
         !inter.filter.query().is_empty() || inter.filter_focused,
     );
     let max_scroll = deskr_core::compute_max_scroll_dip(content_rect, item_refs.len(), &tab.view);
@@ -217,12 +233,11 @@ fn build_and_submit_box_scene(
         &item_refs,
         &tab.view,
         inter.scroll_offset_dip,
-        dpi as f32,
+        fctx.dpi as f32,
         renderer,
     );
     submit_scene_for_tab(
-        st, manager, renderer, dnd, dbox, tab, &item_refs, &bitmaps, pl, dpi, sid, snap, config,
-        tokens, dir, backdrop,
+        st, manager, renderer, dnd, tab, &item_refs, &bitmaps, fctx, backdrop,
     )
 }
 
@@ -259,82 +274,58 @@ fn compute_box_content_rect(
 
 #[allow(clippy::too_many_arguments)]
 fn submit_scene_for_tab(
-    st: &mut HostRenderState, manager: &WindowsDesktopManager, renderer: &mut D2dRenderer,
-    dnd: &HostDndCoordinator, dbox: &DesktopBox, tab: &deskr_core::DesktopTab,
-    item_refs: &[&ItemRef], bitmaps: &[Option<deskr_ui_kit::BitmapId>], pl: Option<&BoxPlacement>,
-    dpi: u32, sid: u64, snap: BoxAnimSnapshot, config: &Config, tokens: &DesignTokens,
-    dir: LayoutDirection, backdrop: Option<BoxBackdropView>,
-) -> bool {
-    let (drag_over_box, drop_tile) = { let ds = dnd.shared.borrow(); (ds.active_hover_box == Some(dbox.id), ds.active_hover_tile) };
-    let inter = st.interactions.entry(dbox.id).or_default();
-    let is_dragging = inter.is_dragging_box();
-    let tab_rename_buf = inter.tab_rename.as_ref().map(|r| (r.tab_id, format!("{}|", r.buffer)));
-    let tab_renaming = tab_rename_buf.as_ref().is_some_and(|(tid, _)| *tid == tab.id);
-    let pills = build_tab_pills(dbox, tab_rename_buf.as_ref());
-    let item_views = build_item_views(item_refs, bitmaps, inter, &st.anim, dbox.id, drop_tile);
-    let scene = st.scenes.entry(dbox.id).or_default();
-    let input = BoxSceneInput {
-        box_id: dbox.id, title: &dbox.title, width: snap.width, height: snap.expanded_height,
-        animated_height: snap.animated_height, surface_opacity: snap.backdrop_opacity,
-        rolled_up: pl.is_some_and(|p| p.rolled_up) || snap.is_rolled_up,
-        frozen: pl.is_some_and(|p| p.frozen), title_visibility: dbox.title_visibility,
-        pointer_inside: snap.pointer_inside, box_color_rgb: dbox.color_rgb,
-        title_font_family: dbox.title_font_family.as_deref(),
-        title_font_size_dip: dbox.title_font_size_dip, backdrop, tabs: &pills, active_tab: tab.id,
-        tab_switch_progress: snap.tab_switch_progress, tab_renaming, items: &item_views,
-        view: &tab.view, scroll_offset_dip: inter.scroll_offset_dip,
-        filter_text: inter.filter.query(), filter_focused: inter.filter_focused,
-        filter_placeholder: &st.catalog.box_ui.filter_placeholder,
-        empty_hint: &st.catalog.box_ui.empty_tab,
-        rubber_band: inter.rubber_band.map(|rb| rb.rect()), drag_over_box,
-    };
-    let icon_st = &config.themes.personalization.desktop_icon_style;
-    let hit_map = build_box_scene_styled(&input, icon_st, tokens, dir, &st.catalog.locale, scene);
-    if !is_dragging { sync_focus_and_dnd(manager, dnd, dbox, tab, dpi, item_refs, &hit_map); }
-    st.hit_maps.insert(dbox.id, hit_map);
-    renderer.render_frame_deferred(sid, scene).is_ok()
-}
-
-fn build_tab_pills<'a>(
-    dbox: &'a DesktopBox,
-    renaming: Option<&'a (deskr_core::TabId, String)>,
-) -> Vec<BoxTabPillView<'a>> {
-    dbox.tabs
-        .iter()
-        .map(|t| BoxTabPillView {
-            id: t.id,
-            label: renaming
-                .filter(|(tid, _)| *tid == t.id)
-                .map_or(t.name.as_str(), |(_, buf)| buf.as_str()),
-        })
-        .collect()
-}
-
-fn build_item_views<'a>(
-    item_refs: &[&'a ItemRef],
+    st: &mut HostRenderState,
+    manager: &WindowsDesktopManager,
+    renderer: &mut D2dRenderer,
+    dnd: &HostDndCoordinator,
+    tab: &deskr_core::DesktopTab,
+    item_refs: &[&ItemRef],
     bitmaps: &[Option<deskr_ui_kit::BitmapId>],
-    inter: &'a BoxInteractionState,
-    anim: &BoxAnimRegistry,
-    box_id: BoxId,
-    drop_tile: Option<ItemId>,
-) -> Vec<BoxItemView<'a>> {
-    item_refs
-        .iter()
-        .zip(bitmaps.iter())
-        .map(|(it, bmp)| {
-            let renaming = inter.rename.as_ref().filter(|r| r.item_id == it.id);
-            BoxItemView {
-                id: it.id,
-                label: renaming.map_or(it.display_name.as_str(), |r| r.buffer.as_str()),
-                icon: *bmp,
-                is_missing: matches!(it.availability, ItemAvailability::Missing { .. }),
-                is_selected: inter.selected.contains(&it.id),
-                is_focused: inter.focused == Some(it.id),
-                hover_alpha: anim.item_hover_alpha(box_id, it.id),
-                is_renaming: renaming.is_some(),
-                is_executable: it.kind == ItemKind::Application,
-                is_drop_target: drop_tile == Some(it.id),
-            }
-        })
-        .collect()
+    fctx: BoxFrameCtx<'_>,
+    backdrop: Option<BoxBackdropView>,
+) -> bool {
+    let (drag_over_box, drop_tile) = {
+        let ds = dnd.shared.borrow();
+        (
+            ds.active_hover_box == Some(fctx.dbox.id),
+            ds.active_hover_tile,
+        )
+    };
+    let inter = st.interactions.entry(fctx.dbox.id).or_default();
+    let is_dragging = inter.is_dragging_box();
+    let tab_rename_buf = inter
+        .tab_rename
+        .as_ref()
+        .map(|r| (r.tab_id, format!("{}|", r.buffer)));
+    let tab_renaming = tab_rename_buf
+        .as_ref()
+        .is_some_and(|(tid, _)| *tid == tab.id);
+    let pills = build_tab_pills(fctx.dbox, tab_rename_buf.as_ref());
+    let item_views = build_item_views(item_refs, bitmaps, inter, &st.anim, fctx.dbox.id, drop_tile);
+    let scene = st.scenes.entry(fctx.dbox.id).or_default();
+    let input = build_scene_input(
+        &fctx,
+        tab,
+        inter,
+        &pills,
+        &item_views,
+        &st.catalog,
+        backdrop,
+        tab_renaming,
+        drag_over_box,
+    );
+    let icon_st = &fctx.config.themes.personalization.desktop_icon_style;
+    let hit_map = build_box_scene_styled(
+        &input,
+        icon_st,
+        fctx.tokens,
+        fctx.dir,
+        &st.catalog.locale,
+        scene,
+    );
+    if !is_dragging {
+        sync_focus_and_dnd(manager, dnd, fctx.dbox, tab, fctx.dpi, item_refs, &hit_map);
+    }
+    st.hit_maps.insert(fctx.dbox.id, hit_map);
+    renderer.render_frame_deferred(fctx.sid, scene).is_ok()
 }

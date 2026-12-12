@@ -171,17 +171,26 @@ impl PersonalizationConfig {
         if let Some(rgb) = self.os_accent_rgb
             && rgb > MAX_RGB_U32
         {
-            return Err(val_err("themes.personalization.os_accent_rgb", "must be <= 0xFFFFFF"));
+            return Err(val_err(
+                "themes.personalization.os_accent_rgb",
+                "must be <= 0xFFFFFF",
+            ));
         }
         if let Some(rgb) = self.taskbar_tint_rgb
             && rgb > MAX_RGB_U32
         {
-            return Err(val_err("themes.personalization.taskbar_tint_rgb", "must be <= 0xFFFFFF"));
+            return Err(val_err(
+                "themes.personalization.taskbar_tint_rgb",
+                "must be <= 0xFFFFFF",
+            ));
         }
         if let Some(rgb) = self.start_menu_tint_rgb
             && rgb > MAX_RGB_U32
         {
-            return Err(val_err("themes.personalization.start_menu_tint_rgb", "must be <= 0xFFFFFF"));
+            return Err(val_err(
+                "themes.personalization.start_menu_tint_rgb",
+                "must be <= 0xFFFFFF",
+            ));
         }
         self.desktop_icon_style.validate()
     }

@@ -259,7 +259,8 @@ mod tests {
             );
         }
 
-        let bad_img = std::env::temp_dir().join(format!("deskr_bad_wic_{}.webp", std::process::id()));
+        let bad_img =
+            std::env::temp_dir().join(format!("deskr_bad_wic_{}.webp", std::process::id()));
         fs::write(&bad_img, b"RIFF\x00\x00\x00\x00WEBPGARBAGE").expect("write bad");
         assert!(decode_wallpaper_thumbnail(&bad_img, 160, 100).is_err());
         let _ = fs::remove_file(&bad_img);

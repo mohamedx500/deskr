@@ -312,18 +312,30 @@ impl DesktopIconStyleConfig {
     /// Validates numeric ranges for all icon style fields.
     pub fn validate(&self) -> Result<(), CoreError> {
         if self.corner_curvature_pct > 100 {
-            return Err(val_err("desktop_icon_style.corner_curvature_pct", "must be 0..=100"));
+            return Err(val_err(
+                "desktop_icon_style.corner_curvature_pct",
+                "must be 0..=100",
+            ));
         }
         if self.backing_opacity_pct > 100 {
-            return Err(val_err("desktop_icon_style.backing_opacity_pct", "must be 0..=100"));
+            return Err(val_err(
+                "desktop_icon_style.backing_opacity_pct",
+                "must be 0..=100",
+            ));
         }
         if !(50..=100).contains(&self.inner_icon_scale_pct) {
-            return Err(val_err("desktop_icon_style.inner_icon_scale_pct", "must be 50..=100"));
+            return Err(val_err(
+                "desktop_icon_style.inner_icon_scale_pct",
+                "must be 50..=100",
+            ));
         }
         if let Some(rgb) = self.backing_tint_rgb
             && rgb > MAX_RGB_U32
         {
-            return Err(val_err("desktop_icon_style.backing_tint_rgb", "must be <= 0xFFFFFF"));
+            return Err(val_err(
+                "desktop_icon_style.backing_tint_rgb",
+                "must be <= 0xFFFFFF",
+            ));
         }
         Ok(())
     }

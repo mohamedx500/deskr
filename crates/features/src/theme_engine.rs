@@ -7,16 +7,15 @@ use std::path::{Path, PathBuf};
 use deskr_anim::SpringParams;
 use deskr_core::{
     Config, DESKRTHEME_EXTENSION, DeskrThemeBundle, DesktopDocument, PersonalizationConfig,
-    StateJournal, THEME_MANIFEST_SCHEMA_VERSION, ThemeManifest, WallpaperMode,
-    builtin_theme_manifests, generate_theme_preview_svg,
+    StateJournal, ThemeManifest, builtin_theme_manifests, generate_theme_preview_svg,
 };
 use deskr_platform::{JournalStore, PersonalizationManager, PlatformError};
 use deskr_ui_kit::LayoutDirection;
 
 use crate::theme_bundle_io::{
-    apply_curated_theme_personalization, collect_custom_cursor_pack_entries, collect_theme_dir,
-    install_bundled_cursor_pack, restore_revert_box_appearances, save_revert_box_appearances,
-    should_clear_unpacked_theme_wallpaper, unpack_bundle_assets,
+    apply_manifest_to_config_and_doc, build_export_manifest, collect_custom_cursor_pack_entries,
+    collect_theme_dir, install_bundled_cursor_pack, restore_revert_box_appearances,
+    save_revert_box_appearances, unpack_bundle_assets,
 };
 use crate::{Feature, FeatureError, FeatureId, FeatureManifest, FeatureState};
 
@@ -120,40 +119,6 @@ pub fn export_deskrtheme_file(
     Ok(dst)
 }
 
-fn build_export_manifest(
-    cfg: &Config,
-    id: &str,
-    wp_entry: Option<String>,
-    cursor_pack_files: Vec<String>,
-) -> ThemeManifest {
-    ThemeManifest {
-        schema_version: THEME_MANIFEST_SCHEMA_VERSION,
-        id: id.to_owned(),
-        name: format!("Exported ({id})"),
-        author: "deskr".to_owned(),
-        license: "MIT OR Apache-2.0".to_owned(),
-        theme_mode: cfg.appearance.theme_mode,
-        use_system_accent: cfg.appearance.use_system_accent,
-        accent_rgb: cfg.appearance.custom_accent_rgb,
-        frosted_glass_enabled: cfg.appearance.frosted_glass_enabled,
-        box_appearance: cfg.appearance.default_box_appearance(),
-        wallpaper_fit: cfg.wallpaper.fit,
-        wallpaper_bg_rgb: cfg.wallpaper.background_rgb,
-        wallpaper_entry: wp_entry,
-        cursor_enabled: cfg.cursors.enabled,
-        cursor_pack_id: cfg.cursors.active_pack.clone(),
-        cursor_size_px: cfg.cursors.size_px,
-        cursor_pack_files,
-        icon_pack_id: None,
-        preview_entry: "preview.svg".to_owned(),
-        personalization: cfg
-            .themes
-            .personalization
-            .enabled
-            .then(|| cfg.themes.personalization.clone()),
-    }
-}
-
 /// Applies a built-in or installed theme in one click, snapshotting `cfg` for one-click revert.
 pub fn apply_theme_by_id(
     theme_id: &str,
@@ -177,58 +142,6 @@ pub fn apply_theme_by_id(
     }
     apply_manifest_to_config_and_doc(&manifest, cfg, doc, themes_dir);
     Ok(manifest)
-}
-
-fn apply_manifest_to_config_and_doc(
-    m: &ThemeManifest,
-    cfg: &mut Config,
-    doc: &mut DesktopDocument,
-    themes_dir: &Path,
-) {
-    cfg.appearance.theme_mode = m.theme_mode;
-    cfg.appearance.use_system_accent = m.use_system_accent;
-    cfg.appearance.custom_accent_rgb = m.accent_rgb;
-    cfg.appearance.frosted_glass_enabled = m.frosted_glass_enabled;
-    cfg.appearance.default_box_opacity = m.box_appearance.opacity;
-    cfg.appearance.default_away_opacity = m.box_appearance.away_opacity;
-    cfg.appearance.default_box_color_rgb = m.box_appearance.color_rgb;
-    cfg.appearance.title_visibility = m.box_appearance.title_visibility;
-    cfg.wallpaper.fit = m.wallpaper_fit;
-    cfg.wallpaper.background_rgb = m.wallpaper_bg_rgb;
-    if let Some(ref wp_rel) = m.wallpaper_entry {
-        let unpacked = themes_dir.join("unpacked").join(&m.id).join(wp_rel);
-        let resolved = if unpacked.is_file() {
-            Some(unpacked)
-        } else {
-            deskr_core::resolve_bundled_assets_dir()
-                .map(|a| a.join(wp_rel))
-                .filter(|p| p.is_file())
-        };
-        if let Some(wp_file) = resolved {
-            cfg.wallpaper.mode = WallpaperMode::StaticPerMonitor;
-            cfg.wallpaper.default_image = Some(wp_file.to_string_lossy().into_owned());
-        }
-    } else if should_clear_unpacked_theme_wallpaper(m, cfg, themes_dir) {
-        cfg.wallpaper.mode = WallpaperMode::Disabled;
-        cfg.wallpaper.default_image = None;
-    }
-    cfg.cursors.enabled = m.cursor_enabled;
-    cfg.cursors.active_pack = m.cursor_pack_id.clone();
-    cfg.cursors.size_px = m.cursor_size_px;
-    if let Some(ref pers) = m.personalization {
-        // ADR-0010 opt-in invariant: an untrusted .deskrtheme never enables personalization on its own.
-        let was_enabled = cfg.themes.personalization.enabled;
-        cfg.themes.personalization = pers.clone();
-        cfg.themes.personalization.enabled = was_enabled;
-    } else if cfg.themes.personalization.enabled {
-        apply_curated_theme_personalization(m, cfg);
-    }
-    cfg.themes.active_theme_id = Some(m.id.clone());
-
-    let box_ids: Vec<_> = doc.state().boxes.iter().map(|b| b.id).collect();
-    for id in box_ids {
-        let _ = doc.update_box_appearance(id, m.box_appearance.clone());
-    }
 }
 
 /// Reverts `cfg` and box appearances to the pre-theme snapshot saved before `apply_theme_by_id`.
@@ -370,18 +283,39 @@ const EMPTY_OS_FIELDS: OsRegistryTuple = (None, None, None, None, None, None, No
 
 fn os_registry_fields(c: &PersonalizationConfig) -> OsRegistryTuple {
     (
-        c.taskbar_alignment, c.taskbar_auto_hide, c.taskbar_transparency,
-        c.desktop_icon_size_px, c.desktop_icon_spacing_px, c.os_theme_mode, c.os_accent_rgb,
+        c.taskbar_alignment,
+        c.taskbar_auto_hide,
+        c.taskbar_transparency,
+        c.desktop_icon_size_px,
+        c.desktop_icon_spacing_px,
+        c.os_theme_mode,
+        c.os_accent_rgb,
     )
 }
 
 impl Feature for ThemeEngine {
-    fn manifest(&self) -> &FeatureManifest { &self.manifest }
-    fn init(&mut self) -> Result<(), FeatureError> { Ok(()) }
-    fn enable(&mut self) -> Result<(), FeatureError> { self.state = FeatureState::Enabled; Ok(()) }
-    fn disable(&mut self) -> Result<(), FeatureError> { self.reset_applied(); Ok(()) }
-    fn suspend(&mut self) -> Result<(), FeatureError> { self.state = FeatureState::Suspended; Ok(()) }
-    fn resume(&mut self) -> Result<(), FeatureError> { self.state = FeatureState::Enabled; Ok(()) }
+    fn manifest(&self) -> &FeatureManifest {
+        &self.manifest
+    }
+    fn init(&mut self) -> Result<(), FeatureError> {
+        Ok(())
+    }
+    fn enable(&mut self) -> Result<(), FeatureError> {
+        self.state = FeatureState::Enabled;
+        Ok(())
+    }
+    fn disable(&mut self) -> Result<(), FeatureError> {
+        self.reset_applied();
+        Ok(())
+    }
+    fn suspend(&mut self) -> Result<(), FeatureError> {
+        self.state = FeatureState::Suspended;
+        Ok(())
+    }
+    fn resume(&mut self) -> Result<(), FeatureError> {
+        self.state = FeatureState::Enabled;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

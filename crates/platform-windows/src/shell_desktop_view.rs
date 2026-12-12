@@ -11,19 +11,21 @@ use deskr_platform::{PlatformError, ShellExecutor};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, MAX_PATH};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
-    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileIdInfo,
-    GetFileInformationByHandleEx, OPEN_EXISTING,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileIdInfo, GetFileInformationByHandleEx,
+    OPEN_EXISTING,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile,
     IServiceProvider, STGM_READ,
 };
 use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Shell::Common::{ITEMIDLIST, STRRET, STRRET_CSTR, STRRET_OFFSET, STRRET_WSTR};
+use windows::Win32::UI::Shell::Common::{
+    ITEMIDLIST, STRRET, STRRET_CSTR, STRRET_OFFSET, STRRET_WSTR,
+};
 use windows::Win32::UI::Shell::{
     CSIDL_DESKTOP, IFolderView, IShellBrowser, IShellFolder, IShellLinkW, IShellWindows,
-    SEE_MASK_IDLIST, SHGDN_FORPARSING, SHGDN_NORMAL, SHParseDisplayName, SID_STopLevelBrowser,
-    SLGP_RAWPATH, SVGIO_ALLVIEW, SWC_DESKTOP, SWFO_NEEDDISPATCH, SHELLEXECUTEINFOW,
+    SEE_MASK_IDLIST, SHELLEXECUTEINFOW, SHGDN_FORPARSING, SHGDN_NORMAL, SHParseDisplayName,
+    SID_STopLevelBrowser, SLGP_RAWPATH, SVGIO_ALLVIEW, SWC_DESKTOP, SWFO_NEEDDISPATCH,
     ShellExecuteExW, ShellLink, ShellWindows,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -79,8 +81,8 @@ fn open_desktop_folder_view() -> Result<(IFolderView, IShellFolder), PlatformErr
     // SAFETY: `ShellWindows` is the standard documented Shell COM automation class.
     let windows_com: IShellWindows = unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_ALL) }
         .map_err(|e| {
-            PlatformError::OperationFailed(format!("CoCreateInstance(ShellWindows): {e}"))
-        })?;
+        PlatformError::OperationFailed(format!("CoCreateInstance(ShellWindows): {e}"))
+    })?;
     let mut hwnd_out = 0i32;
     let loc = VARIANT::from(i32::try_from(CSIDL_DESKTOP).unwrap_or(0));
     let empty = VARIANT::default();
@@ -293,8 +295,9 @@ pub fn read_file_object_id(path: &Path) -> Option<FileObjectId> {
 
 fn read_shortcut_target_metadata(path: &Path) -> Option<(Option<String>, Option<String>)> {
     let _com = ComApartmentGuard::init_sta().ok()?;
-    // SAFETY: Standard in-proc `ShellLink` COM object read-only load (`STGM_READ`, no `Resolve`).
-    let link: IShellLinkW = unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
+    let link: IShellLinkW =
+        // SAFETY: Standard in-proc `ShellLink` COM object read-only load (`STGM_READ`, no `Resolve`).
+        unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }.ok()?;
     let persist: IPersistFile = link.cast().ok()?;
     let path_w = HSTRING::from(path.as_os_str());
     // SAFETY: Loads `.lnk` read-only without probing network or mutating the shortcut file.
@@ -321,14 +324,16 @@ fn read_shortcut_target_metadata(path: &Path) -> Option<(Option<String>, Option<
 
     let mut args_buf = vec![0u16; 512];
     // SAFETY: `args_buf` is a writable UTF-16 buffer for `IShellLinkW::GetArguments`.
-    let args_hash = unsafe { link.GetArguments(&mut args_buf) }.ok().and_then(|()| {
-        let end = args_buf.iter().position(|&c| c == 0).unwrap_or(0);
-        (end > 0).then(|| {
-            let s = String::from_utf16_lossy(&args_buf[..end]);
-            let full = sha256_hex(s.as_bytes());
-            full.chars().take(16).collect()
-        })
-    });
+    let args_hash = unsafe { link.GetArguments(&mut args_buf) }
+        .ok()
+        .and_then(|()| {
+            let end = args_buf.iter().position(|&c| c == 0).unwrap_or(0);
+            (end > 0).then(|| {
+                let s = String::from_utf16_lossy(&args_buf[..end]);
+                let full = sha256_hex(s.as_bytes());
+                full.chars().take(16).collect()
+            })
+        });
     Some((target, args_hash))
 }
 

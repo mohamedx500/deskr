@@ -181,10 +181,16 @@ pub fn parse_allowed_update_https_url(url: &str) -> Result<(String, String), Cor
     let host = &rest[..slash];
     let path = &rest[slash..];
     if host.contains('@') || host.contains(':') || path.len() < 2 {
-        return Err(val_err("update.url", "rejected unsafe update URL authority"));
+        return Err(val_err(
+            "update.url",
+            "rejected unsafe update URL authority",
+        ));
     }
     let host_lower = host.to_ascii_lowercase();
-    if !ALLOWED_UPDATE_REDIRECT_HOSTS.iter().any(|&h| h == host_lower) {
+    if !ALLOWED_UPDATE_REDIRECT_HOSTS
+        .iter()
+        .any(|&h| h == host_lower)
+    {
         return Err(val_err(
             "update.url",
             "update redirect host is not in the GitHub release allowlist",
@@ -246,7 +252,10 @@ mod tests {
             )
         );
         assert!(super::parse_allowed_update_https_url("https://evil.example/foo.zip").is_err());
-        assert!(super::parse_allowed_update_https_url("https://github.com@evil.example/foo.zip").is_err());
+        assert!(
+            super::parse_allowed_update_https_url("https://github.com@evil.example/foo.zip")
+                .is_err()
+        );
         assert!(super::parse_allowed_update_https_url("http://github.com/a/b").is_err());
         assert_eq!(
             SemVer::parse("v1.2.3").expect("semver"),

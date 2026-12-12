@@ -234,8 +234,11 @@ impl BoxAnimState {
         self.away_deadline = None;
         self.rollup_deadline = None;
         let dur = effective_fade_secs(motion, os_reduce);
-        self.cursor_opacity
-            .start_or_retarget(self.target_active_opacity, dur, Easing::EaseOutCubic);
+        self.cursor_opacity.start_or_retarget(
+            self.target_active_opacity,
+            dur,
+            Easing::EaseOutCubic,
+        );
         let snap = should_snap_all(motion, os_reduce) || should_cross_fade(motion, os_reduce);
         if self.auto_rollup {
             self.auto_rolled_up = false;

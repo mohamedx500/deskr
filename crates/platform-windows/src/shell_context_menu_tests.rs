@@ -38,13 +38,18 @@ fn hkcu_cascading_menu_registers_updates_and_cleans_up() {
             read_str(&format!(r"{shell_root}\shell\01_create_box\command"), "").as_deref(),
             Some(r#""C:\Tools\deskr.exe" --desktop-action create-box"#)
         );
-        let restore_key = open_key_read(&format!(r"{shell_root}\shell\04_restore_defaults")).ok().flatten();
+        let restore_key = open_key_read(&format!(r"{shell_root}\shell\04_restore_defaults"))
+            .ok()
+            .flatten();
         assert_eq!(
             restore_key.and_then(|k| read_dword_val(k.0, "CommandFlags").ok().flatten()),
             Some(CMD_FLAG_SEPARATOR_BEFORE)
         );
 
-        assert!(mgr.update_if_registered(exe, icon, &sample_labels("Show Boxes")).is_ok());
+        assert!(
+            mgr.update_if_registered(exe, icon, &sample_labels("Show Boxes"))
+                .is_ok()
+        );
         assert_eq!(
             read_str(&format!(r"{shell_root}\shell\02_toggle_boxes"), "MUIVerb").as_deref(),
             Some("Show Boxes")
@@ -70,7 +75,10 @@ fn update_if_registered_does_not_resurrect_menu_after_restore_defaults_cleanup()
         assert!(delete_tree(&shell_root).is_ok());
         assert!(delete_tree(&state_root).is_ok());
 
-        assert!(mgr.update_if_registered(exe, icon, &sample_labels("Show Boxes")).is_ok());
+        assert!(
+            mgr.update_if_registered(exe, icon, &sample_labels("Show Boxes"))
+                .is_ok()
+        );
         assert!(open_key_read(&shell_root).ok().flatten().is_none());
         assert!(open_key_read(&state_root).ok().flatten().is_none());
     }

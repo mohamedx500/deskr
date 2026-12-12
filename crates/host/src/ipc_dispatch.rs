@@ -325,9 +325,11 @@ fn dispatch_box_tab_ipc(
         IpcRequest::SetActiveTab { box_id, tab_id } => {
             handle_set_active_tab(ctx, box_id, tab_id, now_mono)
         }
-        IpcRequest::RenameTab { box_id, tab_id, name } => {
-            handle_rename_tab(ctx, box_id, tab_id, &name, now_mono)
-        }
+        IpcRequest::RenameTab {
+            box_id,
+            tab_id,
+            name,
+        } => handle_rename_tab(ctx, box_id, tab_id, &name, now_mono),
         _ => err_resp(IpcErrorCode::Validation, "unsupported IPC request"),
     }
 }

@@ -87,15 +87,17 @@ fn unboxed_items_excludes_boxed_by_source_and_path_and_lays_out_grid() {
 fn unboxed_entries_merge_virtual_shell_items_and_preserve_non_overlapping_positions() {
     let doc = sample_boxed_doc();
     let desktop = vec![
-        scan_entry("boxed_renamed.txt", r"C:\Users\u\Desktop\boxed_renamed.txt", Some(10)),
+        scan_entry(
+            "boxed_renamed.txt",
+            r"C:\Users\u\Desktop\boxed_renamed.txt",
+            Some(10),
+        ),
         scan_entry("notes.txt", r"C:\Users\u\Desktop\notes.txt", Some(20)),
         scan_entry("report.pdf", r"C:\Users\u\Desktop\report.pdf", Some(21)),
     ];
     let shell_items = vec![
         JournaledDesktopItem {
-            identity: ShellItemIdentity::virtual_shell(
-                "::{645FF040-5081-101B-9F08-00AA002F954E}",
-            ),
+            identity: ShellItemIdentity::virtual_shell("::{645FF040-5081-101B-9F08-00AA002F954E}"),
             display_name: "Recycle Bin".into(),
             original_pos_px: Some((16, 16)),
             monitor_id: Some("MON1".into()),
@@ -149,17 +151,26 @@ fn sixty_plus_items_with_collisions_and_long_names_have_zero_overlaps_across_dpi
     ] {
         let entries: Vec<UnboxedDesktopEntry> = (0..65usize)
             .map(|i| {
-                let name = format!("737569150_122190036902838234_extremely_long_desktop_filename_{i:02}.png");
+                let name = format!(
+                    "737569150_122190036902838234_extremely_long_desktop_filename_{i:02}.png"
+                );
                 let path = format!(r"C:\Users\u\Desktop\{name}");
                 // Intentionally collide groups of 5 items onto the same native coordinates.
-                let colliding_pos = (i < 45).then_some((((i % 9) as i32) * 90 + 14, ((i % 4) as i32) * 105 + 14));
+                let colliding_pos =
+                    (i < 45).then_some((((i % 9) as i32) * 90 + 14, ((i % 4) as i32) * 105 + 14));
                 UnboxedDesktopEntry {
                     identity: ShellItemIdentity::filesystem(
-                        Some(FileObjectId { volume_serial: 1, file_id_128: (i + 1) as u128 }),
+                        Some(FileObjectId {
+                            volume_serial: 1,
+                            file_id_128: (i + 1) as u128,
+                        }),
                         &path,
                         false,
                     ),
-                    source: IconSourceKey::FileId { volume_serial: 1, file_id: (i + 1) as u128 },
+                    source: IconSourceKey::FileId {
+                        volume_serial: 1,
+                        file_id: (i + 1) as u128,
+                    },
                     path: PathBuf::from(path),
                     display_name: name,
                     original_pos_px: colliding_pos,
@@ -175,7 +186,10 @@ fn sixty_plus_items_with_collisions_and_long_names_have_zero_overlaps_across_dpi
             assert!(a.x >= 0 && a.y >= 0);
             assert!(a.x + a.width <= work.width && a.y + a.height <= work.height);
             for (_, b) in placed.iter().skip(i + 1) {
-                assert!(!rects_overlap(*a, *b), "overlap at dpi={dpi}: {a:?} vs {b:?}");
+                assert!(
+                    !rects_overlap(*a, *b),
+                    "overlap at dpi={dpi}: {a:?} vs {b:?}"
+                );
             }
         }
     }
@@ -226,6 +240,24 @@ fn moving_desktop_file_into_box_deduplicates_only_moved_item_and_preserves_sibli
     assert_eq!(remaining[0].display_name, "production-full.log.gz");
 }
 
+fn shell_item(id: u64, name: &str, pos: (i32, i32)) -> JournaledDesktopItem {
+    JournaledDesktopItem {
+        identity: ShellItemIdentity::filesystem(
+            Some(FileObjectId {
+                volume_serial: 1,
+                file_id_128: u128::from(id),
+            }),
+            &format!(r"C:\Users\u\Desktop\{name}"),
+            false,
+        ),
+        display_name: name.to_owned(),
+        original_pos_px: Some(pos),
+        monitor_id: Some("MON1".into()),
+        dpi: 96,
+        hidden_in_box: None,
+    }
+}
+
 fn anchored_fixture() -> (Vec<ScannedEntry>, Vec<JournaledDesktopItem>) {
     let specs = [
         (1u64, "Icon1.txt", (14, 2)),
@@ -240,42 +272,51 @@ fn anchored_fixture() -> (Vec<ScannedEntry>, Vec<JournaledDesktopItem>) {
         .collect();
     let shell = specs
         .iter()
-        .map(|(id, name, pos)| JournaledDesktopItem {
-            identity: ShellItemIdentity::filesystem(
-                Some(FileObjectId { volume_serial: 1, file_id_128: u128::from(*id) }),
-                &format!(r"C:\Users\u\Desktop\{name}"),
-                false,
-            ),
-            display_name: (*name).to_owned(),
-            original_pos_px: Some(*pos),
-            monitor_id: Some("MON1".into()),
-            dpi: 96,
-            hidden_in_box: None,
-        })
+        .map(|&(id, name, pos)| shell_item(id, name, pos))
         .collect();
     (scanned, shell)
 }
 
+fn layout_positions(
+    scanned: &[ScannedEntry],
+    shell: &[JournaledDesktopItem],
+    doc: &DesktopDocument,
+    saved: &mut BTreeMap<String, (i32, i32)>,
+    grid: &crate::unboxed_grid::DesktopGridSpec,
+) -> BTreeMap<String, (i32, i32)> {
+    let entries = compute_unboxed_entries(scanned, shell, doc);
+    let (placed, _) = crate::unboxed_grid::reconcile_unboxed_layout(&entries, saved, grid);
+    placed
+        .iter()
+        .map(|&(idx, r)| (entries[idx].display_name.clone(), (r.x, r.y)))
+        .collect()
+}
+
 #[test]
 fn moving_icon_into_box_leaves_empty_gap_and_keeps_all_other_icons_fixed() {
-    use crate::unboxed_grid::{DesktopGridSpec, reconcile_unboxed_layout};
+    use crate::unboxed_grid::DesktopGridSpec;
 
     let (scanned, shell) = anchored_fixture();
     let work = RectI32::new(0, 0, 1920, 1032);
     let native_pts: Vec<(i32, i32)> = shell.iter().filter_map(|s| s.original_pos_px).collect();
     let grid = DesktopGridSpec::from_native_positions(work, 96, &native_pts);
-    assert_eq!((grid.origin_x_px, grid.origin_y_px, grid.step_x_px, grid.step_y_px), (14, 2, 76, 100));
+    assert_eq!(
+        (
+            grid.origin_x_px,
+            grid.origin_y_px,
+            grid.step_x_px,
+            grid.step_y_px
+        ),
+        (14, 2, 76, 100)
+    );
 
     let mut doc = DesktopDocument::new(8);
-    let (_box_id, tab_id) = doc.create_box("Box", "Main", BoxPlacement::default()).expect("box");
+    let (_box_id, tab_id) = doc
+        .create_box("Box", "Main", BoxPlacement::default())
+        .expect("box");
     let mut saved = BTreeMap::new();
 
-    let entries_before = compute_unboxed_entries(&scanned, &shell, &doc);
-    let (placed_before, _) = reconcile_unboxed_layout(&entries_before, &mut saved, &grid);
-    let pos_before: BTreeMap<String, (i32, i32)> = placed_before
-        .iter()
-        .map(|&(idx, r)| (entries_before[idx].display_name.clone(), (r.x, r.y)))
-        .collect();
+    let pos_before = layout_positions(&scanned, &shell, &doc, &mut saved, &grid);
     assert_eq!(pos_before["Icon1.txt"], (14, 2));
     assert_eq!(pos_before["Icon2.txt"], (14, 102));
     assert_eq!(pos_before["Icon3.txt"], (14, 202));
@@ -283,64 +324,56 @@ fn moving_icon_into_box_leaves_empty_gap_and_keeps_all_other_icons_fixed() {
     assert_eq!(pos_before["Icon5.txt"], (394, 302));
 
     // Move Icon #2 into Box -> must leave (14, 102) empty and never move #1, #3, #4, or #5.
-    doc.add_item(tab_id, scanned[1].to_observation(), 100).expect("add icon 2");
-    let entries_after = compute_unboxed_entries(&scanned, &shell, &doc);
-    let (placed_after, _) = reconcile_unboxed_layout(&entries_after, &mut saved, &grid);
-    let pos_after: BTreeMap<String, (i32, i32)> = placed_after
-        .iter()
-        .map(|&(idx, r)| (entries_after[idx].display_name.clone(), (r.x, r.y)))
-        .collect();
+    doc.add_item(tab_id, scanned[1].to_observation(), 100)
+        .expect("add icon 2");
+    let pos_after = layout_positions(&scanned, &shell, &doc, &mut saved, &grid);
 
     assert_eq!(pos_after.len(), 4);
     for keep in ["Icon1.txt", "Icon3.txt", "Icon4.txt", "Icon5.txt"] {
-        assert_eq!(pos_after[keep], pos_before[keep], "{keep} shifted unexpectedly");
+        assert_eq!(
+            pos_after[keep], pos_before[keep],
+            "{keep} shifted unexpectedly"
+        );
     }
-    assert!(!pos_after.values().any(|&p| p == (14, 102)), "Icon2 slot must remain empty");
+    assert!(
+        !pos_after.values().any(|&p| p == (14, 102)),
+        "Icon2 slot must remain empty"
+    );
 }
 
 #[test]
 fn adding_brand_new_sixth_file_never_moves_existing_anchored_icons() {
-    use crate::unboxed_grid::{DesktopGridSpec, reconcile_unboxed_layout};
+    use crate::unboxed_grid::DesktopGridSpec;
 
     let (mut scanned, mut shell) = anchored_fixture();
     let work = RectI32::new(0, 0, 1920, 1032);
     let grid = DesktopGridSpec::for_work_area(work, 96);
     let mut doc = DesktopDocument::new(8);
-    let (_box_id, tab_id) = doc.create_box("Box", "Main", BoxPlacement::default()).expect("box");
+    let (_box_id, tab_id) = doc
+        .create_box("Box", "Main", BoxPlacement::default())
+        .expect("box");
     let mut saved = BTreeMap::new();
 
-    let initial = compute_unboxed_entries(&scanned, &shell, &doc);
-    let (placed0, _) = reconcile_unboxed_layout(&initial, &mut saved, &grid);
-    let orig: BTreeMap<String, (i32, i32)> = placed0
-        .iter()
-        .map(|&(idx, r)| (initial[idx].display_name.clone(), (r.x, r.y)))
-        .collect();
+    let orig = layout_positions(&scanned, &shell, &doc, &mut saved, &grid);
 
     // Box icon #2 so only #1, #3, #4, #5 are visible on desktop.
-    doc.add_item(tab_id, scanned[1].to_observation(), 100).expect("box icon 2");
+    doc.add_item(tab_id, scanned[1].to_observation(), 100)
+        .expect("box icon 2");
     // Add a brand-new 6th file with NO Explorer position AND a colliding 7th file sorting first.
-    scanned.push(scan_entry("000_BrandNew.txt", r"C:\Users\u\Desktop\000_BrandNew.txt", Some(6)));
-    scanned.push(scan_entry("001_Colliding.txt", r"C:\Users\u\Desktop\001_Colliding.txt", Some(7)));
-    shell.push(JournaledDesktopItem {
-        identity: ShellItemIdentity::filesystem(
-            Some(FileObjectId { volume_serial: 1, file_id_128: 7 }),
-            r"C:\Users\u\Desktop\001_Colliding.txt",
-            false,
-        ),
-        display_name: "001_Colliding.txt".into(),
-        original_pos_px: Some((14, 2)), // Intentionally collides with anchored Icon1!
-        monitor_id: Some("MON1".into()),
-        dpi: 96,
-        hidden_in_box: None,
-    });
+    scanned.push(scan_entry(
+        "000_BrandNew.txt",
+        r"C:\Users\u\Desktop\000_BrandNew.txt",
+        Some(6),
+    ));
+    scanned.push(scan_entry(
+        "001_Colliding.txt",
+        r"C:\Users\u\Desktop\001_Colliding.txt",
+        Some(7),
+    ));
+    // Intentionally collides with anchored Icon1!
+    shell.push(shell_item(7, "001_Colliding.txt", (14, 2)));
 
-    let updated = compute_unboxed_entries(&scanned, &shell, &doc);
-    let (placed1, _) = reconcile_unboxed_layout(&updated, &mut saved, &grid);
-    let after: BTreeMap<String, (i32, i32)> = placed1
-        .iter()
-        .map(|&(idx, r)| (updated[idx].display_name.clone(), (r.x, r.y)))
-        .collect();
-
+    let after = layout_positions(&scanned, &shell, &doc, &mut saved, &grid);
     assert_eq!(after.len(), 6);
     for keep in ["Icon1.txt", "Icon3.txt", "Icon4.txt", "Icon5.txt"] {
         assert_eq!(after[keep], orig[keep], "{keep} displaced by new file");

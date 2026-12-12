@@ -209,8 +209,9 @@ mod tests {
         assert_eq!(client.fetched.get(), 0);
 
         // 1b. Microsoft Store packaged builds MUST bypass self-updating with ZERO network fetches.
-        let store = check_signed_release_store_aware(&client, true, true, "1.0.0", None, Some(&pub_hex))
-            .expect("store bypass");
+        let store =
+            check_signed_release_store_aware(&client, true, true, "1.0.0", None, Some(&pub_hex))
+                .expect("store bypass");
         assert_eq!(store, VerifiedUpdateOutcome::ManagedByStore);
         assert_eq!(client.fetched.get(), 0);
 
@@ -226,46 +227,59 @@ mod tests {
         assert!(!verify_ecdsa_p256_sha256(&pub_xy, canonical.as_bytes(), &sig).expect("tampered"));
     }
 
+    fn make_signed_catalog_envelope(
+        ver: u64,
+        payload: &[u8],
+    ) -> (deskr_core::SignedCatalogEnvelope, String) {
+        let mut e = deskr_core::SignedCatalogEnvelope {
+            schema_version: 1,
+            key_id: "deskr-catalog-2026-p256".into(),
+            category: "wallpapers".into(),
+            catalog_version: ver,
+            published_at_epoch: 1764500000,
+            entries_sha256: sha256_hex(payload),
+            signature_p256_hex: String::new(),
+        };
+        let (pk, sig) = sign_test_payload(&e.canonical_signing_payload());
+        e.signature_p256_hex = encode_hex(&sig);
+        (e, encode_hex(&pk))
+    }
+
+    fn verify_catalog_with_pin(
+        env: &deskr_core::SignedCatalogEnvelope,
+        payload: &[u8],
+        pubkey_hex: &str,
+        trust: &mut deskr_core::CatalogTrustState,
+    ) -> Result<u64, deskr_platform::PlatformError> {
+        let pins = [deskr_platform::PinnedCatalogKey {
+            key_id: "deskr-catalog-2026-p256",
+            pubkey_hex,
+        }];
+        deskr_platform::verify_signed_catalog_manifest(
+            &WindowsCngCatalogVerifier,
+            env,
+            payload,
+            &pins,
+            trust,
+            1,
+        )
+    }
+
     #[test]
     fn cng_signed_catalog_verifies_signature_and_blocks_downgrade_and_tampering() {
-        use deskr_core::{CatalogTrustState, SignedCatalogEnvelope};
-        use deskr_platform::{PinnedCatalogKey, verify_signed_catalog_manifest};
-
-        let make_signed = |ver: u64, payload: &[u8]| {
-            let mut e = SignedCatalogEnvelope {
-                schema_version: 1,
-                key_id: "deskr-catalog-2026-p256".into(),
-                category: "wallpapers".into(),
-                catalog_version: ver,
-                published_at_epoch: 1764500000,
-                entries_sha256: sha256_hex(payload),
-                signature_p256_hex: String::new(),
-            };
-            let (pk, sig) = sign_test_payload(&e.canonical_signing_payload());
-            e.signature_p256_hex = encode_hex(&sig);
-            (e, encode_hex(&pk))
-        };
         let v3_bytes = br#"{"schema_version":1,"category":"wallpapers","catalog_version":3,"published_at_epoch":1764500000,"entries":[]}"#;
-        let (env3, pk3) = make_signed(3, v3_bytes);
-        let pins3 = [PinnedCatalogKey { key_id: "deskr-catalog-2026-p256", pubkey_hex: &pk3 }];
-        let mut trust = CatalogTrustState::default();
-        let ver = verify_signed_catalog_manifest(
-            &WindowsCngCatalogVerifier, &env3, v3_bytes, &pins3, &mut trust, 1,
-        ).expect("v3 accepted");
+        let (env3, pk3) = make_signed_catalog_envelope(3, v3_bytes);
+        let mut trust = deskr_core::CatalogTrustState::default();
+        let ver = verify_catalog_with_pin(&env3, v3_bytes, &pk3, &mut trust).expect("v3 accepted");
         assert_eq!((ver, trust.min_acceptable_version("wallpapers", 1)), (3, 3));
-        assert!(verify_signed_catalog_manifest(
-            &WindowsCngCatalogVerifier, &env3, b"tampered", &pins3, &mut trust, 1,
-        ).is_err());
+        assert!(verify_catalog_with_pin(&env3, b"tampered", &pk3, &mut trust).is_err());
+
         let mut wrong_key = env3.clone();
         wrong_key.key_id = "untrusted-key".into();
-        assert!(verify_signed_catalog_manifest(
-            &WindowsCngCatalogVerifier, &wrong_key, v3_bytes, &pins3, &mut trust, 1,
-        ).is_err());
+        assert!(verify_catalog_with_pin(&wrong_key, v3_bytes, &pk3, &mut trust).is_err());
+
         let v2_bytes = br#"{"schema_version":1,"category":"wallpapers","catalog_version":2,"published_at_epoch":1764400000,"entries":[]}"#;
-        let (env2, pk2) = make_signed(2, v2_bytes);
-        let pins2 = [PinnedCatalogKey { key_id: "deskr-catalog-2026-p256", pubkey_hex: &pk2 }];
-        assert!(verify_signed_catalog_manifest(
-            &WindowsCngCatalogVerifier, &env2, v2_bytes, &pins2, &mut trust, 1,
-        ).is_err());
+        let (env2, pk2) = make_signed_catalog_envelope(2, v2_bytes);
+        assert!(verify_catalog_with_pin(&env2, v2_bytes, &pk2, &mut trust).is_err());
     }
 }

@@ -32,13 +32,17 @@ pub(crate) fn ensure_dedup_on_desktop_drop(
     {
         return false;
     }
-    let Some(folders) = desktop_folders else { return false; };
+    let Some(folders) = desktop_folders else {
+        return false;
+    };
     let user_prefix = normalize_dir_prefix(&folders.user_desktop);
     let pub_prefix = folders.public_desktop.as_deref().map(normalize_dir_prefix);
     let has_desktop_item = doc.state().items.values().any(|it| {
         let norm = normalize_path_key(&it.path);
         (!user_prefix.is_empty() && norm.starts_with(&user_prefix))
-            || pub_prefix.as_deref().is_some_and(|p| !p.is_empty() && norm.starts_with(p))
+            || pub_prefix
+                .as_deref()
+                .is_some_and(|p| !p.is_empty() && norm.starts_with(p))
     });
     if has_desktop_item {
         config.general.hide_desktop_icons = true;
@@ -119,7 +123,10 @@ pub(crate) fn sync_all_box_hold_open(
                 .interactions
                 .get(&dbox.id)
                 .is_some_and(BoxInteractionState::holds_open);
-        if st.anim.sync_hold_open(dbox.id, hold, now, motion, os_reduce) {
+        if st
+            .anim
+            .sync_hold_open(dbox.id, hold, now, motion, os_reduce)
+        {
             st.dirty_boxes.insert(dbox.id);
         }
     }

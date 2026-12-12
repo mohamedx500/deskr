@@ -122,8 +122,7 @@ pub fn should_restore_desktop_icons(
     }
     let originally_shown =
         snapshot.original_registry_hide_icons.unwrap_or(0) == 0 && !snapshot.original_f_hide_icons;
-    let user_manually_hid =
-        current_registry_hide_icons.unwrap_or(0) != 0 || current_f_hide_icons;
+    let user_manually_hid = current_registry_hide_icons.unwrap_or(0) != 0 || current_f_hide_icons;
     !(originally_shown && user_manually_hid)
 }
 

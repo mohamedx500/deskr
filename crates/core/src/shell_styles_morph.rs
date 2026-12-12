@@ -4,7 +4,12 @@ use serde_json::Value;
 
 use crate::shell_styles::{ShellElementSelector, ShellStyleRuleRaw};
 
-fn mk_rule(id: &str, selector: ShellElementSelector, property: &str, value: Value) -> ShellStyleRuleRaw {
+fn mk_rule(
+    id: &str,
+    selector: ShellElementSelector,
+    property: &str,
+    value: Value,
+) -> ShellStyleRuleRaw {
     ShellStyleRuleRaw {
         id: id.to_owned(),
         selector,
@@ -110,17 +115,55 @@ fn folder_canvas_layout_rules(
     cc: &ShellElementSelector,
     cp: &ShellElementSelector,
 ) -> Vec<ShellStyleRuleRaw> {
-    vec![
-        mk_rule("sm_folder_morph_cc_row", cc.clone(), "Grid.Row", serde_json::json!({ "kind": "int32", "value": 0 })),
-        mk_rule("sm_folder_morph_cc_rspan", cc.clone(), "Grid.RowSpan", serde_json::json!({ "kind": "int32", "value": 3 })),
-        mk_rule("sm_folder_morph_cc_col", cc.clone(), "Grid.Column", serde_json::json!({ "kind": "int32", "value": 0 })),
-        mk_rule("sm_folder_morph_cc_cspan", cc.clone(), "Grid.ColumnSpan", serde_json::json!({ "kind": "int32", "value": 3 })),
-        mk_rule("sm_folder_morph_cc_ha", cc.clone(), "HorizontalAlignment", serde_json::json!({ "kind": "horizontal_alignment", "value": "Stretch" })),
-        mk_rule("sm_folder_morph_cc_va", cc.clone(), "VerticalAlignment", serde_json::json!({ "kind": "vertical_alignment", "value": "Top" })),
-        mk_rule("sm_folder_morph_cc_margin", cc.clone(), "Margin", serde_json::json!({ "kind": "thickness", "value": "28,-38,28,16" })),
-        mk_rule("sm_folder_morph_cp_ha", cp.clone(), "HorizontalAlignment", serde_json::json!({ "kind": "horizontal_alignment", "value": "Stretch" })),
-        mk_rule("sm_folder_morph_cp_va", cp.clone(), "VerticalAlignment", serde_json::json!({ "kind": "vertical_alignment", "value": "Top" })),
+    let mut rules: Vec<ShellStyleRuleRaw> = [
+        ("sm_folder_morph_cc_row", "Grid.Row", 0),
+        ("sm_folder_morph_cc_rspan", "Grid.RowSpan", 3),
+        ("sm_folder_morph_cc_col", "Grid.Column", 0),
+        ("sm_folder_morph_cc_cspan", "Grid.ColumnSpan", 3),
     ]
+    .into_iter()
+    .map(|(id, prop, val)| {
+        mk_rule(
+            id,
+            cc.clone(),
+            prop,
+            serde_json::json!({ "kind": "int32", "value": val }),
+        )
+    })
+    .collect();
+    rules.extend([
+        mk_rule(
+            "sm_folder_morph_cc_ha",
+            cc.clone(),
+            "HorizontalAlignment",
+            serde_json::json!({ "kind": "horizontal_alignment", "value": "Stretch" }),
+        ),
+        mk_rule(
+            "sm_folder_morph_cc_va",
+            cc.clone(),
+            "VerticalAlignment",
+            serde_json::json!({ "kind": "vertical_alignment", "value": "Top" }),
+        ),
+        mk_rule(
+            "sm_folder_morph_cc_margin",
+            cc.clone(),
+            "Margin",
+            serde_json::json!({ "kind": "thickness", "value": "28,-38,28,16" }),
+        ),
+        mk_rule(
+            "sm_folder_morph_cp_ha",
+            cp.clone(),
+            "HorizontalAlignment",
+            serde_json::json!({ "kind": "horizontal_alignment", "value": "Stretch" }),
+        ),
+        mk_rule(
+            "sm_folder_morph_cp_va",
+            cp.clone(),
+            "VerticalAlignment",
+            serde_json::json!({ "kind": "vertical_alignment", "value": "Top" }),
+        ),
+    ]);
+    rules
 }
 
 /// Replaces preset floating-popup folder card & opaque scrim rules with our seamless full-canvas
@@ -128,11 +171,16 @@ fn folder_canvas_layout_rules(
 /// cleanly falling back to each preset's styled frosted folder card).
 pub fn apply_start_menu_folder_morph_overrides(rules: &mut Vec<ShellStyleRuleRaw>) {
     rules.retain(|r| {
-        let in_modal = r.selector.ancestor_types.iter().any(|a| a == "StartMenu.FolderModal");
+        let in_modal = r
+            .selector
+            .ancestor_types
+            .iter()
+            .any(|a| a == "StartMenu.FolderModal");
         if !in_modal {
             return true;
         }
-        let is_scrim_fill = r.selector.name.as_deref() == Some("LightDismissLayer") && r.property == "Fill";
+        let is_scrim_fill =
+            r.selector.name.as_deref() == Some("LightDismissLayer") && r.property == "Fill";
         let is_popup_box = r.selector.type_name.as_deref() == Some("Border")
             && r.selector.parent_name.as_deref() == Some("Root")
             && r.selector.child_index == Some(1);

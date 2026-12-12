@@ -26,22 +26,12 @@ fn sample_items() -> Vec<BoxItemView<'static>> {
         .collect()
 }
 
-fn bench_box_scene_1000(c: &mut Criterion) {
-    let tabs = [
-        BoxTabPillView {
-            id: TabId(1),
-            label: "الوسائط",
-        },
-        BoxTabPillView {
-            id: TabId(2),
-            label: "الصور",
-        },
-    ];
-    let items = sample_items();
-    let view = ViewMode { kind: BoxViewKind::Grid, icon_size: IconSize::Medium, show_names: true };
-    let tokens = DesignTokens::dark(Color::rgb(0x00, 0x78, 0xD4), true);
-    let mut scene = FrameScene::default();
-    let input = BoxSceneInput {
+fn sample_input<'a>(
+    tabs: &'a [BoxTabPillView<'a>],
+    items: &'a [BoxItemView<'a>],
+    view: &'a ViewMode,
+) -> BoxSceneInput<'a> {
+    BoxSceneInput {
         box_id: BoxId(1),
         title: "صندوق الوسائط",
         width: 420.0,
@@ -56,12 +46,12 @@ fn bench_box_scene_1000(c: &mut Criterion) {
         title_font_family: None,
         title_font_size_dip: None,
         backdrop: None,
-        tabs: &tabs,
+        tabs,
         active_tab: TabId(1),
         tab_switch_progress: 1.0,
         tab_renaming: false,
-        items: &items,
-        view: &view,
+        items,
+        view,
         scroll_offset_dip: 180.0,
         filter_text: "",
         filter_focused: false,
@@ -69,7 +59,29 @@ fn bench_box_scene_1000(c: &mut Criterion) {
         empty_hint: "Empty",
         rubber_band: None,
         drag_over_box: false,
+    }
+}
+
+fn bench_box_scene_1000(c: &mut Criterion) {
+    let tabs = [
+        BoxTabPillView {
+            id: TabId(1),
+            label: "الوسائط",
+        },
+        BoxTabPillView {
+            id: TabId(2),
+            label: "الصور",
+        },
+    ];
+    let items = sample_items();
+    let view = ViewMode {
+        kind: BoxViewKind::Grid,
+        icon_size: IconSize::Medium,
+        show_names: true,
     };
+    let tokens = DesignTokens::dark(Color::rgb(0x00, 0x78, 0xD4), true);
+    let mut scene = FrameScene::default();
+    let input = sample_input(&tabs, &items, &view);
 
     c.bench_function("build_box_scene_1000_rtl", |b| {
         b.iter(|| {

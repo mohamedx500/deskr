@@ -5,25 +5,25 @@ use std::sync::OnceLock;
 
 use deskr_core::WallpaperPosition;
 use deskr_platform::PlatformError;
-use windows::Win32::Foundation::{DXGI_STATUS_OCCLUDED, RECT};
+use windows::Win32::Foundation::DXGI_STATUS_OCCLUDED;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX, D3D11_TEXTURE2D_DESC,
-    D3D11_USAGE_DEFAULT, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_STREAM,
-    D3D11_VPIV_DIMENSION_TEXTURE2D, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread,
-    ID3D11Texture2D,
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC,
+    D3D11_USAGE_DEFAULT, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
     DXGI_PRESENT, DXGI_PRESENT_PARAMETERS, IDXGIDevice, IDXGISwapChain1,
 };
 use windows::Win32::Media::MediaFoundation::{
-    IMFDXGIBuffer, IMFMediaBuffer, IMFSample, IMFSourceReader,
-    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFSTARTUP_LITE,
-    MFStartup,
+    IMFDXGIBuffer, IMFMediaBuffer, IMFSample, IMFSourceReader, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+    MF_SOURCE_READERF_ENDOFSTREAM, MF_VERSION, MFSTARTUP_LITE, MFStartup,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::core::{GUID, Interface};
 
+#[cfg(test)]
+pub(crate) use crate::live_wallpaper_mf_blit::compute_video_src_dst_rects;
+use crate::live_wallpaper_mf_blit::{VideoFrameDims, blit_fallback_copy, try_blit_video_processor};
 use crate::live_wallpaper_mf_setup::{
     D3dVideoBlitter, create_comp_swapchain, create_mf_source_reader, create_video_blitter,
     create_video_d3d_device, read_video_frame_size,
@@ -38,8 +38,7 @@ impl MfSessionGuard {
     pub(crate) fn init() -> Result<Self, PlatformError> {
         let res = MF_RUNTIME_INIT.get_or_init(|| {
             // SAFETY: Initializes Windows Media Foundation lightweight runtime once per process.
-            unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) }
-                .map_err(|e| format!("MFStartup: {e}"))
+            unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) }.map_err(|e| format!("MFStartup: {e}"))
         });
         match res {
             Ok(()) => Ok(Self),
@@ -161,9 +160,9 @@ impl MfVideoPipeline {
                 // Seamless zero-flash loop: seek to 0 without clearing swapchain frontbuffer.
                 let zero = PROPVARIANT::from(0i64);
                 // SAFETY: Seeks `IMFSourceReader` to presentation time 0 (`GUID_NULL` time format).
-                unsafe { self.reader.SetCurrentPosition(&GUID::zeroed(), &zero) }.map_err(
-                    |e| PlatformError::OperationFailed(format!("MF SetCurrentPosition(0): {e}")),
-                )?;
+                unsafe { self.reader.SetCurrentPosition(&GUID::zeroed(), &zero) }.map_err(|e| {
+                    PlatformError::OperationFailed(format!("MF SetCurrentPosition(0): {e}"))
+                })?;
                 self.loop_count = self.loop_count.saturating_add(1);
                 continue;
             }
@@ -176,8 +175,9 @@ impl MfVideoPipeline {
         sample: &IMFSample,
     ) -> Result<(ID3D11Texture2D, u32), PlatformError> {
         // SAFETY: Extracts primary buffer from valid `IMFSample`.
-        let buf: IMFMediaBuffer = unsafe { sample.ConvertToContiguousBuffer() }
-            .map_err(|e| PlatformError::OperationFailed(format!("ConvertToContiguousBuffer: {e}")))?;
+        let buf: IMFMediaBuffer = unsafe { sample.ConvertToContiguousBuffer() }.map_err(|e| {
+            PlatformError::OperationFailed(format!("ConvertToContiguousBuffer: {e}"))
+        })?;
         if let Ok(dxgi_buf) = buf.cast::<IMFDXGIBuffer>() {
             let mut raw_tex: Option<ID3D11Texture2D> = None;
             // SAFETY: Retrieves hardware-decoded GPU `ID3D11Texture2D` and array slice index zero-copy.
@@ -211,17 +211,24 @@ impl MfVideoPipeline {
                     MipLevels: 1,
                     ArraySize: 1,
                     Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
                     Usage: D3D11_USAGE_DEFAULT,
                     BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
                     ..Default::default()
                 };
                 let mut created: Option<ID3D11Texture2D> = None;
                 // SAFETY: Creates default BGRA texture matching decoded video dimensions.
-                unsafe { self.device.CreateTexture2D(&desc, None, Some(&raw mut created)) }
-                    .map_err(|e| PlatformError::OperationFailed(format!("CreateTexture2D: {e}")))?;
-                let t = created
-                    .ok_or_else(|| PlatformError::OperationFailed("null CPU upload texture".into()))?;
+                unsafe {
+                    self.device
+                        .CreateTexture2D(&desc, None, Some(&raw mut created))
+                }
+                .map_err(|e| PlatformError::OperationFailed(format!("CreateTexture2D: {e}")))?;
+                let t = created.ok_or_else(|| {
+                    PlatformError::OperationFailed("null CPU upload texture".into())
+                })?;
                 self.cpu_staging = Some(t.clone());
                 t
             }
@@ -251,119 +258,18 @@ impl MfVideoPipeline {
         subresource_idx: u32,
         fit: WallpaperPosition,
     ) -> Result<(), PlatformError> {
-        if self.try_blit_video_processor(src, subresource_idx, fit)? {
-            return Ok(());
-        }
-        self.blit_fallback_copy(src, subresource_idx)
-    }
-
-    fn try_blit_video_processor(
-        &self,
-        src: &ID3D11Texture2D,
-        subresource_idx: u32,
-        fit: WallpaperPosition,
-    ) -> Result<bool, PlatformError> {
-        let Some(ref vp) = self.video_proc else {
-            return Ok(false);
-        };
-        let (src_r, dst_r) = compute_video_src_dst_rects(
-            self.video_width, self.video_height, self.surface_width, self.surface_height, fit,
-        );
-        let mut in_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
-            ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
-            ..Default::default()
-        };
-        in_desc.Anonymous.Texture2D.ArraySlice = subresource_idx;
-        let mut in_view = None;
-        // SAFETY: Creates transient input view over decoded `src` texture slice.
-        if unsafe { vp.vdev.CreateVideoProcessorInputView(src, &vp.enumerator, &in_desc, Some(&raw mut in_view)) }.is_err() {
-            return Ok(false);
-        }
-        let Some(iv) = in_view else { return Ok(false); };
-        let mut stream = D3D11_VIDEO_PROCESSOR_STREAM {
-            Enable: true.into(),
-            pInputSurface: std::mem::ManuallyDrop::new(Some(iv)),
-            ..Default::default()
-        };
-        // SAFETY: GPU hardware aspect-correct video scale/blit straight onto swapchain backbuffer.
-        let blt_res = unsafe {
-            vp.vctx.VideoProcessorSetStreamSourceRect(&vp.processor, 0, true, Some(&src_r));
-            vp.vctx.VideoProcessorSetStreamDestRect(&vp.processor, 0, true, Some(&dst_r));
-            vp.vctx.VideoProcessorSetOutputTargetRect(&vp.processor, true, Some(&dst_r));
-            let res = vp.vctx.VideoProcessorBlt(
-                &vp.processor,
-                &vp.out_view,
-                (self.frames_decoded & 0xFFFF_FFFF) as u32,
-                std::slice::from_ref(&stream),
-            );
-            std::mem::ManuallyDrop::drop(&mut stream.pInputSurface);
-            res
-        };
-        blt_res.map_err(|e| PlatformError::OperationFailed(format!("VideoProcessorBlt failed: {e}")))?;
-        Ok(true)
-    }
-
-    fn blit_fallback_copy(
-        &self,
-        src: &ID3D11Texture2D,
-        subresource_idx: u32,
-    ) -> Result<(), PlatformError> {
-        // SAFETY: Queries swapchain backbuffer 0 and copies overlapping subresource region.
-        let back: ID3D11Texture2D = unsafe { self.swap_chain.GetBuffer(0) }
-            .map_err(|e| PlatformError::OperationFailed(format!("SwapChain::GetBuffer: {e}")))?;
-        let mut src_desc = D3D11_TEXTURE2D_DESC::default();
-        let mut dst_desc = D3D11_TEXTURE2D_DESC::default();
-        // SAFETY: Reads valid texture descriptors from live D3D11 textures.
-        unsafe {
-            src.GetDesc(&raw mut src_desc);
-            back.GetDesc(&raw mut dst_desc);
-        }
-        let (copy_w, copy_h) = (src_desc.Width.min(dst_desc.Width), src_desc.Height.min(dst_desc.Height));
-        if copy_w > 0 && copy_h > 0 {
-            let src_box = D3D11_BOX { left: 0, top: 0, front: 0, right: copy_w, bottom: copy_h, back: 1 };
-            // SAFETY: `src_box` is strictly clamped within both `src` and `back` bounds.
-            unsafe {
-                self.context.CopySubresourceRegion(&back, 0, 0, 0, 0, src, subresource_idx, Some(&src_box));
+        if let Some(ref vp) = self.video_proc {
+            let dims = VideoFrameDims {
+                video_w: self.video_width,
+                video_h: self.video_height,
+                surface_w: self.surface_width,
+                surface_h: self.surface_height,
+            };
+            let frame_index = (self.frames_decoded & 0xFFFF_FFFF) as u32;
+            if try_blit_video_processor(vp, src, subresource_idx, dims, fit, frame_index)? {
+                return Ok(());
             }
         }
-        Ok(())
-    }
-}
-
-/// Computes `(src_rect, dst_rect)` in pixels implementing aspect-correct `Fill` / `Fit` / `Stretch`.
-#[must_use]
-pub(crate) fn compute_video_src_dst_rects(
-    vid_w: u32,
-    vid_h: u32,
-    surf_w: u32,
-    surf_h: u32,
-    fit: WallpaperPosition,
-) -> (RECT, RECT) {
-    let (vw, vh) = (vid_w.max(1) as f64, vid_h.max(1) as f64);
-    let (sw, sh) = (surf_w.max(1) as f64, surf_h.max(1) as f64);
-    let full_src = RECT { left: 0, top: 0, right: vid_w.max(1) as i32, bottom: vid_h.max(1) as i32 };
-    let full_dst = RECT { left: 0, top: 0, right: surf_w.max(1) as i32, bottom: surf_h.max(1) as i32 };
-    match fit {
-        WallpaperPosition::Stretch => (full_src, full_dst),
-        WallpaperPosition::Fit => {
-            let scale = (sw / vw).min(sh / vh);
-            let dw = (vw * scale).round() as i32;
-            let dh = (vh * scale).round() as i32;
-            let dx = ((surf_w as i32) - dw) / 2;
-            let dy = ((surf_h as i32) - dh) / 2;
-            (full_src, RECT { left: dx, top: dy, right: dx + dw, bottom: dy + dh })
-        }
-        _ => {
-            let (vr, sr) = (vw / vh, sw / sh);
-            if vr > sr {
-                let cw = (vh * sr).round() as i32;
-                let cx = ((vid_w as i32) - cw) / 2;
-                (RECT { left: cx.max(0), top: 0, right: (cx + cw).min(vid_w as i32), bottom: vid_h as i32 }, full_dst)
-            } else {
-                let ch = (vw / sr).round() as i32;
-                let cy = ((vid_h as i32) - ch) / 2;
-                (RECT { left: 0, top: cy.max(0), right: vid_w as i32, bottom: (cy + ch).min(vid_h as i32) }, full_dst)
-            }
-        }
+        blit_fallback_copy(&self.context, &self.swap_chain, src, subresource_idx)
     }
 }

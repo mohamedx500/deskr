@@ -45,7 +45,14 @@ impl DesktopGridSpec {
     pub fn for_work_area(work_area_px: RectI32, dpi: u32) -> Self {
         let scale = dpi.max(96) as i32;
         let px = |dip: i32| ((dip * scale) + 48) / 96;
-        Self::build(work_area_px, dpi, px(14), px(2), px(76).max(40), px(100).max(48))
+        Self::build(
+            work_area_px,
+            dpi,
+            px(14),
+            px(2),
+            px(76).max(40),
+            px(100).max(48),
+        )
     }
 
     /// Infers exact native Windows Explorer desktop grid origin & pitch from captured `(x, y)`
@@ -276,22 +283,41 @@ const fn gcd_i32(mut a: i32, mut b: i32) -> i32 {
 #[must_use]
 pub fn stable_identity_key(identity: &ShellItemIdentity) -> String {
     match identity {
-        ShellItemIdentity::FileSystem { file_id: Some(fid), .. } => {
+        ShellItemIdentity::FileSystem {
+            file_id: Some(fid), ..
+        } => {
             format!("fid:{:016x}:{:032x}", fid.volume_serial, fid.file_id_128)
         }
-        ShellItemIdentity::FileSystem { file_id: None, canonical_path, .. } => {
+        ShellItemIdentity::FileSystem {
+            file_id: None,
+            canonical_path,
+            ..
+        } => {
             format!("path:{}", normalize_path_key(canonical_path))
         }
-        ShellItemIdentity::Shortcut { link_file_id: Some(fid), .. } => {
+        ShellItemIdentity::Shortcut {
+            link_file_id: Some(fid),
+            ..
+        } => {
             format!("lnk:{:016x}:{:032x}", fid.volume_serial, fid.file_id_128)
         }
-        ShellItemIdentity::Shortcut { link_file_id: None, link_path, .. } => {
+        ShellItemIdentity::Shortcut {
+            link_file_id: None,
+            link_path,
+            ..
+        } => {
             format!("path:{}", normalize_path_key(link_path))
         }
-        ShellItemIdentity::VirtualShell { clsid: Some(clsid), .. } => {
+        ShellItemIdentity::VirtualShell {
+            clsid: Some(clsid), ..
+        } => {
             format!("clsid:{}", clsid.to_ascii_uppercase())
         }
-        ShellItemIdentity::VirtualShell { clsid: None, parsing_name, .. } => {
+        ShellItemIdentity::VirtualShell {
+            clsid: None,
+            parsing_name,
+            ..
+        } => {
             format!("virt:{}", parsing_name.to_ascii_uppercase())
         }
     }
@@ -326,7 +352,10 @@ pub fn record_saved_position(
     let primary = stable_identity_key(identity);
     saved.insert(primary, origin_px);
     if let Some(fid) = identity.primary_file_id() {
-        saved.insert(format!("fid:{:016x}:{:032x}", fid.volume_serial, fid.file_id_128), origin_px);
+        saved.insert(
+            format!("fid:{:016x}:{:032x}", fid.volume_serial, fid.file_id_128),
+            origin_px,
+        );
     }
     if !identity.is_virtual() {
         let norm = normalize_path_key(identity.resolvable_name());
