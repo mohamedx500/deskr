@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use deskr_core::{
     Config, OnlineAssetKind, StartMenuStylePreset, StoragePaths, TaskbarStylePreset, ThemeManifest,
-    ThemeMode, builtin_theme_manifests, load_shell_style_profiles, resolve_bundled_assets_dir,
-    select_shell_profile,
+    ThemeMode, WindowsBuildCapabilities, builtin_theme_manifests, load_shell_style_profiles,
+    resolve_bundled_assets_dir, select_shell_profile,
 };
 use deskr_features::asset_library::{
     curated_theme_library, discover_cursor_pack_library, discover_wallpaper_library_merged,
@@ -182,12 +182,40 @@ pub struct LocaleBundleDto {
     pub strings: LocaleCatalog,
 }
 
+/// Runtime Windows OS compatibility & Microsoft Store packaging metadata.
+#[derive(Debug, Clone, Serialize)]
+pub struct OsCompatDto {
+    pub os_build_number: u32,
+    pub tier_label: String,
+    pub supports_desktop_boxes: bool,
+    pub supports_xaml_taskbar: bool,
+    pub supports_xaml_start_menu: bool,
+    pub supports_win11_taskbar_alignment: bool,
+    pub supports_win11_modern_context_menu: bool,
+    pub supports_start_folder_morph: bool,
+    pub xaml_unsupported_notice: Option<String>,
+    pub is_store_packaged: bool,
+    pub package_family_name: Option<String>,
+}
+
+/// Authoritative live OS startup status reconciled with Windows Task Manager -> Startup apps.
+#[derive(Debug, Clone, Serialize)]
+pub struct AutostartStatusDto {
+    pub enabled: bool,
+    pub disabled_by_user: bool,
+    pub disabled_by_policy: bool,
+    pub backend: String,
+}
+
 /// Complete bootstrap payload for instant, zero-flicker Control Center initialization.
 #[derive(Debug, Clone, Serialize)]
 pub struct BootstrapStateDto {
     pub connected: bool,
+    pub engine_starting: bool,
     pub os_build: String,
     pub os_build_number: u32,
+    pub os_compat: OsCompatDto,
+    pub autostart_status: AutostartStatusDto,
     pub is_portable: bool,
     pub config_path: String,
     pub data_dir: String,
@@ -218,6 +246,24 @@ pub fn build_shell_preset_catalogs(
     paths: &StoragePaths,
     os_build_number: u32,
 ) -> (Vec<ShellPresetMetaDto>, Vec<ShellPresetMetaDto>) {
+    let caps = WindowsBuildCapabilities::from_build_number(os_build_number);
+    if !caps.supports_xaml_taskbar && !caps.supports_xaml_start_menu {
+        let initial = |desc_en: &str, desc_ar: &str| {
+            vec![ShellPresetMetaDto {
+                id: "initial_setting".to_owned(),
+                name_en: "Initial Setting".to_owned(),
+                name_ar: "الإعداد الافتراضي".to_owned(),
+                desc_en: desc_en.to_owned(),
+                desc_ar: desc_ar.to_owned(),
+                supports_custom_tint: false,
+                supports_custom_opacity: false,
+            }]
+        };
+        return (
+            initial("Native Windows taskbar untouched", "شريط مهام ويندوز الأصلي بدون تغيير"),
+            initial("Native Windows Start Menu untouched", "قائمة ابدأ الأصلية في ويندوز بدون تغيير"),
+        );
+    }
     let bundled = resolve_bundled_assets_dir();
     if let Some(profiles) = load_shell_style_profiles(Some(&paths.root_dir), bundled.as_deref()) {
         let tb: Vec<ShellPresetMetaDto> =

@@ -115,24 +115,42 @@ fn create_text_format(
     req: &TextRequest,
     rtl: bool,
 ) -> Result<IDWriteTextFormat, UiError> {
-    let family_w = utf16_z(&req.style.font_family);
     let locale_w = utf16_z(&req.style.locale);
     let weight = DWRITE_FONT_WEIGHT(i32::from(req.style.weight.numeric()));
+    let primary = create_raw_text_format(dwrite, &req.style.font_family, weight, req.style.font_size, &locale_w);
+    let fmt = match primary {
+        Ok(f) => f,
+        Err(_) if !req.style.font_family.eq_ignore_ascii_case("Segoe UI") => {
+            // Graceful Windows 10 fallback when Win11-only `"Segoe UI Variable"` is absent.
+            create_raw_text_format(dwrite, "Segoe UI", weight, req.style.font_size, &locale_w)
+                .map_err(|e| UiError::Backend(format!("CreateTextFormat(Segoe UI): {e}")))?
+        }
+        Err(e) => return Err(UiError::Backend(format!("CreateTextFormat: {e}"))),
+    };
+    configure_text_format(dwrite, &fmt, req, rtl)?;
+    Ok(fmt)
+}
+
+fn create_raw_text_format(
+    dwrite: &IDWriteFactory,
+    family: &str,
+    weight: DWRITE_FONT_WEIGHT,
+    font_size: f32,
+    locale_w: &[u16],
+) -> windows::core::Result<IDWriteTextFormat> {
+    let family_w = utf16_z(family);
     // SAFETY: `family_w` and `locale_w` are null-terminated UTF-16 strings; `font_size` is finite > 0.
-    let fmt = unsafe {
+    unsafe {
         dwrite.CreateTextFormat(
             PCWSTR(family_w.as_ptr()),
             None,
             weight,
             DWRITE_FONT_STYLE_NORMAL,
             DWRITE_FONT_STRETCH_NORMAL,
-            req.style.font_size,
+            font_size,
             PCWSTR(locale_w.as_ptr()),
         )
     }
-    .map_err(|e| UiError::Backend(format!("CreateTextFormat: {e}")))?;
-    configure_text_format(dwrite, &fmt, req, rtl)?;
-    Ok(fmt)
 }
 
 fn configure_text_format(

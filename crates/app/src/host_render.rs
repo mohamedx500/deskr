@@ -85,6 +85,7 @@ pub(crate) struct HostRenderState {
     pub(crate) active_item_drag: Option<ActiveBoxItemDrag>,
     pub(crate) menu_open_box: Option<BoxId>,
     pub(crate) workspace_changed: bool,
+    pub(crate) visibility_restack_needed: bool,
     pub(crate) filter_buf: Vec<ItemId>,
     pub(crate) last_render_ok: bool,
 }
@@ -125,6 +126,7 @@ impl HostRenderState {
             active_item_drag: None,
             menu_open_box: None,
             workspace_changed: false,
+            visibility_restack_needed: false,
             filter_buf: Vec::new(),
             last_render_ok: false,
         }
@@ -187,10 +189,11 @@ impl HostRenderState {
         self.dirty_all = false;
         self.dirty_boxes.clear();
         self.move_only_boxes.clear();
-        let unboxed_drew = unboxed.render_if_dirty(
+        let (unboxed_drew, unboxed_shown) = unboxed.render_if_dirty(
             unboxed_enabled, boxes_visible, manager, renderer, &mut self.icons,
             &config.themes.personalization.desktop_icon_style, &tokens, dir, &self.catalog.locale,
         );
+        if unboxed_shown { self.visibility_restack_needed = true; }
         let batch_ok = !(any_dcomp_draw || unboxed_drew) || renderer.commit_batch().is_ok();
         self.last_render_ok = all_ok && batch_ok;
         let more_uploads = self.icons.take_pending_gpu_uploads();
@@ -374,11 +377,7 @@ impl HostRenderState {
             && config.appearance.frosted_glass_enabled
             && tokens.allow_transparency
             && !tokens.high_contrast
-            && doc.state().boxes.iter().any(|b| {
-                self.anim
-                    .snapshot(b.id)
-                    .is_some_and(|s| s.backdrop_opacity < 0.99)
-            });
+            && doc.state().boxes.iter().any(|b| self.anim.snapshot(b.id).is_some_and(|s| s.backdrop_opacity < 0.99));
         if !any_glass_box {
             self.preblur_cache.release_gpu_resources(renderer);
         }

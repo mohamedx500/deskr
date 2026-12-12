@@ -519,9 +519,24 @@ export interface DeskrConfig {
 }
 
 export type UpdateCheckDto =
+  | { status: 'managed_by_store' }
   | { status: 'opt_in_disabled' }
   | { status: 'up_to_date'; current_version: string }
-  | { status: 'update_available'; version: string; tag: string; download_url: string; sha256: string };
+  | {
+      status: 'update_available';
+      version: string;
+      tag: string;
+      download_url: string;
+      sha256: string;
+      notes: string;
+    };
+
+export interface UpdateInstallProgressDto {
+  phase: 'downloading' | 'verifying' | 'staging' | 'applying' | 'failed' | string;
+  bytes_downloaded: number;
+  total_bytes: number;
+  message: string;
+}
 
 export interface DesktopWallpaperDto {
   url: string | null;
@@ -529,10 +544,34 @@ export interface DesktopWallpaperDto {
   fit: string;
 }
 
+export interface OsCompatDto {
+  os_build_number: number;
+  tier_label: string;
+  supports_desktop_boxes: boolean;
+  supports_xaml_taskbar: boolean;
+  supports_xaml_start_menu: boolean;
+  supports_win11_taskbar_alignment: boolean;
+  supports_win11_modern_context_menu: boolean;
+  supports_start_folder_morph: boolean;
+  xaml_unsupported_notice: string | null;
+  is_store_packaged: boolean;
+  package_family_name: string | null;
+}
+
+export interface AutostartStatusDto {
+  enabled: boolean;
+  disabled_by_user: boolean;
+  disabled_by_policy: boolean;
+  backend: 'registry_run' | 'msix_startup_task' | string;
+}
+
 export interface BootstrapStateDto {
   connected: boolean;
+  engine_starting: boolean;
   os_build: string;
   os_build_number: number;
+  os_compat: OsCompatDto;
+  autostart_status: AutostartStatusDto;
   is_portable: boolean;
   config_path: string;
   data_dir: string;

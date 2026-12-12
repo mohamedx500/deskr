@@ -1,6 +1,6 @@
 # Dependency Ledger
 
-All external dependencies in `deskr` must comply with `MIT OR Apache-2.0` compatibility rules enforced via `deny.toml` (`cargo deny check`), preferring Windows OS facilities over bundled third-party libraries in the resident `--host` binary (`prompt.md` §2, §7). Zero external crates were added during M1.4–M2.4.
+All external dependencies in `deskr` must comply with `MIT OR Apache-2.0` compatibility rules enforced via `deny.toml` (`cargo deny check`), preferring Windows OS facilities over bundled third-party libraries in the resident `--host` binary. Zero external crates were added during M1.4–M2.4.
 
 ## Direct Dependencies
 

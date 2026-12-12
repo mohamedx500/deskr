@@ -58,6 +58,7 @@ pub(crate) fn render_box_entry(
         dpi,
         sid,
         snap,
+        boxes_visible && pl.is_none_or(|p| p.visible),
         tokens.high_contrast,
     );
     let backdrop = resolve_box_backdrop(
@@ -116,6 +117,7 @@ fn update_window_geometry(
     dpi: u32,
     sid: u64,
     snap: BoxAnimSnapshot,
+    target_visible: bool,
     high_contrast: bool,
 ) -> RectI32 {
     let origin_x = mon.map_or(0, |m| m.work_area_px.x);
@@ -153,7 +155,10 @@ fn update_window_geometry(
         let vis_h = (snap.animated_height + 0.5 < snap.expanded_height)
             .then(|| dip_to_px(snap.animated_height, dpi));
         win.set_animated_hit_height_px(vis_h);
-        win.set_visible(vis_op > 0.02);
+        let show_now = vis_op > 0.02 || target_visible;
+        if win.set_visible(show_now) && show_now {
+            st.visibility_restack_needed = true;
+        }
     }
     RectI32 {
         x: px_x,

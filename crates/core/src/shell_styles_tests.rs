@@ -18,8 +18,15 @@ fn parses_build_strings_and_loads_bundled_profiles() {
     assert_eq!(parse_windows_build_number("10.0.26300.9711"), 26300);
     assert_eq!(parse_windows_build_number("Windows Build 26300.9711"), 26300);
     assert_eq!(parse_windows_build_number("22631"), 22631);
+    assert_eq!(parse_windows_build_number("Windows (unknown build)"), 0);
+    assert_eq!(parse_windows_build_number("linux-stub"), 0);
     let dir = crate::resolve_bundled_assets_dir();
     let profiles = load_shell_style_profiles(None, dir.as_deref()).expect("profiles.json");
+    assert!(select_shell_profile_candidates(&profiles.taskbar_profiles, 19045).is_empty());
+    let sm_24h2_candidates = select_shell_profile_candidates(&profiles.start_menu_profiles, 26100);
+    assert_eq!(sm_24h2_candidates.len(), 2);
+    assert_eq!(sm_24h2_candidates[0].id, "win11_start_legacy_22621_26199");
+    assert_eq!(sm_24h2_candidates[1].id, "win11_start_blended_flex_26300_plus");
     let tb = select_shell_profile(&profiles.taskbar_profiles, 26300).expect("tb");
     assert_eq!(tb.presets.len(), 14);
     let sm = select_shell_profile(&profiles.start_menu_profiles, 26300).expect("sm");

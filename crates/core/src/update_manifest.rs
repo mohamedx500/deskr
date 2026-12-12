@@ -10,11 +10,20 @@ use crate::sha256::{decode_hex_fixed, sha256_bytes};
 pub const UPDATE_MANIFEST_SCHEMA_VERSION: u32 = 1;
 /// Hard input cap for `release-manifest.toml` (`64 KiB`).
 pub const MAX_UPDATE_MANIFEST_BYTES: usize = 64 * 1024;
+/// Hard download cap for signed standalone release packages (`128 MiB`).
+pub const MAX_UPDATE_ARTIFACT_BYTES: usize = 128 * 1024 * 1024;
+/// Allowlisted GitHub HTTPS hosts permitted for manifest checks and release asset redirect hops.
+pub const ALLOWED_UPDATE_REDIRECT_HOSTS: &[&str] = &[
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "codeload.github.com",
+];
 /// Default HTTPS GitHub Releases manifest URL queried only when opt-in update checks are enabled.
 pub const DEFAULT_RELEASE_MANIFEST_URL: &str =
     "https://github.com/mohamedx500/deskr/releases/latest/download/release-manifest.toml";
 /// Default pinned uncompressed NIST P-256 public key `(X || Y)` (`64` bytes = `128` hex chars) for release verification.
-pub const OFFICIAL_SIGNING_PUBKEY_P256_HEX: &str = "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5";
+pub const OFFICIAL_SIGNING_PUBKEY_P256_HEX: &str = "4645135726e9d830b1a48e37b474d7125eba35853d35f06c866bd6faabe9e130ebb74d9d778fe539a08190d4cbc9174abd79b4a8bf4b480899067b205ed58bf8";
 
 /// Strict `MAJOR.MINOR.PATCH` semantic version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -158,6 +167,32 @@ pub fn is_allowed_github_https_url(url: &str) -> bool {
         && !url.bytes().any(|b| b <= 0x20 || b == 0x7F)
 }
 
+/// Validates and splits a GitHub update/redirect HTTPS URL into `(host, path_and_query)`.
+pub fn parse_allowed_update_https_url(url: &str) -> Result<(String, String), CoreError> {
+    if url.len() > 2048 || url.bytes().any(|b| b <= 0x20 || b == 0x7F) {
+        return Err(val_err("update.url", "malformed or oversized update URL"));
+    }
+    let rest = url
+        .strip_prefix("https://")
+        .ok_or_else(|| val_err("update.url", "update URL must use https://"))?;
+    let Some(slash) = rest.find('/') else {
+        return Err(val_err("update.url", "update URL missing path"));
+    };
+    let host = &rest[..slash];
+    let path = &rest[slash..];
+    if host.contains('@') || host.contains(':') || path.len() < 2 {
+        return Err(val_err("update.url", "rejected unsafe update URL authority"));
+    }
+    let host_lower = host.to_ascii_lowercase();
+    if !ALLOWED_UPDATE_REDIRECT_HOSTS.iter().any(|&h| h == host_lower) {
+        return Err(val_err(
+            "update.url",
+            "update redirect host is not in the GitHub release allowlist",
+        ));
+    }
+    Ok((host_lower, path.to_owned()))
+}
+
 /// Bounded (`<= 64 KiB`), panic-free fuzz entrypoint for `release-manifest.toml`.
 pub fn fuzz_parse_update_manifest(raw: &[u8]) {
     if raw.len() > MAX_UPDATE_MANIFEST_BYTES {
@@ -200,6 +235,19 @@ mod tests {
         assert!(UpdateManifest::parse_and_validate(&bad_http).is_err());
         let bad_host = toml.replace("https://github.com/", "https://evil.example/");
         assert!(UpdateManifest::parse_and_validate(&bad_host).is_err());
+        assert_eq!(
+            super::parse_allowed_update_https_url(
+                "https://objects.githubusercontent.com/github-production-release-asset/foo.zip"
+            )
+            .expect("allowed redirect"),
+            (
+                "objects.githubusercontent.com".to_owned(),
+                "/github-production-release-asset/foo.zip".to_owned()
+            )
+        );
+        assert!(super::parse_allowed_update_https_url("https://evil.example/foo.zip").is_err());
+        assert!(super::parse_allowed_update_https_url("https://github.com@evil.example/foo.zip").is_err());
+        assert!(super::parse_allowed_update_https_url("http://github.com/a/b").is_err());
         assert_eq!(
             SemVer::parse("v1.2.3").expect("semver"),
             SemVer {

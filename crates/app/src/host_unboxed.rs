@@ -292,7 +292,7 @@ impl HostUnboxedState {
         }
     }
 
-    /// Renders the overlay frame if dirty, returning `true` if a DComp commit is needed.
+    /// Renders the overlay frame if dirty, returning `(dcomp_drew, became_visible)`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_if_dirty(
         &mut self,
@@ -305,30 +305,29 @@ impl HostUnboxedState {
         tokens: &DesignTokens,
         dir: LayoutDirection,
         locale: &str,
-    ) -> bool {
+    ) -> (bool, bool) {
         if !enabled {
             self.last_render_ok = true;
-            return false;
+            return (false, false);
         }
         let has_content = !self.entries.is_empty()
             || self.external_drag.is_some()
             || self.marquee.as_ref().is_some_and(|m| m.active);
-        if let Some(win) = manager.unboxed_overlay() {
-            win.set_visible(boxes_visible && has_content);
-        }
+        let want_vis = boxes_visible && has_content;
+        let became_visible = manager.unboxed_overlay().is_some_and(|w| w.set_visible(want_vis) && want_vis);
         if !has_content || !self.dirty {
             self.last_render_ok = true;
             self.dirty = false;
-            return false;
+            return (false, became_visible);
         }
         let Some(sid) = self.surface_id else {
             self.last_render_ok = false;
-            return false;
+            return (false, became_visible);
         };
         let ok = self.draw_overlay_scene(sid, renderer, icons, icon_style, tokens, dir, locale);
         self.last_render_ok = ok;
         self.dirty = false;
-        ok
+        (ok, became_visible)
     }
 
     #[allow(clippy::too_many_arguments)]

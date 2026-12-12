@@ -187,6 +187,8 @@
   let customizeOpen = $state(false);
   let pers = $derived(store.data?.config.themes.personalization ?? null);
   let xaml = $derived(store.data?.diagnostics?.xaml_styler ?? null);
+  let osCompat = $derived(store.data?.os_compat ?? null);
+  let xamlUnsupported = $derived(osCompat !== null && !osCompat.supports_xaml_start_menu);
   let safeDisabled = $derived(Boolean(pers?.xaml_styler_safe_disabled || xaml?.safe_disabled));
   let disableReason = $derived(xaml?.disable_reason ?? pers?.xaml_styler_disable_reason ?? null);
   let configuredPreset = $derived<StartMenuStylePreset>(pers?.start_menu_style ?? 'initial_setting');
@@ -325,7 +327,23 @@
   }
 </script>
 
-{#if safeDisabled}
+{#if xamlUnsupported}
+  <section class="compat-banner">
+    <div class="compat-left">
+      <AlertTriangle size={16} strokeWidth={1.9} />
+      <div>
+        <strong>{store.l('Windows 11 22H2+ Required for XAML Start Menu Styling', 'تنسيق قائمة ابدأ XAML يتطلب ويندوز 11 إصدار 22H2 أو أحدث')}</strong>
+        <p>
+          {osCompat?.xaml_unsupported_notice ??
+            store.l(
+              'Native XAML Start Menu presets are unavailable on this Windows build. Desktop Boxes, Wallpapers, Cursors, Icon Styles, and Widgets work normally.',
+              'أنماط قائمة ابدأ XAML غير مدعومة على هذا الإصدار من ويندوز. الصناديق والخلفيات والمؤشرات وأنماط الأيقونات والأدوات تعمل بشكل طبيعي.',
+            )}
+        </p>
+      </div>
+    </div>
+  </section>
+{:else if safeDisabled}
   <section class="kill-banner">
     <div class="kill-left">
       <AlertTriangle size={16} strokeWidth={1.9} />
@@ -478,6 +496,35 @@
     background: var(--status-danger-bg);
     border: 1px solid rgba(248, 113, 113, 0.34);
     color: var(--text-primary);
+  }
+
+  .compat-banner {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 13px 16px;
+    border-radius: var(--radius-lg);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .compat-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .compat-left strong {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .compat-left p {
+    margin: 2px 0 0;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
   }
 
   .kill-left {

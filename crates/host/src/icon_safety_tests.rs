@@ -8,6 +8,7 @@ use super::*;
 struct SurfaceProbeAdapter {
     displayed: bool,
     overlay_healthy: bool,
+    backdrop_valid: bool,
     dragging: bool,
     icons_visible: bool,
     fast_visible: bool,
@@ -70,6 +71,9 @@ impl LifecycleSurfaceAdapter for SurfaceProbeAdapter {
     fn has_healthy_unboxed_overlay(&self) -> bool {
         self.overlay_healthy
     }
+    fn has_valid_quick_hide_backdrop(&self) -> bool {
+        self.backdrop_valid
+    }
     fn is_box_drag_active(&self) -> bool {
         self.dragging
     }
@@ -90,6 +94,7 @@ fn sample_probe_adapter(displayed: bool, overlay_healthy: bool) -> SurfaceProbeA
     SurfaceProbeAdapter {
         displayed,
         overlay_healthy,
+        backdrop_valid: true,
         dragging: false,
         icons_visible: true,
         fast_visible: true,
@@ -102,6 +107,7 @@ fn sample_probe_adapter(displayed: bool, overlay_healthy: bool) -> SurfaceProbeA
 fn desktop_icons_never_hide_without_displayed_surfaces_and_restore_on_render_failure() {
     let mut ctx = sample_host_ctx();
     ctx.safe_mode = false;
+    ctx.desktop_icons_hidden = false;
     ctx.config.general.hide_desktop_icons = true;
     ctx.config.general.unboxed_icons_stay_visible = true;
     let mut jh = MockHost { defview_visible: true };
@@ -131,6 +137,7 @@ fn desktop_icons_never_hide_without_displayed_surfaces_and_restore_on_render_fai
 fn unhealthy_unboxed_overlay_forces_visible_native_icons_fallback() {
     let mut ctx = sample_host_ctx();
     ctx.safe_mode = false;
+    ctx.desktop_icons_hidden = false;
     ctx.config.general.hide_desktop_icons = true;
     ctx.config.general.unboxed_icons_stay_visible = true;
     let _ = ctx.doc.create_box("Work", "Main", deskr_core::BoxPlacement::default());
@@ -157,6 +164,7 @@ fn unhealthy_unboxed_overlay_forces_visible_native_icons_fallback() {
 fn restore_and_explorer_restart_never_overwrite_manual_user_hide_setting() {
     let mut ctx = sample_host_ctx();
     ctx.safe_mode = false;
+    ctx.desktop_icons_hidden = false;
     ctx.config.general.hide_desktop_icons = true;
     ctx.config.general.unboxed_icons_stay_visible = false;
     let _ = ctx.doc.create_box("Work", "Main", deskr_core::BoxPlacement::default());
@@ -265,6 +273,46 @@ fn explorer_refresh_reshowing_defview_is_rehidden_and_deleting_last_box_restores
 
     // Deleting the last remaining box immediately restores native Windows desktop icons.
     ctx.doc.delete_box(box_id, 100).expect("delete");
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
+}
+
+#[test]
+fn quick_hide_keeps_native_icons_hidden_while_backdrop_valid_and_restores_if_backdrop_fails() {
+    let mut ctx = sample_host_ctx();
+    ctx.safe_mode = false;
+    ctx.desktop_icons_hidden = false;
+    ctx.config.general.hide_desktop_icons = true;
+    ctx.config.general.unboxed_icons_stay_visible = true;
+    let _ = ctx.doc.create_box("Desk", "Main", deskr_core::BoxPlacement::default());
+    let mut jh = MockHost { defview_visible: true };
+    let jstore = MockJournalStore { host: RefCell::new(&mut jh), saved: RefCell::new(None), corrupt: false };
+    let mut journal = StateJournal::new(1, 1, 1);
+    let mut adapter = sample_probe_adapter(true, true);
+
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
+
+    // Quick-Hide (double-click empty desktop): boxes + overlay hide, backdrop stays alive -> icons stay hidden.
+    ctx.boxes_visible = false;
+    adapter.displayed = false;
+    adapter.overlay_healthy = false;
+    adapter.backdrop_valid = true;
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
+
+    // Second double-click restores boxes + overlay cleanly without ever exposing boxed native icons.
+    ctx.boxes_visible = true;
+    adapter.displayed = true;
+    adapter.overlay_healthy = true;
+    crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
+
+    // Safety fallback: if quick-hide backdrop fails/disappears while hidden, native icons restore immediately.
+    ctx.boxes_visible = false;
+    adapter.displayed = false;
+    adapter.overlay_healthy = false;
+    adapter.backdrop_valid = false;
     crate::event_loop_sync::reconcile_desktop_icon_safety(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
 }

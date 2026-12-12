@@ -188,27 +188,23 @@ fn moving_desktop_file_into_box_deduplicates_only_moved_item_and_preserves_sibli
         .create_box("New Box", "Main", BoxPlacement::default())
         .expect("create_box");
     let desktop = vec![
-        scan_entry(
-            "GL.png",
-            r"C:\Users\moham\OneDrive\Desktop\GL.png",
-            Some(101),
-        ),
+        scan_entry("GL.png", r"C:\Users\demo\Desktop\GL.png", Some(101)),
         scan_entry(
             "production-full.log",
-            r"C:\Users\moham\OneDrive\Desktop\production-full.log",
+            r"C:\Users\demo\Desktop\production-full.log",
             Some(102),
         ),
         scan_entry(
             "production-full.log.gz",
-            r"C:\Users\moham\OneDrive\Desktop\production-full.log.gz",
+            r"C:\Users\demo\Desktop\production-full.log.gz",
             Some(103),
         ),
     ];
     for (name, path, fid) in [
-        ("GL.png", r"C:\Users\moham\OneDrive\Desktop\GL.png", 101u128),
+        ("GL.png", r"C:\Users\demo\Desktop\GL.png", 101u128),
         (
             "production-full.log",
-            r"C:\Users\moham\OneDrive\Desktop\production-full.log",
+            r"C:\Users\demo\Desktop\production-full.log",
             102u128,
         ),
     ] {

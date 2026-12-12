@@ -49,7 +49,11 @@ SectionEnd
 
 Section "Uninstall"
   ExecWait '"$INSTDIR\deskr.exe" --restore-defaults'
+  ExecWait '"$INSTDIR\deskr.exe" --shutdown'
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Deskr"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "deskr"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Deskr"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "deskr"
 
   Delete "$SMPROGRAMS\deskr\deskr.lnk"
   Delete "$SMPROGRAMS\deskr\deskr Control Center.lnk"

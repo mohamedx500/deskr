@@ -8,6 +8,8 @@
 #[cfg(windows)]
 pub mod autostart;
 #[cfg(windows)]
+pub mod autostart_msix;
+#[cfg(windows)]
 pub mod backdrop_window;
 #[cfg(windows)]
 pub mod catalog_winhttp;
@@ -90,6 +92,8 @@ pub mod ole_drag_drop;
 #[cfg(windows)]
 mod ole_drop_target;
 #[cfg(windows)]
+pub mod package_identity;
+#[cfg(windows)]
 pub mod personalization_manager;
 #[cfg(windows)]
 pub mod personalization_os_theme;
@@ -123,6 +127,8 @@ pub mod tray_icon;
 pub mod uia_provider;
 #[cfg(windows)]
 pub mod update_cng;
+#[cfg(windows)]
+pub mod update_install;
 #[cfg(windows)]
 pub mod update_winhttp;
 #[cfg(windows)]

@@ -8,15 +8,11 @@
 
   let confirmRestoreOpen = $state(false);
   let cfg = $derived(store.data?.config ?? null);
+  let autostartStatus = $derived(store.data?.autostart_status ?? null);
+  let isStorePackaged = $derived(store.data?.os_compat?.is_store_packaged ?? false);
 
   async function toggleAutostart(enabled: boolean) {
-    if (store.connected) {
-      await store.runIpc({ SetAutostart: { enabled } });
-    } else {
-      await store.updateConfig((c) => {
-        c.general.autostart = enabled;
-      });
-    }
+    await store.setAutostart(enabled);
   }
 
   async function toggleHideDesktopIcons(hidden: boolean) {
@@ -160,14 +156,41 @@
       <p class="group-label">{store.l('Startup & Interaction', 'بدء التشغيل والتفاعل')}</p>
       <div class="sheet">
         <Toggle
-          checked={cfg.general.autostart}
+          checked={autostartStatus?.enabled ?? cfg.general.autostart}
+          disabled={Boolean(autostartStatus?.disabled_by_policy)}
           label={store.l('Start Deskr Engine at Sign-In', 'تشغيل محرك Deskr عند تسجيل الدخول')}
-          description={store.l(
-            'Starts only the lightweight pure-Rust engine; Control Center opens on demand.',
-            'يشغّل محرك Rust الخفيف فقط ويبقى مركز التحكم عند الطلب.',
-          )}
+          description={
+            autostartStatus?.disabled_by_policy
+              ? store.l(
+                  'Managed by Windows Group Policy. Synced automatically with Task Manager -> Startup apps.',
+                  'تتحكم فيه سياسة النظام. متزامن تلقائياً مع مدير المهام -> تطبيقات بدء التشغيل.',
+                )
+              : autostartStatus?.disabled_by_user
+                ? store.l(
+                    'Currently disabled in Windows Task Manager -> Startup apps. Toggle ON (or open Windows Startup Settings) to re-enable.',
+                    'معطّل حالياً من مدير مهام ويندوز -> تطبيقات بدء التشغيل. قم بالتفعيل لإعادة تشغيله.',
+                  )
+                : store.l(
+                    'Starts only the lightweight pure-Rust engine; stays in sync with Windows Task Manager -> Startup apps.',
+                    'يشغّل محرك Rust الخفيف فقط ويبقى متزامناً مع مدير مهام ويندوز -> تطبيقات بدء التشغيل.',
+                  )
+          }
           onchange={toggleAutostart}
         />
+
+        {#if autostartStatus?.disabled_by_user}
+          <div class="setting-row startup-sync-row">
+            <span class="setting-desc">
+              {store.l(
+                'Need to manage startup in Windows?',
+                'تريد إدارة بدء التشغيل من إعدادات ويندوز؟',
+              )}
+            </span>
+            <button type="button" class="btn btn-sm" onclick={() => store.openStartupSettings()}>
+              {store.l('Open Windows Startup Apps', 'فتح تطبيقات بدء التشغيل')}
+            </button>
+          </div>
+        {/if}
 
         <Toggle
           checked={cfg.boxes.double_click_desktop_toggles}
@@ -187,18 +210,33 @@
             })}
         />
 
-        <Toggle
-          checked={cfg.general.check_for_updates}
-          label={store.l('Opt-In Signed Update Checks', 'التحقق الاختياري من التحديثات الموقّعة')}
-          description={store.l(
-            'Off by default for strict zero-background-network privacy.',
-            'معطّل افتراضياً لضمان عدم وجود أي اتصال شبكي بالخلفية.',
-          )}
-          onchange={(v) =>
-            store.updateConfig((c) => {
-              c.general.check_for_updates = v;
-            })}
-        />
+        {#if isStorePackaged}
+          <div class="setting-row">
+            <div class="setting-copy">
+              <span class="setting-title">{store.l('Automatic Updates', 'التحديثات التلقائية')}</span>
+              <span class="setting-desc">
+                {store.l(
+                  'Updates are delivered and verified automatically by Microsoft Store.',
+                  'تتم إدارة التحديثات والتحقق منها تلقائياً عبر متجر مايكروسوفت.',
+                )}
+              </span>
+            </div>
+            <span class="tag">{store.l('Microsoft Store', 'متجر مايكروسوفت')}</span>
+          </div>
+        {:else}
+          <Toggle
+            checked={cfg.general.check_for_updates}
+            label={store.l('Automatic Signed Update Checks', 'التحقق التلقائي من التحديثات الموقّعة')}
+            description={store.l(
+              'Checks cryptographically signed GitHub Releases for standalone installs (disabled automatically in Microsoft Store builds).',
+              'يتحقق من إصدارات GitHub الموقّعة رقمياً للتثبيت المستقل (يُعطّل تلقائياً في نسخة متجر مايكروسوفت).',
+            )}
+            onchange={(v) =>
+              store.updateConfig((c) => {
+                c.general.check_for_updates = v;
+              })}
+          />
+        {/if}
       </div>
     </section>
 

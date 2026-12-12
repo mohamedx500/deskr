@@ -31,30 +31,44 @@
     {/if}
 
     {#if !store.connected && !store.loading}
-      <div class="strip strip-offline" role="status">
-        <div class="strip-left">
-          <span class="pulse-dot"></span>
-          <span>
-            {store.l(
-              'Deskr Engine is paused — changes save directly to your preferences.',
-              'محرك Deskr متوقف حالياً — تُحفظ التغييرات مباشرة في تفضيلاتك.',
-            )}
-          </span>
+      {#if store.startingEngine}
+        <div class="strip strip-offline" role="status">
+          <div class="strip-left">
+            <span class="pulse-dot"></span>
+            <span>
+              {store.l(
+                'Starting Deskr Engine in the background...',
+                'جارٍ تشغيل محرك Deskr في الخلفية...',
+              )}
+            </span>
+          </div>
         </div>
-        <button
-          type="button"
-          class="btn btn-cta btn-sm"
-          disabled={store.startingEngine}
-          onclick={() => store.startEngine()}
-        >
-          <Play size={11.5} strokeWidth={2} />
-          <span>
-            {store.startingEngine
-              ? store.l('Starting...', 'جار التشغيل...')
-              : store.l('Start Engine', 'تشغيل المحرك')}
-          </span>
-        </button>
-      </div>
+      {:else}
+        <div class="strip strip-offline" role="status">
+          <div class="strip-left">
+            <span class="pulse-dot"></span>
+            <span>
+              {store.l(
+                'Deskr Engine is paused — changes save directly to your preferences.',
+                'محرك Deskr متوقف حالياً — تُحفظ التغييرات مباشرة في تفضيلاتك.',
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            class="btn btn-cta btn-sm"
+            disabled={store.startingEngine}
+            onclick={() => store.startEngine()}
+          >
+            <Play size={11.5} strokeWidth={2} />
+            <span>
+              {store.startingEngine
+                ? store.l('Starting...', 'جار التشغيل...')
+                : store.l('Start Engine', 'تشغيل المحرك')}
+            </span>
+          </button>
+        </div>
+      {/if}
     {/if}
 
     {#key store.activeTab}

@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
   AssetCatalogsDto,
+  AutostartStatusDto,
   BootstrapStateDto,
   CatalogDownloadProgress,
   DeskrConfig,
@@ -12,6 +13,7 @@ import type {
   LocaleBundleDto,
   NativeDialogKind,
   UpdateCheckDto,
+  UpdateInstallProgressDto,
 } from './types';
 
 export function markReadyAndShow(): Promise<void> {
@@ -54,6 +56,10 @@ export function checkForUpdates(optIn: boolean): Promise<UpdateCheckDto> {
   return invoke<UpdateCheckDto>('check_for_updates', { optIn });
 }
 
+export function installVerifiedUpdate(): Promise<void> {
+  return invoke<void>('install_verified_update');
+}
+
 export function getCurrentDesktopWallpaper(): Promise<DesktopWallpaperDto> {
   return invoke<DesktopWallpaperDto>('get_current_desktop_wallpaper');
 }
@@ -62,17 +68,30 @@ export function pickNativeDialog(kind: NativeDialogKind): Promise<string[]> {
   return invoke<string[]>('pick_native_dialog', { kind });
 }
 
+export function getAutostartStatus(): Promise<AutostartStatusDto> {
+  return invoke<AutostartStatusDto>('get_autostart_status');
+}
+
+export function setWindowsAutostart(enabled: boolean): Promise<AutostartStatusDto> {
+  return invoke<AutostartStatusDto>('set_windows_autostart', { enabled });
+}
+
+export function openWindowsStartupSettings(): Promise<void> {
+  return invoke<void>('open_windows_startup_settings');
+}
+
 export async function subscribeHostEvents(handlers: {
-  onConnectionChanged: (connected: boolean) => void;
+  onConnectionChanged: (connected: boolean, starting: boolean) => void;
   onHostEvent: (event: unknown) => void;
   onNavigate: (target: LaunchTarget) => void;
   onCatalogsReady: (catalogs: AssetCatalogsDto) => void;
   onCatalogDownload?: (progress: CatalogDownloadProgress) => void;
+  onUpdateProgress?: (progress: UpdateInstallProgressDto) => void;
 }): Promise<() => void> {
   const unsubs: UnlistenFn[] = [];
   unsubs.push(
-    await listen<{ connected: boolean }>('deskr://connection-changed', (ev) => {
-      handlers.onConnectionChanged(ev.payload.connected);
+    await listen<{ connected: boolean; starting?: boolean }>('deskr://connection-changed', (ev) => {
+      handlers.onConnectionChanged(ev.payload.connected, ev.payload.starting ?? false);
     }),
   );
   unsubs.push(
@@ -94,6 +113,14 @@ export async function subscribeHostEvents(handlers: {
     const cb = handlers.onCatalogDownload;
     unsubs.push(
       await listen<CatalogDownloadProgress>('deskr://catalog-download', (ev) => {
+        cb(ev.payload);
+      }),
+    );
+  }
+  if (handlers.onUpdateProgress) {
+    const cb = handlers.onUpdateProgress;
+    unsubs.push(
+      await listen<UpdateInstallProgressDto>('deskr://update-progress', (ev) => {
         cb(ev.payload);
       }),
     );

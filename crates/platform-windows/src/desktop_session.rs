@@ -3,7 +3,10 @@
 use std::sync::Arc;
 
 use deskr_platform::{DesktopSessionProbe, DesktopSurfaceOps, PlatformError};
-use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE, HWND, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, HANDLE, HWND,
+    WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXCLUDED_FROM_PEEK, DwmSetWindowAttribute};
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
@@ -127,17 +130,26 @@ pub fn set_efficiency_mode(enabled: bool) -> Result<(), PlatformError> {
     let size = u32::try_from(std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>())
         .map_err(|e| PlatformError::OperationFailed(format!("size_of overflow: {e}")))?;
     // SAFETY: `state` is properly versioned and sized for `ProcessPowerThrottling`.
-    unsafe {
+    match unsafe {
         SetProcessInformation(
             GetCurrentProcess(),
             ProcessPowerThrottling,
             (&raw const state).cast(),
             size,
         )
+    } {
+        Ok(()) => Ok(()),
+        Err(e)
+            if e.code() == ERROR_INVALID_PARAMETER.to_hresult()
+                || e.code() == ERROR_NOT_SUPPORTED.to_hresult() =>
+        {
+            tracing::debug!(error = %e, "EcoQoS ProcessPowerThrottling unsupported on this Windows build");
+            Ok(())
+        }
+        Err(e) => Err(PlatformError::OperationFailed(format!(
+            "SetProcessInformation(PowerThrottling): {e}"
+        ))),
     }
-    .map_err(|e| {
-        PlatformError::OperationFailed(format!("SetProcessInformation(PowerThrottling): {e}"))
-    })
 }
 
 /// Checks whether `hwnd` resides on the currently active Virtual Desktop via `IVirtualDesktopManager`.

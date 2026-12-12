@@ -124,13 +124,12 @@ pub(crate) fn flush_and_sync_state(
         lifecycle.active_placements =
             deskr_core::resolve_topology_placements(ctx.doc.state(), &lifecycle.monitors, snap_cfg);
         if let Some(ref h) = lifecycle.hierarchy {
-            let unboxed_enabled = watch_desktop && ctx.boxes_visible;
             let _ = adapter.sync_box_windows(
                 h.desktop_root_hwnd,
                 ctx.doc.state(),
                 &lifecycle.active_placements,
                 &lifecycle.monitors,
-                unboxed_enabled,
+                watch_desktop,
             );
         }
         adapter.sync_placements_only(&lifecycle.active_placements, &lifecycle.monitors);
@@ -273,12 +272,15 @@ pub(crate) fn reconcile_desktop_icon_safety(
 ) {
     let overlay_ok =
         !ctx.config.general.unboxed_icons_stay_visible || adapter.has_healthy_unboxed_overlay();
+    let surfaces_ready = if ctx.boxes_visible {
+        adapter.has_displayed_box_surfaces() && overlay_ok
+    } else {
+        adapter.has_valid_quick_hide_backdrop()
+    };
     let allow_hide = !ctx.safe_mode
         && ctx.config.general.hide_desktop_icons
-        && ctx.boxes_visible
         && !ctx.doc.state().boxes.is_empty()
-        && adapter.has_displayed_box_surfaces()
-        && overlay_ok;
+        && surfaces_ready;
 
     if allow_hide {
         if !ctx.desktop_icons_hidden {

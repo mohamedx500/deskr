@@ -168,6 +168,8 @@ pub trait LifecycleSurfaceAdapter {
 
     /// Returns `true` when the rendered unboxed desktop overlay is healthy (or has zero unboxed items).
     fn has_healthy_unboxed_overlay(&self) -> bool { true }
+    /// Returns `true` when the empty-desktop quick-hide backdrop is live and able to catch double-click restore.
+    fn has_valid_quick_hide_backdrop(&self) -> bool { false }
 
     /// Returns `true` while the user is actively dragging/resizing a Box surface (pauses disk flush).
     fn is_box_drag_active(&self) -> bool { false }

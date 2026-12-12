@@ -4,12 +4,16 @@ import {
   checkForUpdates,
   copyToClipboard,
   downloadCatalogAsset,
+  getAutostartStatus,
   getBootstrapState,
   getLocaleCatalog,
+  installVerifiedUpdate,
+  openWindowsStartupSettings,
   pickNativeDialog,
   refreshCatalogs,
   saveConfig,
   sendIpc,
+  setWindowsAutostart,
   startDeskrEngine,
   subscribeHostEvents,
 } from './ipc';
@@ -25,6 +29,7 @@ import type {
   PersonalizationSubTab,
   ThemeMode,
   UpdateCheckDto,
+  UpdateInstallProgressDto,
 } from './types';
 
 export interface SearchHit {
@@ -45,6 +50,8 @@ class CenterStore {
   statusNotice = $state<string | null>(null);
   configSyncing = $state(false);
   updateResult = $state<UpdateCheckDto | null>(null);
+  updateProgress = $state<UpdateInstallProgressDto | null>(null);
+  updating = $state(false);
   wizardDismissed = $state(false);
   downloads = $state<Record<string, CatalogDownloadProgress>>({});
 
@@ -194,6 +201,7 @@ class CenterStore {
     try {
       const state = await getBootstrapState();
       this.data = state;
+      this.startingEngine = state.engine_starting;
       this.lastConfirmedConfig = JSON.parse(JSON.stringify(state.config)) as DeskrConfig;
       this.activeBoxId = state.selected_box?.id ?? state.boxes[0]?.id ?? null;
       this.applyLaunchTarget(state.launch_target);
@@ -201,11 +209,13 @@ class CenterStore {
 
       this.unsubEvents?.();
       this.unsubEvents = await subscribeHostEvents({
-        onConnectionChanged: (connected) => {
+        onConnectionChanged: (connected, starting) => {
+          const wasStarting = this.startingEngine;
+          this.startingEngine = !connected && starting;
           if (this.data) {
-            this.data = { ...this.data, connected };
+            this.data = { ...this.data, connected, engine_starting: this.startingEngine };
           }
-          if (connected) {
+          if (connected || (wasStarting && !starting)) {
             void this.refresh();
           }
         },
@@ -223,7 +233,27 @@ class CenterStore {
         onCatalogDownload: (progress) => {
           this.downloads = { ...this.downloads, [progress.asset_id]: progress };
         },
+        onUpdateProgress: (progress) => {
+          this.updateProgress = progress;
+        },
       });
+      if (state.os_compat?.is_store_packaged) {
+        this.updateResult = { status: 'managed_by_store' };
+      } else if (state.config.general.check_for_updates) {
+        void checkForUpdates(true)
+          .then((res) => {
+            this.updateResult = res;
+            if (res.status === 'update_available') {
+              this.notify(
+                this.l(
+                  `Deskr ${res.version} is available — open About to install`,
+                  `يتوفر تحديث Deskr ${res.version} — افتح "حول البرنامج" للتثبيت`,
+                ),
+              );
+            }
+          })
+          .catch(() => {});
+      }
       if (!state.catalogs_ready) {
         void refreshCatalogs()
           .then((catalogs) => {
@@ -299,6 +329,7 @@ class CenterStore {
         this.lastConfirmedConfig = JSON.parse(JSON.stringify(next.config)) as DeskrConfig;
       }
       this.data = next;
+      this.startingEngine = !next.connected && next.engine_starting;
       if (prevBox !== null && next.boxes.some((b) => b.id === prevBox)) {
         this.activeBoxId = prevBox;
         if (next.connected && next.selected_box?.id !== prevBox) {
@@ -620,15 +651,104 @@ class CenterStore {
     }
   }
 
-  async runUpdateCheck(): Promise<void> {
+  async refreshAutostartStatus(): Promise<void> {
+    if (!this.data) return;
+    try {
+      const status = await getAutostartStatus();
+      if (!this.data) return;
+      const prev = this.data.autostart_status;
+      if (
+        prev.enabled !== status.enabled ||
+        prev.disabled_by_user !== status.disabled_by_user ||
+        prev.disabled_by_policy !== status.disabled_by_policy ||
+        this.data.config.general.autostart !== status.enabled
+      ) {
+        const nextCfg = JSON.parse(JSON.stringify(this.data.config)) as DeskrConfig;
+        nextCfg.general.autostart = status.enabled;
+        this.data = { ...this.data, autostart_status: status, config: nextCfg };
+      }
+    } catch {
+      // Quietly ignore focus-probe errors.
+    }
+  }
+
+  async setAutostart(enabled: boolean): Promise<void> {
     if (!this.data) return;
     this.busy = true;
+    try {
+      const status = await setWindowsAutostart(enabled);
+      if (this.data) {
+        const nextCfg = JSON.parse(JSON.stringify(this.data.config)) as DeskrConfig;
+        nextCfg.general.autostart = status.enabled;
+        this.data = { ...this.data, autostart_status: status, config: nextCfg };
+      }
+      if (enabled && !status.enabled && status.disabled_by_user) {
+        this.notify(
+          this.l(
+            'Deskr startup was disabled in Windows Task Manager — re-enable it in Windows Startup Apps.',
+            'تم تعطيل بدء تشغيل Deskr من مدير مهام ويندوز — أعد تفعيله من إعدادات بدء التشغيل.',
+          ),
+        );
+      } else if (enabled && !status.enabled && status.disabled_by_policy) {
+        this.notify(
+          this.l(
+            'Startup apps are managed by your organization policy.',
+            'يتم التحكم في تطبيقات بدء التشغيل بواسطة سياسة المؤسسة.',
+          ),
+        );
+      } else {
+        this.notify(
+          status.enabled
+            ? this.l('Deskr will start automatically with Windows', 'سيعمل Deskr تلقائياً عند بدء ويندوز')
+            : this.l('Windows startup disabled', 'تم إيقاف التشغيل التلقائي مع ويندوز'),
+        );
+      }
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async openStartupSettings(): Promise<void> {
+    try {
+      await openWindowsStartupSettings();
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async runUpdateCheck(): Promise<void> {
+    if (!this.data) return;
+    if (this.data.os_compat?.is_store_packaged) {
+      this.updateResult = { status: 'managed_by_store' };
+      return;
+    }
+    this.busy = true;
+    this.updateProgress = null;
     try {
       this.updateResult = await checkForUpdates(this.data.config.general.check_for_updates);
     } catch (err) {
       this.notify(err instanceof Error ? err.message : String(err));
     } finally {
       this.busy = false;
+    }
+  }
+
+  async installUpdate(): Promise<void> {
+    if (!this.data || this.data.os_compat?.is_store_packaged || this.updating) return;
+    this.updating = true;
+    this.updateProgress = {
+      phase: 'downloading',
+      bytes_downloaded: 0,
+      total_bytes: 0,
+      message: this.l('Downloading verified update...', 'جاري تنزيل التحديث الموقّع...'),
+    };
+    try {
+      await installVerifiedUpdate();
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+      this.updating = false;
     }
   }
 

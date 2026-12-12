@@ -143,6 +143,29 @@ pub fn select_shell_profile(
         .max_by_key(|p| p.min_build)
 }
 
+/// Returns ordered candidate profiles for `os_build`: primary build match first, followed by
+/// alternate Win11 profiles for Microsoft CFR cumulative updates (e.g. 24H2 receiving 25H2 Start).
+#[must_use]
+pub fn select_shell_profile_candidates(
+    profiles: &[ShellBuildProfile],
+    os_build: u32,
+) -> Vec<&ShellBuildProfile> {
+    if os_build < crate::windows_compat::MIN_WIN11_XAML_SHELL_BUILD {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(profiles.len());
+    if let Some(primary) = select_shell_profile(profiles, os_build) {
+        out.push(primary);
+    }
+    let mut fallbacks: Vec<&ShellBuildProfile> = profiles
+        .iter()
+        .filter(|p| !out.iter().any(|existing| existing.id == p.id))
+        .collect();
+    fallbacks.sort_by_key(|p| os_build.abs_diff(p.min_build));
+    out.extend(fallbacks);
+    out
+}
+
 /// Expands all template tokens inside `preset`'s rules into concrete JSON rule payloads.
 #[must_use]
 pub fn expand_shell_preset_rules(
@@ -304,7 +327,8 @@ pub fn parse_windows_build_number(os_build: &str) -> u32 {
     parts
         .first()
         .and_then(|p| p.parse::<u32>().ok())
-        .unwrap_or(22621)
+        .filter(|&n| n >= 10_000)
+        .unwrap_or(0)
 }
 
 /// Pure 30-second 2-crash kill-switch monitoring `explorer.exe` and `StartMenuExperienceHost.exe`.

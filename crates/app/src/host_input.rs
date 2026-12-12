@@ -155,11 +155,10 @@ fn handle_hotkey(action: HotkeyAction, hctx: &mut HostInputContext<'_>) {
 
 pub(crate) fn toggle_all_boxes_visible(hctx: &mut HostInputContext<'_>) {
     *hctx.boxes_visible = !*hctx.boxes_visible;
-    if let Some(tray) = hctx.tray.as_deref_mut() {
-        let _ = tray.set_boxes_visible(*hctx.boxes_visible);
-    }
+    if let Some(tray) = hctx.tray.as_deref_mut() { let _ = tray.set_boxes_visible(*hctx.boxes_visible); }
     *hctx.layout_dirty = true;
     hctx.render.mark_all_dirty();
+    hctx.unboxed.mark_dirty();
 }
 
 pub(crate) fn create_default_box(hctx: &mut HostInputContext<'_>) {

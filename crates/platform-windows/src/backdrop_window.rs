@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 
-use deskr_core::RectI32;
+use deskr_core::{MonitorDescriptor, RectI32};
 use deskr_platform::{HostInputEvent, PlatformError};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::ValidateRect;
@@ -12,11 +12,12 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_F5;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_DBLCLKS, CreateWindowExW, DefWindowProcW, GWLP_HWNDPARENT, GWLP_USERDATA, GetWindowLongPtrW,
-    HWND_BOTTOM, LWA_ALPHA, MA_NOACTIVATE, RegisterClassExW, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowLongPtrW,
-    SetWindowPos, UnregisterClassW, WINDOWPOS, WM_CONTEXTMENU, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_LBUTTONDBLCLK, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR,
-    WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    HWND_BOTTOM, IsWindow, IsWindowVisible, LWA_ALPHA, MA_NOACTIVATE, RegisterClassExW,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, UnregisterClassW, WINDOWPOS,
+    WM_CONTEXTMENU, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_MOUSEACTIVATE, WM_NCDESTROY,
+    WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -74,6 +75,7 @@ impl DesktopBackdropWindow {
             ));
         }
         let hwnd = create_backdrop_hwnd(desktop_root_hwnd, bounds, hinstance, &class_w)?;
+        let _ = crate::desktop_session::set_excluded_from_peek(hwnd, true);
         let state = Rc::new(BackdropState { tx, wakeup });
         // SAFETY: Stores `Rc::into_raw` on `hwnd`; reclaimed in `WM_NCDESTROY`.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, Rc::into_raw(state) as isize) };
@@ -102,6 +104,13 @@ impl DesktopBackdropWindow {
     #[must_use]
     pub fn raw_hwnd(&self) -> isize {
         self.hwnd.0 as isize
+    }
+
+    /// Returns `true` if the backdrop window handle is live and visible for empty-desktop clicks.
+    #[must_use]
+    pub fn is_valid_and_visible(&self) -> bool {
+        // SAFETY: `IsWindow` and `IsWindowVisible` safely inspect `self.hwnd`.
+        unsafe { IsWindow(Some(self.hwnd)).as_bool() && IsWindowVisible(self.hwnd).as_bool() }
     }
 
     /// Repositions the backdrop across monitor/work-area changes while keeping `HWND_BOTTOM`.
@@ -288,5 +297,81 @@ fn emit_backdrop(state: &BackdropState, ev: HostInputEvent) {
         && let Some(wake) = &state.wakeup
     {
         wake();
+    }
+}
+
+/// Computes the union bounding rect across all monitor work areas for multi-monitor backdrop coverage.
+#[must_use]
+pub fn virtual_work_area(monitors: &[MonitorDescriptor]) -> Option<RectI32> {
+    let first = monitors.first()?;
+    let (mut l, mut t, mut r, mut b) = (
+        first.work_area_px.x,
+        first.work_area_px.y,
+        first.work_area_px.x + first.work_area_px.width,
+        first.work_area_px.y + first.work_area_px.height,
+    );
+    for m in monitors.iter().skip(1) {
+        l = l.min(m.work_area_px.x);
+        t = t.min(m.work_area_px.y);
+        r = r.max(m.work_area_px.x + m.work_area_px.width);
+        b = b.max(m.work_area_px.y + m.work_area_px.height);
+    }
+    Some(RectI32::new(l, t, (r - l).max(1), (b - t).max(1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn virtual_work_area_unions_all_monitors() {
+        let mons = vec![
+            MonitorDescriptor {
+                stable_id: "M1".into(),
+                bounds_px: RectI32::new(0, 0, 1920, 1080),
+                work_area_px: RectI32::new(0, 0, 1920, 1032),
+                dpi: 96,
+                is_primary: true,
+            },
+            MonitorDescriptor {
+                stable_id: "M2".into(),
+                bounds_px: RectI32::new(-1920, 0, 1920, 1200),
+                work_area_px: RectI32::new(-1920, 0, 1920, 1152),
+                dpi: 120,
+                is_primary: false,
+            },
+        ];
+        assert_eq!(
+            virtual_work_area(&mons),
+            Some(RectI32::new(-1920, 0, 3840, 1152))
+        );
+    }
+
+    #[test]
+    fn backdrop_window_is_valid_visible_and_emits_double_click() {
+        let root = crate::desktop_hierarchy::detect_desktop_hierarchy()
+            .map_or(0, |h| h.desktop_root_hwnd);
+        let (tx, rx) = mpsc::channel();
+        let bd = DesktopBackdropWindow::create(
+            root,
+            RectI32::new(-32_000, -32_000, 64, 64),
+            tx,
+            None,
+        )
+        .expect("backdrop");
+        assert!(bd.is_valid_and_visible());
+        // SAFETY: Synthetic `WM_LBUTTONDBLCLK` on our own test backdrop HWND verifies message routing.
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+                HWND(bd.raw_hwnd() as *mut std::ffi::c_void),
+                WM_LBUTTONDBLCLK,
+                None,
+                None,
+            );
+        }
+        assert!(matches!(
+            rx.try_recv().ok(),
+            Some(HostInputEvent::BackdropDoubleClick)
+        ));
     }
 }

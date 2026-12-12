@@ -18,6 +18,7 @@ tracing.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62"
 windows = { workspace = true, features = [
+    "ApplicationModel",
     "UI_ViewManagement",
     "Win32_Devices_Display",
     "Win32_Foundation",

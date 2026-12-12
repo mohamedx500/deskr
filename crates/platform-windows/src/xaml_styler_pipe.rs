@@ -2,6 +2,7 @@
 //! `Windows.UI.Xaml.dll!InitializeXamlDiagnosticsEx` attach helper for `deskr_xaml_styler.dll`.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -50,7 +51,17 @@ pub(crate) fn locate_xaml_styler_dll() -> Option<PathBuf> {
 
 /// Copies `src_dll` into `<data_dir>/runtime/deskr_xaml_styler.dll` and grants `ALL APPLICATION PACKAGES`
 /// (`S-1-15-2-1:(RX)`) in-process via Win32 Security APIs (`< 0.5 ms`, zero `icacls.exe` spawn).
+///
+/// Inside Microsoft Store MSIX packages, the immutable package install directory already grants
+/// `ALL APPLICATION PACKAGES (RX)`, so `src_dll` is used directly without mutating VFS ACLs.
 pub(crate) fn stage_xaml_styler_dll(src_dll: &Path, data_dir: &Path) -> Result<PathBuf, String> {
+    if crate::package_identity::is_store_packaged()
+        && let Some(ref pkg_dir) = crate::package_identity::current_package_info().package_path
+        && src_dll.starts_with(pkg_dir)
+        && src_dll.is_file()
+    {
+        return Ok(src_dll.to_path_buf());
+    }
     let runtime_dir = data_dir.join("runtime");
     let acl_marker = runtime_dir.join(".appcontainer_acl_v1");
     let had_dir_acl = acl_marker.is_file();
@@ -260,14 +271,33 @@ type FnInitXamlDiagEx = unsafe extern "system" fn(
     *const u16,
 ) -> HRESULT;
 
+static XAML_DIAG_FN: OnceLock<Result<FnInitXamlDiagEx, i32>> = OnceLock::new();
+
+fn resolve_init_xaml_diag_fn() -> Result<FnInitXamlDiagEx, HRESULT> {
+    let cached = XAML_DIAG_FN.get_or_init(|| {
+        // SAFETY: Loads documented system DLL `Windows.UI.Xaml.dll` once per process (zero refcount leak).
+        let module = unsafe { LoadLibraryW(w!("Windows.UI.Xaml.dll")) }.map_err(|e| e.code().0)?;
+        // SAFETY: Resolves documented `InitializeXamlDiagnosticsEx` export.
+        let proc_addr = unsafe { GetProcAddress(module, s!("InitializeXamlDiagnosticsEx")) }
+            .ok_or(-2147024769i32)?;
+        // SAFETY: Exact `xamlOM.h` signature for `InitializeXamlDiagnosticsEx`.
+        let func: FnInitXamlDiagEx = unsafe { std::mem::transmute(proc_addr) };
+        Ok(func)
+    });
+    match cached {
+        Ok(func) => Ok(*func),
+        Err(hr) => Err(HRESULT(*hr)),
+    }
+}
+
+/// Returns `true` when an attach error indicates a normal transient state (e.g., `ERROR_NOT_FOUND`
+/// `0x80070490` while `StartMenuExperienceHost.exe` is suspended before the user opens Start).
+pub(crate) fn is_transient_attach_error(err: &str) -> bool {
+    err.contains("0x80070490") || err.contains("canceled during shutdown")
+}
+
 fn call_init_xaml_diag(ep: &str, pid: u32, dll_path: &str, init_data: &str) -> Result<(), HRESULT> {
-    // SAFETY: Loads documented system DLL `Windows.UI.Xaml.dll`.
-    let module = unsafe { LoadLibraryW(w!("Windows.UI.Xaml.dll")) }.map_err(|e| e.code())?;
-    // SAFETY: Resolves documented `InitializeXamlDiagnosticsEx` export.
-    let proc_addr = unsafe { GetProcAddress(module, s!("InitializeXamlDiagnosticsEx")) }
-        .ok_or(HRESULT(-2147024769))?;
-    // SAFETY: Exact `xamlOM.h` signature for `InitializeXamlDiagnosticsEx`.
-    let func: FnInitXamlDiagEx = unsafe { std::mem::transmute(proc_addr) };
+    let func = resolve_init_xaml_diag_fn()?;
     let ep_w = to_wide(ep);
     let empty_w = to_wide("");
     let dll_w = to_wide(dll_path);

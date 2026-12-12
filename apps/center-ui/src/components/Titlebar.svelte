@@ -38,7 +38,9 @@
       class:live={store.connected}
       title={store.connected
         ? store.l('Engine live', 'المحرك متصل')
-        : store.l('Engine paused', 'المحرك متوقف')}
+        : store.startingEngine
+          ? store.l('Starting engine...', 'جارٍ تشغيل المحرك...')
+          : store.l('Engine paused', 'المحرك متوقف')}
     ></span>
   </div>
 

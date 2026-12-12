@@ -27,16 +27,23 @@ pub fn run() {
     let raw_args: Vec<String> = std::env::args().collect();
     let launch_target = parse_launch_args(&raw_args);
     let bridge = IpcBridge::new();
+    // Automatically start `deskr.exe --host` in parallel with WebView2 cold-start so all active
+    // themes, settings, and Desktop Boxes come alive immediately with zero manual click required.
+    bridge.ensure_auto_start_engine();
     let proto_paths = bridge.paths().clone();
     let window_shown = Arc::new(AtomicBool::new(false));
     let catalogs_cache: Arc<Mutex<Option<AssetCatalogsDto>>> = Arc::new(Mutex::new(None));
     let prewarm_cache = Arc::clone(&catalogs_cache);
     let prewarm_paths = bridge.paths().clone();
+    let single_instance_bridge = Arc::clone(&bridge);
     let shutdown_bridge = Arc::clone(&bridge);
 
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(move |app, argv, _cwd| {
             let target = parse_launch_args(&argv);
+            if !single_instance_bridge.is_connected() {
+                single_instance_bridge.ensure_auto_start_engine();
+            }
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.unminimize();
                 let _ = win.show();
@@ -53,6 +60,7 @@ pub fn run() {
             started_at,
             window_shown: Arc::clone(&window_shown),
             catalogs_cache,
+            verified_update: Arc::new(Mutex::new(None)),
         })
         .invoke_handler(tauri::generate_handler![
             commands::mark_ready_and_show,
@@ -65,8 +73,12 @@ pub fn run() {
             commands::download_catalog_asset,
             commands::copy_to_clipboard,
             commands::check_for_updates,
+            commands::install_verified_update,
             commands::get_current_desktop_wallpaper,
             commands::pick_native_dialog,
+            commands::get_autostart_status,
+            commands::set_windows_autostart,
+            commands::open_windows_startup_settings,
         ])
         .setup(move |app| {
             let win_cfg = app

@@ -1,18 +1,20 @@
-# `deskr` Architecture (Revised v1.0 Scope)
+# Deskr Architecture (`v1.0.0`)
 
-`deskr` is a single-binary, four-mode Windows desktop customization suite written in Rust (`edition = 2024`, `MIT OR Apache-2.0`). It separates pure domain models, animation math, UI scene construction, and OS/Win32 integration behind strict compile-time dependency and safety boundaries.
+Deskr is a lightweight, modular Windows desktop organization and styling suite written in Rust (`edition = 2024`, `MIT OR Apache-2.0`) paired with an ephemeral Tauri 2 + Svelte 5 Control Center. It separates pure domain models, animation math, UI scene construction, and OS/Win32 integration behind strict compile-time dependency and safety boundaries.
 
 ---
 
-## 1. Crate DAG & Process Architecture
+## 1. Process Topology & Crate DAG
 
-### Four-Mode Single Binary (`deskr.exe`)
+### Core Engine (`deskr.exe`) and Companion Binaries
 
-1. **`deskr.exe --host`**: Resident desktop-layer host (`WindowsDesktopManager`, `D2dRenderer`, `PortalInboxCoordinator`, `WindowsTrayIcon`, `WindowsHotkeyHost`, `WindowsIpcServer`, `LifecycleMonitor`, plus Phase 2–3 local wallpapers via `IDesktopWallpaper`, cursors, themes, and 4 core widgets). Single UI thread + bounded worker pools (`IconWorkerPool`, `WatcherCoalescer`); purely event-driven (`MsgWaitForMultipleObjectsEx` with `INFINITE` idle wait).
-2. **`deskr.exe --center`**: On-demand Control Center (`CenterWindow` + `deskr-center` + `D2dRenderer`), communicating with `--host` over `\\.\pipe\deskr-<sid>-v1`; exits completely when closed.
+1. **`deskr.exe --host`**: Resident desktop-layer engine (`WindowsDesktopManager`, `D2dRenderer`, `PortalInboxCoordinator`, `WindowsTrayIcon`, `WindowsHotkeyHost`, `WindowsIpcServer`, `LifecycleMonitor`, local static & Media Foundation live wallpapers, cursors, themes, and 4 single-process core widgets). Single UI thread + bounded worker pools (`IconWorkerPool`, `WatcherCoalescer`); purely event-driven (`MsgWaitForMultipleObjectsEx` with `INFINITE` idle wait).
+2. **`deskr-center.exe`** (Tauri 2 + Svelte 5, with `deskr.exe --center` pure-Rust Direct2D fallback when WebView2 is absent): Ephemeral Control Center that automatically starts `deskr.exe --host` on launch, communicates over `\\.\pipe\deskr-<sid>-v1`, and exits cleanly when closed so zero UI memory stays resident.
 3. **`deskr.exe --guard`**: Minimal zero-CPU watchdog waiting on `--host`'s process handle and clean-exit named event; restores journaled OS state and records crash timestamps if `--host` terminates abnormally.
-4. **`deskr.exe --worker`**: Short-lived background runner for heavy one-off tasks in v1.0 (Phase 2 SVG-to-cursor rasterization and cached wallpaper pre-blur for box frosted glass), exiting immediately on completion.
-5. **CLI entrypoint**: `--restore-defaults` (via running host IPC or offline journal).
+4. **`deskr.exe --worker`**: Short-lived background runner for heavy one-off tasks (SVG-to-cursor rasterization and cached wallpaper pre-blur for box frosted glass), exiting immediately on completion.
+5. **`deskr_xaml_styler.dll`** (`apps/xaml-styler/`): Windows 11 (`22621+`) opt-in Taskbar and Start Menu XAML visual styler using Microsoft's documented `InitializeXamlDiagnosticsEx` + `IVisualTreeService3` APIs, build-aware external `profiles.json` selectors with CFR fallback, and an automatic 30-second 2-crash circuit breaker.
+6. **`deskr_shell_menu.dll`** (`apps/shell-menu/`): Native Windows 11 `IExplorerCommand` desktop context menu extension registered via MSIX `windows.fileExplorerContextMenus` (Store) or Sparse MSIX / `HKCU` fallback (standalone).
+7. **CLI commands**: `--restore-defaults` (via running host IPC or offline journal) and `--shutdown` (graceful engine + styler teardown used by uninstallers and the standalone auto-updater).
 
 ### 15-Crate Workspace DAG (`xtask/src/lint_rules.rs`)
 
@@ -93,6 +95,8 @@ Enforced automatically on every check by `cargo xtask lint-deps`:
 - **Unboxed Icons (`ADR-0008`)**: Rather than injecting into `explorer.exe` to filter individual ListView items, `UnboxedDesktopOverlay` renders clickable unboxed desktop items on a transparent desktop-layer surface when `hide_desktop_icons && unboxed_icons_stay_visible` is active.
 - **Single-Process Core Widget Host (`M3`, `widget_host.rs`)**: Hosts strictly the `4` v1.0 built-in widgets (`Clock`, `Date & Calendar` with local RFC 5545 `.ics` agenda, `Notes`, and `Pomodoro`) inside `--host` using shared `D2dRenderer` surfaces, ref-counted minute/1 Hz wall-clock providers (`0` wakeups when disabled/idle), and `<= 50 MB` total PWS budget.
 - **External Permissive Asset Library (`assets/`)**: Ready-made open-source `MIT` 17-role cursor packs (`assets/cursors/`) and `CC0-1.0` wallpapers (`assets/wallpapers/`) live outside `deskr.exe` (`assets/THIRD_PARTY_ASSETS.md`), keeping `deskr.exe` lightweight (`~3.5 MB`) while providing rich out-of-the-box visual libraries.
+- **Windows Startup & Store Packaging (`autostart.rs`, `autostart_msix.rs`, `package_identity.rs`)**: Automatically detects MSIX package identity via `GetCurrentPackageFullName`. Standalone builds sync both `HKCU\...\Run` and `HKCU\...\Explorer\StartupApproved\Run` under `"Deskr"` with live Windows Task Manager sync; Microsoft Store builds use WinRT `Windows.ApplicationModel.StartupTask` (`DeskrEngineStartupTask`) and automatically disable GitHub self-updating.
+- **Repeatable Desktop Double-Click Quick-Hide (`backdrop_window.rs`, `host_unboxed.rs`)**: Keeps the transparent desktop backdrop surface alive across quick-hide while toggling Boxes and unboxed overlays cleanly without losing position, Z-order, or active shell styling, always restoring native `SHELLDLL_DefView` on exit, crash, or Safe Mode.
 - **Crash & Recovery Safety**: `--guard` monitors `--host` at `0%` CPU, restores `StateJournal` (`HideIcons = 0` untouched, `ShowWindowAsync` restoration, autostart restoration), and triggers **Safe Mode** after `3` crashes within `300s`. Logs rotate across `5 x 2 MiB` files (`deskr.log`) alongside minidumps and PII-scrubbed diagnostic reports.
 
 ---

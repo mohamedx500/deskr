@@ -142,13 +142,20 @@ impl PersonalizationManager for WindowsPersonalizationManager {
     fn apply_personalization(&mut self, cfg: &PersonalizationConfig) -> Result<(), PlatformError> {
         let mut any_written = false;
         if let Some(align) = cfg.taskbar_alignment {
-            let k = create_key_write(self.key_for(ADV_SUBKEY))?;
-            let v = match align {
-                TaskbarAlignment::Left => 0,
-                TaskbarAlignment::Center => 1,
-            };
-            write_dword_val(k.0, "TaskbarAl", v)?;
-            any_written = true;
+            let build = crate::security::current_windows_build_number();
+            let supports_align = self.test_subkey.is_some()
+                || build == 0
+                || deskr_core::WindowsBuildCapabilities::from_build_number(build)
+                    .supports_win11_taskbar_alignment;
+            if supports_align {
+                let k = create_key_write(self.key_for(ADV_SUBKEY))?;
+                let v = match align {
+                    TaskbarAlignment::Left => 0,
+                    TaskbarAlignment::Center => 1,
+                };
+                write_dword_val(k.0, "TaskbarAl", v)?;
+                any_written = true;
+            }
         }
         if let Some(auto_hide) = cfg.taskbar_auto_hide {
             self.write_auto_hide(auto_hide)?;

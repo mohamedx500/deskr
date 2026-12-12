@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap5 uap10 desktop desktop4 desktop5 com rescap">
+
+  <!--
+    Partner Center Store Identity:
+    Replace Name, Publisher, and PublisherDisplayName with the exact values from
+    Microsoft Partner Center -> Product Management -> Product Identity (or pass
+    -IdentityName / -Publisher / -PublisherDisplayName to scripts/package-msix.ps1).
+  -->
+  <Identity
+    Name="Deskr.DesktopSuite"
+    Publisher="CN=Deskr Contributors"
+    Version="1.0.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Deskr</DisplayName>
+    <PublisherDisplayName>Deskr Contributors</PublisherDisplayName>
+    <Logo>StoreAssets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily
+      Name="Windows.Desktop"
+      MinVersion="10.0.19041.0"
+      MaxVersionTested="10.0.26300.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Applications>
+    <Application
+      Id="Deskr"
+      Executable="deskr-center.exe"
+      uap10:TrustLevel="mediumIL"
+      uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements
+        DisplayName="Deskr"
+        Description="Modern Windows desktop boxes, themes, live wallpapers, and native shell customization."
+        BackgroundColor="transparent"
+        Square150x150Logo="StoreAssets\Square150x150Logo.png"
+        Square44x44Logo="StoreAssets\Square44x44Logo.png">
+        <uap:DefaultTile
+          Wide310x150Logo="StoreAssets\Wide310x150Logo.png"
+          Square310x310Logo="StoreAssets\Square310x310Logo.png"
+          Square71x71Logo="StoreAssets\SmallTile.png"
+          ShortName="Deskr">
+          <uap:ShowNameOnTiles>
+            <uap:ShowOn Tile="square150x150Logo" />
+            <uap:ShowOn Tile="wide310x150Logo" />
+            <uap:ShowOn Tile="square310x310Logo" />
+          </uap:ShowNameOnTiles>
+        </uap:DefaultTile>
+        <uap:SplashScreen Image="StoreAssets\SplashScreen.png" BackgroundColor="#050508" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <!-- Store-compliant Startup Task synchronized with Windows Task Manager -> Startup apps -->
+        <desktop:Extension
+          Category="windows.startupTask"
+          Executable="deskr.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask
+            TaskId="DeskrEngineStartupTask"
+            Enabled="false"
+            DisplayName="Deskr" />
+        </desktop:Extension>
+
+        <!-- CLI alias for Deskr command-line maintenance commands -->
+        <uap5:Extension
+          Category="windows.appExecutionAlias"
+          Executable="deskr.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias>
+            <uap5:ExecutionAlias Alias="deskr.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+
+        <!-- Native Windows 11 modern top-level Desktop context menu submenu -->
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type="Directory\Background">
+              <desktop5:Verb
+                Id="DeskrDesktopMenu"
+                Clsid="A9E4D2C1-7B3F-4E8A-9C12-5D6F0E8B4A73" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+
+        <!-- Out-of-process COM surrogate hosting deskr_shell_menu.dll inside package identity -->
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="Deskr Desktop Context Menu">
+              <com:Class
+                Id="A9E4D2C1-7B3F-4E8A-9C12-5D6F0E8B4A73"
+                Path="deskr_shell_menu.dll"
+                ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <!-- Strictly standard-user Desktop Bridge capability (ZERO UAC / admin elevation required) -->
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

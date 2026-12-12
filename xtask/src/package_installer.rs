@@ -12,6 +12,47 @@ pub struct BuiltInstaller {
     pub kind: &'static str,
 }
 
+/// Writes `release-manifest.template.toml` pre-populated with exact version, URL, and ZIP SHA-256.
+pub fn write_release_manifest_template(
+    out_dir: &Path,
+    zip_path: &Path,
+    version: &str,
+) -> anyhow::Result<PathBuf> {
+    let name = zip_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("invalid zip filename")?;
+    let out = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &format!(
+                "(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash.ToLowerInvariant()",
+                zip_path.display()
+            ),
+        ])
+        .output()
+        .context("compute release manifest SHA256")?;
+    anyhow::ensure!(out.status.success(), "Get-FileHash failed for {name}");
+    let sha = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    let tmpl = format!(
+        "# Signed GitHub Release manifest template for standalone auto-updater.\n\
+         # Sign the canonical payload with your ECDSA NIST P-256 private key (raw 64-byte r||s hex):\n\
+         #   deskr-release-v1\\n{version}\\nv{version}\\nhttps://github.com/mohamedx500/deskr/releases/download/v{version}/{name}\\n{sha}\\n\n\
+         schema_version = 1\n\
+         version = \"{version}\"\n\
+         tag = \"v{version}\"\n\
+         download_url = \"https://github.com/mohamedx500/deskr/releases/download/v{version}/{name}\"\n\
+         sha256 = \"{sha}\"\n\
+         signature_p256 = \"REPLACE_WITH_128_HEX_ECDSA_P256_SIGNATURE\"\n\
+         notes = \"Deskr v{version} release.\"\n"
+    );
+    let path = out_dir.join("release-manifest.template.toml");
+    fs::write(&path, tmpl)?;
+    Ok(path)
+}
+
 /// Builds a per-user non-admin installer into `out_dir` using WiX, NSIS, or built-in IExpress.
 pub fn build_per_user_installer(
     repo_root: &Path,
@@ -271,6 +312,8 @@ if (-not $skipShortcuts) {
     if (Test-Path $deskLnk) { Remove-Item -Force $deskLnk -ErrorAction SilentlyContinue }
 }
 Remove-Item -Path ("HKCU:\" + $regSubkey) -Recurse -Force -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "Deskr" -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" -Name "Deskr" -ErrorAction SilentlyContinue
 Remove-Item -Path "HKCU:\Software\Classes\DesktopBackground\Shell\Deskr" -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -Path "HKCU:\Software\deskr\ShellMenu" -Recurse -Force -ErrorAction SilentlyContinue
 Get-AppxPackage -Name "Deskr.ShellContextMenu" -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue

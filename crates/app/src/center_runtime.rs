@@ -13,7 +13,7 @@ use deskr_core::{BoxId, Config, CursorRole};
 use deskr_ipc::{ClientMode, IpcError, IpcRequest, IpcResponse};
 use deskr_platform::{
     Clipboard, OsVisualPreferences, SystemMetadata, VerifiedUpdateOutcome,
-    VisualPreferencesProvider, check_signed_release,
+    VisualPreferencesProvider, check_signed_release_store_aware,
 };
 use deskr_platform_windows::center_window::{CenterWindow, CenterWindowEvent};
 use deskr_platform_windows::clipboard::WindowsClipboard;
@@ -243,8 +243,16 @@ impl CenterPlatformBridge for WindowsCenterBridge {
         opt_in: bool,
         current_version: &str,
     ) -> Result<VerifiedUpdateOutcome, CenterError> {
-        check_signed_release(&WindowsUpdateClient, opt_in, current_version, None, None)
-            .map_err(CenterError::Platform)
+        let packaged = deskr_platform_windows::package_identity::is_store_packaged();
+        check_signed_release_store_aware(
+            &WindowsUpdateClient,
+            packaged,
+            opt_in,
+            current_version,
+            None,
+            None,
+        )
+        .map_err(CenterError::Platform)
     }
 }
 

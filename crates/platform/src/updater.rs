@@ -8,9 +8,11 @@ use deskr_core::{
 
 use crate::PlatformError;
 
-/// Result of an explicit opt-in signed release check (never downloads or installs silently).
+/// Result of an update check (Store-packaged builds always bypass self-updating).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerifiedUpdateOutcome {
+    /// Running as a Microsoft Store MSIX package; updates are managed exclusively by Microsoft Store.
+    ManagedByStore,
     /// Update checks are disabled (`general.check_for_updates == false`); zero network performed.
     OptInDisabled,
     /// Installed `current_version` is already up to date (`>= latest`).
@@ -18,7 +20,7 @@ pub enum VerifiedUpdateOutcome {
         /// Installed version string.
         current_version: String,
     },
-    /// A newer cryptographically verified GitHub Release is available for manual download.
+    /// A newer cryptographically verified GitHub Release is available for automatic download & install.
     UpdateAvailable {
         /// Verified newer version (`MAJOR.MINOR.PATCH`).
         version: String,
@@ -28,6 +30,8 @@ pub enum VerifiedUpdateOutcome {
         download_url: String,
         /// Verified 64-char SHA-256 hex digest of the release artifact.
         sha256: String,
+        /// Plain-text release summary notes from the signed manifest.
+        notes: String,
     },
 }
 
@@ -47,6 +51,27 @@ pub trait ReleaseUpdateClient {
         payload: &[u8],
         sig_rs_64: &[u8; 64],
     ) -> Result<bool, PlatformError>;
+}
+
+/// Runs a Store-aware signed release check: immediately bypasses self-updating when packaged in MSIX.
+pub fn check_signed_release_store_aware(
+    client: &dyn ReleaseUpdateClient,
+    is_store_packaged: bool,
+    opt_in_enabled: bool,
+    current_version: &str,
+    manifest_url_override: Option<&str>,
+    pubkey_hex_override: Option<&str>,
+) -> Result<VerifiedUpdateOutcome, PlatformError> {
+    if is_store_packaged {
+        return Ok(VerifiedUpdateOutcome::ManagedByStore);
+    }
+    check_signed_release(
+        client,
+        opt_in_enabled,
+        current_version,
+        manifest_url_override,
+        pubkey_hex_override,
+    )
 }
 
 /// Runs an explicit opt-in update check, enforcing zero network when `opt_in_enabled == false`.
@@ -107,5 +132,6 @@ pub fn verify_manifest_text(
         tag: manifest.tag,
         download_url: manifest.download_url,
         sha256: manifest.sha256,
+        notes: manifest.notes,
     })
 }

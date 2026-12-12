@@ -24,7 +24,10 @@
       store.startupError = String(ev.reason ?? 'Unhandled async error');
       void revealOnce();
     };
-    const onFocus = () => (store.windowFocused = true);
+    const onFocus = () => {
+      store.windowFocused = true;
+      void store.refreshAutostartStatus();
+    };
     const onBlur = () => (store.windowFocused = false);
     const onContextMenu = (ev: MouseEvent) => {
       if (!(ev.target as HTMLElement)?.closest('input, textarea')) {

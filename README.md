@@ -1,107 +1,116 @@
-# deskr
+# Deskr
 
-`deskr` (`v1.0.0`) is a free, ad-free, open-source desktop customization suite for Windows 10 22H2 and Windows 11 written in Rust (`Direct2D` + `DirectWrite` + `DirectComposition`). It runs entirely as a standard user with **0.0% idle CPU/GPU**, **zero process injection**, **zero telemetry**, and transactional OS restoration on exit, crash, or uninstall.
+**Desktop Organization & Windows 11 Styling**
 
-![deskr Control Center Preview](docs/screenshots/deskr_overview.gif)
+Deskr (`v1.0.0`) is a free, open-source desktop organization and Windows 11 styling suite built with a lightweight Rust + Win32 (`Direct2D` / `DirectComposition`) background engine paired with an ephemeral Tauri 2 + Svelte 5 Control Center.
 
----
+It organizes desktop clutter into animated tabbed Desktop Boxes, brings live Taskbar and Start Menu styling to Windows 11, and runs strictly as a standard user with **0.0% idle CPU/GPU**, **zero telemetry**, and transactional OS restoration on exit, crash, or uninstall.
 
-## Key Capabilities (`v1.0`)
-
-- **Animated Tabbed Desktop Boxes**:
-  - Empty-by-default Boxes (`Box -> Tabs -> Items`) with manual OLE drag-and-drop (files, folders, `.lnk`/`.url` shortcuts), live Folder Portals (`ReadDirectoryChangesW`), and Rule-based tabs.
-  - 9 sort modes, instant in-box filtering, unbounded smooth scrolling with interactive scrollbar scrubbing, snap-to-grid/edges/boxes, Freeze, per-monitor topology layouts, named & pre-destructive snapshots, native Explorer `IContextMenu` integration, and cached `--worker` WIC pre-blurred frosted glass.
-  - **Surface-Verified Desktop Icon Safety**: Native Windows desktop icons remain visible by default and are never hidden unless replacement Box surfaces have been created, shown, and rendered cleanly.
-- **Preview-Before-Apply Control Center (`deskr --center`)**:
-  - On-demand `WS_OVERLAPPEDWINDOW` UI that exits completely on close so zero UI memory stays resident.
-  - **Cursors**: Live Multi-Role Preview Stage (`Arrow`, `Hand`, `IBeam`, `Wait`, `Crosshair`, `SizeNwse` across Light and Dark pads) backed by `9+` ready-made themes (`deskr_vector` SVG pack + `8` `MIT` 17-role `.cur`/`.ani` packs), per-role overrides, opt-in click-ripple/spotlight overlays, and one-click Windows default restore.
-  - **Wallpapers**: WIC-decoded preview stage + Day/Night pairing + `17` bundled `CC0-1.0` wallpapers + local slideshow via documented `IDesktopWallpaper` (`0` resident image RAM/GPU) with 6 mandatory auto-pause rules (fullscreen games, covered desktop, battery saver, lock/sleep, RDP, user idle).
-  - **Themes**: Miniature desktop composition preview stage, `9+` presets, `.deskrtheme` ZIP import/export, one-click apply/revert, and selective user-mode taskbar/desktop tweaks.
-- **4 Single-Process Core Widgets**:
-  - **Clock** (digital, analog skins, world clocks; minute-aligned wakeups unless seconds are shown), **Date & Calendar** (RFC 5545 `.ics` agenda import), **Notes**, and **Pomodoro/Timer**, rendered inside `--host` (`~15.6 MB` total PWS with 3 Boxes + 4 Widgets active).
-- **Accessibility, Localization & Safety**:
-  - Full keyboard navigation, Win32 UI Automation (`IRawElementProviderSimple` on `WM_GETOBJECT`), WCAG `>= 4.5:1` contrast, Per-Monitor DPI v2 (`100%`–`200%+`), OS High Contrast / Reduce Motion / Text Scale support, and full **English (`en` LTR)** + **Arabic (`ar` RTL)** mirroring.
-  - Zero-CPU `--guard` watchdog, Safe Mode (`3` crashes in `5` minutes), `--restore-defaults`, and opt-in `WinHTTP` + Windows CNG ECDSA P-256 signed GitHub release checks (`false` by default).
-
-| Cursor Live Preview (`en` Dark) | Themes & RTL Mirroring (`ar` Dark) | Core Widgets Catalog (`en` Light) |
-|---|---|---|
-| ![Cursors](docs/screenshots/center_cursors_preview.png) | ![Arabic RTL](docs/screenshots/center_themes_ar_rtl.png) | ![Widgets](docs/screenshots/center_widgets_light.png) |
+![Deskr Control Center Preview](docs/screenshots/deskr_overview.gif)
 
 ---
 
-## Single-Binary Four-Mode Architecture
+## Key Capabilities
 
-`deskr.exe` (`~3.9 MB` stripped, external `assets/` directory) operates in four modes:
-
-1. `deskr.exe --host` — Event-driven resident host (Boxes, 4 Core Widgets, `IDesktopWallpaper` coordinator, cursors, tray, hotkeys, SID-ACL named pipe IPC).
-2. `deskr.exe --center` — On-demand Control Center UI (exits on window close).
-3. `deskr.exe --guard` — Zero-CPU process-handle watchdog restoring `journal.json` if `--host` terminates abnormally.
-4. `deskr.exe --worker` — Short-lived helper for one-off SVG cursor rasterization and WIC wallpaper pre-blur jobs.
-
-Additional CLI commands: `deskr.exe --restore-defaults`, `deskr.exe --shutdown`.
-
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/DESIGN.md`](docs/DESIGN.md), and [`docs/QA.md`](docs/QA.md) for detailed technical specifications.
+| Area | Highlights |
+| --- | --- |
+| **Desktop Boxes** | Animated tabbed containers (`Box -> Tabs -> Items`) with bidirectional OLE drag-and-drop, Folder Portals, rule-based routing, auto-rollup on hover/leave, instant filtering, 9 sort modes, per-monitor topology layouts, and named snapshots. |
+| **Instant Hide / Show** | Double-click empty desktop space to cleanly hide all Desktop Boxes and desktop elements; double-click again to restore their exact positions, Z-order, and styling without disrupting active Taskbar or Start Menu themes. |
+| **Windows 11 Taskbar & Start Menu Styling** | Live theme switching (`14` Taskbar presets and `13` Start Menu presets), real-time Opacity & Tint customization, and Start Menu folder morph choreography on Windows 11 `22H2–26H2+` with CFR profile auto-fallback and a 30-second 2-crash safety circuit breaker. |
+| **Native Windows 11 Context Menu** | Top-level **Deskr** desktop submenu built on `IExplorerCommand` (`deskr_shell_menu.dll`), registered natively in MSIX Store installs and via Sparse MSIX / `HKCU` fallback in standalone builds. |
+| **Wallpapers, Cursors & Core Widgets** | Curated 4K static and Media Foundation live wallpapers (with automatic fullscreen/battery/lock/RDP pause), 12 open-source 17-role cursor packs, and 4 single-process desktop widgets (Clock, Calendar/ICS, Notes, Pomodoro). |
+| **Lightweight Dual-Layer Architecture** | `deskr.exe --host` stays resident at `0.0%` idle CPU/GPU using event-driven Win32 waits. Launching `deskr-center.exe` automatically starts the engine in the background and exits completely when closed so zero UI memory stays resident. Includes full English (LTR) and Arabic (RTL) localization and Windows Startup / Task Manager sync. |
 
 ---
 
-## Quickstart (Build & Run from Source)
+## Privacy & Safety by Design
 
-1. Install the stable Rust toolchain (`rustup`, automatically pinned via [`rust-toolchain.toml`](rust-toolchain.toml)).
-2. *(Optional — OneDrive folders)* Point `CARGO_TARGET_DIR` outside OneDrive to prevent PDB lock contention:
-   ```powershell
-   $env:CARGO_TARGET_DIR = "$env:USERPROFILE\.cache\deskr-target"
-   ```
-3. Run `deskr` via `xtask`:
-   ```powershell
-   cargo xtask run -- --help
-   cargo xtask run -- --host
-   cargo xtask run -- --center
-   ```
+- **100% Local & Zero Telemetry:** No accounts, no analytics, no ads, and zero background network activity by default.
+- **No Admin / UAC Elevation Required:** Runs strictly at standard-user `mediumIL` (`asInvoker`) with zero kernel drivers and zero system file patching.
+- **Crash-Safe OS Restoration:** A zero-CPU `--guard` watchdog monitors `--host` and restores native Windows desktop icons, wallpaper, cursors, shell styling, and startup state on exit, abnormal crash, Safe Mode (`3` crashes in `5` minutes), `deskr --restore-defaults`, or uninstall.
+- **Store-Aware Signed Auto-Updates:** Standalone builds offer opt-in in-app updates verified with Windows CNG ECDSA P-256 signatures and streaming SHA-256 checks over allowlisted GitHub HTTPS hosts. Microsoft Store builds automatically disable self-updating and delegate updates natively to the Store.
+- **Broad Windows Compatibility:** Supports Windows 10 (`2004–22H2`) and Windows 11 (`21H2–26H2+`), degrading gracefully on builds where Win11 XAML shell styling is unavailable. See [`docs/WINDOWS_COMPATIBILITY.md`](docs/WINDOWS_COMPATIBILITY.md).
 
 ---
 
-## Packaging & Installation
+## Installation
 
-Build the release `portable.zip` (with `portable.flag` and external `assets/`), non-admin per-user installer, CycloneDX SBOM, and `SHA256SUMS.txt`:
+### Microsoft Store (Recommended)
+Install **Deskr** from the Microsoft Store for automatic updates, clean container uninstall, native Windows 11 right-click menu integration, and Task Manager Startup Apps sync.
+
+*(Building or testing an MSIX package locally? See [`docs/MICROSOFT_STORE.md`](docs/MICROSOFT_STORE.md).)*
+
+### GitHub Releases (Standalone)
+Download the latest release from [GitHub Releases](https://github.com/mohamedx500/deskr/releases):
+
+- **Per-User Installer (`deskr-1.0.0-windows-x64-setup.exe` / `.msi`)** — Installs to `%LOCALAPPDATA%\Programs\deskr` without administrator rights. Uninstalling automatically restores default Windows state.
+- **Portable Archive (`deskr-1.0.0-windows-x64-portable.zip`)** — Extract anywhere and run `deskr-center.exe`; the bundled `portable.flag` keeps all settings and state inside `./data/`.
+
+---
+
+## Build from Source
+
+Prerequisites: Windows 10/11, stable Rust (`rustup`, pinned via [`rust-toolchain.toml`](rust-toolchain.toml)), MSVC C++ Build Tools + Windows SDK, and Node.js 20+ (for the Tauri Control Center).
 
 ```powershell
+# Run the core Rust engine
+cargo xtask run -- --host
+
+# Build the Tauri 2 + Svelte 5 Control Center
+Push-Location apps\center-ui; npm ci; npm run build; Pop-Location
+cargo build --release --manifest-path apps\center-ui\src-tauri\Cargo.toml
+
+# Package standalone portable ZIP, per-user installer, SBOM, and checksums
 cargo xtask package
-```
 
-Artifacts are written to `dist/`:
-- `deskr-1.0.0-windows-x64-portable.zip` — Extract anywhere; `portable.flag` keeps all data under `./data/`.
-- `deskr-1.0.0-windows-x64-setup.exe` (or `.msi` when WiX v4 CLI is installed) — Standard-user `%LOCALAPPDATA%\Programs\deskr` installer; uninstall automatically runs `--restore-defaults`.
-- `packaging/winget/` — Windows Package Manager (`winget`) v1.6.0 manifests (`Scope: user`).
-- Authenticode release signing instructions (including SignPath Foundation for open-source releases) are documented in [`SECURITY.md`](SECURITY.md).
-
----
-
-## Open-Source Asset Library & Attribution
-
-`deskr` ships a curated, permissively licensed asset library in [`assets/`](assets) separate from `deskr.exe`:
-- **Cursor Themes (`MIT`)**: `Posy's Improved Cursors` (Michiel Brink / Posy) and `Capitaine Cursors` (Keefer Rourke) across 8 complete 17-role `.cur`/`.ani` themes, alongside `deskr`'s original `deskr_vector` SVG pack.
-- **Wallpaper Collection (`CC0-1.0`)**: 17 curated `CC0-1.0` wallpapers with Day/Night pairs.
-
-Full upstream URLs, copyright notices, and license texts are preserved in [`assets/THIRD_PARTY_ASSETS.md`](assets/THIRD_PARTY_ASSETS.md) and [`ASSETS.md`](ASSETS.md).
-
----
-
-## Verification & Benchmarks
-
-```powershell
-cargo fmt --all -- --check
-cargo xtask lint-deps
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --workspace --locked
-cargo deny check
-cargo xtask perf-gate
+# Build Microsoft Store MSIX package
+.\scripts\package-msix.ps1
 ```
 
 ---
 
-## Contributing, Security & License
+## Documentation
 
-- Contribution guidelines: [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/GOOD_FIRST_ISSUES.md`](docs/GOOD_FIRST_ISSUES.md)
-- Code of Conduct: [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
-- Security policy & vulnerability reporting: [`SECURITY.md`](SECURITY.md)
-- Dual-licensed under [`LICENSE-MIT`](LICENSE-MIT) or [`LICENSE-APACHE`](LICENSE-APACHE) at your option.
+All technical, build, compatibility, and release guides live in [`docs/`](docs/README.md):
+
+- [Documentation Index](docs/README.md)
+- [Building, Packaging & Releasing](docs/BUILDING_AND_RELEASE.md)
+- [Microsoft Store MSIX & Submission Guide](docs/MICROSOFT_STORE.md)
+- [Windows Version & Update Compatibility Matrix](docs/WINDOWS_COMPATIBILITY.md)
+- [Architecture & Crate Boundaries](docs/ARCHITECTURE.md)
+- [Design System & Motion Spec](docs/DESIGN.md)
+- [QA & Verification Matrix](docs/QA.md)
+- [Asset Provenance Ledger](docs/ASSETS.md) · [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+---
+
+## License
+
+Deskr's source code is dual-licensed under **MIT** ([`LICENSE-MIT`](LICENSE-MIT)) or **Apache-2.0** ([`LICENSE-APACHE`](LICENSE-APACHE)) at your option.
+
+Bundled open-source wallpapers, live wallpapers, and cursor packs live externally under [`assets/`](assets) with full provenance and upstream licenses preserved in [`docs/ASSETS.md`](docs/ASSETS.md) and [`assets/THIRD_PARTY_ASSETS.md`](assets/THIRD_PARTY_ASSETS.md).
+
+---
+
+## Support Deskr
+
+Deskr is free, open-source, and ad-free. If it makes your Windows desktop cleaner and faster, you can support ongoing development here:
+
+- **Patreon:** [https://www.patreon.com/c/deskr](https://www.patreon.com/c/deskr)
+
+<details>
+<summary><strong>Cryptocurrency Donations</strong></summary>
+
+| Network | Address |
+| --- | --- |
+| **BTC** | `bc1qulmc5r7lzne86ap897qm5f3c7pu08r7t4hzg3t` |
+| **ETH** | `0x10A4eA5a09b4eD651a172b029971a84B6A2AB716` |
+| **SOL** | `9cJBuZ8TYmAB8T5Bxsr8Avugt4V7m8GYBNB5q9g3uGVy` |
+| **TON** | `UQBK5q4Nur1wzgkMM62B4VvUtA05VBiowxlArD2D8hYZnR-W` |
+| **TRON (TRX)** | `TN12vsYC5kCj3k5G7b93uGr3VVRGhn31JG` |
+| **Arbitrum (ARB)** | `0x10A4eA5a09b4eD651a172b029971a84B6A2AB716` |
+| **Base** | `0x10A4eA5a09b4eD651a172b029971a84B6A2AB716` |
+| **BNB Chain (BNB)** | `0x10A4eA5a09b4eD651a172b029971a84B6A2AB716` |
+| **Aptos (APT)** | `0x0472604f2107713c5c1e3b267c68bb7b2ff515506eda21b08d7097c3a0582de3` |
+
+</details>

@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use deskr_core::{PersonalizationConfig, parse_windows_build_number};
+use deskr_core::{PersonalizationConfig, WindowsBuildCapabilities, parse_windows_build_number};
 use deskr_ipc::XamlStylerStatusInfo;
 
 use crate::win32_raii::OwnedEvent;
@@ -145,9 +145,11 @@ impl WindowsXamlStylerHost {
     #[must_use]
     pub fn new(os_build_str: &str) -> Self {
         let os_build_num = parse_windows_build_number(os_build_str);
+        let caps = WindowsBuildCapabilities::from_build_number(os_build_num);
         let init_status = XamlStylerStatusInfo {
             active_taskbar_preset: "initial_setting".to_owned(),
             active_start_preset: "initial_setting".to_owned(),
+            disable_reason: caps.xaml_unsupported_notice(),
             os_build_number: os_build_num,
             ..Default::default()
         };
@@ -200,6 +202,10 @@ impl WindowsXamlStylerHost {
             return Some(reason);
         }
 
+        let caps = WindowsBuildCapabilities::from_build_number(self.shared.os_build_num);
+        if !caps.supports_xaml_taskbar && !caps.supports_xaml_start_menu {
+            return None;
+        }
         let key = build_dedup_key(cfg, accent_rgb, safe_mode);
         // Keep zero background threads while user remains on native Initial Setting.
         if self.worker.is_none() && !key.want_tb && !key.want_sm {

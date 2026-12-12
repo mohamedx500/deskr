@@ -55,6 +55,7 @@ pub mod update_manifest;
 pub mod wallpaper;
 pub mod widget_manifest;
 pub mod widgets;
+pub mod windows_compat;
 pub mod zip_deflate_read;
 pub mod zip_inflate;
 pub mod zip_store;
@@ -167,7 +168,8 @@ pub use shell_styles::{
     ShellBuildProfile, ShellElementSelector, ShellPresetDef, ShellStyleProfiles,
     ShellStyleRuleRaw, ShellTemplateParams, XamlCrashCircuitBreaker,
     apply_start_menu_folder_morph_overrides, expand_shell_preset_rules, load_shell_style_profiles,
-    parse_windows_build_number, select_shell_profile, start_menu_folder_morph_rules,
+    parse_windows_build_number, select_shell_profile, select_shell_profile_candidates,
+    start_menu_folder_morph_rules,
 };
 pub use snapshot::{
     CleanupScope, DesktopBox, DestructiveAction, SnapshotKind, SnapshotRecord, TitleVisibility,
@@ -188,9 +190,10 @@ pub use themes::{
     ThemeManifest, builtin_theme_manifests, fuzz_parse_deskrtheme, generate_theme_preview_svg,
 };
 pub use update_manifest::{
-    DEFAULT_RELEASE_MANIFEST_URL, MAX_UPDATE_MANIFEST_BYTES, OFFICIAL_SIGNING_PUBKEY_P256_HEX,
-    SemVer, UPDATE_MANIFEST_SCHEMA_VERSION, UpdateManifest, fuzz_parse_update_manifest,
-    is_allowed_github_https_url,
+    ALLOWED_UPDATE_REDIRECT_HOSTS, DEFAULT_RELEASE_MANIFEST_URL, MAX_UPDATE_ARTIFACT_BYTES,
+    MAX_UPDATE_MANIFEST_BYTES, OFFICIAL_SIGNING_PUBKEY_P256_HEX, SemVer,
+    UPDATE_MANIFEST_SCHEMA_VERSION, UpdateManifest, fuzz_parse_update_manifest,
+    is_allowed_github_https_url, parse_allowed_update_https_url,
 };
 pub use wallpaper::{
     LocalWallTime, SlideshowSchedule, WallpaperAutoPausePolicy, WallpaperConfig, WallpaperMode,
@@ -205,4 +208,8 @@ pub use widgets::{
     MAX_WIDGET_INSTANCES, MAX_WORLD_CLOCKS, NotesWidgetSettings, PomodoroPhase,
     PomodoroWidgetSettings, WidgetId, WidgetInstance, WidgetKind, WidgetsConfig, WorldClockEntry,
     format_digits, world_clock_hm_from_unix,
+};
+pub use windows_compat::{
+    MIN_WIN10_BUILD, MIN_WIN11_25H2_BUILD, MIN_WIN11_BUILD, MIN_WIN11_START_CFR_BUILD,
+    MIN_WIN11_XAML_SHELL_BUILD, WindowsBuildCapabilities, WindowsCompatTier,
 };

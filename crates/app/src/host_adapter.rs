@@ -82,6 +82,7 @@ pub(crate) fn create_windows_adapter(
         shell_menu,
         hotkeys,
         last_boxes_visible: true,
+        last_desktop_root: 0,
         last_hotkey_cfg: ctx.config.hotkeys.clone(),
         last_locale: ctx.config.general.locale.clone(),
         last_perf_cfg: ctx.config.performance.clone(),
@@ -128,6 +129,7 @@ impl WindowsSurfaceAdapter {
         placements: &BTreeMap<BoxId, BoxPlacement>,
         monitors: &[MonitorDescriptor],
     ) {
+        self.last_desktop_root = desktop_root;
         self.cached_monitors = monitors.to_vec();
         self.cached_placements = placements.clone();
         let specs = build_window_specs(workspace, placements, monitors);
@@ -157,6 +159,9 @@ impl WindowsSurfaceAdapter {
             workspace,
             monitors,
         );
+        if !self.last_boxes_visible && let Some(ov) = self.manager.unboxed_overlay() {
+            ov.set_visible(false);
+        }
         self.restack_all_surfaces(workspace);
     }
 
@@ -225,18 +230,15 @@ impl WindowsSurfaceAdapter {
             self.backdrop = None;
             return;
         }
-        let Some(primary) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
+        let Some(bounds) = deskr_platform_windows::backdrop_window::virtual_work_area(monitors) else {
             return;
         };
         if let Some(ref bd) = self.backdrop {
             bd.reattach(desktop_root);
-            bd.reposition_px(primary.work_area_px);
+            bd.reposition_px(bounds);
         } else {
             self.backdrop = DesktopBackdropWindow::create(
-                desktop_root,
-                primary.work_area_px,
-                self.input_tx.clone(),
-                self.wakeup.clone(),
+                desktop_root, bounds, self.input_tx.clone(), self.wakeup.clone(),
             )
             .ok();
         }
@@ -283,21 +285,19 @@ impl WindowsSurfaceAdapter {
             self.render.last_frosted_glass = config.appearance.frosted_glass_enabled;
             self.render.mark_all_dirty();
         }
-        let active_dedup = !is_headless_test_desktop()
-            && !self.safe_mode
-            && config.general.hide_desktop_icons
-            && boxes_visible
-            && has_boxes;
+        let active_dedup = !is_headless_test_desktop() && !self.safe_mode
+            && config.general.hide_desktop_icons && has_boxes;
         self.backdrop_enabled = active_dedup;
         self.unboxed_enabled = active_dedup && config.general.unboxed_icons_stay_visible;
         if !self.backdrop_enabled {
             self.backdrop = None;
+        } else if self.backdrop.is_none() && self.last_desktop_root != 0 {
+            let mons = self.cached_monitors.clone();
+            self.sync_backdrop(self.last_desktop_root, &mons);
+            self.render.visibility_restack_needed = true;
         }
         self.cursor_overlay = sync_cursor_overlay_instance(
-            self.cursor_overlay.take(),
-            is_headless_test_desktop(),
-            self.safe_mode,
-            config,
+            self.cursor_overlay.take(), is_headless_test_desktop(), self.safe_mode, config,
         );
     }
 }

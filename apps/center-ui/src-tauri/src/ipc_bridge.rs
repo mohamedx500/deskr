@@ -14,10 +14,11 @@ use tauri::{AppHandle, Emitter};
 
 use crate::ipc_transport::{DEFAULT_IPC_TIMEOUT_MS, OverlappedIpcClient};
 
-/// Event payload emitted to the frontend whenever `--host` connects or disconnects.
+/// Event payload emitted to the frontend whenever `--host` connects, disconnects, or starts.
 #[derive(Debug, Clone, Serialize)]
 pub struct ConnectionChangedPayload {
     pub connected: bool,
+    pub starting: bool,
 }
 
 /// Thread-safe bridge coordinating live `--host` IPC and offline `config.toml` fallback.
@@ -26,37 +27,152 @@ pub struct IpcBridge {
     app_handle: Mutex<Option<AppHandle>>,
     paths: StoragePaths,
     connected: AtomicBool,
+    engine_starting: AtomicBool,
+    start_lock: Mutex<()>,
+    start_done: (Mutex<bool>, Condvar),
+    last_start_error: Mutex<Option<String>>,
     shutdown: AtomicBool,
     wake: (Mutex<bool>, Condvar),
 }
 
 impl IpcBridge {
-    /// Resolves storage paths and attempts an initial fast connection (`250 ms`) to `--host`.
+    /// Resolves storage paths and attempts an initial fast connection (`150 ms`) to `--host`.
     #[must_use]
     pub fn new() -> Arc<Self> {
         let paths = resolve_center_storage_paths();
-        let initial = OverlappedIpcClient::connect_default(250).ok();
+        let initial = OverlappedIpcClient::connect_default(150).ok();
         let connected = initial.is_some();
         Arc::new(Self {
             client: Mutex::new(initial),
             app_handle: Mutex::new(None),
             paths,
             connected: AtomicBool::new(connected),
+            engine_starting: AtomicBool::new(false),
+            start_lock: Mutex::new(()),
+            start_done: (Mutex::new(true), Condvar::new()),
+            last_start_error: Mutex::new(None),
             shutdown: AtomicBool::new(false),
             wake: (Mutex::new(false), Condvar::new()),
         })
     }
 
-    fn set_connected(&self, connected: bool) {
-        let prev = self.connected.swap(connected, Ordering::AcqRel);
-        if prev != connected
-            && let Ok(guard) = self.app_handle.lock()
+    fn emit_connection_state(&self, connected: bool, starting: bool) {
+        if let Ok(guard) = self.app_handle.lock()
             && let Some(ref app) = *guard
         {
             let _ = app.emit(
                 "deskr://connection-changed",
-                ConnectionChangedPayload { connected },
+                ConnectionChangedPayload {
+                    connected,
+                    starting,
+                },
             );
+        }
+    }
+
+    fn set_connected(&self, connected: bool) {
+        let prev = self.connected.swap(connected, Ordering::AcqRel);
+        if prev != connected {
+            self.emit_connection_state(connected, self.engine_starting.load(Ordering::Acquire));
+        }
+    }
+
+    /// Returns `true` when automatic engine startup is allowed (not suppressed by test env var).
+    #[must_use]
+    pub fn should_auto_start_host() -> bool {
+        std::env::var("DESKR_NO_AUTOSTART_HOST").as_deref() != Ok("1")
+    }
+
+    /// Returns `true` while a background engine startup is in progress.
+    #[must_use]
+    pub fn is_engine_starting(&self) -> bool {
+        self.engine_starting.load(Ordering::Acquire)
+    }
+
+    /// Returns the most recent engine auto-start error, if any.
+    #[must_use]
+    pub fn last_start_error(&self) -> Option<String> {
+        self.last_start_error.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// Ensures `deskr.exe --host` is started automatically in the background if not yet running.
+    pub fn ensure_auto_start_engine(self: &Arc<Self>) {
+        if !Self::should_auto_start_host()
+            || self.is_connected()
+            || self.shutdown.load(Ordering::Acquire)
+        {
+            return;
+        }
+        if self.engine_starting.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        if let Ok(mut done) = self.start_done.0.lock() {
+            *done = false;
+        }
+        if let Ok(mut err) = self.last_start_error.lock() {
+            *err = None;
+        }
+        self.emit_connection_state(false, true);
+
+        let bridge = Arc::clone(self);
+        let spawned = std::thread::Builder::new()
+            .name("deskr-center-engine-autostart".to_owned())
+            .spawn(move || bridge.run_auto_start_worker());
+        if spawned.is_err() {
+            self.finish_auto_start(false, Some("failed to spawn engine startup thread".to_owned()));
+        }
+    }
+
+    fn run_auto_start_worker(&self) {
+        let res = self.start_host_engine_inner();
+        match res {
+            Ok(true) => self.finish_auto_start(true, None),
+            Ok(false) => self.finish_auto_start(
+                false,
+                Some(
+                    "Deskr Engine did not respond within startup timeout — check Diagnostics for details"
+                        .to_owned(),
+                ),
+            ),
+            Err(err) => self.finish_auto_start(false, Some(err)),
+        }
+    }
+
+    fn finish_auto_start(&self, connected: bool, error: Option<String>) {
+        if let Ok(mut slot) = self.last_start_error.lock() {
+            *slot = error;
+        }
+        self.engine_starting.store(false, Ordering::Release);
+        if connected {
+            self.connected.store(true, Ordering::Release);
+        }
+        if let Ok(mut done) = self.start_done.0.lock() {
+            *done = true;
+            self.start_done.1.notify_all();
+        }
+        self.emit_connection_state(self.is_connected(), false);
+    }
+
+    /// Waits briefly for an in-flight automatic engine startup so first paint arrives connected.
+    pub fn wait_for_auto_start(&self, max_wait: Duration) {
+        if self.is_connected() || !self.is_engine_starting() {
+            return;
+        }
+        let deadline = Instant::now() + max_wait;
+        if let Ok(mut guard) = self.start_done.0.lock() {
+            while !*guard && !self.is_connected() && !self.shutdown.load(Ordering::Acquire) {
+                let rem = deadline.saturating_duration_since(Instant::now());
+                if rem.is_zero() {
+                    break;
+                }
+                let Ok((next, timeout)) = self.start_done.1.wait_timeout(guard, rem) else {
+                    break;
+                };
+                guard = next;
+                if timeout.timed_out() {
+                    break;
+                }
+            }
         }
     }
 
@@ -85,6 +201,10 @@ impl IpcBridge {
     /// Signals the background monitor thread to exit cleanly without blocking the UI thread.
     pub fn request_shutdown(&self) {
         self.shutdown.store(true, Ordering::Release);
+        if let Ok(mut done) = self.start_done.0.lock() {
+            *done = true;
+            self.start_done.1.notify_all();
+        }
         if let Ok(mut guard) = self.wake.0.lock() {
             *guard = true;
             self.wake.1.notify_all();
@@ -138,7 +258,29 @@ impl IpcBridge {
         {
             *slot = Some(app.clone());
         }
-        if self.send(IpcRequest::Ping).is_ok() {
+        let ok = self.start_host_engine_inner()?;
+        if ok {
+            if let Ok(mut err) = self.last_start_error.lock() {
+                *err = None;
+            }
+            self.set_connected(true);
+        }
+        Ok(ok)
+    }
+
+    fn start_host_engine_inner(&self) -> Result<bool, String> {
+        let _guard = self
+            .start_lock
+            .lock()
+            .map_err(|_| "engine startup lock poisoned".to_owned())?;
+        if self.shutdown.load(Ordering::Acquire) {
+            return Ok(false);
+        }
+        if let Ok(client) = OverlappedIpcClient::connect_default(200) {
+            if let Ok(mut slot) = self.client.lock() {
+                *slot = Some(client);
+            }
+            self.set_connected(true);
             return Ok(true);
         }
         let host_exe = locate_deskr_host_exe()
@@ -146,9 +288,9 @@ impl IpcBridge {
         let child = spawn_on_default_desktop(&host_exe, &["--host"])
             .map_err(|e| format!("failed to start deskr.exe --host: {e}"))?;
 
-        let deadline = Instant::now() + Duration::from_millis(6000);
-        while Instant::now() < deadline {
-            if let Ok(client) = OverlappedIpcClient::connect_default(250) {
+        let deadline = Instant::now() + Duration::from_millis(8000);
+        while Instant::now() < deadline && !self.shutdown.load(Ordering::Acquire) {
+            if let Ok(client) = OverlappedIpcClient::connect_default(200) {
                 if let Ok(mut guard) = self.client.lock() {
                     *guard = Some(client);
                 }
@@ -170,7 +312,7 @@ impl IpcBridge {
                     "Deskr Engine exited unexpectedly during startup (code {exit_code}). Check Diagnostics for logs."
                 ));
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(40));
         }
         if let Some(err_text) = self.read_last_host_error() {
             return Err(err_text);

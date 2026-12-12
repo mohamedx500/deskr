@@ -60,6 +60,7 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) shell_menu: Option<deskr_platform_windows::shell_context_menu::WindowsShellContextMenu>,
     pub(crate) hotkeys: Option<WindowsHotkeyHost>,
     pub(crate) last_boxes_visible: bool,
+    pub(crate) last_desktop_root: isize,
     pub(crate) last_hotkey_cfg: HotkeysConfig,
     pub(crate) last_locale: String,
     pub(crate) last_perf_cfg: PerformanceConfig,
@@ -88,6 +89,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         placements: &BTreeMap<BoxId, BoxPlacement>,
         monitors: &[MonitorDescriptor],
     ) -> Result<(), PlatformError> {
+        self.last_desktop_root = desktop_root_hwnd;
         self.cached_monitors = monitors.to_vec();
         self.cached_placements = placements.clone();
         let specs = build_window_specs(workspace, placements, monitors);
@@ -178,6 +180,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         monitors: &[MonitorDescriptor],
         unboxed_enabled: bool,
     ) -> Result<(), PlatformError> {
+        self.last_desktop_root = desktop_root_hwnd;
         self.cached_monitors = monitors.to_vec();
         self.cached_placements = placements.clone();
         self.unboxed_enabled = unboxed_enabled;
@@ -330,17 +333,17 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         now_mono: Duration,
     ) -> FrameWaitHint {
         self.sync_config_side_effects(config, boxes_visible, !doc.state().boxes.is_empty());
-        let placements = if self.cached_placements.is_empty() {
-            &doc.state().default_layouts
-        } else {
-            &self.cached_placements
-        };
+        let placements = if self.cached_placements.is_empty() { &doc.state().default_layouts } else { &self.cached_placements };
         let eff_unboxed = self.unboxed_enabled && !crate::host_adapter::is_headless_test_desktop();
-        self.render.step_and_render(
+        let hint = self.render.step_and_render(
             &self.manager, &mut self.renderer, &self.surface_ids, placements,
             &self.cached_monitors, doc, config, motion, boxes_visible,
             &self.dnd, &mut self.unboxed, eff_unboxed, now_mono,
-        )
+        );
+        if std::mem::take(&mut self.render.visibility_restack_needed) {
+            self.restack_all_surfaces(doc.state());
+        }
+        hint
     }
 
     fn sync_icon_index(&self, store: &RedbStore, now_epoch_secs: u64) {
@@ -361,17 +364,17 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
     }
 
     fn has_displayed_box_surfaces(&self) -> bool {
-        self.render.last_render_ok
-            && !self.surface_ids.is_empty()
-            && self.surface_ids.keys().all(|&id| {
-                self.manager.get(id).is_some_and(|w| w.is_valid_and_visible())
-            })
+        self.render.last_render_ok && !self.surface_ids.is_empty()
+            && self.surface_ids.keys().all(|&id| self.manager.get(id).is_some_and(|w| w.is_valid_and_visible()))
     }
 
     fn has_healthy_unboxed_overlay(&self) -> bool {
-        !self.unboxed_enabled
-            || crate::host_adapter::is_headless_test_desktop()
-            || self.unboxed.is_healthy(&self.manager)
+        !self.unboxed_enabled || crate::host_adapter::is_headless_test_desktop() || self.unboxed.is_healthy(&self.manager)
+    }
+
+    fn has_valid_quick_hide_backdrop(&self) -> bool {
+        crate::host_adapter::is_headless_test_desktop()
+            || self.backdrop.as_ref().is_some_and(DesktopBackdropWindow::is_valid_and_visible)
     }
 
     fn is_box_drag_active(&self) -> bool {

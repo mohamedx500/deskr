@@ -8,7 +8,7 @@ use std::process::Command;
 use anyhow::{Context, bail};
 use serde_json::Value;
 
-use crate::package_installer::build_per_user_installer;
+use crate::package_installer::{build_per_user_installer, write_release_manifest_template};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -58,6 +58,7 @@ pub fn execute(args: &[String]) -> anyhow::Result<()> {
         sbom_path.as_path(),
     ];
     let sums_path = write_sha256_sums(&out_dir, &artifact_paths)?;
+    let manifest_template = write_release_manifest_template(&out_dir, &zip_path, VERSION)?;
 
     if !opts.skip_smoke {
         smoke_test_portable_zip(&zip_path)?;
@@ -65,7 +66,7 @@ pub fn execute(args: &[String]) -> anyhow::Result<()> {
     }
 
     println!("=== deskr package Summary ({}) ===", installer.kind);
-    for p in [zip_path, installer.path, sbom_path, sums_path] {
+    for p in [zip_path, installer.path, sbom_path, sums_path, manifest_template] {
         let len = fs::metadata(&p)?.len();
         println!("  {} ({len} bytes)", p.display());
     }

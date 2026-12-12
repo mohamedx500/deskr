@@ -89,7 +89,10 @@ impl CatalogSignatureVerifier for WindowsCngCatalogVerifier {
 mod tests {
     #![allow(clippy::expect_used)]
     use deskr_core::sha256::{encode_hex, sha256_bytes, sha256_hex};
-    use deskr_platform::{ReleaseUpdateClient, VerifiedUpdateOutcome, check_signed_release};
+    use deskr_platform::{
+        ReleaseUpdateClient, VerifiedUpdateOutcome, check_signed_release,
+        check_signed_release_store_aware,
+    };
     use windows::Win32::Security::Cryptography::{
         BCRYPT_ECCPUBLIC_BLOB, BCRYPT_ECDSA_P256_ALGORITHM, BCRYPT_FLAGS, BCRYPT_KEY_HANDLE,
         BCryptExportKey, BCryptFinalizeKeyPair, BCryptGenerateKeyPair, BCryptOpenAlgorithmProvider,
@@ -203,6 +206,12 @@ mod tests {
         // 1. Default opt-in = false MUST perform ZERO network fetches.
         let off = check_signed_release(&client, false, "1.0.0", None, Some(&pub_hex)).expect("off");
         assert_eq!(off, VerifiedUpdateOutcome::OptInDisabled);
+        assert_eq!(client.fetched.get(), 0);
+
+        // 1b. Microsoft Store packaged builds MUST bypass self-updating with ZERO network fetches.
+        let store = check_signed_release_store_aware(&client, true, true, "1.0.0", None, Some(&pub_hex))
+            .expect("store bypass");
+        assert_eq!(store, VerifiedUpdateOutcome::ManagedByStore);
         assert_eq!(client.fetched.get(), 0);
 
         // 2. Opt-in = true verifies real CNG ECDSA P-256 signature and reports UpdateAvailable.

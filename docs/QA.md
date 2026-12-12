@@ -1,6 +1,6 @@
-# `deskr` Quality Assurance & Verification Matrix (`v1.0`)
+# Deskr Quality Assurance & Verification Matrix (`v1.0.0`)
 
-This document defines the automated release gates and the manual multi-OS / multi-DPI / lifecycle QA matrix required before tagging a `deskr` release (`prompt.md` §10).
+This document defines the automated release gates and the manual multi-OS, multi-DPI, and lifecycle QA matrix required before tagging a Deskr release.
 
 ---
 
@@ -26,22 +26,29 @@ cargo check --target x86_64-unknown-linux-gnu `
 # 3. Full unit, proptest, parser fuzzing, UIA, multi-DPI WARP golden, and compiled-binary E2E suites
 cargo test --workspace --locked
 
-# 4. Criterion microbenchmarks & end-to-end isolated demo
+# 4. Companion Windows 11 modules & Tauri Control Center
+cargo test --manifest-path apps\xaml-styler\Cargo.toml --lib
+cargo check --manifest-path apps\shell-menu\Cargo.toml
+cargo clippy --manifest-path apps\center-ui\src-tauri\Cargo.toml -- -D warnings
+Push-Location apps\center-ui; npm run check; npm run build; Pop-Location
+
+# 5. Criterion microbenchmarks & end-to-end isolated demo
 cargo bench -p deskr-core --bench layout_bench -- --quick
 cargo bench -p deskr-anim --bench anim_bench -- --quick
 cargo bench -p deskr-ui-kit --bench scene_bench -- --quick
 powershell -ExecutionPolicy Bypass -File scripts\demo-phase-3.ps1
 
-# 5. Release performance budgets (standard + 10-minute idle soak) & packaging smoke tests
+# 6. Release performance budgets (standard + 10-minute idle soak) & packaging smoke tests
 cargo xtask perf-gate --ci
 cargo xtask perf-gate
 cargo xtask perf-gate --soak
 cargo xtask package
+.\scripts\package-msix.ps1 -SkipBuild
 ```
 
 ---
 
-## 2. Hard Release Budgets (`prompt.md` §2 & §7)
+## 2. Hard Release Budgets
 
 | Metric | Budget | Enforcement Harness |
 |---|---|---|

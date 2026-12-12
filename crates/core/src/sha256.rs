@@ -11,36 +11,97 @@ const K256: [u32; 64] = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
+/// Streaming pure-Rust FIPS 180-4 SHA-256 hasher for large files with zero full-file buffering.
+#[derive(Debug, Clone)]
+pub struct Sha256Hasher {
+    state: [u32; 8],
+    buf: [u8; 64],
+    buf_len: usize,
+    total_bytes: u64,
+}
+
+impl Default for Sha256Hasher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Sha256Hasher {
+    /// Initializes a fresh SHA-256 state.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            state: [
+                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
+                0x1f83d9ab, 0x5be0cd19,
+            ],
+            buf: [0u8; 64],
+            buf_len: 0,
+            total_bytes: 0,
+        }
+    }
+
+    /// Feeds arbitrary bytes into the digest.
+    pub fn update(&mut self, mut input: &[u8]) {
+        self.total_bytes = self.total_bytes.saturating_add(input.len() as u64);
+        if self.buf_len > 0 {
+            let take = (64 - self.buf_len).min(input.len());
+            self.buf[self.buf_len..self.buf_len + take].copy_from_slice(&input[..take]);
+            self.buf_len += take;
+            input = &input[take..];
+            if self.buf_len == 64 {
+                let block = self.buf;
+                compress_block(&mut self.state, &block);
+                self.buf_len = 0;
+            }
+        }
+        let (blocks, rem) = input.as_chunks::<64>();
+        for block in blocks {
+            compress_block(&mut self.state, block);
+        }
+        if !rem.is_empty() {
+            self.buf[..rem.len()].copy_from_slice(rem);
+            self.buf_len = rem.len();
+        }
+    }
+
+    /// Finalizes and returns the 32-byte digest.
+    #[must_use]
+    pub fn finalize(mut self) -> [u8; 32] {
+        let bit_len = self.total_bytes.wrapping_mul(8);
+        let mut tail = [0u8; 128];
+        tail[..self.buf_len].copy_from_slice(&self.buf[..self.buf_len]);
+        tail[self.buf_len] = 0x80;
+        let total = if self.buf_len < 56 { 64 } else { 128 };
+        tail[total - 8..total].copy_from_slice(&bit_len.to_be_bytes());
+        let mut first = [0u8; 64];
+        first.copy_from_slice(&tail[..64]);
+        compress_block(&mut self.state, &first);
+        if total == 128 {
+            let mut second = [0u8; 64];
+            second.copy_from_slice(&tail[64..128]);
+            compress_block(&mut self.state, &second);
+        }
+        let mut out = [0u8; 32];
+        for (idx, word) in self.state.iter().enumerate() {
+            out[idx * 4..idx * 4 + 4].copy_from_slice(&word.to_be_bytes());
+        }
+        out
+    }
+
+    /// Finalizes and returns the 64-character lowercase hex digest.
+    #[must_use]
+    pub fn finalize_hex(self) -> String {
+        encode_hex(&self.finalize())
+    }
+}
+
 /// Computes the 32-byte FIPS 180-4 SHA-256 digest of `data`.
 #[must_use]
 pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
-    let mut state: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-        0x5be0cd19,
-    ];
-    let (blocks, rem) = data.as_chunks::<64>();
-    for block in blocks {
-        compress_block(&mut state, block);
-    }
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut tail = [0u8; 128];
-    tail[..rem.len()].copy_from_slice(rem);
-    tail[rem.len()] = 0x80;
-    let total = if rem.len() < 56 { 64 } else { 128 };
-    tail[total - 8..total].copy_from_slice(&bit_len.to_be_bytes());
-    let mut first = [0u8; 64];
-    first.copy_from_slice(&tail[..64]);
-    compress_block(&mut state, &first);
-    if total == 128 {
-        let mut second = [0u8; 64];
-        second.copy_from_slice(&tail[64..128]);
-        compress_block(&mut state, &second);
-    }
-    let mut out = [0u8; 32];
-    for (idx, word) in state.iter().enumerate() {
-        out[idx * 4..idx * 4 + 4].copy_from_slice(&word.to_be_bytes());
-    }
-    out
+    let mut hasher = Sha256Hasher::new();
+    hasher.update(data);
+    hasher.finalize()
 }
 
 fn compress_block(state: &mut [u32; 8], block: &[u8; 64]) {
@@ -144,6 +205,11 @@ mod tests {
             sha256_hex(two_block),
             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
+        let mut streamed = super::Sha256Hasher::new();
+        for chunk in two_block.chunks(7) {
+            streamed.update(chunk);
+        }
+        assert_eq!(streamed.finalize_hex(), sha256_hex(two_block));
         assert!(decode_hex_fixed::<4>("0123abcd").is_some());
         assert!(decode_hex_fixed::<4>("0123abcg").is_none());
     }

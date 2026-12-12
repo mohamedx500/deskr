@@ -1,10 +1,26 @@
 # Rust / Cargo
 /target/
+target/
+**/target/
 /fuzz/Cargo.lock
 **/*.rs.bk
 *.pdb
 !crates/**/*.pdb
 **/proptest-regressions/
+
+# Node / WebView2 Frontend / Build Caches
+node_modules/
+**/node_modules/
+.vite/
+.svelte-kit/
+.cache/
+.tmp/
+tmp/
+staging/
+msix-staging/
+__pycache__/
+*.pyc
+*.pyo
 
 # Runtime / Crash / Logs / Portable state
 *.dmp
@@ -16,9 +32,37 @@ portable.flag
 *.redb.bak
 *.redb.corrupt.*
 
-# OS / Editor / Scripts
-__pycache__/
-*.pyc
+# Environment & Local Secrets (NEVER commit)
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.cer
+*.crt
+*.snk
+
+# Build / Packaging outputs
+/dist/
+dist/
+/artifacts/
+*.msi
+*.msix
+*.msixbundle
+*.msixupload
+*.appx
+*.appxbundle
+*.appxupload
+*.appxsym
+*.pri
+*.zip
+*.wixobj
+*.wixpdb
+*.sha256
+SHA256SUMS*
+
+# OS / Editor / Local Scratch
 .DS_Store
 Thumbs.db
 desktop.ini
@@ -27,13 +71,4 @@ desktop.ini
 *.swp
 *.swo
 *~
-
-# Build / Packaging outputs
-/dist/
-/artifacts/
-*.msi
-*.zip
-*.wixobj
-*.wixpdb
-*.sha256
-SHA256SUMS*
+/material/

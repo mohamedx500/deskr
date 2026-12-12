@@ -42,6 +42,7 @@ pub(crate) fn apply_autostart_setting(
     config: &mut Config,
     config_path: &Path,
 ) -> Result<(), String> {
+    let mut effective_enabled = enabled;
     if let Some(mgr) = autostart_mgr {
         if journal.autostart.is_none() {
             let original = mgr.read_run_entry(entry_name).map_err(|e| e.to_string())?;
@@ -56,14 +57,16 @@ pub(crate) fn apply_autostart_setting(
         } else {
             None
         };
-        mgr.write_run_entry(entry_name, cmd)
+        let status = mgr
+            .set_enabled(entry_name, enabled, cmd)
             .map_err(|e| e.to_string())?;
+        effective_enabled = status.enabled;
         if let Some(ref mut snap) = journal.autostart {
             snap.modified_by_deskr = true;
         }
         journal_store.save(journal).map_err(|e| e.to_string())?;
     }
-    config.general.autostart = enabled;
+    config.general.autostart = effective_enabled;
     persist_config_atomic(config, config_path)
 }
 

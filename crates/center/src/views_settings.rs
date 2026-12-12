@@ -198,6 +198,9 @@ pub(crate) fn run_opt_in_update_check(
         env!("CARGO_PKG_VERSION"),
     )?;
     state.status_banner = Some(match outcome {
+        deskr_platform::VerifiedUpdateOutcome::ManagedByStore => {
+            "Updates are managed automatically by Microsoft Store.".to_owned()
+        }
         deskr_platform::VerifiedUpdateOutcome::OptInDisabled => cat.center.updates_opt_in_disabled,
         deskr_platform::VerifiedUpdateOutcome::UpToDate { current_version } => {
             format!("{} ({current_version})", cat.center.updates_up_to_date)

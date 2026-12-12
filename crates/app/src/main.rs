@@ -66,8 +66,9 @@ use deskr_platform::JournalStore;
 use deskr_platform::{DesktopHost, JsonCrashHistoryStore};
 
 fn main() -> anyhow::Result<()> {
-    let command = match parse_args(std::env::args().skip(1)) {
-        Ok(cmd) => cmd,
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let command = match parse_args(raw_args.iter().cloned()) {
+        Ok(cmd) => maybe_remap_msix_startup_cmd(cmd, raw_args.is_empty()),
         Err(err) => {
             attach_cli_console();
             return Err(err);
@@ -97,6 +98,15 @@ fn main() -> anyhow::Result<()> {
         }
     }
     result
+}
+
+fn maybe_remap_msix_startup_cmd(cmd: Command, no_args: bool) -> Command {
+    #[cfg(target_os = "windows")]
+    if no_args && deskr_platform_windows::package_identity::is_store_packaged() {
+        return Command::Host { dry_run: false };
+    }
+    let _ = no_args;
+    cmd
 }
 
 fn attach_cli_console() {
@@ -347,47 +357,14 @@ mod tests {
 
     #[test]
     fn parses_all_four_modes_and_restore_defaults() {
-        assert_eq!(
-            parse_args(["--host".into()]).ok(),
-            Some(Command::Host { dry_run: false })
-        );
-        assert_eq!(
-            parse_args(["--host".into(), "--dry-run".into()]).ok(),
-            Some(Command::Host { dry_run: true })
-        );
-        assert_eq!(
-            parse_args(["--center".into()]).ok(),
-            Some(Command::Center {
-                tab: None,
-                box_id: None
-            })
-        );
-        assert_eq!(
-            parse_args(["--guard".into(), "--pid".into(), "42".into()]).ok(),
-            Some(Command::Guard { pid: Some(42), session_id: None, journal: None, clean_event: None, crash_history: None })
-        );
-        assert_eq!(
-            parse_args([
-                "--guard".into(), "--pid".into(), "42".into(), "--session".into(), "77".into(),
-                "--journal".into(), "j.json".into(), "--clean-event".into(), "Local\\ev".into(),
-            ])
-            .ok(),
-            Some(Command::Guard { pid: Some(42), session_id: Some(77), journal: Some("j.json".into()), clean_event: Some("Local\\ev".into()), crash_history: None })
-        );
-        assert_eq!(
-            parse_args(["--worker".into(), "--job".into(), "preblur".into()]).ok(),
-            Some(Command::Worker {
-                job: Some("preblur".into())
-            })
-        );
-        assert_eq!(
-            parse_args(["--shutdown".into()]).ok(),
-            Some(Command::Shutdown)
-        );
-        assert_eq!(
-            parse_args(["--restore-defaults".into()]).ok(),
-            Some(Command::RestoreDefaults { journal: None })
-        );
+        assert_eq!(parse_args(["--host".into()]).ok(), Some(Command::Host { dry_run: false }));
+        assert_eq!(parse_args(["--host".into(), "--dry-run".into()]).ok(), Some(Command::Host { dry_run: true }));
+        assert_eq!(parse_args(["--center".into()]).ok(), Some(Command::Center { tab: None, box_id: None }));
+        assert_eq!(parse_args(["--guard".into(), "--pid".into(), "42".into()]).ok(), Some(Command::Guard { pid: Some(42), session_id: None, journal: None, clean_event: None, crash_history: None }));
+        assert_eq!(parse_args(["--guard".into(), "--pid".into(), "42".into(), "--session".into(), "77".into(), "--journal".into(), "j.json".into(), "--clean-event".into(), "Local\\ev".into()]).ok(), Some(Command::Guard { pid: Some(42), session_id: Some(77), journal: Some("j.json".into()), clean_event: Some("Local\\ev".into()), crash_history: None }));
+        assert_eq!(parse_args(["--worker".into(), "--job".into(), "preblur".into()]).ok(), Some(Command::Worker { job: Some("preblur".into()) }));
+        assert_eq!(parse_args(["--shutdown".into()]).ok(), Some(Command::Shutdown));
+        assert_eq!(parse_args(["--restore-defaults".into()]).ok(), Some(Command::RestoreDefaults { journal: None }));
     }
 
     #[test]

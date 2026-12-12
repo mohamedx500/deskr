@@ -1,5 +1,7 @@
 //! Current-user SID resolution, SDDL security descriptors, named events, and OS build metadata.
 
+use std::sync::OnceLock;
+
 use deskr_platform::{PlatformError, SystemMetadata};
 use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
@@ -11,6 +13,7 @@ use windows::Win32::Security::{
     DACL_SECURITY_INFORMATION, GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
     TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_DWORD, REG_SZ, REG_VALUE_TYPE, RegCloseKey,
     RegOpenKeyExW, RegQueryValueExW,
@@ -18,7 +21,7 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::Threading::{
     CreateEventW, GetCurrentProcess, OpenProcessToken, SetEvent,
 };
-use windows::core::{PCWSTR, PWSTR, w};
+use windows::core::{PCWSTR, PWSTR, s, w};
 
 use crate::win32_raii::OwnedHandle;
 
@@ -206,21 +209,67 @@ impl NamedCleanExitEvent {
     }
 }
 
-/// Queries the Windows build number string (`"Windows Build <CurrentBuild>.<UBR>"`).
+static CACHED_BUILD_NUM: OnceLock<u32> = OnceLock::new();
+
+/// Returns the cached live Windows build number (e.g. `19045`, `22631`, `26100`, `26300`).
+#[must_use]
+pub fn current_windows_build_number() -> u32 {
+    *CACHED_BUILD_NUM.get_or_init(|| deskr_core::parse_windows_build_number(&os_build_string()))
+}
+
+/// Queries the Windows build number string (`"Windows Build <CurrentBuild>.<UBR>"`) with
+/// `ntdll.dll!RtlGetVersion` fallback when registry reads are blocked.
 #[must_use]
 pub fn os_build_string() -> String {
     let mut key = HKEY::default();
     let subkey = w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
     // SAFETY: `subkey` is a static UTF-16 literal; `key` receives the opened handle.
-    if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey, Some(0), KEY_READ, &raw mut key) }.0 != 0
+    if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey, Some(0), KEY_READ, &raw mut key) }.0 == 0
     {
-        return "Windows (unknown build)".to_owned();
+        let build = query_reg_string(key, w!("CurrentBuildNumber"));
+        let ubr = query_reg_u32(key, w!("UBR")).unwrap_or(0);
+        // SAFETY: `key` was opened above and is closed here.
+        let _ = unsafe { RegCloseKey(key) };
+        if let Some(b) = build
+            && !b.trim().is_empty()
+        {
+            return format!("Windows Build {b}.{ubr}");
+        }
     }
-    let build = query_reg_string(key, w!("CurrentBuildNumber")).unwrap_or_else(|| "?".to_owned());
-    let ubr = query_reg_u32(key, w!("UBR")).unwrap_or(0);
-    // SAFETY: `key` was opened above and is closed here.
-    let _ = unsafe { RegCloseKey(key) };
-    format!("Windows Build {build}.{ubr}")
+    if let Some(build) = query_rtl_build_number() {
+        return format!("Windows Build {build}.0");
+    }
+    "Windows (unknown build)".to_owned()
+}
+
+#[repr(C)]
+struct RtlOsVersionInfoW {
+    dw_os_version_info_size: u32,
+    dw_major_version: u32,
+    dw_minor_version: u32,
+    dw_build_number: u32,
+    dw_platform_id: u32,
+    sz_csd_version: [u16; 128],
+}
+
+fn query_rtl_build_number() -> Option<u32> {
+    // SAFETY: `ntdll.dll` is always mapped in every Windows user-mode process.
+    let ntdll = unsafe { GetModuleHandleW(w!("ntdll.dll")) }.ok()?;
+    // SAFETY: Looks up `RtlGetVersion` export (immune to compatibility shim lies).
+    let proc_addr = unsafe { GetProcAddress(ntdll, s!("RtlGetVersion")) }?;
+    // SAFETY: Standard NT `NTSTATUS RtlGetVersion(PRTL_OSVERSIONINFOW)` signature.
+    let func: unsafe extern "system" fn(*mut RtlOsVersionInfoW) -> i32 = unsafe { std::mem::transmute(proc_addr) };
+    let mut info = RtlOsVersionInfoW {
+        dw_os_version_info_size: std::mem::size_of::<RtlOsVersionInfoW>() as u32,
+        dw_major_version: 0,
+        dw_minor_version: 0,
+        dw_build_number: 0,
+        dw_platform_id: 0,
+        sz_csd_version: [0u16; 128],
+    };
+    // SAFETY: `info` has exact `dw_os_version_info_size` initialized above.
+    let status = unsafe { func(&raw mut info) };
+    (status == 0 && info.dw_build_number >= 10_000).then_some(info.dw_build_number)
 }
 
 fn query_reg_string(key: HKEY, name: PCWSTR) -> Option<String> {

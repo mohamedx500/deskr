@@ -171,6 +171,13 @@ impl DesktopLayerWindow {
         self.state.corner_radius_px.get()
     }
 
+    /// Returns `true` if the OS reports this window handle as valid (even when intentionally hidden).
+    #[must_use]
+    pub fn is_valid_window(&self) -> bool {
+        // SAFETY: `IsWindow` safely inspects any `HWND`.
+        unsafe { IsWindow(Some(self.handle.hwnd())).as_bool() }
+    }
+
     /// Returns `true` if the OS reports this window handle as valid and visible.
     #[must_use]
     pub fn is_valid_and_visible(&self) -> bool {
@@ -236,10 +243,10 @@ impl DesktopLayerWindow {
             .map_err(|e| PlatformError::OperationFailed(format!("move_origin_px failed: {e}")))
     }
 
-    /// Shows or hides this desktop-layer window strictly at `HWND_BOTTOM`, never above normal apps.
-    pub fn set_visible(&self, visible: bool) {
+    /// Shows or hides this desktop-layer window strictly at `HWND_BOTTOM`; returns `true` if visibility changed.
+    pub fn set_visible(&self, visible: bool) -> bool {
         if self.state.last_visible.get() == Some(visible) {
-            return;
+            return false;
         }
         self.state.last_visible.set(Some(visible));
         if visible {
@@ -252,6 +259,7 @@ impl DesktopLayerWindow {
             // SAFETY: Hides owned `HWND` cleanly without activating.
             let _ = unsafe { ShowWindow(self.handle.hwnd(), SW_HIDE) };
         }
+        true
     }
 
     /// Toggles internal `pinning_bottom` bypass flag during atomic `DeferWindowPos` restacking.
@@ -265,7 +273,11 @@ impl DesktopLayerWindow {
         let hwnd = self.handle.hwnd();
         // SAFETY: Updating `GWLP_HWNDPARENT` on a valid top-level `WS_POPUP` sets its owner.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, new_root_hwnd) };
-        pin_above_desktop_root(hwnd, &self.state)
+        if self.state.last_visible.get() == Some(false) {
+            self.pin_bottom_preserving_visibility()
+        } else {
+            pin_above_desktop_root(hwnd, &self.state)
+        }
     }
 
     /// Re-pins this window to `HWND_BOTTOM` without changing visibility or geometry.

@@ -1,6 +1,6 @@
 # `deskr` Design System & Phase 1–2 UI Specification
 
-`deskr` follows a calm, native-feeling Windows 11 Fluent aesthetic paired with responsive, interruptible spring motion (`prompt.md` §6). Visual clarity, low cognitive load, and zero promotional noise take priority over decorative effects.
+`deskr` follows a calm, native-feeling Windows 11 Fluent aesthetic paired with responsive, interruptible spring motion. Visual clarity, low cognitive load, and zero promotional noise take priority over decorative effects.
 
 ---
 

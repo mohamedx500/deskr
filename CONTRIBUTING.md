@@ -46,7 +46,7 @@ Every pull request must pass `cargo xtask lint-deps`, which mechanically enforce
 
 - `deskr` is dual-licensed under `MIT OR Apache-2.0`.
 - New Rust crates require strong justification (prefer Windows OS APIs such as WIC, DirectWrite, Direct2D, `IDesktopWallpaper`, `WinHTTP`, and Windows CNG over heavy third-party crates), must pass `cargo deny check`, and must be recorded in `docs/DEPENDENCIES.md`.
-- Visual assets under `assets/` must use clear permissive open-source licenses (`MIT`, `CC0-1.0`, or `CC-BY-4.0`) with full provenance recorded in `assets/THIRD_PARTY_ASSETS.md` and `ASSETS.md`.
+- Visual assets under `assets/` must use clear permissive open-source licenses (`MIT`, `CC0-1.0`, or `CC-BY-4.0`) with full provenance recorded in `assets/THIRD_PARTY_ASSETS.md` and `docs/ASSETS.md`.
 
 ---
 

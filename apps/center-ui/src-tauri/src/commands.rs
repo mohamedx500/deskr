@@ -4,23 +4,34 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use deskr_core::{BoxId, CatalogDownloadPhase, CatalogDownloadProgress, Config};
+use deskr_core::{
+    BoxId, CatalogDownloadPhase, CatalogDownloadProgress, Config, MAX_UPDATE_ARTIFACT_BYTES,
+};
 use deskr_features::asset_library_live::discover_online_catalog;
 use deskr_features::online_catalog_manager::{
     CatalogDownloadTracker, download_and_install_catalog_entry,
 };
 use deskr_ipc::{IpcRequest, IpcResponse};
 use deskr_platform::{
-    Clipboard, SystemMetadata, VerifiedUpdateOutcome, VisualPreferencesProvider,
-    check_signed_release,
+    AutostartManager, Clipboard, SystemMetadata, VerifiedUpdateOutcome, VisualPreferencesProvider,
+    check_signed_release_store_aware,
 };
+use deskr_platform_windows::autostart::WindowsAutostartManager;
+use deskr_platform_windows::autostart_msix::open_windows_startup_settings as open_os_startup_settings;
 use deskr_platform_windows::catalog_winhttp::WindowsCatalogDownloader;
 use deskr_platform_windows::clipboard::WindowsClipboard;
+use deskr_platform_windows::package_identity::is_store_packaged;
 use deskr_platform_windows::security::WindowsSystemMetadata;
 use deskr_platform_windows::shell_dialogs::{
     pick_folder_dialog, pick_open_file_dialog, pick_open_files_dialog,
 };
-use deskr_platform_windows::update_winhttp::WindowsUpdateClient;
+use deskr_platform_windows::update_install::{
+    UpdateInstallPlan, launch_update_handoff, resolve_standalone_install_dir,
+    safe_artifact_filename,
+};
+use deskr_platform_windows::update_winhttp::{
+    WindowsUpdateClient, download_verified_release_artifact,
+};
 use deskr_platform_windows::visual_prefs::WindowsVisualPreferencesProvider;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
@@ -28,8 +39,8 @@ use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use crate::args::LaunchTarget;
 use crate::asset_protocol::resolve_current_desktop_wallpaper;
 use crate::catalog_dto::{
-    AssetCatalogsDto, BootstrapStateDto, LocaleBundleDto, OsVisualPrefsDto, build_asset_catalogs,
-    build_locale_bundle, build_shell_preset_catalogs,
+    AssetCatalogsDto, AutostartStatusDto, BootstrapStateDto, LocaleBundleDto, OsCompatDto,
+    OsVisualPrefsDto, build_asset_catalogs, build_locale_bundle, build_shell_preset_catalogs,
 };
 use crate::ipc_bridge::{IpcBridge, read_config_or_default};
 
@@ -41,6 +52,16 @@ pub struct DesktopWallpaperDto {
     pub fit: String,
 }
 
+/// Cryptographically verified standalone release cached in Rust memory (never trusted from WebView).
+#[derive(Debug, Clone)]
+pub struct VerifiedReleaseCache {
+    pub version: String,
+    pub tag: String,
+    pub download_url: String,
+    pub sha256: String,
+    pub notes: String,
+}
+
 /// Shared Tauri application state owned by `deskr-center.exe`.
 pub struct AppState {
     pub bridge: Arc<IpcBridge>,
@@ -48,12 +69,23 @@ pub struct AppState {
     pub started_at: Instant,
     pub window_shown: Arc<AtomicBool>,
     pub catalogs_cache: Arc<Mutex<Option<AssetCatalogsDto>>>,
+    pub verified_update: Arc<Mutex<Option<VerifiedReleaseCache>>>,
+}
+
+/// Live progress event emitted on `deskr://update-progress` during standalone auto-updates.
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateInstallProgressDto {
+    pub phase: String,
+    pub bytes_downloaded: u64,
+    pub total_bytes: u64,
+    pub message: String,
 }
 
 /// Serializable update check result returned to Settings / About views.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum UpdateCheckDto {
+    ManagedByStore,
     OptInDisabled,
     UpToDate {
         current_version: String,
@@ -63,6 +95,7 @@ pub enum UpdateCheckDto {
         tag: String,
         download_url: String,
         sha256: String,
+        notes: String,
     },
 }
 
@@ -97,17 +130,39 @@ pub async fn get_bootstrap_state(state: State<'_, AppState>) -> Result<Bootstrap
             .into();
         let os_build = WindowsSystemMetadata.os_build_string();
         let os_build_number = deskr_core::parse_windows_build_number(&os_build);
+        let caps = deskr_core::WindowsBuildCapabilities::from_build_number(os_build_number);
+        let pkg = deskr_platform_windows::package_identity::current_package_info();
+        let os_compat = OsCompatDto {
+            os_build_number,
+            tier_label: caps.tier_label.clone(),
+            supports_desktop_boxes: caps.supports_desktop_boxes,
+            supports_xaml_taskbar: caps.supports_xaml_taskbar,
+            supports_xaml_start_menu: caps.supports_xaml_start_menu,
+            supports_win11_taskbar_alignment: caps.supports_win11_taskbar_alignment,
+            supports_win11_modern_context_menu: caps.supports_win11_modern_context_menu,
+            supports_start_folder_morph: caps.supports_start_folder_morph,
+            xaml_unsupported_notice: caps.xaml_unsupported_notice(),
+            is_store_packaged: pkg.is_packaged,
+            package_family_name: pkg.package_family_name.clone(),
+        };
         let paths = bridge.paths();
         let (taskbar_presets, start_menu_presets) =
             build_shell_preset_catalogs(paths, os_build_number);
+
+        // If automatic engine startup is still booting in parallel with WebView2, wait briefly
+        // so first paint arrives already live & connected without flashing a paused state.
+        if !bridge.is_connected() && bridge.is_engine_starting() {
+            bridge.wait_for_auto_start(std::time::Duration::from_millis(900));
+        }
 
         let host_status = match bridge.send(IpcRequest::GetHostStatus) {
             Ok(IpcResponse::HostStatus(s)) => Some(s),
             _ => None,
         };
         let connected = host_status.is_some();
+        let engine_starting = !connected && bridge.is_engine_starting();
 
-        let config = if connected {
+        let mut config = if connected {
             match bridge.send(IpcRequest::GetConfig) {
                 Ok(IpcResponse::Config(c)) => *c,
                 _ => read_config_or_default(&paths.config_toml),
@@ -115,6 +170,8 @@ pub async fn get_bootstrap_state(state: State<'_, AppState>) -> Result<Bootstrap
         } else {
             read_config_or_default(&paths.config_toml)
         };
+        let autostart_status = read_live_autostart_status(config.general.autostart);
+        config.general.autostart = autostart_status.enabled;
 
         let boxes = if connected {
             match bridge.send(IpcRequest::ListBoxes) {
@@ -218,16 +275,21 @@ pub async fn get_bootstrap_state(state: State<'_, AppState>) -> Result<Bootstrap
             catalogs.themes.len(),
         ));
 
-        let last_host_error = if connected {
+        let last_host_error = if connected || engine_starting {
             None
         } else {
-            bridge.read_last_host_error()
+            bridge
+                .last_start_error()
+                .or_else(|| bridge.read_last_host_error())
         };
 
         BootstrapStateDto {
             connected,
+            engine_starting,
             os_build,
             os_build_number,
+            os_compat,
+            autostart_status,
             is_portable: paths.is_portable,
             config_path: paths.config_toml.to_string_lossy().into_owned(),
             data_dir: paths.root_dir.to_string_lossy().into_owned(),
@@ -404,28 +466,151 @@ pub fn copy_to_clipboard(text: String) -> Result<(), String> {
         .map_err(|e| format!("clipboard copy failed: {e}"))
 }
 
-/// Runs an explicit opt-in CNG ECDSA P-256 signed release check.
+/// Runs an explicit Store-aware CNG ECDSA P-256 signed release check off the UI thread.
 #[tauri::command]
-pub fn check_for_updates(opt_in: bool) -> Result<UpdateCheckDto, String> {
-    let outcome = check_signed_release(&WindowsUpdateClient, opt_in, env!("CARGO_PKG_VERSION"), None, None)
+pub async fn check_for_updates(
+    opt_in: bool,
+    state: State<'_, AppState>,
+) -> Result<UpdateCheckDto, String> {
+    let cache = Arc::clone(&state.verified_update);
+    tauri::async_runtime::spawn_blocking(move || {
+        let outcome = check_signed_release_store_aware(
+            &WindowsUpdateClient,
+            is_store_packaged(),
+            opt_in,
+            env!("CARGO_PKG_VERSION"),
+            None,
+            None,
+        )
         .map_err(|e| format!("update check failed: {e}"))?;
-    Ok(match outcome {
-        VerifiedUpdateOutcome::OptInDisabled => UpdateCheckDto::OptInDisabled,
-        VerifiedUpdateOutcome::UpToDate { current_version } => {
-            UpdateCheckDto::UpToDate { current_version }
+        match outcome {
+            VerifiedUpdateOutcome::ManagedByStore => Ok(UpdateCheckDto::ManagedByStore),
+            VerifiedUpdateOutcome::OptInDisabled => Ok(UpdateCheckDto::OptInDisabled),
+            VerifiedUpdateOutcome::UpToDate { current_version } => {
+                if let Ok(mut g) = cache.lock() {
+                    *g = None;
+                }
+                Ok(UpdateCheckDto::UpToDate { current_version })
+            }
+            VerifiedUpdateOutcome::UpdateAvailable {
+                version,
+                tag,
+                download_url,
+                sha256,
+                notes,
+            } => {
+                if let Ok(mut g) = cache.lock() {
+                    *g = Some(VerifiedReleaseCache {
+                        version: version.clone(),
+                        tag: tag.clone(),
+                        download_url: download_url.clone(),
+                        sha256: sha256.clone(),
+                        notes: notes.clone(),
+                    });
+                }
+                Ok(UpdateCheckDto::UpdateAvailable {
+                    version,
+                    tag,
+                    download_url,
+                    sha256,
+                    notes,
+                })
+            }
         }
-        VerifiedUpdateOutcome::UpdateAvailable {
-            version,
-            tag,
-            download_url,
-            sha256,
-        } => UpdateCheckDto::UpdateAvailable {
-            version,
-            tag,
-            download_url,
-            sha256,
-        },
     })
+    .await
+    .map_err(|e| format!("update check task failed: {e}"))?
+}
+
+/// Downloads, SHA-256-verifies, stages, and applies the last CNG-verified standalone release.
+///
+/// Always bypassed in Microsoft Store MSIX builds (Store handles updates natively).
+#[tauri::command]
+pub async fn install_verified_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if is_store_packaged() {
+        return Err("Updates are managed automatically by Microsoft Store.".to_owned());
+    }
+    let release = state
+        .verified_update
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .ok_or_else(|| "No verified update available. Run Check for Updates first.".to_owned())?;
+    let paths = state.bridge.paths().clone();
+    let bridge = Arc::clone(&state.bridge);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let emit_progress = |phase: &str, bytes: u64, total: u64, message: &str| {
+            let _ = app.emit(
+                "deskr://update-progress",
+                UpdateInstallProgressDto {
+                    phase: phase.to_owned(),
+                    bytes_downloaded: bytes,
+                    total_bytes: total,
+                    message: message.to_owned(),
+                },
+            );
+        };
+        let install_dir = resolve_standalone_install_dir().map_err(|e| e.to_string())?;
+        let file_name = safe_artifact_filename(&release.download_url, &release.version);
+        let dest_path = paths
+            .root_dir
+            .join("updates")
+            .join(&release.version)
+            .join(file_name);
+
+        emit_progress("downloading", 0, 0, "Downloading verified release package...");
+        let mut last_emit = Instant::now() - std::time::Duration::from_secs(1);
+        let dl_res = download_verified_release_artifact(
+            &release.download_url,
+            &release.sha256,
+            &dest_path,
+            MAX_UPDATE_ARTIFACT_BYTES,
+            &mut |written, total| {
+                if last_emit.elapsed() >= std::time::Duration::from_millis(120) {
+                    last_emit = Instant::now();
+                    emit_progress("downloading", written, total, "Downloading verified release package...");
+                }
+            },
+        );
+        let written = match dl_res {
+            Ok(w) => w,
+            Err(e) => {
+                let msg = e.to_string();
+                emit_progress("failed", 0, 0, &msg);
+                return Err(msg);
+            }
+        };
+
+        emit_progress("verifying", written, written, "SHA-256 integrity verified.");
+        emit_progress("staging", written, written, "Preparing safe restart & upgrade...");
+        let plan = UpdateInstallPlan {
+            version: release.version,
+            artifact_path: dest_path,
+            install_dir,
+            is_portable: paths.is_portable,
+            relaunch_center: true,
+            skip_relaunch: false,
+        };
+        if let Err(e) = launch_update_handoff(&plan) {
+            let msg = e.to_string();
+            emit_progress("failed", written, written, &msg);
+            return Err(msg);
+        }
+        emit_progress("applying", written, written, "Applying update and restarting Deskr...");
+        bridge.request_shutdown();
+        let exit_app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            exit_app.exit(0);
+        });
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("update install task failed: {e}"))?
 }
 
 /// Reads the user's real active Windows desktop wallpaper metadata (served over the sandboxed `deskr-asset` route).
@@ -494,4 +679,85 @@ pub fn pick_native_dialog(window: WebviewWindow, kind: String) -> Vec<String> {
         .collect(),
         _ => Vec::new(),
     }
+}
+
+fn read_live_autostart_status(fallback_enabled: bool) -> AutostartStatusDto {
+    let mgr = WindowsAutostartManager::new();
+    match mgr.query_status(WindowsAutostartManager::default_entry_name()) {
+        Ok(st) => AutostartStatusDto {
+            enabled: st.enabled,
+            disabled_by_user: st.disabled_by_user,
+            disabled_by_policy: st.disabled_by_policy,
+            backend: st.backend.as_str().to_owned(),
+        },
+        Err(_) => AutostartStatusDto {
+            enabled: fallback_enabled,
+            disabled_by_user: false,
+            disabled_by_policy: false,
+            backend: if deskr_platform_windows::package_identity::is_store_packaged() {
+                "msix_startup_task".to_owned()
+            } else {
+                "registry_run".to_owned()
+            },
+        },
+    }
+}
+
+/// Queries live Windows Startup status synchronized with Task Manager -> Startup apps.
+#[tauri::command]
+pub async fn get_autostart_status(
+    state: State<'_, AppState>,
+) -> Result<AutostartStatusDto, String> {
+    let paths = state.bridge.paths().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let fallback = read_config_or_default(&paths.config_toml).general.autostart;
+        read_live_autostart_status(fallback)
+    })
+    .await
+    .map_err(|e| format!("autostart status task failed: {e}"))
+}
+
+/// Applies Windows Startup state via live `--host` IPC (or directly when offline) and returns live status.
+#[tauri::command]
+pub async fn set_windows_autostart(
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<AutostartStatusDto, String> {
+    let bridge = Arc::clone(&state.bridge);
+    tauri::async_runtime::spawn_blocking(move || {
+        if bridge.is_connected() {
+            match bridge.send(IpcRequest::SetAutostart { enabled })? {
+                IpcResponse::Ack => {}
+                IpcResponse::Error { message, .. } => return Err(message),
+                other => return Err(format!("unexpected host autostart response: {other:?}")),
+            }
+            return Ok(read_live_autostart_status(enabled));
+        }
+        let mgr = WindowsAutostartManager::new();
+        let cmd = WindowsAutostartManager::current_host_command().ok();
+        let st = mgr
+            .set_enabled(
+                WindowsAutostartManager::default_entry_name(),
+                enabled,
+                cmd.as_deref(),
+            )
+            .map_err(|e| format!("failed to update Windows startup: {e}"))?;
+        let mut cfg = read_config_or_default(&bridge.paths().config_toml);
+        cfg.general.autostart = st.enabled;
+        let _ = bridge.send(IpcRequest::UpdateConfig(Box::new(cfg)));
+        Ok(AutostartStatusDto {
+            enabled: st.enabled,
+            disabled_by_user: st.disabled_by_user,
+            disabled_by_policy: st.disabled_by_policy,
+            backend: st.backend.as_str().to_owned(),
+        })
+    })
+    .await
+    .map_err(|e| format!("set_windows_autostart task failed: {e}"))?
+}
+
+/// Opens Windows Settings -> Apps -> Startup (`ms-settings:startupapps`).
+#[tauri::command]
+pub fn open_windows_startup_settings() -> Result<(), String> {
+    open_os_startup_settings().map_err(|e| format!("failed to open Windows Startup Settings: {e}"))
 }

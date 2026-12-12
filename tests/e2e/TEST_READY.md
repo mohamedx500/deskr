@@ -14,7 +14,7 @@
   - Override target binary: `cargo run --manifest-path tests/e2e/Cargo.toml --locked -p deskr-e2e-runner -- --deskr-bin <path/to/deskr.exe> --phase <0..4|all>`
   - Machine-readable report: `cargo run --manifest-path tests/e2e/Cargo.toml --locked -p deskr-e2e-runner -- --phase <0..4|all> --json <path>`
   - Workspace unit/integration checks: `cargo test --manifest-path tests/e2e/Cargo.toml --locked --workspace -- --test-threads=1`
-- **Environment**: Set `CARGO_TARGET_DIR` outside OneDrive (e.g. `C:\Users\moham\.cache\deskr-target-e2e`) and ensure `cargo` is on `PATH`.
+- **Environment**: Set `CARGO_TARGET_DIR` outside OneDrive (e.g. `$env:USERPROFILE\.cache\deskr-target-e2e`) and ensure `cargo` is on `PATH`.
 
 ## Coverage Summary
 

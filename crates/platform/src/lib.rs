@@ -44,9 +44,13 @@ pub use reliability::{
     SingleInstanceGuard, SingleInstanceLock, SingleInstanceOutcome, SystemMetadata,
 };
 pub use shell_ops::{ShellExecutor, ShellFileOps};
-pub use tray_hotkeys::{AutostartManager, HotkeyHost, TrayCommand, TrayHost, TrayMenuLabels};
+pub use tray_hotkeys::{
+    AutostartBackend, AutostartManager, AutostartStatus, HotkeyHost, TrayCommand, TrayHost,
+    TrayMenuLabels,
+};
 pub use updater::{
-    ReleaseUpdateClient, VerifiedUpdateOutcome, check_signed_release, verify_manifest_text,
+    ReleaseUpdateClient, VerifiedUpdateOutcome, check_signed_release,
+    check_signed_release_store_aware, verify_manifest_text,
 };
 pub use visual::{OsVisualPreferences, VisualPreferencesProvider};
 pub use wallpaper::{

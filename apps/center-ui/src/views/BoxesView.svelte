@@ -914,16 +914,23 @@
       <EmptyState
         title={store.connected
           ? store.l('No desktop boxes yet', 'لا توجد صناديق سطح مكتب بعد')
-          : store.l('Start Deskr Engine to manage boxes', 'شغّل محرك Deskr لإدارة الصناديق')}
+          : store.startingEngine
+            ? store.l('Starting Deskr Engine...', 'جارٍ تشغيل محرك Deskr...')
+            : store.l('Start Deskr Engine to manage boxes', 'شغّل محرك Deskr لإدارة الصناديق')}
         subtitle={store.connected
           ? store.l(
               'Create your first box to group shortcuts, projects, and files right on your desktop.',
               'أنشئ صندوقك الأول لتجميع اختصاراتك وملفاتك بوضوح على سطح المكتب.',
             )
-          : store.l(
-              'Live desktop boxes run natively inside the pure-Rust background engine. Use Start Engine above to activate.',
-              'تعمل صناديق سطح المكتب أصلياً داخل محرك Rust في الخلفية. استخدم زر تشغيل المحرك بالأعلى للتفعيل.',
-            )}
+          : store.startingEngine
+            ? store.l(
+                'Loading your live desktop boxes and saved layout automatically.',
+                'جارٍ تحميل صناديق سطح المكتب والتخطيط المحفوظ تلقائياً.',
+              )
+            : store.l(
+                'Live desktop boxes run natively inside the pure-Rust background engine. Use Start Engine above to activate.',
+                'تعمل صناديق سطح المكتب أصلياً داخل محرك Rust في الخلفية. استخدم زر تشغيل المحرك بالأعلى للتفعيل.',
+              )}
       >
         {#snippet icon()}
           <Layers size={24} strokeWidth={1.5} />

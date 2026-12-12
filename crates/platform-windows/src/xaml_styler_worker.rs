@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use deskr_core::{
     ShellStyleProfiles, ShellTemplateParams, XamlCrashCircuitBreaker,
     apply_start_menu_folder_morph_overrides, expand_shell_preset_rules, load_shell_style_profiles,
-    resolve_bundled_assets_dir, select_shell_profile,
+    resolve_bundled_assets_dir, select_shell_profile_candidates,
 };
 use deskr_ipc::XamlStylerStatusInfo;
 use serde_json::Value;
@@ -17,8 +17,9 @@ use crate::win32_raii::OwnedEvent;
 use crate::xaml_styler_host::{PendingXamlTarget, XamlWorkerShared, wait_for_next_batch};
 use crate::xaml_styler_pipe::{
     XAML_CMD_TIMEOUT_MS, XAML_DETACH_TIMEOUT_MS, XamlPipeServer, attach_xaml_session,
-    find_session_pids_by_name, foreground_window_pid, is_pid_alive, is_xaml_error_response,
-    locate_xaml_styler_dll, send_xaml_json, stage_xaml_styler_dll, validate_apply_response,
+    find_session_pids_by_name, foreground_window_pid, is_pid_alive, is_transient_attach_error,
+    is_xaml_error_response, locate_xaml_styler_dll, send_xaml_json, stage_xaml_styler_dll,
+    validate_apply_response,
 };
 
 const REAPPLY_DEBOUNCE: Duration = Duration::from_millis(160);
@@ -56,6 +57,7 @@ struct WorkerState {
     last_tb_retry_mono: Duration,
     last_sm_retry_mono: Duration,
     tb_retry_attempts: u8,
+    resolved_start_profile: Option<String>,
     disabled_note: Option<String>,
 }
 
@@ -266,44 +268,37 @@ impl WorkerState {
 
     #[allow(clippy::too_many_arguments)]
     fn sync_shell(
-        &mut self,
-        is_taskbar: bool,
-        generation: u64,
-        preset_id: &str,
-        params: ShellTemplateParams,
-        folder_morph: bool,
-        now_mono: Duration,
-        cancel: Option<&OwnedEvent>,
+        &mut self, is_taskbar: bool, generation: u64, preset_id: &str,
+        params: ShellTemplateParams, folder_morph: bool, now_mono: Duration, cancel: Option<&OwnedEvent>,
     ) {
         let sig = shell_sig(is_taskbar, preset_id, params, folder_morph);
-        let already_same = if is_taskbar { &self.taskbar } else { &self.start_menu }
-            .as_ref()
-            .is_some_and(|s| s.applied_sig == sig);
-        if already_same { return; }
-        let Some(rules) = self.build_rules(is_taskbar, preset_id, params, folder_morph) else { return; };
-        if !self.ensure_shell_attached(is_taskbar, now_mono, cancel) { return; }
-        let slot = if is_taskbar { &mut self.taskbar } else { &mut self.start_menu };
-        let Some(ref mut sess) = *slot else { return };
-        let rules_len = rules.as_array().map_or(0, Vec::len);
-        let cmd = serde_json::json!({
-            "cmd": "apply_rules", "generation": generation, "preset_id": preset_id, "rules": rules
-        });
+        let cur = if is_taskbar { &self.taskbar } else { &self.start_menu };
+        if cur.as_ref().is_some_and(|s| s.applied_sig == sig) { return; }
+        let candidates = self.build_candidate_rules(is_taskbar, preset_id, params, folder_morph);
+        if candidates.is_empty() || !self.ensure_shell_attached(is_taskbar, now_mono, cancel) { return; }
         let kind = if is_taskbar { "taskbar" } else { "start_menu" };
-        match sess.send(&cmd, cancel) {
-            Ok(resp) => match validate_apply_response(&resp, rules_len) {
-                Ok(()) => {
-                    sess.applied_sig = sig;
-                    sess.active_preset = preset_id.to_owned();
-                    self.crash_breaker.mark_active_mutation(now_mono);
-                    self.capture_warnings(&resp);
-                }
-                Err(reason) => self.record_warning(format!("{kind} apply incomplete: {reason}")),
-            },
-            Err(e) => {
-                *slot = None;
-                self.record_warning(format!("{kind} apply failed: {e}"));
+        let mut last_err: Option<String> = None;
+        for (profile_id, rules) in candidates {
+            let rules_len = rules.as_array().map_or(0, Vec::len);
+            let cmd = serde_json::json!({ "cmd": "apply_rules", "generation": generation, "preset_id": preset_id, "rules": rules });
+            let slot = if is_taskbar { &mut self.taskbar } else { &mut self.start_menu };
+            let Some(ref mut sess) = *slot else { return };
+            match sess.send(&cmd, cancel) {
+                Ok(resp) => match validate_apply_response(&resp, rules_len) {
+                    Ok(()) => {
+                        sess.applied_sig = sig;
+                        sess.active_preset = preset_id.to_owned();
+                        if !is_taskbar { self.resolved_start_profile = Some(profile_id); }
+                        self.crash_breaker.mark_active_mutation(now_mono);
+                        self.capture_warnings(&resp);
+                        return;
+                    }
+                    Err(reason) => last_err = Some(format!("{kind} apply incomplete: {reason}")),
+                },
+                Err(e) => { *slot = None; self.record_warning(format!("{kind} apply failed: {e}")); return; }
             }
         }
+        if let Some(err) = last_err { self.record_warning(err); }
     }
 
     fn ensure_shell_attached(&mut self, is_taskbar: bool, now_mono: Duration, cancel: Option<&OwnedEvent>) -> bool {
@@ -327,26 +322,34 @@ impl WorkerState {
                 if is_taskbar { self.taskbar = attached; } else { self.start_menu = attached; }
                 true
             }
+            Err(e) if !is_taskbar && is_transient_attach_error(&e) => {
+                tracing::debug!(reason = %e, "Start Menu XAML host awaiting first open");
+                false
+            }
             Err(e) => { self.record_warning(e); false }
         }
     }
 
-    fn build_rules(
-        &self,
-        is_taskbar: bool,
-        preset_id: &str,
-        params: ShellTemplateParams,
-        folder_morph: bool,
-    ) -> Option<Value> {
-        let profiles = self.profiles.as_ref()?;
+    fn build_candidate_rules(
+        &self, is_taskbar: bool, preset_id: &str, params: ShellTemplateParams, folder_morph: bool,
+    ) -> Vec<(String, Value)> {
+        let Some(profiles) = self.profiles.as_ref() else { return Vec::new() };
         let list = if is_taskbar { &profiles.taskbar_profiles } else { &profiles.start_menu_profiles };
-        let prof = select_shell_profile(list, self.os_build_num)?;
-        let preset = prof.presets.iter().find(|p| p.id == preset_id)?;
-        let mut expanded = expand_shell_preset_rules(preset, params);
-        if !is_taskbar && folder_morph && preset_id != "initial_setting" && self.os_build_num >= 26200 {
-            apply_start_menu_folder_morph_overrides(&mut expanded);
+        let mut ordered = select_shell_profile_candidates(list, self.os_build_num);
+        if !is_taskbar && let Some(ref resolved) = self.resolved_start_profile
+            && let Some(pos) = ordered.iter().position(|p| &p.id == resolved)
+        {
+            let matched = ordered.remove(pos);
+            ordered.insert(0, matched);
         }
-        serde_json::to_value(expanded).ok()
+        ordered.into_iter().filter_map(|prof| {
+            let preset = prof.presets.iter().find(|p| p.id == preset_id)?;
+            let mut expanded = expand_shell_preset_rules(preset, params);
+            if !is_taskbar && folder_morph && preset_id != "initial_setting" && prof.id.contains("blended_flex") {
+                apply_start_menu_folder_morph_overrides(&mut expanded);
+            }
+            serde_json::to_value(expanded).ok().map(|v| (prof.id.clone(), v))
+        }).collect()
     }
 
     fn capture_warnings(&mut self, resp: &Value) {

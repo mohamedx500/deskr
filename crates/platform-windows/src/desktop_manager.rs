@@ -190,7 +190,7 @@ impl WindowsDesktopManager {
             let needs_recreate = self
                 .windows
                 .get(box_id)
-                .is_none_or(|w| !w.is_valid_and_visible());
+                .is_none_or(|w| !w.is_valid_window());
             if needs_recreate {
                 self.windows.remove(box_id);
                 let win = self.create_bound_window(Some(*box_id), desktop_root_hwnd, cfg)?;
@@ -201,7 +201,7 @@ impl WindowsDesktopManager {
             }
         }
         if let Some(overlay) = self.unboxed_overlay.as_mut() {
-            if overlay.is_valid_and_visible() {
+            if overlay.is_valid_window() {
                 overlay.reattach_to_desktop_root(desktop_root_hwnd)?;
             } else {
                 self.unboxed_overlay = None;
@@ -279,7 +279,7 @@ impl WindowsDesktopManager {
             return Ok(None);
         };
         let win = match self.unboxed_overlay.as_ref() {
-            Some(existing) if existing.is_valid_and_visible() => {
+            Some(existing) if existing.is_valid_window() => {
                 existing.reposition_px(cfg.x, cfg.y, cfg.width, cfg.height)?;
                 existing.set_passthrough_hit_rects(hit_rects.is_empty(), hit_rects);
                 existing

@@ -124,12 +124,17 @@ impl WindowsShellContextMenu {
     /// Creates a production shell context menu manager targeting per-user HKCU & Sparse MSIX.
     #[must_use]
     pub fn new() -> Self {
+        let build = crate::security::current_windows_build_number();
+        let modern_menu_os = build == 0 || build >= deskr_core::MIN_WIN11_BUILD;
+        let is_store = crate::package_identity::is_store_packaged();
         Self {
             hkcu_shell_root: DEFAULT_HKCU_SHELL_ROOT.to_owned(),
             state_root: DEFAULT_STATE_ROOT.to_owned(),
-            allow_sparse_msix: true,
-            sparse_attempted: false,
-            sparse_active: false,
+            // Full MSIX Store packages register `windows.fileExplorerContextMenus` natively;
+            // Windows 10 uses the classic HKCU cascading menu without Sparse MSIX.
+            allow_sparse_msix: modern_menu_os && !is_store,
+            sparse_attempted: !modern_menu_os || is_store,
+            sparse_active: modern_menu_os && is_store,
             last_labels: None,
             last_exe_icon: None,
         }
@@ -201,7 +206,7 @@ impl WindowsShellContextMenu {
     pub fn unregister(&mut self) {
         let _ = delete_tree(&self.hkcu_shell_root);
         let _ = delete_tree(&self.state_root);
-        if self.sparse_active || (self.allow_sparse_msix && is_sparse_package_installed()) {
+        if self.allow_sparse_msix && (self.sparse_active || is_sparse_package_installed()) {
             unregister_sparse_package();
         }
         self.sparse_active = false;
@@ -219,7 +224,7 @@ impl Drop for WindowsShellContextMenu {
 pub fn cleanup_registered_desktop_menu() {
     let _ = delete_tree(DEFAULT_HKCU_SHELL_ROOT);
     let _ = delete_tree(DEFAULT_STATE_ROOT);
-    if is_sparse_package_installed() {
+    if !crate::package_identity::is_store_packaged() && is_sparse_package_installed() {
         unregister_sparse_package();
     }
 }
