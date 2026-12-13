@@ -8,6 +8,7 @@ import {
   getBootstrapState,
   getLocaleCatalog,
   installVerifiedUpdate,
+  openReleasePage,
   openWindowsStartupSettings,
   pickNativeDialog,
   refreshCatalogs,
@@ -51,6 +52,8 @@ class CenterStore {
   configSyncing = $state(false);
   updateResult = $state<UpdateCheckDto | null>(null);
   updateProgress = $state<UpdateInstallProgressDto | null>(null);
+  checkingUpdates = $state(false);
+  updateError = $state<string | null>(null);
   updating = $state(false);
   wizardDismissed = $state(false);
   downloads = $state<Record<string, CatalogDownloadProgress>>({});
@@ -719,25 +722,40 @@ class CenterStore {
   }
 
   async runUpdateCheck(): Promise<void> {
-    if (!this.data) return;
+    if (!this.data || this.checkingUpdates || this.updating) return;
     if (this.data.os_compat?.is_store_packaged) {
       this.updateResult = { status: 'managed_by_store' };
+      this.updateError = null;
       return;
     }
-    this.busy = true;
+    this.checkingUpdates = true;
+    this.updateError = null;
     this.updateProgress = null;
     try {
-      this.updateResult = await checkForUpdates(this.data.config.general.check_for_updates);
+      // Explicit user-triggered check always opts in for this single check.
+      this.updateResult = await checkForUpdates(true);
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      this.updateError = raw.replace(/^operation failed:\s*/i, '').trim() || raw;
+      this.updateResult = null;
+    } finally {
+      this.checkingUpdates = false;
+    }
+  }
+
+  async openUpdateReleasePage(url: string): Promise<void> {
+    if (!this.data || this.data.os_compat?.is_store_packaged) return;
+    try {
+      await openReleasePage(url);
     } catch (err) {
       this.notify(err instanceof Error ? err.message : String(err));
-    } finally {
-      this.busy = false;
     }
   }
 
   async installUpdate(): Promise<void> {
     if (!this.data || this.data.os_compat?.is_store_packaged || this.updating) return;
     this.updating = true;
+    this.updateError = null;
     this.updateProgress = {
       phase: 'downloading',
       bytes_downloaded: 0,
@@ -747,7 +765,8 @@ class CenterStore {
     try {
       await installVerifiedUpdate();
     } catch (err) {
-      this.notify(err instanceof Error ? err.message : String(err));
+      const raw = err instanceof Error ? err.message : String(err);
+      this.updateError = raw.replace(/^operation failed:\s*/i, '').trim() || raw;
       this.updating = false;
     }
   }

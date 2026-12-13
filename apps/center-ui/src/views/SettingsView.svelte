@@ -1,5 +1,7 @@
 <script lang="ts">
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import UpdateStatusPanel from '../components/UpdateStatusPanel.svelte';
   import ConfirmModal from '../components/ui/ConfirmModal.svelte';
   import SegmentedControl from '../components/ui/SegmentedControl.svelte';
   import Toggle from '../components/ui/Toggle.svelte';
@@ -209,21 +211,56 @@
               c.boxes.cursor_away_fade_enabled = v;
             })}
         />
+      </div>
+    </section>
 
+    <section>
+      <p class="group-label">{store.l('Updates', 'التحديثات')}</p>
+      <div class="sheet">
         {#if isStorePackaged}
           <div class="setting-row">
             <div class="setting-copy">
-              <span class="setting-title">{store.l('Automatic Updates', 'التحديثات التلقائية')}</span>
+              <span class="setting-title">{store.l('Application Updates', 'تحديثات التطبيق')}</span>
               <span class="setting-desc">
                 {store.l(
-                  'Updates are delivered and verified automatically by Microsoft Store.',
-                  'تتم إدارة التحديثات والتحقق منها تلقائياً عبر متجر مايكروسوفت.',
+                  'Updates are managed by the Microsoft Store.',
+                  'تتم إدارة التحديثات عبر متجر مايكروسوفت.',
                 )}
               </span>
             </div>
-            <span class="tag">{store.l('Microsoft Store', 'متجر مايكروسوفت')}</span>
           </div>
         {:else}
+          <div class="setting-row">
+            <div class="setting-copy">
+              <span class="setting-title">
+                {store.l('Deskr', 'Deskr')} <span class="mono ver-tag">v1.0.0</span>
+              </span>
+              <span class="setting-desc">
+                {store.l(
+                  'Check GitHub Releases for new versions and signed standalone updates.',
+                  'التحقق من إصدارات GitHub بحثاً عن تحديثات جديدة وموقّعة.',
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="btn btn-sm"
+              disabled={store.checkingUpdates || store.updating}
+              onclick={() => store.runUpdateCheck()}
+            >
+              <span class="btn-icon" class:spinning={store.checkingUpdates} aria-hidden="true">
+                <RefreshCw size={13} strokeWidth={1.6} />
+              </span>
+              <span>
+                {store.checkingUpdates
+                  ? store.l('Checking for updates...', 'جاري التحقق من التحديثات...')
+                  : store.l('Check for Updates', 'التحقق من التحديثات')}
+              </span>
+            </button>
+          </div>
+
+          <UpdateStatusPanel compact={true} />
+
           <Toggle
             checked={cfg.general.check_for_updates}
             label={store.l('Automatic Signed Update Checks', 'التحقق التلقائي من التحديثات الموقّعة')}
@@ -374,5 +411,29 @@
     width: 190px;
     text-align: center;
     height: 38px;
+  }
+
+  .ver-tag {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    margin-inline-start: 4px;
+  }
+
+  .btn-icon {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .btn-icon.spinning {
+    animation: settings-spin 900ms linear infinite;
+  }
+
+  @keyframes settings-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
   }
 </style>

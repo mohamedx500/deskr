@@ -1,22 +1,110 @@
+Unicode True
+
 !ifndef STAGE_DIR
   !error "STAGE_DIR must be defined (pass /DSTAGE_DIR=...)"
 !endif
 !ifndef OUT_EXE
   !error "OUT_EXE must be defined (pass /DOUT_EXE=...)"
 !endif
+!ifndef APP_VERSION
+  !define APP_VERSION "1.0.0"
+!endif
 
-Name "deskr"
+!include "MUI2.nsh"
+!include "Sections.nsh"
+!include "FileFunc.nsh"
+
+!define APP_NAME "Deskr"
+!define APP_PUBLISHER "Deskr Contributors"
+!define APP_URL "https://github.com/mohamedx500/deskr"
+!define UNINST_REG_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Deskr"
+!define RUN_REG_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define APPROVED_REG_KEY "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+
+Name "${APP_NAME} ${APP_VERSION}"
+Caption "${APP_NAME} Setup"
 OutFile "${OUT_EXE}"
-InstallDir "$LOCALAPPDATA\Programs\deskr"
-InstallDirRegKey HKCU "Software\deskr" "InstallDir"
+InstallDir "$LOCALAPPDATA\Programs\Deskr"
+InstallDirRegKey HKCU "Software\Deskr" "InstallDir"
 RequestExecutionLevel user
-SetCompressor /SOLID lzma
+BrandingText "${APP_NAME} ${APP_VERSION}"
+SetCompressor zlib
 
-Section "deskr (Per-User)"
+; Version metadata embedded in setup.exe
+VIProductVersion "${APP_VERSION}.0"
+VIAddVersionKey "ProductName" "${APP_NAME}"
+VIAddVersionKey "CompanyName" "${APP_PUBLISHER}"
+VIAddVersionKey "FileDescription" "${APP_NAME} Setup"
+VIAddVersionKey "FileVersion" "${APP_VERSION}"
+VIAddVersionKey "ProductVersion" "${APP_VERSION}"
+VIAddVersionKey "LegalCopyright" "MIT OR Apache-2.0"
+
+; Modern UI 2 branding & page configuration
+!define MUI_ABORTWARNING
+!ifdef ICON_PATH
+  !define MUI_ICON "${ICON_PATH}"
+  !define MUI_UNICON "${ICON_PATH}"
+!endif
+
+!define MUI_WELCOMEPAGE_TITLE "Welcome to ${APP_NAME} Setup"
+!define MUI_WELCOMEPAGE_TEXT "Setup will guide you through installing ${APP_NAME} ${APP_VERSION} — Desktop Organization and Windows 11 Styling.$\r$\n$\r$\n${APP_NAME} installs cleanly for your Windows user account with no administrator privileges required.$\r$\n$\r$\nClick Next to continue."
+
+!define MUI_COMPONENTSPAGE_SMALLDESC
+!define MUI_FINISHPAGE_TITLE "Completing ${APP_NAME} Setup"
+!define MUI_FINISHPAGE_TEXT "${APP_NAME} has been installed on your computer.$\r$\n$\r$\nClick Finish to close Setup."
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_TEXT "Launch ${APP_NAME} now"
+!define MUI_FINISHPAGE_RUN_FUNCTION LaunchDeskrAfterInstall
+
+; Required interactive wizard pages (in order)
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+
+; Uninstaller wizard pages
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+
+!insertmacro MUI_LANGUAGE "English"
+
+Var SkipShortcuts
+Var RegSubkey
+
+Function .onInit
+  ReadEnvStr $SkipShortcuts "DESKR_SKIP_SHORTCUTS"
+  ReadEnvStr $RegSubkey "DESKR_REG_SUBKEY"
+  StrCmp $RegSubkey "" 0 +2
+    StrCpy $RegSubkey "${UNINST_REG_KEY}"
+FunctionEnd
+
+Function LaunchDeskrAfterInstall
+  SetOutPath "$INSTDIR"
+  IfFileExists "$INSTDIR\deskr-center.exe" 0 launch_fallback
+    Exec '"$INSTDIR\deskr-center.exe"'
+    Return
+  launch_fallback:
+    Exec '"$INSTDIR\deskr.exe" --center'
+FunctionEnd
+
+Section "Deskr Application (Required)" SecApp
+  SectionIn RO
+
+  ; Gracefully stop any running Deskr instance installed in this target folder
+  StrCmp $SkipShortcuts "1" skip_stop
+  IfFileExists "$INSTDIR\deskr.exe" 0 skip_stop
+    nsExec::ExecToStack '"$INSTDIR\deskr.exe" --shutdown'
+    Pop $0
+    Pop $1
+    Sleep 400
+  skip_stop:
+
   SetOutPath "$INSTDIR"
   File "${STAGE_DIR}\deskr.exe"
   File /nonfatal "${STAGE_DIR}\deskr-center.exe"
   File /nonfatal "${STAGE_DIR}\deskr_xaml_styler.dll"
+  File /nonfatal "${STAGE_DIR}\deskr_shell_menu.dll"
   File "${STAGE_DIR}\LICENSE-MIT"
   File "${STAGE_DIR}\LICENSE-APACHE"
   File "${STAGE_DIR}\README.md"
@@ -29,37 +117,118 @@ Section "deskr (Per-User)"
   File /r "${STAGE_DIR}\assets\*.*"
   SetOutPath "$INSTDIR"
 
-  WriteUninstaller "$INSTDIR\uninstall.exe"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
 
-  CreateDirectory "$SMPROGRAMS\deskr"
-  CreateShortcut "$SMPROGRAMS\deskr\deskr.lnk" "$INSTDIR\deskr.exe" "--host"
-  CreateShortcut "$SMPROGRAMS\deskr\deskr Control Center.lnk" "$INSTDIR\deskr.exe" "--center"
-  CreateShortcut "$SMPROGRAMS\deskr\deskr Restore Windows Defaults.lnk" "$INSTDIR\deskr.exe" "--restore-defaults"
-  CreateShortcut "$SMPROGRAMS\deskr\Uninstall deskr.lnk" "$INSTDIR\uninstall.exe"
+  ; Start Menu shortcuts (skipped only when automated smoke test sets DESKR_SKIP_SHORTCUTS=1)
+  StrCmp $SkipShortcuts "1" skip_start_menu
+    CreateDirectory "$SMPROGRAMS\Deskr"
+    IfFileExists "$INSTDIR\deskr-center.exe" 0 sm_fallback
+      CreateShortcut "$SMPROGRAMS\Deskr\Deskr.lnk" "$INSTDIR\deskr-center.exe" "" "$INSTDIR\deskr.exe" 0
+      Goto sm_rest
+    sm_fallback:
+      CreateShortcut "$SMPROGRAMS\Deskr\Deskr.lnk" "$INSTDIR\deskr.exe" "--center" "$INSTDIR\deskr.exe" 0
+    sm_rest:
+    CreateShortcut "$SMPROGRAMS\Deskr\Deskr Restore Windows Defaults.lnk" "$INSTDIR\deskr.exe" "--restore-defaults" "$INSTDIR\deskr.exe" 0
+    CreateShortcut "$SMPROGRAMS\Deskr\Uninstall Deskr.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
+  skip_start_menu:
 
-  WriteRegStr HKCU "Software\deskr" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "DisplayName" "deskr"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "DisplayVersion" "1.0.0"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "Publisher" "deskr Contributors"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "UninstallString" '"$INSTDIR\uninstall.exe"'
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "NoModify" 1
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr" "NoRepair" 1
+  ; Compute installed size in KB for Add/Remove Programs
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  IntFmt $0 "0x%08X" $0
+
+  ; Clean up legacy lowercase Uninstall\deskr key if upgrading from an older build
+  StrCmp $RegSubkey "${UNINST_REG_KEY}" 0 skip_legacy_reg
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr"
+    WriteRegStr HKCU "Software\Deskr" "InstallDir" "$INSTDIR"
+  skip_legacy_reg:
+
+  WriteRegStr HKCU "$RegSubkey" "DisplayName" "${APP_NAME}"
+  WriteRegStr HKCU "$RegSubkey" "DisplayVersion" "${APP_VERSION}"
+  WriteRegStr HKCU "$RegSubkey" "Publisher" "${APP_PUBLISHER}"
+  WriteRegStr HKCU "$RegSubkey" "URLInfoAbout" "${APP_URL}"
+  WriteRegStr HKCU "$RegSubkey" "DisplayIcon" "$INSTDIR\deskr.exe,0"
+  WriteRegStr HKCU "$RegSubkey" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "$RegSubkey" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "$RegSubkey" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
+  WriteRegDWORD HKCU "$RegSubkey" "EstimatedSize" "$0"
+  WriteRegDWORD HKCU "$RegSubkey" "NoModify" 1
+  WriteRegDWORD HKCU "$RegSubkey" "NoRepair" 1
 SectionEnd
 
-Section "Uninstall"
-  ExecWait '"$INSTDIR\deskr.exe" --restore-defaults'
-  ExecWait '"$INSTDIR\deskr.exe" --shutdown'
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Deskr"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "deskr"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Deskr"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "deskr"
+Section "Create Desktop shortcut" SecDesktop
+  StrCmp $SkipShortcuts "1" skip_desktop_lnk
+    SetOutPath "$INSTDIR"
+    IfFileExists "$INSTDIR\deskr-center.exe" 0 desk_fallback
+      CreateShortcut "$DESKTOP\Deskr.lnk" "$INSTDIR\deskr-center.exe" "" "$INSTDIR\deskr.exe" 0
+      Goto skip_desktop_lnk
+    desk_fallback:
+      CreateShortcut "$DESKTOP\Deskr.lnk" "$INSTDIR\deskr.exe" "--center" "$INSTDIR\deskr.exe" 0
+  skip_desktop_lnk:
+SectionEnd
 
-  Delete "$SMPROGRAMS\deskr\deskr.lnk"
-  Delete "$SMPROGRAMS\deskr\deskr Control Center.lnk"
-  Delete "$SMPROGRAMS\deskr\deskr Restore Windows Defaults.lnk"
-  Delete "$SMPROGRAMS\deskr\Uninstall deskr.lnk"
-  RMDir "$SMPROGRAMS\deskr"
+Section "Start Deskr automatically when Windows starts" SecAutostart
+  StrCmp $SkipShortcuts "1" skip_autostart
+    ; Match WindowsAutostartManager exactly so SettingsView and Task Manager stay 100% in sync
+    DeleteRegValue HKCU "${RUN_REG_KEY}" "deskr"
+    DeleteRegValue HKCU "${RUN_REG_KEY}" "Deskr"
+    WriteRegStr HKCU "${RUN_REG_KEY}" "Deskr" '"$INSTDIR\deskr.exe" --host'
+    DeleteRegValue HKCU "${APPROVED_REG_KEY}" "deskr"
+    DeleteRegValue HKCU "${APPROVED_REG_KEY}" "Deskr"
+    WriteRegBin HKCU "${APPROVED_REG_KEY}" "Deskr" 020000000000000000000000
+  skip_autostart:
+SectionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "Core Deskr background engine, Control Center, themes, assets, Start Menu shortcuts, and uninstaller (required)."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Place a Deskr shortcut on your Windows Desktop."
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecAutostart} "Automatically launch the lightweight Deskr background engine when you sign in to Windows (synced with Task Manager and Deskr Settings)."
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+Var UnSkipShortcuts
+Var UnRegSubkey
+
+Function un.onInit
+  ReadEnvStr $UnSkipShortcuts "DESKR_SKIP_SHORTCUTS"
+  ReadEnvStr $UnRegSubkey "DESKR_REG_SUBKEY"
+  StrCmp $UnRegSubkey "" 0 +2
+    StrCpy $UnRegSubkey "${UNINST_REG_KEY}"
+FunctionEnd
+
+Section "Uninstall"
+  ; Restore OS desktop defaults and stop background engine cleanly before removing files
+  StrCmp $UnSkipShortcuts "1" un_skip_stop
+  IfFileExists "$INSTDIR\deskr.exe" 0 un_skip_stop
+    nsExec::ExecToStack '"$INSTDIR\deskr.exe" --restore-defaults'
+    Pop $0
+    Pop $1
+    nsExec::ExecToStack '"$INSTDIR\deskr.exe" --shutdown'
+    Pop $0
+    Pop $1
+    Sleep 500
+  un_skip_stop:
+
+  StrCmp $UnSkipShortcuts "1" un_skip_os_entries
+    DeleteRegValue HKCU "${RUN_REG_KEY}" "Deskr"
+    DeleteRegValue HKCU "${RUN_REG_KEY}" "deskr"
+    DeleteRegValue HKCU "${APPROVED_REG_KEY}" "Deskr"
+    DeleteRegValue HKCU "${APPROVED_REG_KEY}" "deskr"
+    DeleteRegKey HKCU "Software\Classes\DesktopBackground\Shell\Deskr"
+    DeleteRegKey HKCU "Software\deskr\ShellMenu"
+
+    Delete "$DESKTOP\Deskr.lnk"
+    Delete "$DESKTOP\deskr.lnk"
+
+    Delete "$SMPROGRAMS\Deskr\Deskr.lnk"
+    Delete "$SMPROGRAMS\Deskr\Deskr Restore Windows Defaults.lnk"
+    Delete "$SMPROGRAMS\Deskr\Uninstall Deskr.lnk"
+    RMDir "$SMPROGRAMS\Deskr"
+
+    Delete "$SMPROGRAMS\deskr\deskr.lnk"
+    Delete "$SMPROGRAMS\deskr\deskr Control Center.lnk"
+    Delete "$SMPROGRAMS\deskr\deskr Restore Windows Defaults.lnk"
+    Delete "$SMPROGRAMS\deskr\Uninstall deskr.lnk"
+    RMDir "$SMPROGRAMS\deskr"
+  un_skip_os_entries:
 
   Delete "$INSTDIR\locales\en.toml"
   Delete "$INSTDIR\locales\ar.toml"
@@ -68,12 +237,18 @@ Section "Uninstall"
   Delete "$INSTDIR\deskr.exe"
   Delete "$INSTDIR\deskr-center.exe"
   Delete "$INSTDIR\deskr_xaml_styler.dll"
+  Delete "$INSTDIR\deskr_shell_menu.dll"
   Delete "$INSTDIR\LICENSE-MIT"
   Delete "$INSTDIR\LICENSE-APACHE"
   Delete "$INSTDIR\README.md"
+  Delete "$INSTDIR\Uninstall.exe"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
 
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr"
-  DeleteRegKey HKCU "Software\deskr"
+  DeleteRegKey HKCU "$UnRegSubkey"
+  StrCmp $UnRegSubkey "${UNINST_REG_KEY}" 0 un_done
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\deskr"
+    DeleteRegKey HKCU "Software\Deskr"
+    DeleteRegKey HKCU "Software\deskr"
+  un_done:
 SectionEnd

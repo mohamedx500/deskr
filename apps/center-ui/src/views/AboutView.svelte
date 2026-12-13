@@ -1,17 +1,11 @@
 <script lang="ts">
-  import Download from '@lucide/svelte/icons/download';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import ShieldCheck from '@lucide/svelte/icons/shield-check';
+  import UpdateStatusPanel from '../components/UpdateStatusPanel.svelte';
   import { store } from '../lib/store.svelte';
 
   let wallpapers = $derived(store.data?.catalogs.wallpapers ?? []);
   let cursorPacks = $derived(store.data?.catalogs.cursor_packs ?? []);
   let isStorePackaged = $derived(store.data?.os_compat?.is_store_packaged ?? false);
-  let updatePct = $derived.by(() => {
-    const p = store.updateProgress;
-    if (!p || p.total_bytes <= 0) return 0;
-    return Math.min(100, Math.round((p.bytes_downloaded / p.total_bytes) * 100));
-  });
 </script>
 
 <div class="page">
@@ -27,7 +21,7 @@
           </svg>
         </div>
         <div>
-          <h1>Deskr <span class="ver mono"><bdi>1.0.0</bdi></span></h1>
+          <h1>Deskr <span class="ver mono"><bdi>v1.0.0</bdi></span></h1>
           <p class="secondary">
             {store.l(
               'Pure-Rust Windows desktop engine paired with an ephemeral Control Center.',
@@ -37,92 +31,26 @@
         </div>
       </div>
 
-      {#if isStorePackaged}
-        <span class="tag tag-live store-badge">
-          <ShieldCheck size={13} strokeWidth={1.8} />
-          <span>{store.l('Managed by Microsoft Store', 'التحديثات عبر متجر مايكروسوفت')}</span>
-        </span>
-      {:else}
+      {#if !isStorePackaged}
         <button
           type="button"
           class="btn"
-          disabled={store.busy || store.updating}
+          disabled={store.checkingUpdates || store.updating}
           onclick={() => store.runUpdateCheck()}
         >
-          <RefreshCw size={13.5} strokeWidth={1.6} />
-          <span>{store.l('Check Updates', 'التحقق من التحديثات')}</span>
+          <span class="btn-icon" class:spinning={store.checkingUpdates} aria-hidden="true">
+            <RefreshCw size={13.5} strokeWidth={1.6} />
+          </span>
+          <span>
+            {store.checkingUpdates
+              ? store.l('Checking for updates...', 'جاري التحقق من التحديثات...')
+              : store.l('Check for Updates', 'التحقق من التحديثات')}
+          </span>
         </button>
       {/if}
     </div>
 
-    {#if isStorePackaged}
-      <div class="update-note">
-        {store.l(
-          'This copy of Deskr is packaged for Microsoft Store. Updates are verified and delivered automatically by Windows & Microsoft Store.',
-          'هذه النسخة من Deskr محزّمة لمتجر مايكروسوفت. تتم إدارة التحديثات والتحقق منها تلقائياً عبر ويندوز ومتجر مايكروسوفت.',
-        )}
-      </div>
-    {:else if store.updateResult}
-      <div class="update-note">
-        {#if store.updateResult.status === 'managed_by_store'}
-          {store.l(
-            'Updates are managed automatically by Microsoft Store.',
-            'تتم إدارة التحديثات تلقائياً عبر متجر مايكروسوفت.',
-          )}
-        {:else if store.updateResult.status === 'opt_in_disabled'}
-          {store.l(
-            'Automatic signed update checks are disabled in Settings (zero-network privacy default). Enable them in Settings to check for new releases.',
-            'التحقق من التحديثات معطّل في الإعدادات (الوضع الصامت افتراضياً). فعّله من الإعدادات للتحقق من الإصدارات الجديدة.',
-          )}
-        {:else if store.updateResult.status === 'up_to_date'}
-          <span class="tag tag-live">
-            {store.l('Up to date', 'أحدث إصدار')} · <bdi class="mono">{store.updateResult.current_version}</bdi>
-          </span>
-        {:else}
-          <div class="update-ready">
-            <div class="update-ready-copy">
-              <strong>
-                {store.l('Signed release available:', 'يتوفر إصدار موقّع:')}
-                <bdi class="mono">{store.updateResult.version}</bdi>
-              </strong>
-              {#if store.updateResult.notes}
-                <p class="update-notes">{store.updateResult.notes}</p>
-              {/if}
-            </div>
-            <button
-              type="button"
-              class="btn btn-cta btn-sm"
-              disabled={store.updating}
-              onclick={() => store.installUpdate()}
-            >
-              <Download size={13.5} strokeWidth={1.8} />
-              <span>
-                {store.updating
-                  ? store.l('Updating...', 'جاري التحديث...')
-                  : store.l('Download & Install Update', 'تنزيل وتثبيت التحديث')}
-              </span>
-            </button>
-          </div>
-        {/if}
-
-        {#if store.updateProgress}
-          <div class="update-progress">
-            <div class="progress-head">
-              <span>{store.updateProgress.message}</span>
-              {#if store.updateProgress.total_bytes > 0}
-                <span class="mono">{updatePct}%</span>
-              {/if}
-            </div>
-            <div class="progress-track">
-              <div
-                class="progress-fill"
-                style:width={store.updateProgress.phase === 'downloading' ? `${updatePct}%` : '100%'}
-              ></div>
-            </div>
-          </div>
-        {/if}
-      </div>
-    {/if}
+    <UpdateStatusPanel />
   </section>
 
   <section>
@@ -201,65 +129,22 @@
     font-size: var(--text-sm);
   }
 
-  .store-badge {
+  .btn-icon {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
   }
 
-  .update-note {
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid var(--hairline);
-    font-size: var(--text-xs);
-    color: var(--text-secondary);
+  .btn-icon.spinning {
+    animation: about-spin 900ms linear infinite;
   }
 
-  .update-ready {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-
-  .update-ready-copy strong {
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-  }
-
-  .update-notes {
-    margin: 4px 0 0;
-    color: var(--text-secondary);
-    white-space: pre-wrap;
-  }
-
-  .update-progress {
-    margin-top: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .progress-head {
-    display: flex;
-    justify-content: space-between;
-    font-size: var(--text-xs);
-    color: var(--text-secondary);
-  }
-
-  .progress-track {
-    height: 6px;
-    border-radius: 999px;
-    background: var(--surface-interactive);
-    overflow: hidden;
-  }
-
-  .progress-fill {
-    height: 100%;
-    border-radius: 999px;
-    background: var(--accent-bright);
-    transition: width 120ms ease;
+  @keyframes about-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .attr-sheet {

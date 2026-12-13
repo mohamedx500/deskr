@@ -25,6 +25,10 @@ use deskr_platform_windows::security::WindowsSystemMetadata;
 use deskr_platform_windows::shell_dialogs::{
     pick_folder_dialog, pick_open_file_dialog, pick_open_files_dialog,
 };
+use deskr_platform_windows::update_github_api::{
+    GitHubReleaseCheck, OFFICIAL_RELEASES_PAGE_URL, fetch_github_latest_release,
+    open_github_release_url,
+};
 use deskr_platform_windows::update_install::{
     UpdateInstallPlan, launch_update_handoff, resolve_standalone_install_dir,
     safe_artifact_filename,
@@ -94,8 +98,10 @@ pub enum UpdateCheckDto {
         version: String,
         tag: String,
         download_url: String,
+        release_url: String,
         sha256: String,
         notes: String,
+        verified_signed: bool,
     },
 }
 
@@ -326,7 +332,10 @@ pub fn get_locale_catalog(locale: String) -> LocaleBundleDto {
 
 /// Sends any typed [`IpcRequest`] to `--host` (or offline fallback when supported) off the UI thread.
 #[tauri::command]
-pub async fn send_ipc(request: IpcRequest, state: State<'_, AppState>) -> Result<IpcResponse, String> {
+pub async fn send_ipc(
+    request: IpcRequest,
+    state: State<'_, AppState>,
+) -> Result<IpcResponse, String> {
     let bridge = Arc::clone(&state.bridge);
     tauri::async_runtime::spawn_blocking(move || bridge.send(request))
         .await
@@ -355,7 +364,10 @@ pub async fn save_config(config: Config, state: State<'_, AppState>) -> Result<b
 
 /// Starts `deskr.exe --host` if offline and establishes the named-pipe connection.
 #[tauri::command]
-pub async fn start_deskr_engine(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+pub async fn start_deskr_engine(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
     let bridge = Arc::clone(&state.bridge);
     tauri::async_runtime::spawn_blocking(move || bridge.start_host_engine(&app))
         .await
@@ -466,60 +478,149 @@ pub fn copy_to_clipboard(text: String) -> Result<(), String> {
         .map_err(|e| format!("clipboard copy failed: {e}"))
 }
 
-/// Runs an explicit Store-aware CNG ECDSA P-256 signed release check off the UI thread.
+/// Runs a Store-aware update check off the UI thread.
+///
+/// Queries GitHub Releases API first (so standard GitHub Releases work seamlessly), and upgrades
+/// to cryptographic CNG ECDSA P-256 manifest verification whenever `release-manifest.toml` is
+/// attached to the release. Always bypassed in Microsoft Store MSIX builds.
 #[tauri::command]
 pub async fn check_for_updates(
     opt_in: bool,
     state: State<'_, AppState>,
 ) -> Result<UpdateCheckDto, String> {
+    if is_store_packaged() {
+        return Ok(UpdateCheckDto::ManagedByStore);
+    }
+    if !opt_in {
+        return Ok(UpdateCheckDto::OptInDisabled);
+    }
     let cache = Arc::clone(&state.verified_update);
     tauri::async_runtime::spawn_blocking(move || {
-        let outcome = check_signed_release_store_aware(
-            &WindowsUpdateClient,
-            is_store_packaged(),
-            opt_in,
-            env!("CARGO_PKG_VERSION"),
-            None,
-            None,
-        )
-        .map_err(|e| format!("update check failed: {e}"))?;
-        match outcome {
-            VerifiedUpdateOutcome::ManagedByStore => Ok(UpdateCheckDto::ManagedByStore),
-            VerifiedUpdateOutcome::OptInDisabled => Ok(UpdateCheckDto::OptInDisabled),
-            VerifiedUpdateOutcome::UpToDate { current_version } => {
-                if let Ok(mut g) = cache.lock() {
-                    *g = None;
-                }
-                Ok(UpdateCheckDto::UpToDate { current_version })
-            }
-            VerifiedUpdateOutcome::UpdateAvailable {
-                version,
-                tag,
-                download_url,
-                sha256,
-                notes,
-            } => {
-                if let Ok(mut g) = cache.lock() {
-                    *g = Some(VerifiedReleaseCache {
-                        version: version.clone(),
-                        tag: tag.clone(),
-                        download_url: download_url.clone(),
-                        sha256: sha256.clone(),
-                        notes: notes.clone(),
-                    });
-                }
-                Ok(UpdateCheckDto::UpdateAvailable {
-                    version,
-                    tag,
-                    download_url,
-                    sha256,
-                    notes,
-                })
-            }
-        }
+        run_standalone_update_check(&cache, env!("CARGO_PKG_VERSION"))
     })
     .await
     .map_err(|e| format!("update check task failed: {e}"))?
+}
+
+fn clear_verified_cache(cache: &Arc<Mutex<Option<VerifiedReleaseCache>>>) {
+    if let Ok(mut g) = cache.lock() {
+        *g = None;
+    }
+}
+
+fn verify_signed_manifest_dto(
+    cache: &Arc<Mutex<Option<VerifiedReleaseCache>>>,
+    current_version: &str,
+    manifest_url: Option<&str>,
+    fallback_release_url: &str,
+) -> Result<UpdateCheckDto, String> {
+    let outcome = check_signed_release_store_aware(
+        &WindowsUpdateClient,
+        is_store_packaged(),
+        true,
+        current_version,
+        manifest_url,
+        None,
+    )
+    .map_err(|e| format!("signed update verification failed: {e}"))?;
+    match outcome {
+        VerifiedUpdateOutcome::ManagedByStore => Ok(UpdateCheckDto::ManagedByStore),
+        VerifiedUpdateOutcome::OptInDisabled => Ok(UpdateCheckDto::OptInDisabled),
+        VerifiedUpdateOutcome::UpToDate { current_version } => {
+            clear_verified_cache(cache);
+            Ok(UpdateCheckDto::UpToDate { current_version })
+        }
+        VerifiedUpdateOutcome::UpdateAvailable {
+            version,
+            tag,
+            download_url,
+            sha256,
+            notes,
+        } => {
+            if let Ok(mut g) = cache.lock() {
+                *g = Some(VerifiedReleaseCache {
+                    version: version.clone(),
+                    tag: tag.clone(),
+                    download_url: download_url.clone(),
+                    sha256: sha256.clone(),
+                    notes: notes.clone(),
+                });
+            }
+            let release_url = if fallback_release_url.starts_with(OFFICIAL_RELEASES_PAGE_URL) {
+                fallback_release_url.to_owned()
+            } else {
+                format!("{OFFICIAL_RELEASES_PAGE_URL}/tag/{tag}")
+            };
+            Ok(UpdateCheckDto::UpdateAvailable {
+                version,
+                tag,
+                download_url,
+                release_url,
+                sha256,
+                notes,
+                verified_signed: true,
+            })
+        }
+    }
+}
+
+fn run_standalone_update_check(
+    cache: &Arc<Mutex<Option<VerifiedReleaseCache>>>,
+    current_version: &str,
+) -> Result<UpdateCheckDto, String> {
+    match fetch_github_latest_release(current_version) {
+        Ok(GitHubReleaseCheck::ManagedByStore) => Ok(UpdateCheckDto::ManagedByStore),
+        Ok(GitHubReleaseCheck::UpToDate { current_version }) => {
+            clear_verified_cache(cache);
+            Ok(UpdateCheckDto::UpToDate { current_version })
+        }
+        Ok(GitHubReleaseCheck::UpdateAvailable {
+            version,
+            tag,
+            release_url,
+            notes,
+            manifest_url,
+        }) => {
+            if let Some(url) = manifest_url {
+                return verify_signed_manifest_dto(
+                    cache,
+                    current_version,
+                    Some(&url),
+                    &release_url,
+                );
+            }
+            clear_verified_cache(cache);
+            Ok(UpdateCheckDto::UpdateAvailable {
+                version,
+                tag,
+                download_url: String::new(),
+                release_url,
+                sha256: String::new(),
+                notes,
+                verified_signed: false,
+            })
+        }
+        Err(api_err) => {
+            let msg = api_err.to_string();
+            if msg.contains("rate limit")
+                && let Ok(dto) = verify_signed_manifest_dto(
+                    cache,
+                    current_version,
+                    None,
+                    OFFICIAL_RELEASES_PAGE_URL,
+                )
+            {
+                return Ok(dto);
+            }
+            Err(msg)
+        }
+    }
+}
+
+/// Opens an allowlisted Deskr GitHub Releases page in the default browser (blocked in Store builds).
+#[tauri::command]
+pub fn open_release_page(url: String) -> Result<(), String> {
+    open_github_release_url(&url).map_err(|e| e.to_string())
 }
 
 /// Downloads, SHA-256-verifies, stages, and applies the last CNG-verified standalone release.
@@ -562,7 +663,12 @@ pub async fn install_verified_update(
             .join(&release.version)
             .join(file_name);
 
-        emit_progress("downloading", 0, 0, "Downloading verified release package...");
+        emit_progress(
+            "downloading",
+            0,
+            0,
+            "Downloading verified release package...",
+        );
         let mut last_emit = Instant::now() - std::time::Duration::from_secs(1);
         let dl_res = download_verified_release_artifact(
             &release.download_url,
@@ -572,7 +678,12 @@ pub async fn install_verified_update(
             &mut |written, total| {
                 if last_emit.elapsed() >= std::time::Duration::from_millis(120) {
                     last_emit = Instant::now();
-                    emit_progress("downloading", written, total, "Downloading verified release package...");
+                    emit_progress(
+                        "downloading",
+                        written,
+                        total,
+                        "Downloading verified release package...",
+                    );
                 }
             },
         );
@@ -586,7 +697,12 @@ pub async fn install_verified_update(
         };
 
         emit_progress("verifying", written, written, "SHA-256 integrity verified.");
-        emit_progress("staging", written, written, "Preparing safe restart & upgrade...");
+        emit_progress(
+            "staging",
+            written,
+            written,
+            "Preparing safe restart & upgrade...",
+        );
         let plan = UpdateInstallPlan {
             version: release.version,
             artifact_path: dest_path,
@@ -600,7 +716,12 @@ pub async fn install_verified_update(
             emit_progress("failed", written, written, &msg);
             return Err(msg);
         }
-        emit_progress("applying", written, written, "Applying update and restarting Deskr...");
+        emit_progress(
+            "applying",
+            written,
+            written,
+            "Applying update and restarting Deskr...",
+        );
         bridge.request_shutdown();
         let exit_app = app.clone();
         std::thread::spawn(move || {
@@ -640,9 +761,7 @@ pub async fn get_current_desktop_wallpaper(
 /// Opens a native Win32 file/folder picker owned by the Control Center window (zero frontend `fs` permissions).
 #[tauri::command]
 pub fn pick_native_dialog(window: WebviewWindow, kind: String) -> Vec<String> {
-    let hwnd = window
-        .hwnd()
-        .map_or(0isize, |h| h.0 as isize);
+    let hwnd = window.hwnd().map_or(0isize, |h| h.0 as isize);
     match kind.as_str() {
         "wallpapers" => pick_open_files_dialog(
             hwnd,
@@ -669,14 +788,11 @@ pub fn pick_native_dialog(window: WebviewWindow, kind: String) -> Vec<String> {
         )
         .into_iter()
         .collect(),
-        "ics_file" => pick_open_file_dialog(
-            hwnd,
-            "Import .ics calendar",
-            "iCalendar (*.ics)",
-            "*.ics",
-        )
-        .into_iter()
-        .collect(),
+        "ics_file" => {
+            pick_open_file_dialog(hwnd, "Import .ics calendar", "iCalendar (*.ics)", "*.ics")
+                .into_iter()
+                .collect()
+        }
         _ => Vec::new(),
     }
 }

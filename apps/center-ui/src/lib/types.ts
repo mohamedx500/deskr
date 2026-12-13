@@ -527,8 +527,10 @@ export type UpdateCheckDto =
       version: string;
       tag: string;
       download_url: string;
+      release_url: string;
       sha256: string;
       notes: string;
+      verified_signed: boolean;
     };
 
 export interface UpdateInstallProgressDto {

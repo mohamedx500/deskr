@@ -61,11 +61,31 @@ jobs:
       - name: Release build and perf-gate
         run: cargo xtask perf-gate --ci
 
-      - name: Package v1.0 release artifacts (portable zip, per-user installer, SBOM, checksums)
+      - name: Ensure NSIS (makensis) is installed
+        shell: pwsh
         run: |
-          winget install --id WiXToolset.WiXCLI --exact --silent --accept-source-agreements --accept-package-agreements
+          $nsisDir = @(
+            "C:\Program Files (x86)\NSIS",
+            "C:\Program Files\NSIS",
+            (Join-Path $env:LOCALAPPDATA "Programs\NSIS")
+          ) | Where-Object { Test-Path (Join-Path $_ "makensis.exe") } | Select-Object -First 1
+          if (-not $nsisDir -and -not (Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            $nsisDir = @(
+              "C:\Program Files (x86)\NSIS",
+              "C:\Program Files\NSIS"
+            ) | Where-Object { Test-Path (Join-Path $_ "makensis.exe") } | Select-Object -First 1
+          }
+          if ($nsisDir) {
+            Add-Content -Path $env:GITHUB_PATH -Value $nsisDir
+            $env:Path = "$nsisDir;$env:Path"
+          }
+          makensis.exe /VERSION
+
+      - name: Package v1.0 release artifacts (portable zip, NSIS MUI2 setup, SBOM, checksums)
+        run: |
           cargo install cargo-cyclonedx --locked
-          cargo xtask package --require-msi --skip-smoke
+          cargo xtask package --skip-smoke
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4

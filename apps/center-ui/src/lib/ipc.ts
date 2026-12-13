@@ -60,6 +60,10 @@ export function installVerifiedUpdate(): Promise<void> {
   return invoke<void>('install_verified_update');
 }
 
+export function openReleasePage(url: string): Promise<void> {
+  return invoke<void>('open_release_page', { url });
+}
+
 export function getCurrentDesktopWallpaper(): Promise<DesktopWallpaperDto> {
   return invoke<DesktopWallpaperDto>('get_current_desktop_wallpaper');
 }

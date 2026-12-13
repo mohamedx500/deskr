@@ -8,7 +8,7 @@ use windows::Win32::Networking::WinHttp::{
     WINHTTP_FLAG_SECURE, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
     WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_QUERY_FLAG_NUMBER,
     WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect,
-    WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReceiveResponse,
+    WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
     WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
 };
 use windows::core::{PCWSTR, w};
@@ -91,13 +91,52 @@ pub(crate) fn open_update_request(
 }
 
 pub(crate) fn send_request_and_status(req: *mut c_void) -> Result<u32, PlatformError> {
-    // SAFETY: Sends headerless HTTPS GET request and awaits response headers.
-    unsafe { WinHttpSendRequest(req, None, None, 0, 0, 0) }
+    send_request_with_headers_and_status(req, None)
+}
+
+pub(crate) fn send_request_with_headers_and_status(
+    req: *mut c_void,
+    headers: Option<&str>,
+) -> Result<u32, PlatformError> {
+    let wide_headers = headers.map(|h| h.encode_utf16().collect::<Vec<u16>>());
+    // SAFETY: Sends HTTPS GET request with optional UTF-16 headers and awaits response headers.
+    unsafe { WinHttpSendRequest(req, wide_headers.as_deref(), None, 0, 0, 0) }
         .map_err(|e| PlatformError::OperationFailed(format!("WinHttpSendRequest: {e}")))?;
     // SAFETY: Completes response header receipt on `req`.
     unsafe { WinHttpReceiveResponse(req, std::ptr::null_mut()) }
         .map_err(|e| PlatformError::OperationFailed(format!("WinHttpReceiveResponse: {e}")))?;
     query_u32_header(req, WINHTTP_QUERY_STATUS_CODE)
+}
+
+pub(crate) fn read_response_body_bounded(
+    req: *mut c_void,
+    max_bytes: usize,
+) -> Result<Vec<u8>, PlatformError> {
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let mut read = 0u32;
+        // SAFETY: Reads up to `chunk.len()` bytes into stack buffer `chunk`.
+        unsafe {
+            WinHttpReadData(
+                req,
+                chunk.as_mut_ptr().cast(),
+                chunk.len() as u32,
+                &raw mut read,
+            )
+        }
+        .map_err(|e| PlatformError::OperationFailed(format!("WinHttpReadData: {e}")))?;
+        if read == 0 {
+            break;
+        }
+        if out.len().saturating_add(read as usize) > max_bytes {
+            return Err(PlatformError::OperationFailed(
+                "update response exceeded maximum size".into(),
+            ));
+        }
+        out.extend_from_slice(&chunk[..read as usize]);
+    }
+    Ok(out)
 }
 
 fn enforce_tls_12_13(session: *mut c_void) {

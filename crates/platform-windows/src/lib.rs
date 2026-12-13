@@ -146,6 +146,8 @@ pub mod uia_provider;
 #[cfg(windows)]
 pub mod update_cng;
 #[cfg(windows)]
+pub mod update_github_api;
+#[cfg(windows)]
 pub mod update_install;
 #[cfg(windows)]
 pub mod update_winhttp;

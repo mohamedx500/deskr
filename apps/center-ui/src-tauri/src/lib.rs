@@ -74,6 +74,7 @@ pub fn run() {
             commands::copy_to_clipboard,
             commands::check_for_updates,
             commands::install_verified_update,
+            commands::open_release_page,
             commands::get_current_desktop_wallpaper,
             commands::pick_native_dialog,
             commands::get_autostart_status,
@@ -161,9 +162,7 @@ fn is_allowed_app_origin(url: &tauri::Url) -> bool {
     let host = url.host_str().unwrap_or("");
     matches!(
         (scheme, host),
-        ("tauri", "localhost")
-            | ("http", "tauri.localhost")
-            | ("https", "tauri.localhost")
+        ("tauri", "localhost") | ("http", "tauri.localhost") | ("https", "tauri.localhost")
     ) || (cfg!(debug_assertions) && scheme == "http" && matches!(host, "localhost" | "127.0.0.1"))
 }
 

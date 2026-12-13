@@ -338,8 +338,24 @@ fn smoke_test_portable_zip(zip_path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn run_nsis_silent(exe: &Path, tail_arg: &str, reg_subkey: &str) -> anyhow::Result<()> {
+    let exe_q = exe.display().to_string().replace('\'', "''");
+    let arg_q = format!("/S {tail_arg}").replace('\'', "''");
+    let script = format!(
+        "$p = Start-Process -FilePath '{exe_q}' -ArgumentList '{arg_q}' -Wait -PassThru; exit $p.ExitCode"
+    );
+    let status = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .env("DESKR_REG_SUBKEY", reg_subkey)
+        .env("DESKR_SKIP_SHORTCUTS", "1")
+        .status()
+        .with_context(|| format!("run silent NSIS binary {}", exe.display()))?;
+    anyhow::ensure!(status.success(), "{} exited with {status}", exe.display());
+    Ok(())
+}
+
 fn smoke_test_per_user_installer(installer_path: &Path, kind: &str) -> anyhow::Result<()> {
-    if kind != "iexpress-per-user-exe" {
+    if kind != "nsis-mui2-exe" {
         return Ok(());
     }
     let scratch = std::env::temp_dir().join(format!("deskr-smoke-inst-{}", std::process::id()));
@@ -347,46 +363,31 @@ fn smoke_test_per_user_installer(installer_path: &Path, kind: &str) -> anyhow::R
     let prefix = scratch.join("prefix");
     let reg_subkey = format!("Software\\deskr_smoke_{}", std::process::id());
 
-    let status = Command::new(installer_path)
-        .arg("/Q")
-        .env("DESKR_INSTALL_DIR", &prefix)
-        .env("DESKR_REG_SUBKEY", &reg_subkey)
-        .env("DESKR_SKIP_SHORTCUTS", "1")
-        .status()
-        .context("run per-user installer smoke test")?;
-    anyhow::ensure!(status.success(), "per-user installer exited with {status}");
-    anyhow::ensure!(
-        prefix.join("deskr.exe").is_file(),
-        "missing installed deskr.exe"
-    );
-    anyhow::ensure!(
-        prefix.join("deskr_xaml_styler.dll").is_file(),
-        "missing installed deskr_xaml_styler.dll"
-    );
-    anyhow::ensure!(
-        prefix.join("locales").join("ar.toml").is_file(),
-        "missing ar.toml"
-    );
-    anyhow::ensure!(
-        prefix
-            .join("assets")
-            .join("THIRD_PARTY_ASSETS.md")
-            .is_file(),
-        "per-user installer missing assets/THIRD_PARTY_ASSETS.md"
-    );
-    anyhow::ensure!(
-        prefix.join("uninstall.cmd").is_file(),
-        "missing uninstall.cmd"
-    );
-
-    let uninst = Command::new("cmd.exe")
-        .args(["/c", &prefix.join("uninstall.cmd").to_string_lossy()])
-        .status()?;
-    anyhow::ensure!(uninst.success(), "uninstall.cmd failed with {uninst}");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
-    while prefix.exists() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(100));
+    run_nsis_silent(
+        installer_path,
+        &format!("/D={}", prefix.display()),
+        &reg_subkey,
+    )?;
+    for rel in [
+        "deskr.exe",
+        "deskr_xaml_styler.dll",
+        "deskr_shell_menu.dll",
+        "locales\\ar.toml",
+        "assets\\THIRD_PARTY_ASSETS.md",
+        "Uninstall.exe",
+    ] {
+        anyhow::ensure!(prefix.join(rel).is_file(), "NSIS install missing {rel}");
     }
+
+    run_nsis_silent(
+        &prefix.join("Uninstall.exe"),
+        &format!("_?={}", prefix.display()),
+        &reg_subkey,
+    )?;
+    anyhow::ensure!(
+        !prefix.join("deskr.exe").exists(),
+        "Uninstall.exe left deskr.exe behind"
+    );
     let _ = fs::remove_dir_all(&scratch);
     Ok(())
 }
