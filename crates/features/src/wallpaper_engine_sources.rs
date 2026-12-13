@@ -162,6 +162,10 @@ fn shuffle_deterministic(items: &mut [PathBuf]) {
 
 pub(crate) fn has_parent_dir(path: &Path) -> bool {
     path.components().any(|c| c == Component::ParentDir)
+        || path
+            .to_string_lossy()
+            .split(['/', '\\'])
+            .any(|seg| seg == "..")
 }
 
 pub(crate) fn is_safe_wallpaper_file(path: &Path) -> bool {

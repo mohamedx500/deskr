@@ -1,7 +1,6 @@
 //! Opt-in per-app cursor profile resolution and validation (`M2.3`, `ADR-0011`).
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use crate::config_reload::val_err;
 use crate::cursors::CursorConfig;
@@ -51,10 +50,10 @@ pub fn validate_per_app_profiles(map: &BTreeMap<String, String>) -> Result<(), C
 /// Normalizes an executable path or filename into a lowercase basename key.
 #[must_use]
 pub fn normalize_process_key(raw: &str) -> String {
-    let trimmed = raw.trim();
-    Path::new(trimmed)
-        .file_name()
-        .and_then(|s| s.to_str())
+    let trimmed = raw.trim().trim_end_matches(['/', '\\']);
+    trimmed
+        .rsplit(['/', '\\'])
+        .next()
         .unwrap_or(trimmed)
         .to_ascii_lowercase()
 }

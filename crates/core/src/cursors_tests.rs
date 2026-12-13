@@ -144,6 +144,10 @@ fn per_app_cursor_profiles_validate_and_resolve_case_insensitively() {
         "dev_pack"
     );
     assert_eq!(
+        resolve_pack_for_process(&cfg, Some("/opt/vscode/Code.exe")),
+        "dev_pack"
+    );
+    assert_eq!(
         resolve_pack_for_process(&cfg, Some("notepad.exe")),
         "deskr_vector"
     );

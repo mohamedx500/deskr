@@ -234,8 +234,11 @@ fn validate_wallpaper_paths(cfg: &WallpaperConfig) -> Result<(), CoreError> {
 }
 
 fn reject_parent_dir(field: &'static str, raw: &str) -> Result<(), CoreError> {
-    if raw.trim().is_empty()
-        || Path::new(raw)
+    let trimmed = raw.trim();
+    let has_parent_segment = trimmed.split(['/', '\\']).any(|seg| seg == "..");
+    if trimmed.is_empty()
+        || has_parent_segment
+        || Path::new(trimmed)
             .components()
             .any(|c| c == Component::ParentDir)
     {

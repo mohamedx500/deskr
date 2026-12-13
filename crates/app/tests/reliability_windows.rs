@@ -168,7 +168,7 @@ fn sid_acl_named_pipe_roundtrip_dacl_events_and_malformed_rejection() -> anyhow:
     let pipe = test_pipe_name(&sid, "rt");
     let mut server = WindowsIpcServer::start(&pipe, None)?;
     let dacl = server.dacl_sddl()?;
-    assert!(dacl.contains(&sid), "expected user SID in DACL: {dacl}");
+    assert_dacl_grants_exclusively_to_user(&dacl, &sid);
 
     let stop = Arc::new(AtomicBool::new(false));
     let stop_srv = Arc::clone(&stop);
@@ -319,4 +319,44 @@ fn ipc_server_survives_client_disconnect_during_pending_body_and_outbound_broadc
     let _ = wait_idle_pumping_messages(Duration::from_millis(25));
     server.stop();
     Ok(())
+}
+
+fn assert_dacl_grants_exclusively_to_user(dacl: &str, sid: &str) {
+    let body = dacl
+        .strip_prefix("D:")
+        .unwrap_or_else(|| panic!("expected SDDL DACL prefix 'D:': {dacl}"));
+    let ace_start = body
+        .find('(')
+        .unwrap_or_else(|| panic!("expected ACE in DACL: {dacl}"));
+    let ace = body[ace_start..]
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .unwrap_or_else(|| panic!("expected single ACE in DACL: {dacl}"));
+    assert!(
+        !ace.contains('(') && !ace.contains(')'),
+        "expected exactly one ACE in DACL: {dacl}"
+    );
+    let fields: Vec<&str> = ace.split(';').collect();
+    assert_eq!(fields.len(), 6, "malformed SDDL ACE in DACL: {dacl}");
+    assert_eq!(fields[0], "A", "expected Allow ACE in DACL: {dacl}");
+    assert!(
+        fields[2] == "FA" || fields[2] == "GA",
+        "expected FA/GA access mask in DACL: {dacl}"
+    );
+    let trustee = fields[5];
+    let is_local_admin_alias = sid.ends_with("-500") && trustee == "LA";
+    assert!(
+        trustee == sid || is_local_admin_alias,
+        "expected DACL trustee '{sid}' (or 'LA' for RID -500), got '{trustee}' in '{dacl}'"
+    );
+}
+
+#[test]
+fn dacl_checker_accepts_la_alias_only_for_rid_500() {
+    assert_dacl_grants_exclusively_to_user(
+        "D:(A;;FA;;;S-1-5-21-1-2-3-1001)",
+        "S-1-5-21-1-2-3-1001",
+    );
+    assert_dacl_grants_exclusively_to_user("D:(A;;FA;;;LA)", "S-1-5-21-1-2-3-500");
+    assert_dacl_grants_exclusively_to_user("D:P(A;;FA;;;LA)", "S-1-5-21-1-2-3-500");
 }
