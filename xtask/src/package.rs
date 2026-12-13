@@ -9,6 +9,7 @@ use anyhow::{Context, bail};
 use serde_json::Value;
 
 use crate::package_installer::{build_per_user_installer, write_release_manifest_template};
+use crate::sha256::sha256_file_hex;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -173,16 +174,8 @@ fn stage_portable_tree(
     fs::copy(release_exe, inner.join("deskr.exe"))?;
     fs::copy(xaml_dll, inner.join("deskr_xaml_styler.dll"))?;
     fs::copy(shell_menu_dll, inner.join("deskr_shell_menu.dll"))?;
-    let tauri_center_exe = repo_root
-        .join("apps")
-        .join("center-ui")
-        .join("src-tauri")
-        .join("target")
-        .join("release")
-        .join("deskr-center.exe");
-    if tauri_center_exe.is_file() {
-        fs::copy(&tauri_center_exe, inner.join("deskr-center.exe"))?;
-    }
+    let center_exe = locate_center_exe(repo_root)?;
+    fs::copy(&center_exe, inner.join("deskr-center.exe"))?;
     fs::write(inner.join("portable.flag"), b"portable\n")?;
     for file in ["LICENSE-MIT", "LICENSE-APACHE", "README.md"] {
         fs::copy(repo_root.join(file), inner.join(file))?;
@@ -192,6 +185,18 @@ fn stage_portable_tree(
     }
     copy_dir_recursive(&repo_root.join("assets"), &inner.join("assets"))?;
     Ok(stage_root)
+}
+
+fn locate_center_exe(repo_root: &Path) -> anyhow::Result<PathBuf> {
+    let tauri_target = repo_root.join("apps/center-ui/src-tauri/target/release/deskr-center.exe");
+    let candidates = [
+        tauri_target,
+        resolve_target_dir()?.join("release/deskr-center.exe"),
+    ];
+    candidates.into_iter().find(|p| p.is_file()).context(
+        "missing release deskr-center.exe: run `npm ci && npm run build` in apps/center-ui, then \
+         `cargo build --release --locked --manifest-path apps/center-ui/src-tauri/Cargo.toml`",
+    )
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> anyhow::Result<()> {
@@ -212,14 +217,29 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> anyhow::Result<()> {
 fn create_portable_zip(stage_root: &Path, zip_path: &Path) -> anyhow::Result<()> {
     let _ = fs::remove_file(zip_path);
     let folder_name = format!("deskr-{VERSION}-portable");
-    let status = Command::new("tar.exe")
+    let out = Command::new("tar.exe")
         .args(["-a", "-cf"])
         .arg(zip_path)
         .arg(&folder_name)
         .current_dir(stage_root)
-        .status()
+        .output()
         .context("invoke tar.exe to build portable zip")?;
-    anyhow::ensure!(status.success(), "tar.exe zip failed with {status}");
+    anyhow::ensure!(
+        out.status.success(),
+        "tar.exe failed to create {} ({}): {}",
+        zip_path.display(),
+        out.status,
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
+    let len = fs::metadata(zip_path)
+        .with_context(|| {
+            format!(
+                "tar.exe reported success but {} is missing",
+                zip_path.display()
+            )
+        })?
+        .len();
+    anyhow::ensure!(len > 0, "tar.exe produced an empty {}", zip_path.display());
     Ok(())
 }
 
@@ -265,20 +285,7 @@ fn write_sha256_sums(out_dir: &Path, artifacts: &[&Path]) -> anyhow::Result<Path
             .file_name()
             .and_then(|n| n.to_str())
             .context("invalid artifact filename")?;
-        let out = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                &format!(
-                    "(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash.ToLowerInvariant()",
-                    path.display()
-                ),
-            ])
-            .output()
-            .context("compute SHA256 via PowerShell")?;
-        anyhow::ensure!(out.status.success(), "Get-FileHash failed for {name}");
-        let hash = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        let hash = sha256_file_hex(path)?;
         lines.push(format!("{hash}  {name}"));
     }
     let sums_path = out_dir.join("SHA256SUMS.txt");

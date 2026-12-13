@@ -25,6 +25,10 @@ jobs:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/center-ui/src-tauri -> target
 
       - name: Format check
         run: cargo fmt --all -- --check
@@ -81,6 +85,23 @@ jobs:
             $env:Path = "$nsisDir;$env:Path"
           }
           makensis.exe /VERSION
+
+      - name: Set up Node.js for Control Center frontend
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/center-ui/package-lock.json
+
+      - name: Build Control Center frontend (apps/center-ui)
+        working-directory: apps/center-ui
+        run: |
+          npm ci
+          npm run check
+          npm run build
+
+      - name: Build Control Center release binary (deskr-center.exe)
+        run: cargo build --release --locked --manifest-path apps/center-ui/src-tauri/Cargo.toml
 
       - name: Package v1.0 release artifacts (portable zip, NSIS MUI2 setup, SBOM, checksums)
         run: |

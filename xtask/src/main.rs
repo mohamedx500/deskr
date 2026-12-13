@@ -13,6 +13,7 @@ mod perf_report;
 mod run;
 mod rust_checks;
 mod rust_scan;
+mod sha256;
 mod size_checks;
 
 use anyhow::bail;

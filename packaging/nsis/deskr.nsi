@@ -102,9 +102,9 @@ Section "Deskr Application (Required)" SecApp
 
   SetOutPath "$INSTDIR"
   File "${STAGE_DIR}\deskr.exe"
-  File /nonfatal "${STAGE_DIR}\deskr-center.exe"
-  File /nonfatal "${STAGE_DIR}\deskr_xaml_styler.dll"
-  File /nonfatal "${STAGE_DIR}\deskr_shell_menu.dll"
+  File "${STAGE_DIR}\deskr-center.exe"
+  File "${STAGE_DIR}\deskr_xaml_styler.dll"
+  File "${STAGE_DIR}\deskr_shell_menu.dll"
   File "${STAGE_DIR}\LICENSE-MIT"
   File "${STAGE_DIR}\LICENSE-APACHE"
   File "${STAGE_DIR}\README.md"

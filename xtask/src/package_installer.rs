@@ -22,20 +22,7 @@ pub fn write_release_manifest_template(
         .file_name()
         .and_then(|n| n.to_str())
         .context("invalid zip filename")?;
-    let out = Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            &format!(
-                "(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash.ToLowerInvariant()",
-                zip_path.display()
-            ),
-        ])
-        .output()
-        .context("compute release manifest SHA256")?;
-    anyhow::ensure!(out.status.success(), "Get-FileHash failed for {name}");
-    let sha = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    let sha = crate::sha256::sha256_file_hex(zip_path)?;
     let tmpl = format!(
         "# Signed GitHub Release manifest template for standalone auto-updater.\n\
          # Sign the canonical payload with your ECDSA NIST P-256 private key (raw 64-byte r||s hex):\n\
