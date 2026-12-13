@@ -2,7 +2,7 @@
 
 [package]
 name = "deskr-center-ui"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "Isolated ephemeral Tauri 2 Control Center for Deskr"

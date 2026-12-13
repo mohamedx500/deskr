@@ -9,9 +9,7 @@ pub mod state;
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use windows::Win32::Foundation::{
-    CLASS_E_CLASSNOTAVAILABLE, E_FAIL, E_POINTER, HINSTANCE, S_OK,
-};
+use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, E_FAIL, E_POINTER, HINSTANCE, S_OK};
 use windows::Win32::System::LibraryLoader::DisableThreadLibraryCalls;
 use windows::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 use windows::core::{BOOL, GUID, HRESULT, Interface};
@@ -150,9 +148,15 @@ mod tests {
 
         // SAFETY: Direct COM vtable calls on live local `IExplorerCommand`.
         unsafe {
-            assert_eq!(root.GetState(None, false).unwrap_or(99), ECS_ENABLED.0 as u32);
+            assert_eq!(
+                root.GetState(None, false).unwrap_or(99),
+                ECS_ENABLED.0 as u32
+            );
             assert_eq!(root.GetFlags().unwrap_or(0), ECF_HASSUBCOMMANDS.0 as u32);
-            assert_eq!(take_pwstr(root.GetTitle(None).unwrap_or(PWSTR::null())), "Deskr");
+            assert_eq!(
+                take_pwstr(root.GetTitle(None).unwrap_or(PWSTR::null())),
+                "Deskr"
+            );
             assert_eq!(
                 take_pwstr(root.GetIcon(None).unwrap_or(PWSTR::null())),
                 r"C:\Tools\deskr.ico,0"

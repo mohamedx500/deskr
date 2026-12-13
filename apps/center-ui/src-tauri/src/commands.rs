@@ -4,37 +4,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use deskr_core::{
-    BoxId, CatalogDownloadPhase, CatalogDownloadProgress, Config, MAX_UPDATE_ARTIFACT_BYTES,
-};
+use deskr_core::{BoxId, CatalogDownloadPhase, CatalogDownloadProgress, Config};
 use deskr_features::asset_library_live::discover_online_catalog;
 use deskr_features::online_catalog_manager::{
     CatalogDownloadTracker, download_and_install_catalog_entry,
 };
 use deskr_ipc::{IpcRequest, IpcResponse};
-use deskr_platform::{
-    AutostartManager, Clipboard, SystemMetadata, VerifiedUpdateOutcome, VisualPreferencesProvider,
-    check_signed_release_store_aware,
-};
+use deskr_platform::{AutostartManager, Clipboard, SystemMetadata, VisualPreferencesProvider};
 use deskr_platform_windows::autostart::WindowsAutostartManager;
 use deskr_platform_windows::autostart_msix::open_windows_startup_settings as open_os_startup_settings;
 use deskr_platform_windows::catalog_winhttp::WindowsCatalogDownloader;
 use deskr_platform_windows::clipboard::WindowsClipboard;
-use deskr_platform_windows::package_identity::is_store_packaged;
 use deskr_platform_windows::security::WindowsSystemMetadata;
 use deskr_platform_windows::shell_dialogs::{
     pick_folder_dialog, pick_open_file_dialog, pick_open_files_dialog,
-};
-use deskr_platform_windows::update_github_api::{
-    GitHubReleaseCheck, OFFICIAL_RELEASES_PAGE_URL, fetch_github_latest_release,
-    open_github_release_url,
-};
-use deskr_platform_windows::update_install::{
-    UpdateInstallPlan, launch_update_handoff, resolve_standalone_install_dir,
-    safe_artifact_filename,
-};
-use deskr_platform_windows::update_winhttp::{
-    WindowsUpdateClient, download_verified_release_artifact,
 };
 use deskr_platform_windows::visual_prefs::WindowsVisualPreferencesProvider;
 use serde::Serialize;
@@ -47,6 +30,7 @@ use crate::catalog_dto::{
     OsVisualPrefsDto, build_asset_catalogs, build_locale_bundle, build_shell_preset_catalogs,
 };
 use crate::ipc_bridge::{IpcBridge, read_config_or_default};
+use crate::update_commands::PendingUpdateCache;
 
 /// Metadata for the user's active Windows desktop wallpaper served via `deskr-asset://system/current-wallpaper`.
 #[derive(Debug, Clone, Serialize)]
@@ -56,16 +40,6 @@ pub struct DesktopWallpaperDto {
     pub fit: String,
 }
 
-/// Cryptographically verified standalone release cached in Rust memory (never trusted from WebView).
-#[derive(Debug, Clone)]
-pub struct VerifiedReleaseCache {
-    pub version: String,
-    pub tag: String,
-    pub download_url: String,
-    pub sha256: String,
-    pub notes: String,
-}
-
 /// Shared Tauri application state owned by `deskr-center.exe`.
 pub struct AppState {
     pub bridge: Arc<IpcBridge>,
@@ -73,36 +47,9 @@ pub struct AppState {
     pub started_at: Instant,
     pub window_shown: Arc<AtomicBool>,
     pub catalogs_cache: Arc<Mutex<Option<AssetCatalogsDto>>>,
-    pub verified_update: Arc<Mutex<Option<VerifiedReleaseCache>>>,
-}
-
-/// Live progress event emitted on `deskr://update-progress` during standalone auto-updates.
-#[derive(Debug, Clone, Serialize)]
-pub struct UpdateInstallProgressDto {
-    pub phase: String,
-    pub bytes_downloaded: u64,
-    pub total_bytes: u64,
-    pub message: String,
-}
-
-/// Serializable update check result returned to Settings / About views.
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum UpdateCheckDto {
-    ManagedByStore,
-    OptInDisabled,
-    UpToDate {
-        current_version: String,
-    },
-    UpdateAvailable {
-        version: String,
-        tag: String,
-        download_url: String,
-        release_url: String,
-        sha256: String,
-        notes: String,
-        verified_signed: bool,
-    },
+    pub verified_update: Arc<Mutex<Option<PendingUpdateCache>>>,
+    pub update_cancel: Arc<AtomicBool>,
+    pub update_in_progress: Arc<AtomicBool>,
 }
 
 /// Reveals the hidden window cleanly after first paint (cancelling the Rust failsafe watchdog).
@@ -477,262 +424,6 @@ pub fn copy_to_clipboard(text: String) -> Result<(), String> {
     WindowsClipboard
         .set_text(&text)
         .map_err(|e| format!("clipboard copy failed: {e}"))
-}
-
-/// Runs a Store-aware update check off the UI thread.
-///
-/// Queries GitHub Releases API first (so standard GitHub Releases work seamlessly), and upgrades
-/// to cryptographic CNG ECDSA P-256 manifest verification whenever `release-manifest.toml` is
-/// attached to the release. Always bypassed in Microsoft Store MSIX builds.
-#[tauri::command]
-pub async fn check_for_updates(
-    opt_in: bool,
-    state: State<'_, AppState>,
-) -> Result<UpdateCheckDto, String> {
-    if is_store_packaged() {
-        return Ok(UpdateCheckDto::ManagedByStore);
-    }
-    if !opt_in {
-        return Ok(UpdateCheckDto::OptInDisabled);
-    }
-    let cache = Arc::clone(&state.verified_update);
-    tauri::async_runtime::spawn_blocking(move || {
-        run_standalone_update_check(&cache, env!("CARGO_PKG_VERSION"))
-    })
-    .await
-    .map_err(|e| format!("update check task failed: {e}"))?
-}
-
-fn clear_verified_cache(cache: &Arc<Mutex<Option<VerifiedReleaseCache>>>) {
-    if let Ok(mut g) = cache.lock() {
-        *g = None;
-    }
-}
-
-fn verify_signed_manifest_dto(
-    cache: &Arc<Mutex<Option<VerifiedReleaseCache>>>,
-    current_version: &str,
-    manifest_url: Option<&str>,
-    fallback_release_url: &str,
-) -> Result<UpdateCheckDto, String> {
-    let outcome = check_signed_release_store_aware(
-        &WindowsUpdateClient,
-        is_store_packaged(),
-        true,
-        current_version,
-        manifest_url,
-        None,
-    )
-    .map_err(|e| format!("signed update verification failed: {e}"))?;
-    match outcome {
-        VerifiedUpdateOutcome::ManagedByStore => Ok(UpdateCheckDto::ManagedByStore),
-        VerifiedUpdateOutcome::OptInDisabled => Ok(UpdateCheckDto::OptInDisabled),
-        VerifiedUpdateOutcome::UpToDate { current_version } => {
-            clear_verified_cache(cache);
-            Ok(UpdateCheckDto::UpToDate { current_version })
-        }
-        VerifiedUpdateOutcome::UpdateAvailable {
-            version,
-            tag,
-            download_url,
-            sha256,
-            notes,
-        } => {
-            if let Ok(mut g) = cache.lock() {
-                *g = Some(VerifiedReleaseCache {
-                    version: version.clone(),
-                    tag: tag.clone(),
-                    download_url: download_url.clone(),
-                    sha256: sha256.clone(),
-                    notes: notes.clone(),
-                });
-            }
-            let release_url = if fallback_release_url.starts_with(OFFICIAL_RELEASES_PAGE_URL) {
-                fallback_release_url.to_owned()
-            } else {
-                format!("{OFFICIAL_RELEASES_PAGE_URL}/tag/{tag}")
-            };
-            Ok(UpdateCheckDto::UpdateAvailable {
-                version,
-                tag,
-                download_url,
-                release_url,
-                sha256,
-                notes,
-                verified_signed: true,
-            })
-        }
-    }
-}
-
-fn run_standalone_update_check(
-    cache: &Arc<Mutex<Option<VerifiedReleaseCache>>>,
-    current_version: &str,
-) -> Result<UpdateCheckDto, String> {
-    match fetch_github_latest_release(current_version) {
-        Ok(GitHubReleaseCheck::ManagedByStore) => Ok(UpdateCheckDto::ManagedByStore),
-        Ok(GitHubReleaseCheck::UpToDate { current_version }) => {
-            clear_verified_cache(cache);
-            Ok(UpdateCheckDto::UpToDate { current_version })
-        }
-        Ok(GitHubReleaseCheck::UpdateAvailable {
-            version,
-            tag,
-            release_url,
-            notes,
-            manifest_url,
-        }) => {
-            if let Some(url) = manifest_url {
-                return verify_signed_manifest_dto(
-                    cache,
-                    current_version,
-                    Some(&url),
-                    &release_url,
-                );
-            }
-            clear_verified_cache(cache);
-            Ok(UpdateCheckDto::UpdateAvailable {
-                version,
-                tag,
-                download_url: String::new(),
-                release_url,
-                sha256: String::new(),
-                notes,
-                verified_signed: false,
-            })
-        }
-        Err(api_err) => {
-            let msg = api_err.to_string();
-            if msg.contains("rate limit")
-                && let Ok(dto) = verify_signed_manifest_dto(
-                    cache,
-                    current_version,
-                    None,
-                    OFFICIAL_RELEASES_PAGE_URL,
-                )
-            {
-                return Ok(dto);
-            }
-            Err(msg)
-        }
-    }
-}
-
-/// Opens an allowlisted Deskr GitHub Releases page in the default browser (blocked in Store builds).
-#[tauri::command]
-pub fn open_release_page(url: String) -> Result<(), String> {
-    open_github_release_url(&url).map_err(|e| e.to_string())
-}
-
-/// Downloads, SHA-256-verifies, stages, and applies the last CNG-verified standalone release.
-///
-/// Always bypassed in Microsoft Store MSIX builds (Store handles updates natively).
-#[tauri::command]
-pub async fn install_verified_update(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    if is_store_packaged() {
-        return Err("Updates are managed automatically by Microsoft Store.".to_owned());
-    }
-    let release = state
-        .verified_update
-        .lock()
-        .ok()
-        .and_then(|g| g.clone())
-        .ok_or_else(|| "No verified update available. Run Check for Updates first.".to_owned())?;
-    let paths = state.bridge.paths().clone();
-    let bridge = Arc::clone(&state.bridge);
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let emit_progress = |phase: &str, bytes: u64, total: u64, message: &str| {
-            let _ = app.emit(
-                "deskr://update-progress",
-                UpdateInstallProgressDto {
-                    phase: phase.to_owned(),
-                    bytes_downloaded: bytes,
-                    total_bytes: total,
-                    message: message.to_owned(),
-                },
-            );
-        };
-        let install_dir = resolve_standalone_install_dir().map_err(|e| e.to_string())?;
-        let file_name = safe_artifact_filename(&release.download_url, &release.version);
-        let dest_path = paths
-            .root_dir
-            .join("updates")
-            .join(&release.version)
-            .join(file_name);
-
-        emit_progress(
-            "downloading",
-            0,
-            0,
-            "Downloading verified release package...",
-        );
-        let mut last_emit = Instant::now() - std::time::Duration::from_secs(1);
-        let dl_res = download_verified_release_artifact(
-            &release.download_url,
-            &release.sha256,
-            &dest_path,
-            MAX_UPDATE_ARTIFACT_BYTES,
-            &mut |written, total| {
-                if last_emit.elapsed() >= std::time::Duration::from_millis(120) {
-                    last_emit = Instant::now();
-                    emit_progress(
-                        "downloading",
-                        written,
-                        total,
-                        "Downloading verified release package...",
-                    );
-                }
-            },
-        );
-        let written = match dl_res {
-            Ok(w) => w,
-            Err(e) => {
-                let msg = e.to_string();
-                emit_progress("failed", 0, 0, &msg);
-                return Err(msg);
-            }
-        };
-
-        emit_progress("verifying", written, written, "SHA-256 integrity verified.");
-        emit_progress(
-            "staging",
-            written,
-            written,
-            "Preparing safe restart & upgrade...",
-        );
-        let plan = UpdateInstallPlan {
-            version: release.version,
-            artifact_path: dest_path,
-            install_dir,
-            is_portable: paths.is_portable,
-            relaunch_center: true,
-            skip_relaunch: false,
-        };
-        if let Err(e) = launch_update_handoff(&plan) {
-            let msg = e.to_string();
-            emit_progress("failed", written, written, &msg);
-            return Err(msg);
-        }
-        emit_progress(
-            "applying",
-            written,
-            written,
-            "Applying update and restarting Deskr...",
-        );
-        bridge.request_shutdown();
-        let exit_app = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(250));
-            exit_app.exit(0);
-        });
-        Ok(())
-    })
-    .await
-    .map_err(|e| format!("update install task failed: {e}"))?
 }
 
 /// Reads the user's real active Windows desktop wallpaper metadata (served over the sandboxed `deskr-asset` route).

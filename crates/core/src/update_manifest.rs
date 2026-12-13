@@ -10,13 +10,14 @@ use crate::sha256::{decode_hex_fixed, sha256_bytes};
 pub const UPDATE_MANIFEST_SCHEMA_VERSION: u32 = 1;
 /// Hard input cap for `release-manifest.toml` (`64 KiB`).
 pub const MAX_UPDATE_MANIFEST_BYTES: usize = 64 * 1024;
-/// Hard download cap for signed standalone release packages (`128 MiB`).
-pub const MAX_UPDATE_ARTIFACT_BYTES: usize = 128 * 1024 * 1024;
+/// Hard download cap for signed standalone release packages (`256 MiB`).
+pub const MAX_UPDATE_ARTIFACT_BYTES: usize = 256 * 1024 * 1024;
 /// Allowlisted GitHub HTTPS hosts permitted for manifest checks and release asset redirect hops.
 pub const ALLOWED_UPDATE_REDIRECT_HOSTS: &[&str] = &[
     "github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
+    "github-releases.githubusercontent.com",
     "codeload.github.com",
 ];
 /// Default HTTPS GitHub Releases manifest URL queried only when opt-in update checks are enabled.
@@ -70,9 +71,9 @@ fn parse_part(part: Option<&str>) -> Result<u32, CoreError> {
 pub struct UpdateManifest {
     /// Schema version (`1`).
     pub schema_version: u32,
-    /// Semantic release version (`"1.0.1"`).
+    /// Semantic release version (`"1.0.2"`).
     pub version: String,
-    /// Git release tag (`"v1.0.1"`).
+    /// Git release tag (`"v1.0.2"`).
     pub tag: String,
     /// HTTPS GitHub Releases download URL (`https://github.com/...`).
     pub download_url: String,

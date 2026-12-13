@@ -2,7 +2,6 @@
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
@@ -10,7 +9,7 @@
   xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
   xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap3 uap5 uap10 desktop desktop4 desktop5 com rescap">
+  IgnorableNamespaces="uap uap5 uap10 desktop desktop4 desktop5 com rescap">
 
   <!--
     Partner Center Store Identity:
@@ -21,7 +20,7 @@
   <Identity
     Name="Deskr.DesktopSuite"
     Publisher="CN=Deskr Contributors"
-    Version="1.0.1.0"
+    Version="1.0.2.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
@@ -33,8 +32,8 @@
   <Dependencies>
     <TargetDeviceFamily
       Name="Windows.Desktop"
-      MinVersion="10.0.19041.0"
-      MaxVersionTested="10.0.26300.0" />
+      MinVersion="10.0.22000.0"
+      MaxVersionTested="10.0.26100.0" />
   </Dependencies>
 
   <Resources>
@@ -72,7 +71,8 @@
         <desktop:Extension
           Category="windows.startupTask"
           Executable="deskr.exe"
-          EntryPoint="Windows.FullTrustApplication">
+          uap10:TrustLevel="mediumIL"
+          uap10:RuntimeBehavior="win32App">
           <desktop:StartupTask
             TaskId="DeskrEngineStartupTask"
             Enabled="false"
@@ -83,7 +83,8 @@
         <uap5:Extension
           Category="windows.appExecutionAlias"
           Executable="deskr.exe"
-          EntryPoint="Windows.FullTrustApplication">
+          uap10:TrustLevel="mediumIL"
+          uap10:RuntimeBehavior="win32App">
           <uap5:AppExecutionAlias>
             <uap5:ExecutionAlias Alias="deskr.exe" />
           </uap5:AppExecutionAlias>

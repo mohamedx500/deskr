@@ -6,6 +6,7 @@ pub mod catalog_dto;
 pub mod commands;
 pub mod ipc_bridge;
 pub mod ipc_transport;
+pub mod update_commands;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -64,6 +65,8 @@ pub fn run() {
             window_shown: Arc::clone(&window_shown),
             catalogs_cache,
             verified_update: Arc::new(Mutex::new(None)),
+            update_cancel: Arc::new(AtomicBool::new(false)),
+            update_in_progress: Arc::new(AtomicBool::new(false)),
         })
         .invoke_handler(tauri::generate_handler![
             commands::mark_ready_and_show,
@@ -75,9 +78,11 @@ pub fn run() {
             commands::refresh_catalogs,
             commands::download_catalog_asset,
             commands::copy_to_clipboard,
-            commands::check_for_updates,
-            commands::install_verified_update,
-            commands::open_release_page,
+            update_commands::check_for_updates,
+            update_commands::install_verified_update,
+            update_commands::cancel_update_download,
+            update_commands::open_release_page,
+            update_commands::open_microsoft_store_page,
             commands::get_current_desktop_wallpaper,
             commands::pick_native_dialog,
             commands::get_autostart_status,

@@ -196,7 +196,9 @@ pub fn alloc_co_task_pwstr(text: &str) -> windows::core::Result<PWSTR> {
     // SAFETY: Allocates COM task memory freed by the Shell caller via `CoTaskMemFree`.
     let ptr = unsafe { CoTaskMemAlloc(byte_len) }.cast::<u16>();
     if ptr.is_null() {
-        return Err(windows::core::Error::from(windows::Win32::Foundation::E_OUTOFMEMORY));
+        return Err(windows::core::Error::from(
+            windows::Win32::Foundation::E_OUTOFMEMORY,
+        ));
     }
     // SAFETY: `ptr` has capacity for `wide.len()` `u16` elements.
     unsafe { std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len()) };

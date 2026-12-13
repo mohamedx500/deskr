@@ -253,7 +253,9 @@ fn serve_byte_range(
             .unwrap_or_else(|_| empty_response(StatusCode::RANGE_NOT_SATISFIABLE));
     };
     if mime.starts_with("video/") && end.saturating_sub(start) >= MAX_VIDEO_RANGE_CHUNK {
-        end = start.saturating_add(MAX_VIDEO_RANGE_CHUNK - 1).min(total_len - 1);
+        end = start
+            .saturating_add(MAX_VIDEO_RANGE_CHUNK - 1)
+            .min(total_len - 1);
     }
     let chunk_len = end.saturating_sub(start).saturating_add(1);
     let Ok(mut file) = File::open(path) else {
@@ -313,7 +315,10 @@ fn parse_http_byte_range(range_hdr: &str, total_len: u64) -> Option<(u64, u64)> 
     Some((start, end))
 }
 
-fn resolve_verified_asset(raw_path: &str, paths: &StoragePaths) -> Result<(PathBuf, &'static str), StatusCode> {
+fn resolve_verified_asset(
+    raw_path: &str,
+    paths: &StoragePaths,
+) -> Result<(PathBuf, &'static str), StatusCode> {
     let trimmed = raw_path.trim_start_matches('/');
     let (scope, encoded_rel) = trimmed.split_once('/').ok_or(StatusCode::BAD_REQUEST)?;
     let rel = percent_decode(encoded_rel).ok_or(StatusCode::BAD_REQUEST)?;
@@ -347,7 +352,10 @@ fn resolve_verified_asset(raw_path: &str, paths: &StoragePaths) -> Result<(PathB
 }
 
 #[cfg(test)]
-fn resolve_and_read_asset(raw_path: &str, paths: &StoragePaths) -> Result<(Vec<u8>, &'static str), StatusCode> {
+fn resolve_and_read_asset(
+    raw_path: &str,
+    paths: &StoragePaths,
+) -> Result<(Vec<u8>, &'static str), StatusCode> {
     let (safe_path, mime) = resolve_verified_asset(raw_path, paths)?;
     let bytes = fs::read(&safe_path).map_err(|_| StatusCode::NOT_FOUND)?;
     Ok((bytes, mime))
@@ -450,9 +458,18 @@ mod tests {
                 .unwrap_err(),
             StatusCode::FORBIDDEN
         );
-        assert_eq!(detect_image_mime_from_magic(b"\xFF\xD8\xFF\xE0"), Some("image/jpeg"));
-        assert_eq!(detect_image_mime_from_magic(b"\x89PNG\r\n\x1a\n"), Some("image/png"));
-        assert_eq!(detect_image_mime_from_magic(b"RIFF\x00\x00\x00\x00WEBP"), Some("image/webp"));
+        assert_eq!(
+            detect_image_mime_from_magic(b"\xFF\xD8\xFF\xE0"),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            detect_image_mime_from_magic(b"\x89PNG\r\n\x1a\n"),
+            Some("image/png")
+        );
+        assert_eq!(
+            detect_image_mime_from_magic(b"RIFF\x00\x00\x00\x00WEBP"),
+            Some("image/webp")
+        );
         assert_eq!(detect_image_mime_from_magic(b"not-an-image"), None);
 
         // Verify valid bundled starter WebP thumbnail resolves with exact MIME and round-trips URL.
@@ -486,8 +503,18 @@ mod tests {
                     .expect("build range request");
                 let resp = handle_asset_request(&req, &paths);
                 assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
-                assert_eq!(resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()), Some("video/mp4"));
-                assert_eq!(resp.headers().get(header::ACCEPT_RANGES).and_then(|v| v.to_str().ok()), Some("bytes"));
+                assert_eq!(
+                    resp.headers()
+                        .get(header::CONTENT_TYPE)
+                        .and_then(|v| v.to_str().ok()),
+                    Some("video/mp4")
+                );
+                assert_eq!(
+                    resp.headers()
+                        .get(header::ACCEPT_RANGES)
+                        .and_then(|v| v.to_str().ok()),
+                    Some("bytes")
+                );
                 assert_eq!(resp.body().len(), 1024);
                 assert!(resp.body().windows(4).any(|w| w == b"ftyp"));
             }

@@ -60,8 +60,16 @@ export function installVerifiedUpdate(): Promise<void> {
   return invoke<void>('install_verified_update');
 }
 
+export function cancelUpdateDownload(): Promise<void> {
+  return invoke<void>('cancel_update_download');
+}
+
 export function openReleasePage(url: string): Promise<void> {
   return invoke<void>('open_release_page', { url });
+}
+
+export function openMicrosoftStorePage(): Promise<void> {
+  return invoke<void>('open_microsoft_store_page');
 }
 
 export function getCurrentDesktopWallpaper(): Promise<DesktopWallpaperDto> {

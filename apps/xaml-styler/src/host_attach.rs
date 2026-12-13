@@ -8,8 +8,7 @@ use windows::Win32::Foundation::{
     CloseHandle, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
 };
 use windows::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-    SDDL_REVISION_1,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows::Win32::Security::{
     GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
@@ -27,7 +26,9 @@ use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcessToken};
 use windows::core::{PCWSTR, PWSTR};
 
-use crate::protocol::{TapHello, TapInitPayload, XamlCommand, XamlResponse, read_frame, write_frame};
+use crate::protocol::{
+    TapHello, TapInitPayload, XamlCommand, XamlResponse, read_frame, write_frame,
+};
 use crate::xaml_om::{CLSID_DESKR_XAML_TAP, call_initialize_xaml_diagnostics_ex, to_wide};
 
 /// RAII Win32 Named Pipe server handle.
@@ -97,9 +98,7 @@ pub fn create_xaml_pipe_server(pipe_name: &str, sid: &str) -> Result<PipeServerH
     // Allow SYSTEM, Builtin Admins, current user SID, and local AppContainer (`AC`),
     // with Low Mandatory Label (`LW`) so AppContainer `StartMenuExperienceHost.exe` can open the pipe.
     // All commands additionally require the per-session random 128-bit `session_token` from `wszInitializationData`.
-    let sddl = format!(
-        "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{sid})(A;;GRGW;;;AC)S:(ML;;NW;;;LW)"
-    );
+    let sddl = format!("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{sid})(A;;GRGW;;;AC)S:(ML;;NW;;;LW)");
     let sddl_w = to_wide(&sddl);
     let mut sd = PSECURITY_DESCRIPTOR::default();
     // SAFETY: Converts valid SDDL string into a LocalAlloc `SECURITY_DESCRIPTOR`.
@@ -170,7 +169,8 @@ pub fn stage_dll_for_appcontainer(src_dll: &Path) -> Result<PathBuf, String> {
         match std::fs::copy(src_dll, &dst) {
             Ok(_) => dst,
             Err(_) => {
-                let ver_dst = runtime_dir.join(format!("deskr-xaml-styler-{}.dll", std::process::id()));
+                let ver_dst =
+                    runtime_dir.join(format!("deskr-xaml-styler-{}.dll", std::process::id()));
                 std::fs::copy(src_dll, &ver_dst)
                     .map_err(|e| format!("copy DLL to {}: {e}", ver_dst.display()))?;
                 ver_dst
@@ -285,7 +285,13 @@ pub fn attach_and_connect(
     let mut last_hr = None;
     for i in 1..=16 {
         let ep = format!("VisualDiagConnection{i}");
-        match call_initialize_xaml_diagnostics_ex(&ep, pid, &dll_str, CLSID_DESKR_XAML_TAP, &init_json) {
+        match call_initialize_xaml_diagnostics_ex(
+            &ep,
+            pid,
+            &dll_str,
+            CLSID_DESKR_XAML_TAP,
+            &init_json,
+        ) {
             Ok(()) => {
                 attached_ep = Some(ep);
                 break;

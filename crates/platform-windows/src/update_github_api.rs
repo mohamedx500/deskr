@@ -13,18 +13,21 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{PCWSTR, w};
 
 use crate::package_identity::is_store_packaged;
+use crate::update_sha256sums::ReleaseAssets;
 use crate::update_winhttp_raw::{
     open_update_request, read_response_body_bounded, send_request_with_headers_and_status,
 };
 
 /// Official Deskr GitHub Releases listing URL.
 pub const OFFICIAL_RELEASES_PAGE_URL: &str = "https://github.com/mohamedx500/deskr/releases";
+/// Official Deskr Microsoft Store product page protocol URI (Store Policy 10.2.2 compliant).
+pub const OFFICIAL_MS_STORE_PDP_URI: &str = "ms-windows-store://pdp/?ProductId=9N0F3S6QLNPH";
 const GITHUB_API_HOST: &str = "api.github.com";
 const GITHUB_LATEST_RELEASE_PATH: &str = "/repos/mohamedx500/deskr/releases/latest";
 const GITHUB_API_HEADERS: &str =
     "Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
 const MAX_GITHUB_RELEASE_JSON_BYTES: usize = 256 * 1024;
-const MAX_NOTES_CHARS: usize = 600;
+const MAX_NOTES_CHARS: usize = 4000;
 
 /// Result of querying the GitHub Releases API for standalone installs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +39,7 @@ pub enum GitHubReleaseCheck {
         /// Installed application version string.
         current_version: String,
     },
-    /// A newer GitHub Release exists; optionally includes a `release-manifest.toml` asset URL.
+    /// A newer GitHub Release exists with its validated download assets and release notes.
     UpdateAvailable {
         /// Parsed canonical `MAJOR.MINOR.PATCH` version string.
         version: String,
@@ -44,10 +47,10 @@ pub enum GitHubReleaseCheck {
         tag: String,
         /// Validated official `https://github.com/mohamedx500/deskr/releases/...` page URL.
         release_url: String,
-        /// Concise plain-text release notes preview.
+        /// Bounded Markdown release notes body.
         notes: String,
-        /// Direct GitHub download URL for `release-manifest.toml` if present on the release.
-        manifest_url: Option<String>,
+        /// Validated release assets (`setup.exe`, `portable.zip`, `SHA256SUMS.txt`, optional manifest).
+        assets: Box<ReleaseAssets>,
     },
 }
 
@@ -126,13 +129,13 @@ pub fn parse_github_release_json(
         .unwrap_or(OFFICIAL_RELEASES_PAGE_URL)
         .to_owned();
     let notes = truncate_notes(val.get("body").and_then(Value::as_str).unwrap_or(""));
-    let manifest_url = extract_manifest_asset_url(&val);
+    let assets = Box::new(extract_release_assets(&val));
     Ok(GitHubReleaseCheck::UpdateAvailable {
         version: format!("{}.{}.{}", latest.major, latest.minor, latest.patch),
         tag: tag.to_owned(),
         release_url,
         notes,
-        manifest_url,
+        assets,
     })
 }
 
@@ -157,8 +160,17 @@ pub fn open_github_release_url(url: &str) -> Result<(), PlatformError> {
             "Only official Deskr GitHub release URLs may be opened.".into(),
         ));
     }
-    let wide: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
-    // SAFETY: Launches allowlisted HTTPS GitHub Releases URL with default browser shell verb.
+    shell_open_uri(url, "browser")
+}
+
+/// Opens Deskr's official Microsoft Store product page (`ms-windows-store://pdp/?ProductId=9N0F3S6QLNPH`).
+pub fn open_microsoft_store_page() -> Result<(), PlatformError> {
+    shell_open_uri(OFFICIAL_MS_STORE_PDP_URI, "Microsoft Store")
+}
+
+fn shell_open_uri(uri: &str, target_label: &str) -> Result<(), PlatformError> {
+    let wide: Vec<u16> = uri.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: Launches strictly allowlisted URI (`https://github.com/...` or pinned `ms-windows-store://`).
     let rc = unsafe {
         ShellExecuteW(
             None,
@@ -171,28 +183,51 @@ pub fn open_github_release_url(url: &str) -> Result<(), PlatformError> {
     };
     if (rc.0 as isize) <= 32 {
         return Err(PlatformError::OperationFailed(format!(
-            "Failed to open browser (ShellExecuteW returned {}).",
+            "Failed to open {target_label} (ShellExecuteW returned {}).",
             rc.0 as isize
         )));
     }
     Ok(())
 }
 
-fn extract_manifest_asset_url(release: &Value) -> Option<String> {
-    let assets = release.get("assets")?.as_array()?;
+fn extract_release_assets(release: &Value) -> ReleaseAssets {
+    let mut out = ReleaseAssets::default();
+    let Some(assets) = release.get("assets").and_then(Value::as_array) else {
+        return out;
+    };
     for asset in assets {
-        let name = asset.get("name").and_then(Value::as_str)?;
-        if name.eq_ignore_ascii_case("release-manifest.toml") {
-            let url = asset
-                .get("browser_download_url")
-                .and_then(Value::as_str)
-                .map(str::trim)?;
-            if is_allowed_github_https_url(url) {
-                return Some(url.to_owned());
-            }
+        let Some(name) = asset.get("name").and_then(Value::as_str).map(str::trim) else {
+            continue;
+        };
+        let Some(url) = asset
+            .get("browser_download_url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|u| is_allowed_github_https_url(u))
+        else {
+            continue;
+        };
+        let size = asset.get("size").and_then(Value::as_u64).unwrap_or(0);
+        let lower = name.to_ascii_lowercase();
+        if lower == "release-manifest.toml" {
+            out.manifest_url = Some(url.to_owned());
+        } else if lower == "sha256sums.txt" {
+            out.sha256sums_url = Some(url.to_owned());
+        } else if lower.ends_with("-setup.exe")
+            || (lower.ends_with(".exe") && lower.contains("setup"))
+        {
+            out.setup_url = Some(url.to_owned());
+            out.setup_filename = Some(name.to_owned());
+            out.setup_size_bytes = size;
+        } else if lower.ends_with("-portable.zip")
+            || (lower.ends_with(".zip") && lower.contains("portable"))
+        {
+            out.portable_url = Some(url.to_owned());
+            out.portable_filename = Some(name.to_owned());
+            out.portable_size_bytes = size;
         }
     }
-    None
+    out
 }
 
 fn truncate_notes(raw: &str) -> String {
@@ -210,27 +245,68 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_newer_release_with_and_without_signed_manifest_asset() {
-        let json_unsigned = r#"{
+    fn parses_newer_release_with_setup_portable_and_checksums() {
+        let json_assets = r###"{
             "tag_name": "v1.2.0",
             "html_url": "https://github.com/mohamedx500/deskr/releases/tag/v1.2.0",
-            "body": "Performance improvements.",
+            "body": "## Highlights\n- Faster updates",
             "draft": false,
             "prerelease": false,
-            "assets": []
-        }"#;
-        let out = parse_github_release_json(json_unsigned, "1.0.0").expect("parse");
+            "assets": [
+                {
+                    "name": "deskr-1.2.0-windows-x64-setup.exe",
+                    "size": 115000000,
+                    "browser_download_url": "https://github.com/mohamedx500/deskr/releases/download/v1.2.0/deskr-1.2.0-windows-x64-setup.exe"
+                },
+                {
+                    "name": "deskr-1.2.0-windows-x64-portable.zip",
+                    "size": 111000000,
+                    "browser_download_url": "https://github.com/mohamedx500/deskr/releases/download/v1.2.0/deskr-1.2.0-windows-x64-portable.zip"
+                },
+                {
+                    "name": "SHA256SUMS.txt",
+                    "size": 420,
+                    "browser_download_url": "https://github.com/mohamedx500/deskr/releases/download/v1.2.0/SHA256SUMS.txt"
+                },
+                {
+                    "name": "deskr-evil-setup.exe",
+                    "size": 999,
+                    "browser_download_url": "https://evil.example/hijack-setup.exe"
+                }
+            ]
+        }"###;
+        let out = parse_github_release_json(json_assets, "1.0.0").expect("parse");
+        let GitHubReleaseCheck::UpdateAvailable {
+            version,
+            tag,
+            release_url,
+            notes,
+            assets,
+        } = out
+        else {
+            panic!("expected UpdateAvailable");
+        };
+        assert_eq!((version.as_str(), tag.as_str()), ("1.2.0", "v1.2.0"));
         assert_eq!(
-            out,
-            GitHubReleaseCheck::UpdateAvailable {
-                version: "1.2.0".into(),
-                tag: "v1.2.0".into(),
-                release_url: "https://github.com/mohamedx500/deskr/releases/tag/v1.2.0".into(),
-                notes: "Performance improvements.".into(),
-                manifest_url: None,
-            }
+            release_url,
+            "https://github.com/mohamedx500/deskr/releases/tag/v1.2.0"
         );
+        assert!(notes.contains("Highlights"));
+        assert_eq!(
+            assets.setup_filename.as_deref(),
+            Some("deskr-1.2.0-windows-x64-setup.exe")
+        );
+        assert_eq!(assets.setup_size_bytes, 115_000_000);
+        assert_eq!(
+            assets.portable_filename.as_deref(),
+            Some("deskr-1.2.0-windows-x64-portable.zip")
+        );
+        assert!(assets.sha256sums_url.is_some());
+        assert!(assets.manifest_url.is_none());
+    }
 
+    #[test]
+    fn parses_signed_manifest_asset_and_sanitizes_html_url() {
         let json_signed = r#"{
             "tag_name": "v1.2.1",
             "html_url": "https://evil.example/hijack",
@@ -241,18 +317,20 @@ mod tests {
             }]
         }"#;
         let out_signed = parse_github_release_json(json_signed, "1.0.0").expect("parse signed");
+        let GitHubReleaseCheck::UpdateAvailable {
+            release_url,
+            assets,
+            ..
+        } = out_signed
+        else {
+            panic!("expected signed UpdateAvailable");
+        };
+        assert_eq!(release_url, OFFICIAL_RELEASES_PAGE_URL);
         assert_eq!(
-            out_signed,
-            GitHubReleaseCheck::UpdateAvailable {
-                version: "1.2.1".into(),
-                tag: "v1.2.1".into(),
-                release_url: OFFICIAL_RELEASES_PAGE_URL.into(),
-                notes: "Signed release.".into(),
-                manifest_url: Some(
-                    "https://github.com/mohamedx500/deskr/releases/download/v1.2.1/release-manifest.toml"
-                        .into()
-                ),
-            }
+            assets.manifest_url.as_deref(),
+            Some(
+                "https://github.com/mohamedx500/deskr/releases/download/v1.2.1/release-manifest.toml"
+            )
         );
     }
 
@@ -287,5 +365,6 @@ mod tests {
         assert!(!is_allowed_deskr_release_page_url(
             "https://github.com/mohamedx500/deskr/releases/tag/v1.0.0\n"
         ));
+        assert!(OFFICIAL_MS_STORE_PDP_URI.starts_with("ms-windows-store://pdp/?ProductId="));
     }
 }

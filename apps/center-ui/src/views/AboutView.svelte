@@ -21,7 +21,7 @@
           </svg>
         </div>
         <div>
-          <h1>Deskr <span class="ver mono"><bdi>v1.0.1</bdi></span></h1>
+          <h1>Deskr <span class="ver mono"><bdi>v1.0.2</bdi></span></h1>
           <p class="secondary">
             {store.l(
               'Pure-Rust Windows desktop engine paired with an ephemeral Control Center.',
@@ -34,16 +34,16 @@
       {#if !isStorePackaged}
         <button
           type="button"
-          class="btn"
+          class="btn check-updates-btn"
           disabled={store.checkingUpdates || store.updating}
           onclick={() => store.runUpdateCheck()}
         >
-          <span class="btn-icon" class:spinning={store.checkingUpdates} aria-hidden="true">
-            <RefreshCw size={13.5} strokeWidth={1.6} />
+          <span class="refresh-icon" class:spinning={store.checkingUpdates} aria-hidden="true">
+            <RefreshCw size={14} strokeWidth={1.7} />
           </span>
           <span>
             {store.checkingUpdates
-              ? store.l('Checking for updates...', 'جاري التحقق من التحديثات...')
+              ? store.t('center', 'updates_checking', store.l('Checking for updates...', 'جاري التحقق من التحديثات...'))
               : store.l('Check for Updates', 'التحقق من التحديثات')}
           </span>
         </button>
@@ -91,13 +91,30 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+  }
+
+  @media (max-width: 560px) {
+    .brand-top {
+      flex-wrap: wrap;
+    }
   }
 
   .brand-ident {
     display: flex;
     align-items: center;
     gap: 14px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .check-updates-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .logo-box {
@@ -129,12 +146,18 @@
     font-size: var(--text-sm);
   }
 
-  .btn-icon {
+  .refresh-icon {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    line-height: 0;
+    transform-origin: center;
   }
 
-  .btn-icon.spinning {
+  .refresh-icon.spinning {
     animation: about-spin 900ms linear infinite;
   }
 

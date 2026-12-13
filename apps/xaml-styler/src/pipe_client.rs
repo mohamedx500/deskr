@@ -146,7 +146,8 @@ fn run_worker_session(
     };
 
     // SAFETY: `vts` and `transfer.cb_raw` are valid live COM pointers.
-    let advised = unsafe { (vts.vtbl().AdviseVisualTreeChange)(vts.as_raw(), transfer.cb_raw) }.is_ok();
+    let advised =
+        unsafe { (vts.vtbl().AdviseVisualTreeChange)(vts.as_raw(), transfer.cb_raw) }.is_ok();
 
     if let (Some(pipe), Some(read_ev), Some(write_ev), Some(wake_ev)) = (
         connect_pipe_with_retry(&payload.pipe_name, &shutdown),
@@ -204,15 +205,16 @@ fn serve_pipe_loop(
     shutdown: &AtomicBool,
 ) {
     while !shutdown.load(Ordering::Acquire) {
-        let cmd: XamlCommand = match read_frame_event_driven(pipe, read_ev, wake_ev, shutdown, || {
-            let d = Arc::clone(diag);
-            let v = Arc::clone(vts);
-            let s = Arc::clone(styler);
-            let _ = dispatcher.run_on_ui_thread(move || s.apply_pending_new_nodes(&d, &v));
-        }) {
-            Ok(c) => c,
-            Err(_) => break,
-        };
+        let cmd: XamlCommand =
+            match read_frame_event_driven(pipe, read_ev, wake_ev, shutdown, || {
+                let d = Arc::clone(diag);
+                let v = Arc::clone(vts);
+                let s = Arc::clone(styler);
+                let _ = dispatcher.run_on_ui_thread(move || s.apply_pending_new_nodes(&d, &v));
+            }) {
+                Ok(c) => c,
+                Err(_) => break,
+            };
 
         let (resp, should_detach) = dispatch_command(cmd, diag, vts, styler, dispatcher);
         if write_frame_ov(pipe, write_ev, &resp).is_err() || should_detach {
@@ -233,7 +235,14 @@ where
     F: FnMut(),
 {
     let mut len_buf = [0u8; 4];
-    read_exact_ov(pipe, read_ev, Some(wake_ev), shutdown, &mut len_buf, &mut on_wake)?;
+    read_exact_ov(
+        pipe,
+        read_ev,
+        Some(wake_ev),
+        shutdown,
+        &mut len_buf,
+        &mut on_wake,
+    )?;
     let len = u32::from_le_bytes(len_buf) as usize;
     if len == 0 || len > MAX_FRAME_BYTES {
         return Err(format!("invalid frame length {len}"));
@@ -289,15 +298,19 @@ where
                     if wait_rc == WAIT_OBJECT_0 {
                         let mut transferred = 0u32;
                         // SAFETY: `read_ev` signaled completion of `ov`.
-                        unsafe { GetOverlappedResult(pipe, &raw const ov, &raw mut transferred, false) }
-                            .map_err(|e| format!("GetOverlappedResult(read): {e}"))?;
+                        unsafe {
+                            GetOverlappedResult(pipe, &raw const ov, &raw mut transferred, false)
+                        }
+                        .map_err(|e| format!("GetOverlappedResult(read): {e}"))?;
                         break transferred;
                     } else if wait_rc.0 == WAIT_OBJECT_0.0 + 1 {
                         if shutdown.load(Ordering::Acquire) {
                             // SAFETY: Cancels pending `ov` BEFORE returning so `buf`/`ov` aren't written after drop!
                             let _ = unsafe { CancelIoEx(pipe, Some(&raw const ov)) };
                             let mut ignored = 0u32;
-                            let _ = unsafe { GetOverlappedResult(pipe, &raw const ov, &raw mut ignored, true) };
+                            let _ = unsafe {
+                                GetOverlappedResult(pipe, &raw const ov, &raw mut ignored, true)
+                            };
                             return Err("shutdown signaled".to_owned());
                         }
                         on_wake();
@@ -305,7 +318,9 @@ where
                         // SAFETY: Cancels pending `ov` before unwinding buffer on wait error.
                         let _ = unsafe { CancelIoEx(pipe, Some(&raw const ov)) };
                         let mut ignored = 0u32;
-                        let _ = unsafe { GetOverlappedResult(pipe, &raw const ov, &raw mut ignored, true) };
+                        let _ = unsafe {
+                            GetOverlappedResult(pipe, &raw const ov, &raw mut ignored, true)
+                        };
                         return Err(format!("WaitForMultipleObjects failed: {}", wait_rc.0));
                     }
                 }

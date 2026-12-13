@@ -531,12 +531,25 @@ export type UpdateCheckDto =
       sha256: string;
       notes: string;
       verified_signed: boolean;
+      can_in_app_update: boolean;
+      install_mode: 'installed' | 'portable' | 'store' | string;
+      artifact_name: string | null;
+      artifact_size_bytes: number;
     };
 
 export interface UpdateInstallProgressDto {
-  phase: 'downloading' | 'verifying' | 'staging' | 'applying' | 'failed' | string;
+  phase:
+    | 'fetching_checksums'
+    | 'downloading'
+    | 'verifying'
+    | 'staging'
+    | 'applying'
+    | 'cancelled'
+    | 'failed'
+    | string;
   bytes_downloaded: number;
   total_bytes: number;
+  bytes_per_sec: number;
   message: string;
 }
 

@@ -63,8 +63,7 @@ impl Default for StyleTemplateParams {
 }
 
 pub fn load_profiles_file(path: &Path) -> Result<ShellStyleProfilesFile, String> {
-    let raw = std::fs::read_to_string(path)
-        .map_err(|e| format!("read {}: {e}", path.display()))?;
+    let raw = std::fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     serde_json::from_str(&raw).map_err(|e| format!("parse {}: {e}", path.display()))
 }
 
@@ -286,18 +285,19 @@ mod tests {
                 assert!(preset.id == "initial_setting" || !rules.is_empty());
             }
             for preset in &sm_26300.presets {
-                let rules =
-                    resolve_preset_rules(sm_26300, &preset.id, params).expect("resolve sm");
+                let rules = resolve_preset_rules(sm_26300, &preset.id, params).expect("resolve sm");
                 assert!(preset.id == "initial_setting" || !rules.is_empty());
             }
             let lg_rules = resolve_preset_rules(sm_26300, "liquid_glass", params).expect("lg");
-            assert!(lg_rules
-                .iter()
-                .any(|r| matches!(r.value, crate::protocol::PropertyValueSpec::LinearGradientBrush { .. })));
+            assert!(lg_rules.iter().any(|r| matches!(
+                r.value,
+                crate::protocol::PropertyValueSpec::LinearGradientBrush { .. }
+            )));
             let sbs_rules = resolve_preset_rules(sm_26300, "side_by_side", params).expect("sbs");
-            assert!(sbs_rules
-                .iter()
-                .any(|r| matches!(r.value, crate::protocol::PropertyValueSpec::StartSideBySideOffset { .. })));
+            assert!(sbs_rules.iter().any(|r| matches!(
+                r.value,
+                crate::protocol::PropertyValueSpec::StartSideBySideOffset { .. }
+            )));
 
             // Verify acrylic & solid opacity expansion parity across 0..=100.
             let mut prev_bubbles_fb = None;

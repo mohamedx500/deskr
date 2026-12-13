@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use windows::core::{GUID, HRESULT};
 
 use crate::xaml_om::{
-    ComPtr, EventRegistrationToken, ICompositionTargetStaticsVtbl, IID_IAGILEOBJECT,
-    IID_IEVENTHANDLER_INSPECTABLE, IID_IFRAMEWORKELEMENT, IID_ISIZECHANGEDEVENTHANDLER,
-    IID_IUNKNOWN, IFrameworkElementVtbl, IUnknownVtbl, IXamlDiagnosticsVtbl, InstanceHandle,
+    ComPtr, EventRegistrationToken, ICompositionTargetStaticsVtbl, IFrameworkElementVtbl,
+    IID_IAGILEOBJECT, IID_IEVENTHANDLER_INSPECTABLE, IID_IFRAMEWORKELEMENT,
+    IID_ISIZECHANGEDEVENTHANDLER, IID_IUNKNOWN, IUnknownVtbl, IXamlDiagnosticsVtbl, InstanceHandle,
     WinRtDelegateVtbl, get_composition_target_statics, query_interface,
 };
 
@@ -71,7 +71,13 @@ impl PillSpringState {
 
     /// Advances `(cur_left, cur_width)` toward `(target_left, target_width)` by `dt_secs`.
     /// Returns `(target_moved, settled)`.
-    pub fn step(&mut self, target_left: f64, target_width: f64, dt_secs: f64, animate: bool) -> (bool, bool) {
+    pub fn step(
+        &mut self,
+        target_left: f64,
+        target_width: f64,
+        dt_secs: f64,
+        animate: bool,
+    ) -> (bool, bool) {
         let target_moved = (target_left - self.target_left).abs() >= 0.4
             || (target_width - self.target_width).abs() >= 0.4;
         self.target_left = target_left;
@@ -107,7 +113,9 @@ impl PillSpringState {
         let target_right = self.target_left + self.target_width;
         let cur_right = self.cur_left + self.cur_width;
         if self.target_left < self.cur_left - 2.0 {
-            self.cur_left = self.cur_left.min(self.target_left + (self.cur_left - self.target_left) * 0.65);
+            self.cur_left = self
+                .cur_left
+                .min(self.target_left + (self.cur_left - self.target_left) * 0.65);
         }
         if target_right > cur_right + 2.0 {
             let next_right = cur_right.max(target_right - (target_right - cur_right) * 0.65);
@@ -117,7 +125,8 @@ impl PillSpringState {
 
         let dl = (self.target_left - self.cur_left).abs();
         let dw = (self.target_width - self.cur_width).abs();
-        let settled = dl < 0.35 && dw < 0.35 && self.vel_left.abs() < 2.0 && self.vel_width.abs() < 2.0;
+        let settled =
+            dl < 0.35 && dw < 0.35 && self.vel_left.abs() < 2.0 && self.vel_width.abs() < 2.0;
         if settled {
             self.cur_left = self.target_left;
             self.cur_width = self.target_width;
@@ -250,7 +259,10 @@ impl DynamicLayoutTracker {
         let now = Instant::now();
         let mut guard = self.burst.lock().ok()?;
         let b = guard.as_mut()?;
-        let dt = now.duration_since(b.last_frame_at).as_secs_f64().clamp(0.001, 0.033);
+        let dt = now
+            .duration_since(b.last_frame_at)
+            .as_secs_f64()
+            .clamp(0.001, 0.033);
         b.last_frame_at = now;
         self.vsync_frames_rendered.fetch_add(1, Ordering::Relaxed);
         Some(dt)
@@ -277,11 +289,7 @@ impl DynamicLayoutTracker {
                         b.stable_since = None;
                         false
                     };
-                    if should_stop {
-                        guard.take()
-                    } else {
-                        None
-                    }
+                    if should_stop { guard.take() } else { None }
                 }
             } else {
                 None

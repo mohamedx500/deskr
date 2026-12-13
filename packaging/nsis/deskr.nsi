@@ -7,7 +7,7 @@ Unicode True
   !error "OUT_EXE must be defined (pass /DOUT_EXE=...)"
 !endif
 !ifndef APP_VERSION
-  !define APP_VERSION "1.0.1"
+  !define APP_VERSION "1.0.2"
 !endif
 
 !include "MUI2.nsh"
@@ -71,10 +71,12 @@ VIAddVersionKey "LegalCopyright" "MIT OR Apache-2.0"
 
 Var SkipShortcuts
 Var RegSubkey
+Var IsUpgrade
 
 Function .onInit
   ReadEnvStr $SkipShortcuts "DESKR_SKIP_SHORTCUTS"
   ReadEnvStr $RegSubkey "DESKR_REG_SUBKEY"
+  ReadEnvStr $IsUpgrade "DESKR_UPGRADE"
   StrCmp $RegSubkey "" 0 +2
     StrCpy $RegSubkey "${UNINST_REG_KEY}"
 FunctionEnd
@@ -157,6 +159,7 @@ SectionEnd
 
 Section "Create Desktop shortcut" SecDesktop
   StrCmp $SkipShortcuts "1" skip_desktop_lnk
+  StrCmp $IsUpgrade "1" skip_desktop_lnk
     SetOutPath "$INSTDIR"
     IfFileExists "$INSTDIR\deskr-center.exe" 0 desk_fallback
       CreateShortcut "$DESKTOP\Deskr.lnk" "$INSTDIR\deskr-center.exe" "" "$INSTDIR\deskr.exe" 0
@@ -168,6 +171,13 @@ SectionEnd
 
 Section "Start Deskr automatically when Windows starts" SecAutostart
   StrCmp $SkipShortcuts "1" skip_autostart
+  StrCmp $IsUpgrade "1" 0 write_autostart
+    ; During silent in-app upgrades, preserve the user's existing autostart preference.
+    ReadRegStr $0 HKCU "${RUN_REG_KEY}" "Deskr"
+    StrCmp $0 "" skip_autostart
+    WriteRegStr HKCU "${RUN_REG_KEY}" "Deskr" '"$INSTDIR\deskr.exe" --host'
+    Goto skip_autostart
+  write_autostart:
     ; Match WindowsAutostartManager exactly so SettingsView and Task Manager stay 100% in sync
     DeleteRegValue HKCU "${RUN_REG_KEY}" "deskr"
     DeleteRegValue HKCU "${RUN_REG_KEY}" "Deskr"

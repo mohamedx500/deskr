@@ -54,8 +54,7 @@ pub const IID_IPOINTERPOINT: GUID = GUID::from_u128(0xe995317d_7296_42d9_8233_c5
 /// `Windows.UI.Xaml.Input.IFocusManagerStatics` IID (`windows.ui.xaml.input.h`).
 pub const IID_IFOCUSMANAGERSTATICS: GUID = GUID::from_u128(0x1eccd326_8182_4482_826a_0918e9ed9af7);
 /// `Windows.UI.Xaml.Input.IFocusManagerStatics7` IID (`windows.ui.xaml.input.h`).
-pub const IID_IFOCUSMANAGERSTATICS7: GUID =
-    GUID::from_u128(0x95d6fa97_f0fc_5c32_b29d_07c04ec966b0);
+pub const IID_IFOCUSMANAGERSTATICS7: GUID = GUID::from_u128(0x95d6fa97_f0fc_5c32_b29d_07c04ec966b0);
 /// `Windows.UI.Xaml.Controls.ITextBlock` IID (`windows.ui.xaml.controls.h`).
 pub const IID_ITEXTBLOCK: GUID = GUID::from_u128(0xae2d9271_3b4a_45fc_8468_f7949548f4d5);
 /// `Windows.UI.Xaml.Controls.IGrid` IID (`windows.ui.xaml.controls.h`).
@@ -553,9 +552,7 @@ pub fn get_element_composition_preview_statics() -> Option<(
 )> {
     let class_name = HSTRING::from("Windows.UI.Xaml.Hosting.ElementCompositionPreview");
     // SAFETY: Queries documented WinRT static activation factory for `ElementCompositionPreview`.
-    let res = unsafe {
-        RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok()
-    }?;
+    let res = unsafe { RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok() }?;
     let insp_raw = windows::core::Interface::as_raw(&res);
     // SAFETY: Standard COM `QueryInterface` for `IElementCompositionPreviewStatics` & `Statics2`.
     let s1 = unsafe {
@@ -580,9 +577,7 @@ pub fn get_composition_target_statics() -> Option<ComPtr<ICompositionTargetStati
     let class_name = HSTRING::from("Windows.UI.Xaml.Media.CompositionTarget");
     let mut raw: *mut c_void = std::ptr::null_mut();
     // SAFETY: Queries documented WinRT static activation factory for `CompositionTarget`.
-    let res = unsafe {
-        RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok()
-    }?;
+    let res = unsafe { RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok() }?;
     let insp_raw = windows::core::Interface::as_raw(&res);
     let iid = IID_ICOMPOSITIONTARGETSTATICS;
     // SAFETY: Standard COM `QueryInterface` for `ICompositionTargetStatics`.
@@ -641,7 +636,8 @@ pub struct IGeneralTransformVtbl {
     pub GetIids: *const c_void,
     pub GetRuntimeClassName: *const c_void,
     pub GetTrustLevel: *const c_void,
-    pub get_Inverse: unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
+    pub get_Inverse:
+        unsafe extern "system" fn(this: *mut c_void, value: *mut *mut c_void) -> HRESULT,
     pub TransformPoint: unsafe extern "system" fn(
         this: *mut c_void,
         point: WinRtPoint,
@@ -884,8 +880,7 @@ pub struct IGrid2Vtbl {
     pub get_Padding:
         unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtThickness) -> HRESULT,
     /// Slot 13: `put_Padding(Thickness)`.
-    pub put_Padding:
-        unsafe extern "system" fn(this: *mut c_void, value: WinRtThickness) -> HRESULT,
+    pub put_Padding: unsafe extern "system" fn(this: *mut c_void, value: WinRtThickness) -> HRESULT,
 }
 
 /// `Windows.UI.Xaml.Controls.IRowDefinition` vtable (`windows.ui.xaml.controls.h`: 13 slots).
@@ -899,8 +894,7 @@ pub struct IRowDefinitionVtbl {
     pub get_Height:
         unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtGridLength) -> HRESULT,
     /// Slot 7: `put_Height(GridLength)`.
-    pub put_Height:
-        unsafe extern "system" fn(this: *mut c_void, value: WinRtGridLength) -> HRESULT,
+    pub put_Height: unsafe extern "system" fn(this: *mut c_void, value: WinRtGridLength) -> HRESULT,
     /// Slot 8: `get_MaxHeight(DOUBLE*)`.
     pub get_MaxHeight: unsafe extern "system" fn(this: *mut c_void, value: *mut f64) -> HRESULT,
     /// Slot 9: `put_MaxHeight(DOUBLE)`.
@@ -920,8 +914,7 @@ pub struct IColumnDefinitionVtbl {
     pub get_Width:
         unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtGridLength) -> HRESULT,
     /// Slot 7: `put_Width(GridLength)`.
-    pub put_Width:
-        unsafe extern "system" fn(this: *mut c_void, value: WinRtGridLength) -> HRESULT,
+    pub put_Width: unsafe extern "system" fn(this: *mut c_void, value: WinRtGridLength) -> HRESULT,
     /// Slots 8..=12 (`MaxWidth`, `MinWidth`, `ActualWidth`).
     pub _pad_tail: [*const c_void; 5],
 }
@@ -974,8 +967,7 @@ pub struct IScrollViewerVtbl {
     pub get_VerticalScrollMode:
         unsafe extern "system" fn(this: *mut c_void, value: *mut i32) -> HRESULT,
     /// Slot 27: `put_VerticalScrollMode(ScrollMode)` (`0=Disabled, 1=Enabled, 2=Auto`).
-    pub put_VerticalScrollMode:
-        unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
+    pub put_VerticalScrollMode: unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
     /// Slots 28..=65.
     pub _pad_2: [*const c_void; 38],
 }
@@ -1114,14 +1106,17 @@ pub fn get_visual_state_manager_statics() -> Option<ComPtr<IVisualStateManagerSt
     let res = unsafe { RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok() }?;
     let raw = windows::core::Interface::as_raw(&res);
     // SAFETY: Standard COM `QueryInterface` for `IVisualStateManagerStatics`.
-    unsafe { query_interface::<IVisualStateManagerStaticsVtbl>(raw, &IID_IVISUALSTATEMANAGERSTATICS) }
-        .ok()
+    unsafe {
+        query_interface::<IVisualStateManagerStaticsVtbl>(raw, &IID_IVISUALSTATEMANAGERSTATICS)
+    }
+    .ok()
 }
 
 /// Obtains `Windows.UI.Xaml.Automation.Peers.IFrameworkElementAutomationPeerStatics`.
-pub fn get_fe_automation_peer_statics()
--> Option<ComPtr<IFrameworkElementAutomationPeerStaticsVtbl>> {
-    let class_name = HSTRING::from("Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer");
+pub fn get_fe_automation_peer_statics() -> Option<ComPtr<IFrameworkElementAutomationPeerStaticsVtbl>>
+{
+    let class_name =
+        HSTRING::from("Windows.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer");
     // SAFETY: Queries documented WinRT activation factory for `FrameworkElementAutomationPeer`.
     let res = unsafe { RoGetActivationFactory::<windows::core::IInspectable>(&class_name).ok() }?;
     let raw = windows::core::Interface::as_raw(&res);
@@ -1179,8 +1174,7 @@ pub struct IFrameworkElementVtbl {
     pub get_VerticalAlignment:
         unsafe extern "system" fn(this: *mut c_void, value: *mut i32) -> HRESULT,
     /// Slot 30: `put_VerticalAlignment(VerticalAlignment)`.
-    pub put_VerticalAlignment:
-        unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
+    pub put_VerticalAlignment: unsafe extern "system" fn(this: *mut c_void, value: i32) -> HRESULT,
     /// Slot 31: `get_Margin(Thickness*)`.
     pub get_Margin:
         unsafe extern "system" fn(this: *mut c_void, value: *mut WinRtThickness) -> HRESULT,
@@ -1235,12 +1229,8 @@ pub struct IObjectWithSiteVtbl {
 #[repr(C)]
 pub struct IVisualTreeServiceCallback2Vtbl {
     pub base: IUnknownVtbl,
-    pub OnVisualTreeChange: unsafe extern "system" fn(
-        *mut c_void,
-        ParentChildRelation,
-        VisualElement,
-        i32,
-    ) -> HRESULT,
+    pub OnVisualTreeChange:
+        unsafe extern "system" fn(*mut c_void, ParentChildRelation, VisualElement, i32) -> HRESULT,
     pub OnElementStateChanged:
         unsafe extern "system" fn(*mut c_void, InstanceHandle, i32, *const u16) -> HRESULT,
 }
@@ -1270,12 +1260,8 @@ pub struct IVisualTreeService3Vtbl {
     pub AdviseVisualTreeChange: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
     pub UnadviseVisualTreeChange: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
     pub GetEnums: unsafe extern "system" fn(*mut c_void, *mut u32, *mut *mut c_void) -> HRESULT,
-    pub CreateInstance: unsafe extern "system" fn(
-        *mut c_void,
-        RawBstr,
-        RawBstr,
-        *mut InstanceHandle,
-    ) -> HRESULT,
+    pub CreateInstance:
+        unsafe extern "system" fn(*mut c_void, RawBstr, RawBstr, *mut InstanceHandle) -> HRESULT,
     pub GetPropertyValuesChain: unsafe extern "system" fn(
         *mut c_void,
         InstanceHandle,
@@ -1722,7 +1708,12 @@ mod tests {
         );
         assert_eq!(
             WinRtColor::parse_hex("#CC141925"),
-            Some(WinRtColor { a: 0xCC, r: 0x14, g: 0x19, b: 0x25 })
+            Some(WinRtColor {
+                a: 0xCC,
+                r: 0x14,
+                g: 0x19,
+                b: 0x25
+            })
         );
     }
 }

@@ -5,7 +5,7 @@ self-signed for local sideload testing) including compiled resources.pri and man
 
 .EXAMPLE
 # Build unsigned MSIX for Microsoft Partner Center submission:
-.\scripts\package-msix.ps1 -IdentityName "12345Publisher.Deskr" -Publisher "CN=YOUR-PARTNER-CENTER-GUID" -PublisherDisplayName "Your Name" -Version "1.0.1.0"
+.\scripts\package-msix.ps1 -IdentityName "12345Publisher.Deskr" -Publisher "CN=YOUR-PARTNER-CENTER-GUID" -PublisherDisplayName "Your Name" -Version "1.0.2.0"
 
 .EXAMPLE
 # Build and self-sign a local test MSIX for sideloading via Add-AppxPackage:
@@ -16,7 +16,7 @@ param(
     [string]$IdentityName = "Deskr.DesktopSuite",
     [string]$Publisher = "CN=Deskr Contributors",
     [string]$PublisherDisplayName = "Deskr Contributors",
-    [string]$Version = "1.0.1.0",
+    [string]$Version = "1.0.2.0",
     [string]$OutDir = "",
     [switch]$SelfSign,
     [string]$PfxPath = "",
@@ -26,7 +26,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
-if (-not $OutDir) { $OutDir = Join-Path $repoRoot 'dist' }
+if (-not $OutDir) {
+    $OutDir = Join-Path $repoRoot 'dist'
+} else {
+    $OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
+}
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 function Find-WinSdkTool([string]$ToolName) {
@@ -60,10 +64,16 @@ if (-not $SkipBuild) {
     try {
         & cargo build --release -p deskr --locked
         if ($LASTEXITCODE -ne 0) { throw 'cargo build --release -p deskr failed' }
-        & cargo build --release --lib --manifest-path (Join-Path $repoRoot 'apps\xaml-styler\Cargo.toml')
-        if ($LASTEXITCODE -ne 0) { throw 'cargo build deskr_xaml_styler.dll failed' }
-        & cargo build --release --lib --manifest-path (Join-Path $repoRoot 'apps\shell-menu\Cargo.toml')
-        if ($LASTEXITCODE -ne 0) { throw 'cargo build deskr_shell_menu.dll failed' }
+        Push-Location (Join-Path $repoRoot 'apps\xaml-styler')
+        try {
+            & cargo build --release --lib --locked
+            if ($LASTEXITCODE -ne 0) { throw 'cargo build deskr_xaml_styler.dll failed' }
+        } finally { Pop-Location }
+        Push-Location (Join-Path $repoRoot 'apps\shell-menu')
+        try {
+            & cargo build --release --lib --locked
+            if ($LASTEXITCODE -ne 0) { throw 'cargo build deskr_shell_menu.dll failed' }
+        } finally { Pop-Location }
         Push-Location (Join-Path $repoRoot 'apps\center-ui')
         try {
             & npm run build
@@ -100,8 +110,11 @@ foreach ($exe in @($deskrExe, $centerExe)) {
 # 4. Stage MSIX package layout
 Write-Output '[3/5] Staging MSIX package layout & generating resources.pri...'
 $stageDir = Join-Path $env:TEMP ("deskr-msix-stage-" + $PID)
+$priWorkDir = Join-Path $env:TEMP ("deskr-msix-pri-" + $PID)
 if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force }
+if (Test-Path -LiteralPath $priWorkDir) { Remove-Item -LiteralPath $priWorkDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+New-Item -ItemType Directory -Force -Path $priWorkDir | Out-Null
 
 try {
     Copy-Item -LiteralPath $deskrExe -Destination (Join-Path $stageDir 'deskr.exe')
@@ -129,17 +142,18 @@ try {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($manifestOut, $xml.OuterXml, $utf8NoBom)
 
-    # Compile a single flat resources.pri (avoid split scale-*.pri files in a single .msix package)
-    $priConfig = Join-Path $stageDir 'priconfig.xml'
-    & $makePri createconfig /cf $priConfig /dq en-US /o | Out-Null
+    # Compile a single flat resources.pri outside $stageDir so priconfig.xml is never indexed
+    $priConfig = Join-Path $priWorkDir 'priconfig.xml'
+    $priOutTmp = Join-Path $priWorkDir 'resources.pri'
+    & $makePri createconfig /cf $priConfig /dq en-US /pv 10.0.0 /o | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "makepri createconfig failed ($LASTEXITCODE)" }
     [xml]$priXml = Get-Content -LiteralPath $priConfig -Raw -Encoding UTF8
     $pkgNode = $priXml.resources.packaging
     if ($pkgNode) { $priXml.resources.RemoveChild($pkgNode) | Out-Null }
     [System.IO.File]::WriteAllText($priConfig, $priXml.OuterXml, $utf8NoBom)
-    & $makePri new /pr $stageDir /cf $priConfig /mn $manifestOut /of (Join-Path $stageDir 'resources.pri') /o | Out-Null
+    & $makePri new /pr $stageDir /cf $priConfig /mn $manifestOut /of $priOutTmp /o | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "makepri new failed ($LASTEXITCODE)" }
-    Remove-Item -LiteralPath $priConfig -Force -ErrorAction SilentlyContinue
+    Copy-Item -LiteralPath $priOutTmp -Destination (Join-Path $stageDir 'resources.pri') -Force
 
     # Verify required side-by-side layout BEFORE packing
     $requiredStageEntries = @(
@@ -239,4 +253,5 @@ try {
     Write-Output "SUCCESS: $msixOut ($sizeMb MB, SHA-256: $hash)"
 } finally {
     if (Test-Path -LiteralPath $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $priWorkDir) { Remove-Item -LiteralPath $priWorkDir -Recurse -Force -ErrorAction SilentlyContinue }
 }

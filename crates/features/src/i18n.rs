@@ -206,6 +206,18 @@ pub struct CenterStrings {
     pub updates_opt_in_disabled: String,
     pub updates_up_to_date: String,
     pub updates_available_prefix: String,
+    pub updates_checking: String,
+    pub updates_managed_by_store: String,
+    pub updates_open_store: String,
+    pub updates_download_install: String,
+    pub updates_view_github: String,
+    pub updates_cancel: String,
+    pub updates_retry: String,
+    pub updates_fetching_checksums: String,
+    pub updates_downloading: String,
+    pub updates_verifying: String,
+    pub updates_staging: String,
+    pub updates_applying: String,
 }
 
 /// First-run wizard strings (`[wizard]`).

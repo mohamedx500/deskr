@@ -151,6 +151,10 @@ pub mod update_cng;
 pub mod update_github_api;
 #[cfg(windows)]
 pub mod update_install;
+#[cfg(all(windows, test))]
+mod update_install_tests;
+#[cfg(windows)]
+pub mod update_sha256sums;
 #[cfg(windows)]
 pub mod update_winhttp;
 #[cfg(windows)]

@@ -15,23 +15,23 @@ use windows_numerics::Vector3;
 use crate::brush_ops::pin_inspectable_handle;
 use crate::folder_canvas::{FolderCanvasRestorer, thickness_eq};
 use crate::folder_morph_anim::{
-    DependencyPropertyChangedDelegate, MorphLayoutDelegate, MorphTransform,
-    PointerPressedDelegate, RectF, SimpleNotifyCallback, apply_folder_canvas_clip,
-    apply_level_one_hide, apply_level_one_show, clear_visual_clip, compute_content_origin_morph,
-    compute_origin_morph, reset_visual_clean, start_background_recede, start_background_return,
-    start_folder_open_morph, start_folder_reverse_close_now, start_icon_micro_spread,
-    start_title_close_fade, start_title_reveal,
+    DependencyPropertyChangedDelegate, MorphLayoutDelegate, MorphTransform, PointerPressedDelegate,
+    RectF, SimpleNotifyCallback, apply_folder_canvas_clip, apply_level_one_hide,
+    apply_level_one_show, clear_visual_clip, compute_content_origin_morph, compute_origin_morph,
+    reset_visual_clean, start_background_recede, start_background_return, start_folder_open_morph,
+    start_folder_reverse_close_now, start_icon_micro_spread, start_title_close_fade,
+    start_title_reveal,
 };
 use crate::protocol::{FolderMorphStatusDto, VisualNodeDto};
 use crate::xaml_om::{
-    ComPtr, EventRegistrationToken, IID_ICOMPOSITETRANSFORM, IID_IDEPENDENCYOBJECT2,
+    ComPtr, EventRegistrationToken, ICompositeTransformVtbl, IDependencyObject2Vtbl,
+    IFrameworkElementVtbl, IGeneralTransformVtbl, IID_ICOMPOSITETRANSFORM, IID_IDEPENDENCYOBJECT2,
     IID_IFRAMEWORKELEMENT, IID_IGENERALTRANSFORM, IID_IPOINTERPOINT, IID_IPOINTERROUTEDEVENTARGS,
-    IID_ITEXTBLOCK, IID_IUIELEMENT, IID_IUIELEMENT10, ICompositeTransformVtbl,
-    IDependencyObject2Vtbl, IFrameworkElementVtbl, IGeneralTransformVtbl, IInspectableVtbl,
-    IPointerPointVtbl, IPointerRoutedEventArgsVtbl, ITextBlockVtbl, IUIElement10Vtbl,
-    IUIElementVtbl, IUnknownVtbl, IVisualTreeService3Vtbl, IXamlDiagnosticsVtbl, InstanceHandle,
-    WinRtPoint, WinRtThickness, get_element_composition_preview_statics, get_focus_manager_statics,
-    get_focus_manager_statics7, get_ui_element_statics, os_animations_enabled, query_interface,
+    IID_ITEXTBLOCK, IID_IUIELEMENT, IID_IUIELEMENT10, IInspectableVtbl, IPointerPointVtbl,
+    IPointerRoutedEventArgsVtbl, ITextBlockVtbl, IUIElement10Vtbl, IUIElementVtbl, IUnknownVtbl,
+    IVisualTreeService3Vtbl, IXamlDiagnosticsVtbl, InstanceHandle, WinRtPoint, WinRtThickness,
+    get_element_composition_preview_statics, get_focus_manager_statics, get_focus_manager_statics7,
+    get_ui_element_statics, os_animations_enabled, query_interface,
 };
 
 const POINTER_FRESHNESS: Duration = Duration::from_millis(1600);
@@ -236,14 +236,12 @@ impl FolderMorphTracker {
 
         // Fast path when already attached to the same `StartFolderModal` with identical params:
         // still re-sync & self-heal visibility (critical across preset/size switches!).
-        let already_same = self
-            .state
-            .lock()
-            .ok()
-            .is_some_and(|st| {
-                st.hooks.as_ref().is_some_and(|h| h.modal_handle == modal_handle)
-                    && st.params.as_ref() == Some(params)
-            });
+        let already_same = self.state.lock().ok().is_some_and(|st| {
+            st.hooks
+                .as_ref()
+                .is_some_and(|h| h.modal_handle == modal_handle)
+                && st.params.as_ref() == Some(params)
+        });
         if already_same {
             if let Ok(mut st) = self.state.lock() {
                 st.visuals_clean = false;
@@ -312,8 +310,8 @@ impl FolderMorphTracker {
 
         // Hook `PointerPressed` (with `handledEventsToo = true`) on `PageRoot` to capture exact click coords.
         let state_for_ptr = Arc::clone(&self.state);
-        let pointer_hook = page_root_handle
-            .and_then(|pr| register_pointer_hook(diag, pr, state_for_ptr));
+        let pointer_hook =
+            page_root_handle.and_then(|pr| register_pointer_hook(diag, pr, state_for_ptr));
 
         // Hook ONE single global `LayoutUpdated` listener (preferring `PageRoot`, which is always
         // live even while `StartFolderModal` is `Collapsed`, falling back to `StartFolderModal`).
@@ -387,7 +385,8 @@ impl FolderMorphTracker {
         let initial_lv1 = find_descendant_by_name(modal_handle, "LevelOneGridView", &nodes);
         let initial_lv2 = find_descendant_by_name(modal_handle, "LevelTwoGridView", &nodes);
         let initial_title = find_descendant_by_name(modal_handle, "FolderNameTextBlock", &nodes);
-        let initial_sub_title = find_descendant_by_name(modal_handle, "SubFolderNameTextBlock", &nodes);
+        let initial_sub_title =
+            find_descendant_by_name(modal_handle, "SubFolderNameTextBlock", &nodes);
         let initial_back_btn = find_descendant_by_name(modal_handle, "GoToLevelOneButton", &nodes);
 
         if let Ok(mut st) = self.state.lock() {
@@ -424,7 +423,13 @@ impl FolderMorphTracker {
         // `Grid#Root`, `UniversalTileContainer` (if mounted), and `LevelTwoGridView` (if mounted)
         // so EVERY open/close & `LevelOne <-> LevelTwo` transition fires immediately on frame 0
         // even when XAML skips `LayoutUpdated`!
-        ensure_dp_callback(&self.state, diag, modal_handle, DP_KIND_VISIBILITY, &tick_cb);
+        ensure_dp_callback(
+            &self.state,
+            diag,
+            modal_handle,
+            DP_KIND_VISIBILITY,
+            &tick_cb,
+        );
         ensure_dp_callback(&self.state, diag, modal_handle, DP_KIND_HIT_TEST, &tick_cb);
         if let Some(rh) = root_handle {
             ensure_dp_callback(&self.state, diag, rh, DP_KIND_VISIBILITY, &tick_cb);
@@ -485,7 +490,9 @@ impl FolderMorphTracker {
             close_ms,
         ) = {
             let Ok(st) = self.state.lock() else { return };
-            let (Some(d), Some(nf), Some(h)) = (st.diag.as_ref(), st.nodes_fn.as_ref(), st.hooks.as_ref()) else {
+            let (Some(d), Some(nf), Some(h)) =
+                (st.diag.as_ref(), st.nodes_fn.as_ref(), st.hooks.as_ref())
+            else {
                 return;
             };
             (
@@ -515,12 +522,15 @@ impl FolderMorphTracker {
             return;
         }
         let mut nodes_opt: Option<HashMap<InstanceHandle, VisualNodeDto>> = None;
-        let resolve = |cached: Option<InstanceHandle>, name: &str, nodes_opt: &mut Option<HashMap<InstanceHandle, VisualNodeDto>>| {
-            cached.or_else(|| {
-                let nodes = nodes_opt.get_or_insert_with(&*nodes_fn);
-                find_descendant_by_name(modal_h, name, nodes)
-            })
-        };
+        let resolve =
+            |cached: Option<InstanceHandle>,
+             name: &str,
+             nodes_opt: &mut Option<HashMap<InstanceHandle, VisualNodeDto>>| {
+                cached.or_else(|| {
+                    let nodes = nodes_opt.get_or_insert_with(&*nodes_fn);
+                    find_descendant_by_name(modal_h, name, nodes)
+                })
+            };
         let utc_h = resolve(cached_utc, "UniversalTileContainer", &mut nodes_opt);
         let gvc_h = resolve(cached_gvc, "GridViewContainer", &mut nodes_opt);
         let labels_h = resolve(cached_labels, "FolderLabels", &mut nodes_opt);
@@ -585,7 +595,10 @@ impl FolderMorphTracker {
         } else {
             // Also unconditionally heal an open folder on foreground wake / preset refresh so
             // DWM can never strand `StartFolderModal` or its children invisible after a hide race!
-            reset_visuals_clean(&diag, &[Some(modal_h), root_h, content_h, utc_h, gvc_h, labels_h]);
+            reset_visuals_clean(
+                &diag,
+                &[Some(modal_h), root_h, content_h, utc_h, gvc_h, labels_h],
+            );
             if in_level_two {
                 reset_visuals_clean(&diag, &[lv2_h, sub_title_h, back_h]);
             } else {
@@ -610,7 +623,11 @@ impl FolderMorphTracker {
             .state
             .lock()
             .ok()
-            .and_then(|st| st.hooks.as_ref().map(|h| !keep_handles.contains(&h.modal_handle)))
+            .and_then(|st| {
+                st.hooks
+                    .as_ref()
+                    .map(|h| !keep_handles.contains(&h.modal_handle))
+            })
             .unwrap_or(false);
         if should_revert {
             self.revert_all();
@@ -660,10 +677,17 @@ impl FolderMorphTracker {
             let Ok(st) = self.state.lock() else {
                 return Vec::new();
             };
-            let (Some(d), Some(nf), Some(h)) = (st.diag.as_ref(), st.nodes_fn.as_ref(), st.hooks.as_ref()) else {
+            let (Some(d), Some(nf), Some(h)) =
+                (st.diag.as_ref(), st.nodes_fn.as_ref(), st.hooks.as_ref())
+            else {
                 return Vec::new();
             };
-            (Arc::clone(d), Arc::clone(nf), h.page_root_handle, h.top_level_handle)
+            (
+                Arc::clone(d),
+                Arc::clone(nf),
+                h.page_root_handle,
+                h.top_level_handle,
+            )
         };
         let Some(page_h) = page_h else {
             return Vec::new();
@@ -674,7 +698,14 @@ impl FolderMorphTracker {
         let nodes = nodes_fn();
         collect_folder_tile_candidates(&diag, &page_ui, top_h, &nodes)
             .into_iter()
-            .map(|c| (c.tile_handle, c.label, c.hit_rect.to_array(), c.icon_rect.to_array()))
+            .map(|c| {
+                (
+                    c.tile_handle,
+                    c.label,
+                    c.hit_rect.to_array(),
+                    c.icon_rect.to_array(),
+                )
+            })
             .collect()
     }
 
@@ -776,7 +807,9 @@ impl FolderMorphTracker {
 
         if let Some(h) = hooks {
             // SAFETY: Unregisters the single `LayoutUpdated` token on XAML UI thread.
-            let _ = unsafe { (h.layout_fe.vtbl().remove_LayoutUpdated)(h.layout_fe.as_raw(), h.layout_token) };
+            let _ = unsafe {
+                (h.layout_fe.vtbl().remove_LayoutUpdated)(h.layout_fe.as_raw(), h.layout_token)
+            };
             if let Some(ph) = h.pointer_hook {
                 unregister_pointer_hook(ph);
             }
@@ -847,9 +880,9 @@ fn register_pointer_hook(
             return;
         }
         // SAFETY: Queries `IPointerRoutedEventArgs` from `args` delivered by WinRT on UI thread.
-        let Ok(args) =
-            (unsafe { query_interface::<IPointerRoutedEventArgsVtbl>(raw_args, &IID_IPOINTERROUTEDEVENTARGS) })
-        else {
+        let Ok(args) = (unsafe {
+            query_interface::<IPointerRoutedEventArgsVtbl>(raw_args, &IID_IPOINTERROUTEDEVENTARGS)
+        }) else {
             return;
         };
         let mut raw_pt: *mut c_void = std::ptr::null_mut();
@@ -865,7 +898,9 @@ fn register_pointer_hook(
             return;
         };
         // SAFETY: Queries `IPointerPoint` to read DIP coordinates in `PageRoot` space.
-        let Ok(pp) = (unsafe { query_interface::<IPointerPointVtbl>(pt_unk.as_raw(), &IID_IPOINTERPOINT) }) else {
+        let Ok(pp) =
+            (unsafe { query_interface::<IPointerPointVtbl>(pt_unk.as_raw(), &IID_IPOINTERPOINT) })
+        else {
             return;
         };
         let mut pos = WinRtPoint { X: 0.0, Y: 0.0 };
@@ -934,7 +969,9 @@ fn ensure_dp_callback(
     // SAFETY: Calls verified `IUIElementStatics` slot 35 (`IsHitTestVisibleProperty`) or slot 36 (`VisibilityProperty`).
     let hr = unsafe {
         match dp_kind {
-            DP_KIND_VISIBILITY => (statics.vtbl().get_VisibilityProperty)(statics.as_raw(), &raw mut raw_dp),
+            DP_KIND_VISIBILITY => {
+                (statics.vtbl().get_VisibilityProperty)(statics.as_raw(), &raw mut raw_dp)
+            }
             DP_KIND_HIT_TEST => {
                 (statics.vtbl().get_IsHitTestVisibleProperty)(statics.as_raw(), &raw mut raw_dp)
             }
@@ -952,7 +989,9 @@ fn ensure_dp_callback(
         return;
     };
     // SAFETY: Standard COM `QueryInterface` for `Windows.UI.Xaml.IDependencyObject2`.
-    let Ok(obj) = (unsafe { query_interface::<IDependencyObject2Vtbl>(insp.as_raw(), &IID_IDEPENDENCYOBJECT2) }) else {
+    let Ok(obj) = (unsafe {
+        query_interface::<IDependencyObject2Vtbl>(insp.as_raw(), &IID_IDEPENDENCYOBJECT2)
+    }) else {
         return;
     };
     let delegate = DependencyPropertyChangedDelegate::create(Arc::clone(notify));
@@ -1018,7 +1057,9 @@ fn flush_evictions(
     evict_queue: &Arc<Mutex<Vec<InstanceHandle>>>,
 ) {
     let batch = {
-        let Ok(mut q) = evict_queue.lock() else { return };
+        let Ok(mut q) = evict_queue.lock() else {
+            return;
+        };
         if q.is_empty() {
             return;
         }
@@ -1042,10 +1083,16 @@ fn try_flush_evictions(
     canvas_arc: &Arc<Mutex<FolderCanvasRestorer>>,
     evict_queue: &Arc<Mutex<Vec<InstanceHandle>>>,
 ) {
-    let Ok(mut st) = state_arc.try_lock() else { return };
-    let Ok(mut c) = canvas_arc.try_lock() else { return };
+    let Ok(mut st) = state_arc.try_lock() else {
+        return;
+    };
+    let Ok(mut c) = canvas_arc.try_lock() else {
+        return;
+    };
     let batch = {
-        let Ok(mut q) = evict_queue.lock() else { return };
+        let Ok(mut q) = evict_queue.lock() else {
+            return;
+        };
         if q.is_empty() {
             return;
         }
@@ -1167,7 +1214,6 @@ fn run_layout_tick_once(
     is_open_flag: &Arc<AtomicBool>,
     tree_dirty: &Arc<AtomicBool>,
 ) {
-
     let (
         diag,
         nodes_fn,
@@ -1214,7 +1260,9 @@ fn run_layout_tick_once(
         st.layout_tick_count = st.layout_tick_count.saturating_add(1);
         let now = Instant::now();
         let allow = match st.burst_window_start {
-            Some(ws) if now.duration_since(ws) < Duration::from_millis(50) => st.burst_layout_writes < 4,
+            Some(ws) if now.duration_since(ws) < Duration::from_millis(50) => {
+                st.burst_layout_writes < 4
+            }
             _ => {
                 st.burst_window_start = None;
                 st.burst_layout_writes = 0;
@@ -1297,7 +1345,9 @@ fn run_layout_tick_once(
     if currently_open {
         // Keep `Grid#Root`'s `CompositeTransform` pinned at identity `(1, 1)` and keep Windows'
         // floating modal box hidden ONLY if it is currently visible (strict read-before-write!).
-        let rt_scale = root_h.map_or([1.0, 1.0], |rh| neutralize_root_composite_transform(&diag, rh));
+        let rt_scale = root_h.map_or([1.0, 1.0], |rh| {
+            neutralize_root_composite_transform(&diag, rh)
+        });
         if params.full_canvas
             && let Some(bh) = box_h
             && let Some(bui) = query_ui(&diag, bh)
@@ -1339,7 +1389,8 @@ fn run_layout_tick_once(
             let mut sub_title_h = cached_sub_title;
             let mut back_h = cached_back_btn;
             let need_l2_lookup = lv2_h.is_none()
-                || (was_tree_dirty && (lv1_h.is_none() || sub_title_h.is_none() || back_h.is_none()));
+                || (was_tree_dirty
+                    && (lv1_h.is_none() || sub_title_h.is_none() || back_h.is_none()));
             let lv2_state = if need_l2_lookup {
                 let nodes = nodes_opt.get_or_insert_with(&*nodes_fn);
                 lv1_h = find_descendant_by_name(modal_h, "LevelOneGridView", nodes);
@@ -1364,7 +1415,8 @@ fn run_layout_tick_once(
                         lv1_h = find_descendant_by_name(modal_h, "LevelOneGridView", nodes);
                         lv2_h = find_descendant_by_name(modal_h, "LevelTwoGridView", nodes);
                         title_h = find_descendant_by_name(modal_h, "FolderNameTextBlock", nodes);
-                        sub_title_h = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", nodes);
+                        sub_title_h =
+                            find_descendant_by_name(modal_h, "SubFolderNameTextBlock", nodes);
                         back_h = find_descendant_by_name(modal_h, "GoToLevelOneButton", nodes);
                         subscribe_level_two_dp_callbacks(
                             state_arc,
@@ -1421,10 +1473,9 @@ fn run_layout_tick_once(
                 // LevelOne` slide-out ends, immediately release their GPU `Visual`s back to clean
                 // identity `(Opacity = 1.0, Translation = 0)` so the next nested subfolder click
                 // starts 100% visible by default on frame 0!
-                let still_vis = release_collapsed_level_two_visuals(&diag, lv2_h, sub_title_h, back_h);
-                if !still_vis
-                    && let Ok(mut st) = state_arc.lock()
-                {
+                let still_vis =
+                    release_collapsed_level_two_visuals(&diag, lv2_h, sub_title_h, back_h);
+                if !still_vis && let Ok(mut st) = state_arc.lock() {
                     st.lv2_visual_hidden = false;
                 }
             }
@@ -1468,7 +1519,8 @@ fn run_layout_tick_once(
                         || open_settle_ticks < 1
                         || entered_level_two
                         || pending_l2_enforce);
-                if entered_level_two && !allow_layout_write
+                if entered_level_two
+                    && !allow_layout_write
                     && let Ok(mut st) = state_arc.lock()
                 {
                     // Retry ONLY a throttled `LevelTwo` entry once; NEVER re-arm `tree_dirty`
@@ -1480,13 +1532,15 @@ fn run_layout_tick_once(
 
                 if need_enforce || need_icon_anim || needs_reverse_hide_refresh {
                     let nodes = nodes_opt.take().unwrap_or_else(&*nodes_fn);
-                    let utc_now = find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes);
+                    let utc_now =
+                        find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes);
                     let gvc_now = find_descendant_by_name(modal_h, "GridViewContainer", &nodes);
                     let labels_now = find_descendant_by_name(modal_h, "FolderLabels", &nodes);
                     let lv1_now = find_descendant_by_name(modal_h, "LevelOneGridView", &nodes);
                     let lv2_now = find_descendant_by_name(modal_h, "LevelTwoGridView", &nodes);
                     let title_now = find_descendant_by_name(modal_h, "FolderNameTextBlock", &nodes);
-                    let sub_title_now = find_descendant_by_name(modal_h, "SubFolderNameTextBlock", &nodes);
+                    let sub_title_now =
+                        find_descendant_by_name(modal_h, "SubFolderNameTextBlock", &nodes);
                     let back_now = find_descendant_by_name(modal_h, "GoToLevelOneButton", &nodes);
                     if let Some(uh) = utc_now {
                         ensure_dp_callback(state_arc, &diag, uh, DP_KIND_VISIBILITY, &dp_notify);
@@ -1501,7 +1555,8 @@ fn run_layout_tick_once(
                     );
                     let mut mutated = false;
                     if need_enforce && let Ok(mut c) = canvas_arc.lock() {
-                        mutated = c.enforce_while_open(&diag, modal_h, canvas_w, max_canvas_h, &nodes);
+                        mutated =
+                            c.enforce_while_open(&diag, modal_h, canvas_w, max_canvas_h, &nodes);
                     }
                     if needs_reverse_hide_refresh || size_changed {
                         refresh_reverse_hide_bounds(
@@ -1528,7 +1583,11 @@ fn run_layout_tick_once(
                         && let Some(modal_vis) = get_element_visual(&s1, &modal_ui)
                         && let Ok(compositor) = modal_vis.Compositor()
                     {
-                        let origin_rect = state_arc.lock().ok().map(|s| s.active_origin).unwrap_or_default();
+                        let origin_rect = state_arc
+                            .lock()
+                            .ok()
+                            .map(|s| s.active_origin)
+                            .unwrap_or_default();
                         anim_count = animate_open_folder_icons(
                             &diag,
                             &s1,
@@ -1544,7 +1603,8 @@ fn run_layout_tick_once(
                     if let Ok(mut st) = state_arc.lock() {
                         st.cached_utc_handle = utc_now.or(st.cached_utc_handle);
                         st.cached_gvc_handle = gvc_now.or(st.cached_gvc_handle);
-                        st.cached_folder_labels_handle = labels_now.or(st.cached_folder_labels_handle);
+                        st.cached_folder_labels_handle =
+                            labels_now.or(st.cached_folder_labels_handle);
                         st.cached_lv1_handle = lv1_now.or(st.cached_lv1_handle);
                         st.cached_lv2_handle = lv2_now.or(st.cached_lv2_handle);
                         st.cached_folder_title_handle = title_now.or(st.cached_folder_title_handle);
@@ -1578,8 +1638,9 @@ fn run_layout_tick_once(
             // stopping finished animations and re-committing `Opacity = 1.0, Scale = (1,1,1)`
             // guarantees zero stranded blank pages with zero visual pop!
             let open_done = !open_healed_once
-                && open_started_at
-                    .is_some_and(|t| t.elapsed() >= Duration::from_millis(u64::from(params.open_ms) + 80));
+                && open_started_at.is_some_and(|t| {
+                    t.elapsed() >= Duration::from_millis(u64::from(params.open_ms) + 80)
+                });
             if open_done {
                 reset_visuals_clean(
                     &diag,
@@ -1749,7 +1810,11 @@ fn refresh_reverse_hide_bounds(
             h: settled_h,
         }
     };
-    let origin_rect = state_arc.lock().ok().map(|s| s.active_origin).unwrap_or_default();
+    let origin_rect = state_arc
+        .lock()
+        .ok()
+        .map(|s| s.active_origin)
+        .unwrap_or_default();
     let tf = if content_h.is_some() {
         compute_content_origin_morph(origin_rect, r)
     } else {
@@ -1761,7 +1826,15 @@ fn refresh_reverse_hide_bounds(
         && let Some(modal_vis) = get_element_visual(&s1, &modal_ui)
         && let Ok(compositor) = modal_vis.Compositor()
     {
-        clip_ok = apply_folder_canvas_clip(&modal_vis, &compositor, page_w, page_h_px, search_h_px, 20.0).is_ok();
+        clip_ok = apply_folder_canvas_clip(
+            &modal_vis,
+            &compositor,
+            page_w,
+            page_h_px,
+            search_h_px,
+            20.0,
+        )
+        .is_ok();
     }
     if let Ok(mut st) = state_arc.lock() {
         st.active_target = r;
@@ -1792,7 +1865,9 @@ fn handle_folder_open(
 ) {
     let nodes = nodes_opt.unwrap_or_else(&**nodes_fn);
     let Some(page_h) = page_h else { return };
-    let Some(page_ui) = query_ui(diag, page_h) else { return };
+    let Some(page_ui) = query_ui(diag, page_h) else {
+        return;
+    };
     let (page_w, page_h_px) = query_actual_size(diag, page_h).unwrap_or((832.0, 580.0));
 
     // 1. Apply full-width symmetric 5–6 column layout, unlock 252px row cap, hide `PipsPager`,
@@ -1833,7 +1908,8 @@ fn handle_folder_open(
             let _ = neutralize_root_composite_transform(diag, gvc);
         }
         if let Ok(mut c) = canvas_arc.lock() {
-            let (found, mutated) = c.apply_open_canvas(diag, modal_h, canvas_w, max_canvas_h, &nodes);
+            let (found, mutated) =
+                c.apply_open_canvas(diag, modal_h, canvas_w, max_canvas_h, &nodes);
             has_canvas = found;
             any_layout_mutated |= mutated;
         }
@@ -1900,14 +1976,7 @@ fn handle_folder_open(
 
     // 3. Resolve exact clicked folder tile origin via 3-tier resolver (Pointer -> Focus -> Title).
     let (origin_rect, origin_source) = resolve_origin_tile_rect(
-        diag,
-        &page_ui,
-        modal_h,
-        top_h,
-        &nodes,
-        last_ptr,
-        page_w,
-        page_h_px,
+        diag, &page_ui, modal_h, top_h, &nodes, last_ptr, page_w, page_h_px,
     );
     let tf = if content_h.is_some() {
         compute_content_origin_morph(origin_rect, target_rect)
@@ -1919,9 +1988,17 @@ fn handle_folder_open(
     //    stationary GPU-clipped `StartFolderModal` (strictly confined above the bottom footer and
     //    inside the rounded outer corners on EVERY frame of open & close!).
     let mut newly_touched = Vec::new();
-    for h in [gvc_pre, labels_pre, lv1_pre, lv2_pre, title_pre, sub_title_pre, back_pre]
-        .into_iter()
-        .flatten()
+    for h in [
+        gvc_pre,
+        labels_pre,
+        lv1_pre,
+        lv2_pre,
+        title_pre,
+        sub_title_pre,
+        back_pre,
+    ]
+    .into_iter()
+    .flatten()
     {
         newly_touched.push(h);
     }
@@ -1984,7 +2061,9 @@ fn handle_folder_open(
             && let Some(morph_vis) = get_element_visual(&s1, &morph_ui)
         {
             // SAFETY: Ensures `Translation` channel is enabled on `ContentControl`.
-            let _ = unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), morph_ui.as_raw(), true) };
+            let _ = unsafe {
+                (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), morph_ui.as_raw(), true)
+            };
             let _ = start_folder_open_morph(
                 &morph_vis,
                 &compositor,
@@ -2024,7 +2103,8 @@ fn handle_folder_open(
             && let Some(sr_vis) = get_element_visual(&s1, &sr_ui)
         {
             // SAFETY: Enables `Translation` channel on Search Row for subtle upward glide.
-            let _ = unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), sr_ui.as_raw(), true) };
+            let _ =
+                unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), sr_ui.as_raw(), true) };
             let (sw, sh) = query_actual_size(diag, sr_h).unwrap_or((772.0, 64.0));
             start_background_recede(
                 &sr_vis,
@@ -2049,7 +2129,8 @@ fn handle_folder_open(
             && let Some(lbl_vis) = get_element_visual(&s1, &lbl_ui)
         {
             // SAFETY: Enables `Translation` channel on `FolderLabels`.
-            let _ = unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), lbl_ui.as_raw(), true) };
+            let _ =
+                unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), lbl_ui.as_raw(), true) };
             start_title_reveal(&lbl_vis, &compositor, 65, 155);
             newly_touched.push(lbl_h);
         }
@@ -2103,7 +2184,8 @@ fn handle_folder_open(
         st.cached_folder_title_handle = title_pre.or(st.cached_folder_title_handle);
         st.cached_sub_title_handle = sub_title_pre.or(st.cached_sub_title_handle);
         st.cached_back_btn_handle = back_pre.or(st.cached_back_btn_handle);
-        st.last_applied_canvas_dims = has_canvas.then_some((canvas_w.round() as i32, max_canvas_h.round() as i32));
+        st.last_applied_canvas_dims =
+            has_canvas.then_some((canvas_w.round() as i32, max_canvas_h.round() as i32));
         if any_layout_mutated {
             record_layout_write(&mut st);
         }
@@ -2140,7 +2222,9 @@ fn catch_up_deferred_folder_mount(
 ) {
     let nodes = nodes_opt.unwrap_or_else(&**nodes_fn);
     let Some(page_h) = page_h else { return };
-    let Some(page_ui) = query_ui(diag, page_h) else { return };
+    let Some(page_ui) = query_ui(diag, page_h) else {
+        return;
+    };
     let (page_w, page_h_px) = query_actual_size(diag, page_h).unwrap_or((832.0, 580.0));
     let mut newly_touched = Vec::new();
     let mut now_canvas_styled = canvas_styled;
@@ -2151,7 +2235,11 @@ fn catch_up_deferred_folder_mount(
     let mut new_tf: Option<MorphTransform> = None;
     let mut animated_icons = 0usize;
 
-    let origin_rect = state_arc.lock().ok().map(|s| s.active_origin).unwrap_or_default();
+    let origin_rect = state_arc
+        .lock()
+        .ok()
+        .map(|s| s.active_origin)
+        .unwrap_or_default();
 
     if !canvas_styled && find_descendant_by_name(modal_h, "GridViewContainer", &nodes).is_some() {
         let canvas_w = (page_w - 56.0).max(360.0);
@@ -2170,7 +2258,8 @@ fn catch_up_deferred_folder_mount(
                 let _ = neutralize_root_composite_transform(diag, gvc);
             }
             if let Ok(mut c) = canvas_arc.lock() {
-                let (found, mutated) = c.apply_open_canvas(diag, modal_h, canvas_w, max_canvas_h, &nodes);
+                let (found, mutated) =
+                    c.apply_open_canvas(diag, modal_h, canvas_w, max_canvas_h, &nodes);
                 now_canvas_styled = found;
                 any_layout_mutated |= mutated;
             }
@@ -2225,7 +2314,9 @@ fn catch_up_deferred_folder_mount(
                     search_h_px,
                     20.0,
                 );
-                if let Some(utc) = find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes) {
+                if let Some(utc) =
+                    find_descendant_by_name(modal_h, "UniversalTileContainer", &nodes)
+                {
                     newly_touched.push(utc);
                 }
                 if let Some(lbl_h) = find_descendant_by_name(modal_h, "FolderLabels", &nodes)
@@ -2233,7 +2324,9 @@ fn catch_up_deferred_folder_mount(
                     && let Some(lbl_vis) = get_element_visual(&s1, &lbl_ui)
                 {
                     // SAFETY: Enables `Translation` on `FolderLabels` for title reveal.
-                    let _ = unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), lbl_ui.as_raw(), true) };
+                    let _ = unsafe {
+                        (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), lbl_ui.as_raw(), true)
+                    };
                     start_title_reveal(&lbl_vis, &compositor, 45, 155);
                     newly_touched.push(lbl_h);
                 }
@@ -2532,7 +2625,8 @@ fn apply_level_two_transition(
         if let Some(ui) = query_ui(diag, h) {
             if shift_x.abs() > 1.0 {
                 // SAFETY: Enables `Translation` channel so the hidden layer shifts fully off-canvas.
-                let _ = unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), ui.as_raw(), true) };
+                let _ =
+                    unsafe { (s2.vtbl().SetIsTranslationEnabled)(s2.as_raw(), ui.as_raw(), true) };
             }
             if let Some(vis) = get_element_visual(&s1, &ui) {
                 apply_level_one_hide(&vis, shift_x);
@@ -2587,18 +2681,19 @@ fn apply_level_two_transition(
         // sliding out from `LevelTwo -> LevelOne`); elements already `Collapsed (1)` reset to
         // clean identity `(Opacity = 1.0, Translation = 0)` so they can NEVER strand invisible!
         let mut any_lv2_hidden = false;
-        let isolate_if_visible = |h: InstanceHandle, touched: &mut Vec<InstanceHandle>, flag: &mut bool| {
-            let is_vis = read_vis_and_hit_opt(diag, h).is_some_and(|(v, _)| v == 0);
-            if is_vis {
-                hide_handle(h, shift, touched);
-                *flag = true;
-            } else if let Some(ui) = query_ui(diag, h)
-                && let Some(vis) = get_element_visual(&s1, &ui)
-            {
-                reset_visual_clean(&vis);
-                touched.push(h);
-            }
-        };
+        let isolate_if_visible =
+            |h: InstanceHandle, touched: &mut Vec<InstanceHandle>, flag: &mut bool| {
+                let is_vis = read_vis_and_hit_opt(diag, h).is_some_and(|(v, _)| v == 0);
+                if is_vis {
+                    hide_handle(h, shift, touched);
+                    *flag = true;
+                } else if let Some(ui) = query_ui(diag, h)
+                    && let Some(vis) = get_element_visual(&s1, &ui)
+                {
+                    reset_visual_clean(&vis);
+                    touched.push(h);
+                }
+            };
         if let Some(h) = back_h {
             if let Ok(mut c) = canvas_arc.lock() {
                 let _ = c.set_hit_test_visible(diag, h, false);
@@ -2663,7 +2758,10 @@ fn resolve_origin_tile_rect(
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, c)| c)
         {
-            return (nearest.icon_rect, format!("pointer_near({})", nearest.label));
+            return (
+                nearest.icon_rect,
+                format!("pointer_near({})", nearest.label),
+            );
         }
     }
 
@@ -2737,12 +2835,16 @@ fn collect_folder_tile_candidates(
             continue;
         };
         // Skip scrolled-out off-screen tiles so hit-testing always resolves live visible tiles.
-        if hit_rect.w < 40.0 || hit_rect.h < 40.0 || hit_rect.y + hit_rect.h < -32.0 || hit_rect.y > 1200.0 {
+        if hit_rect.w < 40.0
+            || hit_rect.h < 40.0
+            || hit_rect.y + hit_rect.h < -32.0
+            || hit_rect.y > 1200.0
+        {
             continue;
         }
         // Prefer the inner 156x156 2x2 icon card `Border` (child 0 of `CategoryControl`'s root Grid).
-        let icon_rect = find_category_icon_card_rect(diag, page_ui, node.handle, nodes)
-            .unwrap_or(RectF {
+        let icon_rect =
+            find_category_icon_card_rect(diag, page_ui, node.handle, nodes).unwrap_or(RectF {
                 x: hit_rect.x,
                 y: hit_rect.y,
                 w: hit_rect.w,
@@ -2758,7 +2860,10 @@ fn collect_folder_tile_candidates(
     }
 
     // 2. All visible Pinned folder `GridViewItem` tiles inside `PinnedList` (real folders have `FolderPlate`).
-    let pinned_h = nodes.values().find(|n| n.name == "PinnedList").map(|n| n.handle);
+    let pinned_h = nodes
+        .values()
+        .find(|n| n.name == "PinnedList")
+        .map(|n| n.handle);
     if let Some(ph) = pinned_h {
         let mut seen_tiles = HashSet::new();
         for node in nodes.values() {
@@ -2769,7 +2874,8 @@ fn collect_folder_tile_candidates(
                 && let Some(hit_rect) = measure_in_root(diag, tile_h, page_ui)
             {
                 let icon_rect = measure_in_root(diag, node.handle, page_ui).unwrap_or(hit_rect);
-                let label = find_first_text_under(diag, tile_h, nodes).unwrap_or_else(|| "PinnedFolder".to_owned());
+                let label = find_first_text_under(diag, tile_h, nodes)
+                    .unwrap_or_else(|| "PinnedFolder".to_owned());
                 out.push(TileCandidate {
                     tile_handle: tile_h,
                     hit_rect,
@@ -2790,10 +2896,12 @@ fn find_category_icon_card_rect(
     nodes: &HashMap<InstanceHandle, VisualNodeDto>,
 ) -> Option<RectF> {
     // `CategoryControl` -> `Grid` -> child 0 `Border` (156x156 icon cluster card).
-    let grid = nodes.values().find(|n| n.parent == cat_h && n.type_name.ends_with("Grid"))?;
-    let card = nodes
+    let grid = nodes
         .values()
-        .find(|n| n.parent == grid.handle && n.type_name.ends_with("Border") && n.child_index == 0)?;
+        .find(|n| n.parent == cat_h && n.type_name.ends_with("Grid"))?;
+    let card = nodes.values().find(|n| {
+        n.parent == grid.handle && n.type_name.ends_with("Border") && n.child_index == 0
+    })?;
     let r = measure_in_root(diag, card.handle, page_ui)?;
     (r.w >= 48.0 && r.h >= 48.0).then_some(r)
 }
@@ -2854,7 +2962,9 @@ fn animate_open_folder_icons(
                 if cur == gv {
                     return true;
                 }
-                let Some(p) = nodes.get(&cur) else { return false };
+                let Some(p) = nodes.get(&cur) else {
+                    return false;
+                };
                 if p.type_name.ends_with("GridViewItem") || p.name == "PipsPager" || p.parent == 0 {
                     return false;
                 }
@@ -2917,9 +3027,9 @@ fn neutralize_root_composite_transform(
         return [1.0, 1.0];
     };
     // SAFETY: Queries `ICompositeTransform` to inspect & neutralize Windows' `0.04444` scale.
-    let Ok(ct) =
-        (unsafe { query_interface::<ICompositeTransformVtbl>(rt_unk.as_raw(), &IID_ICOMPOSITETRANSFORM) })
-    else {
+    let Ok(ct) = (unsafe {
+        query_interface::<ICompositeTransformVtbl>(rt_unk.as_raw(), &IID_ICOMPOSITETRANSFORM)
+    }) else {
         return [1.0, 1.0];
     };
     let mut sx = 1.0f64;
@@ -2940,10 +3050,7 @@ fn neutralize_root_composite_transform(
     [sx, sy]
 }
 
-fn reset_visuals_clean(
-    diag: &ComPtr<IXamlDiagnosticsVtbl>,
-    handles: &[Option<InstanceHandle>],
-) {
+fn reset_visuals_clean(diag: &ComPtr<IXamlDiagnosticsVtbl>, handles: &[Option<InstanceHandle>]) {
     let Some((s1, _)) = get_element_composition_preview_statics() else {
         return;
     };
@@ -2984,7 +3091,10 @@ fn get_element_visual(
     }
 }
 
-fn query_ui(diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) -> Option<ComPtr<IUIElementVtbl>> {
+fn query_ui(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    handle: InstanceHandle,
+) -> Option<ComPtr<IUIElementVtbl>> {
     let insp = pin_inspectable_handle(diag, handle)?;
     // SAFETY: Standard COM `QueryInterface` for `IUIElement`.
     unsafe { query_interface::<IUIElementVtbl>(insp.as_raw(), &IID_IUIELEMENT) }.ok()
@@ -3018,7 +3128,10 @@ fn read_vis_and_hit(diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle)
     read_vis_and_hit_opt(diag, handle).unwrap_or((1, false))
 }
 
-fn query_actual_size(diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) -> Option<(f64, f64)> {
+fn query_actual_size(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    handle: InstanceHandle,
+) -> Option<(f64, f64)> {
     let fe = query_fe(diag, handle)?;
     let mut w = 0.0f64;
     let mut h = 0.0f64;
@@ -3042,17 +3155,24 @@ fn measure_in_root(
     let (w, h) = query_actual_size(diag, handle)?;
     let mut raw_xf: *mut c_void = std::ptr::null_mut();
     // SAFETY: Calls `IUIElement::TransformToVisual(root_ui)` (slot 98).
-    let hr = unsafe { (ui.vtbl().TransformToVisual)(ui.as_raw(), root_ui.as_raw(), &raw mut raw_xf) };
+    let hr =
+        unsafe { (ui.vtbl().TransformToVisual)(ui.as_raw(), root_ui.as_raw(), &raw mut raw_xf) };
     if !hr.is_ok() || raw_xf.is_null() {
         return None;
     }
     // SAFETY: Adopts AddRef'd `IGeneralTransform*`.
     let xf_unk = unsafe { ComPtr::<IUnknownVtbl>::from_raw(raw_xf) }?;
     // SAFETY: Standard COM `QueryInterface` for `IGeneralTransform`.
-    let xf = unsafe { query_interface::<IGeneralTransformVtbl>(xf_unk.as_raw(), &IID_IGENERALTRANSFORM) }.ok()?;
+    let xf = unsafe {
+        query_interface::<IGeneralTransformVtbl>(xf_unk.as_raw(), &IID_IGENERALTRANSFORM)
+    }
+    .ok()?;
     let mut pt = WinRtPoint { X: 0.0, Y: 0.0 };
     // SAFETY: Transforms `(0, 0)` into `root_ui` coordinates.
-    if unsafe { (xf.vtbl().TransformPoint)(xf.as_raw(), WinRtPoint { X: 0.0, Y: 0.0 }, &raw mut pt) }.is_ok()
+    if unsafe {
+        (xf.vtbl().TransformPoint)(xf.as_raw(), WinRtPoint { X: 0.0, Y: 0.0 }, &raw mut pt)
+    }
+    .is_ok()
         && pt.X.is_finite()
         && pt.Y.is_finite()
     {
@@ -3074,7 +3194,9 @@ fn query_focused_handle(
     let mut raw_focused: *mut c_void = std::ptr::null_mut();
     // Prefer XamlRoot-aware `IFocusManagerStatics7::GetFocusedElement(xaml_root)` for XAML Islands.
     // SAFETY: Queries `IUIElement10::get_XamlRoot` (slot 8) and `IFocusManagerStatics7::GetFocusedElement`.
-    if let Ok(el10) = unsafe { query_interface::<IUIElement10Vtbl>(page_ui.as_raw(), &IID_IUIELEMENT10) } {
+    if let Ok(el10) =
+        unsafe { query_interface::<IUIElement10Vtbl>(page_ui.as_raw(), &IID_IUIELEMENT10) }
+    {
         let mut raw_xr: *mut c_void = std::ptr::null_mut();
         if unsafe { (el10.vtbl().get_XamlRoot)(el10.as_raw(), &raw mut raw_xr) }.is_ok()
             && !raw_xr.is_null()
@@ -3105,7 +3227,10 @@ fn query_focused_handle(
     (hr.is_ok() && h != 0).then_some(h)
 }
 
-fn read_text_block_text(diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) -> Option<String> {
+fn read_text_block_text(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    handle: InstanceHandle,
+) -> Option<String> {
     let insp = pin_inspectable_handle(diag, handle)?;
     // SAFETY: Standard COM `QueryInterface` for `ITextBlock`.
     let tb = unsafe { query_interface::<ITextBlockVtbl>(insp.as_raw(), &IID_ITEXTBLOCK) }.ok()?;
@@ -3120,7 +3245,9 @@ fn read_text_block_text(diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHan
     Some(hs.to_string_lossy())
 }
 
-fn find_search_row_handle(nodes: &HashMap<InstanceHandle, VisualNodeDto>) -> Option<InstanceHandle> {
+fn find_search_row_handle(
+    nodes: &HashMap<InstanceHandle, VisualNodeDto>,
+) -> Option<InstanceHandle> {
     let main_content = nodes.values().find(|n| n.name == "MainContent")?;
     nodes
         .values()

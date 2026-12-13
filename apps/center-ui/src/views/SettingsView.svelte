@@ -222,38 +222,55 @@
             <div class="setting-copy">
               <span class="setting-title">{store.l('Application Updates', 'تحديثات التطبيق')}</span>
               <span class="setting-desc">
-                {store.l(
-                  'Updates are managed by the Microsoft Store.',
-                  'تتم إدارة التحديثات عبر متجر مايكروسوفت.',
-                )}
-              </span>
-            </div>
-          </div>
-        {:else}
-          <div class="setting-row">
-            <div class="setting-copy">
-              <span class="setting-title">
-                {store.l('Deskr', 'Deskr')} <span class="mono ver-tag">v1.0.1</span>
-              </span>
-              <span class="setting-desc">
-                {store.l(
-                  'Check GitHub Releases for new versions and signed standalone updates.',
-                  'التحقق من إصدارات GitHub بحثاً عن تحديثات جديدة وموقّعة.',
+                {store.t(
+                  'center',
+                  'updates_managed_by_store',
+                  store.l(
+                    'Managed by Microsoft Store',
+                    'تتم إدارة التحديثات عبر متجر مايكروسوفت',
+                  ),
                 )}
               </span>
             </div>
             <button
               type="button"
-              class="btn btn-sm"
+              class="btn btn-sm check-updates-btn"
+              onclick={() => store.openMicrosoftStore()}
+            >
+              <span>
+                {store.t(
+                  'center',
+                  'updates_open_store',
+                  store.l('Open in Microsoft Store', 'فتح في متجر مايكروسوفت'),
+                )}
+              </span>
+            </button>
+          </div>
+        {:else}
+          <div class="setting-row">
+            <div class="setting-copy">
+              <span class="setting-title">
+                {store.l('Deskr', 'Deskr')} <span class="mono ver-tag">v1.0.2</span>
+              </span>
+              <span class="setting-desc">
+                {store.l(
+                  'Check GitHub Releases for new versions and SHA-256 verified in-app updates.',
+                  'التحقق من إصدارات GitHub بحثاً عن تحديثات جديدة متحقق منها بـ SHA-256.',
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="btn btn-sm check-updates-btn"
               disabled={store.checkingUpdates || store.updating}
               onclick={() => store.runUpdateCheck()}
             >
-              <span class="btn-icon" class:spinning={store.checkingUpdates} aria-hidden="true">
-                <RefreshCw size={13} strokeWidth={1.6} />
+              <span class="refresh-icon" class:spinning={store.checkingUpdates} aria-hidden="true">
+                <RefreshCw size={13.5} strokeWidth={1.7} />
               </span>
               <span>
                 {store.checkingUpdates
-                  ? store.l('Checking for updates...', 'جاري التحقق من التحديثات...')
+                  ? store.t('center', 'updates_checking', store.l('Checking for updates...', 'جاري التحقق من التحديثات...'))
                   : store.l('Check for Updates', 'التحقق من التحديثات')}
               </span>
             </button>
@@ -419,12 +436,27 @@
     margin-inline-start: 4px;
   }
 
-  .btn-icon {
+  .check-updates-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    gap: 8px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
-  .btn-icon.spinning {
+  .refresh-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    line-height: 0;
+    transform-origin: center;
+  }
+
+  .refresh-icon.spinning {
     animation: settings-spin 900ms linear infinite;
   }
 

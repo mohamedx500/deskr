@@ -132,8 +132,8 @@ fn build_release_companion_dll(
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
     let base = repo_root.join("apps").join(app_dir);
     let status = Command::new(&cargo)
-        .args(["build", "--release", "--lib", "--manifest-path"])
-        .arg(base.join("Cargo.toml"))
+        .current_dir(&base)
+        .args(["build", "--release", "--lib", "--locked"])
         .status()
         .with_context(|| format!("build release {dll_name}"))?;
     anyhow::ensure!(status.success(), "cargo build --release {dll_name} failed");

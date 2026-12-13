@@ -1,6 +1,7 @@
 /** Reactive Svelte 5 Control Center state store (IPC + offline fallback + live locale/theme/search). */
 
 import {
+  cancelUpdateDownload,
   checkForUpdates,
   copyToClipboard,
   downloadCatalogAsset,
@@ -8,6 +9,7 @@ import {
   getBootstrapState,
   getLocaleCatalog,
   installVerifiedUpdate,
+  openMicrosoftStorePage,
   openReleasePage,
   openWindowsStartupSettings,
   pickNativeDialog,
@@ -56,6 +58,7 @@ class CenterStore {
   checkingUpdates = $state(false);
   updateError = $state<string | null>(null);
   updating = $state(false);
+  cancellingUpdate = $state(false);
   wizardDismissed = $state(false);
   downloads = $state<Record<string, CatalogDownloadProgress>>({});
 
@@ -241,6 +244,17 @@ class CenterStore {
           this.downloads = { ...this.downloads, [progress.asset_id]: progress };
         },
         onUpdateProgress: (progress) => {
+          if (progress.phase === 'cancelled') {
+            this.updating = false;
+            this.cancellingUpdate = false;
+            this.updateProgress = null;
+            this.updateError = null;
+            return;
+          }
+          if (progress.phase === 'failed') {
+            this.updating = false;
+            this.cancellingUpdate = false;
+          }
           this.updateProgress = progress;
         },
       });
@@ -644,7 +658,7 @@ class CenterStore {
       }
       if (!text && this.data) {
         text = [
-          `Deskr Control Center v1.0.1`,
+          `Deskr Control Center v1.0.2`,
           `OS: ${this.data.os_build}`,
           `Mode: ${this.data.is_portable ? 'Portable' : 'Installed'}`,
           `Engine: ${this.connected ? 'Connected' : 'Offline'}`,
@@ -756,22 +770,60 @@ class CenterStore {
     }
   }
 
+  async openMicrosoftStore(): Promise<void> {
+    try {
+      await openMicrosoftStorePage();
+    } catch (err) {
+      this.notify(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   async installUpdate(): Promise<void> {
     if (!this.data || this.data.os_compat?.is_store_packaged || this.updating) return;
+    const expectedTotal =
+      this.updateResult?.status === 'update_available'
+        ? this.updateResult.artifact_size_bytes
+        : 0;
     this.updating = true;
+    this.cancellingUpdate = false;
     this.updateError = null;
     this.updateProgress = {
-      phase: 'downloading',
+      phase: 'fetching_checksums',
       bytes_downloaded: 0,
-      total_bytes: 0,
-      message: this.l('Downloading verified update...', 'جاري تنزيل التحديث الموقّع...'),
+      total_bytes: expectedTotal,
+      bytes_per_sec: 0,
+      message: this.t(
+        'center',
+        'updates_fetching_checksums',
+        this.l('Verifying release checksums...', 'جاري التحقق من بصمات الإصدار...'),
+      ),
     };
     try {
       await installVerifiedUpdate();
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
-      this.updateError = raw.replace(/^operation failed:\s*/i, '').trim() || raw;
+      const cleaned = raw.replace(/^operation failed:\s*/i, '').trim() || raw;
       this.updating = false;
+      this.cancellingUpdate = false;
+      if (/cancelled/i.test(cleaned)) {
+        this.updateProgress = null;
+        this.updateError = null;
+        this.notify(this.l('Update download cancelled', 'تم إلغاء تنزيل التحديث'));
+      } else {
+        this.updateProgress = null;
+        this.updateError = cleaned;
+      }
+    }
+  }
+
+  async cancelUpdate(): Promise<void> {
+    if (!this.updating || this.cancellingUpdate) return;
+    this.cancellingUpdate = true;
+    try {
+      await cancelUpdateDownload();
+    } catch (err) {
+      this.cancellingUpdate = false;
+      this.notify(err instanceof Error ? err.message : String(err));
     }
   }
 

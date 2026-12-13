@@ -222,7 +222,9 @@ pub struct XamlStyleRule {
 pub enum XamlCommand {
     Ping,
     DumpTree,
-    InspectElement { handle: u64 },
+    InspectElement {
+        handle: u64,
+    },
     ApplyRules {
         #[serde(default)]
         generation: u64,
@@ -232,7 +234,9 @@ pub enum XamlCommand {
     /// Re-applies active rules if Explorer/VisualStateManager overwrote a tracked property (e.g. maximize/restore).
     ReapplyActive,
     /// Invokes a UIElement's UI Automation `InvokePattern` on the XAML UI thread (probe testing).
-    InvokeElement { handle: u64 },
+    InvokeElement {
+        handle: u64,
+    },
     /// Transitions a `Control` to a named `VisualState` via `VisualStateManager::GoToState` (probe testing).
     GoToVisualState {
         handle: u64,
@@ -240,7 +244,10 @@ pub enum XamlCommand {
         use_transitions: bool,
     },
     /// Simulates a pointer press coordinate in `PageRoot` DIPs for live folder-morph verification.
-    RecordMorphPointer { x: f64, y: f64 },
+    RecordMorphPointer {
+        x: f64,
+        y: f64,
+    },
     /// Lists live measured folder/category tiles in `PageRoot` coordinates (probe diagnostic).
     ListFolderTiles,
     RevertAll,

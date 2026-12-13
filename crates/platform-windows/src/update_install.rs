@@ -35,8 +35,12 @@ pub struct UpdateInstallPlan {
     pub install_dir: PathBuf,
     /// Whether this installation is in portable mode (`portable.flag` + `<install_dir>/data/`).
     pub is_portable: bool,
-    /// Whether to relaunch `deskr-center.exe` alongside `deskr.exe --host` after upgrading.
+    /// Whether to relaunch `deskr-center.exe` after upgrading.
     pub relaunch_center: bool,
+    /// Optional calling process PID (`deskr-center.exe`) to wait on before modifying files.
+    pub wait_for_pid: Option<u32>,
+    /// Optional temp staging directory under `%TEMP%` to delete after applying the update.
+    pub cleanup_dir: Option<PathBuf>,
     /// Test-only hook to skip relaunching processes after verifying file swap.
     pub skip_relaunch: bool,
 }
@@ -133,6 +137,12 @@ pub fn render_update_script(plan: &UpdateInstallPlan) -> Result<String, Platform
     let kind = classify_artifact_kind(&plan.artifact_path)?;
     let artifact = ps_quote(&plan.artifact_path.to_string_lossy());
     let install_dir = ps_quote(&plan.install_dir.to_string_lossy());
+    let cleanup_dir = plan
+        .cleanup_dir
+        .as_ref()
+        .map(|p| ps_quote(&p.to_string_lossy()))
+        .unwrap_or_default();
+    let wait_pid = plan.wait_for_pid.unwrap_or(0).to_string();
     let kind_str = match kind {
         UpdateArtifactKind::ZipArchive => "zip",
         UpdateArtifactKind::SetupExe => "exe",
@@ -151,6 +161,8 @@ pub fn render_update_script(plan: &UpdateInstallPlan) -> Result<String, Platform
     Ok(UPDATE_SCRIPT_TEMPLATE
         .replace("__ARTIFACT__", &artifact)
         .replace("__INSTALL_DIR__", &install_dir)
+        .replace("__CLEANUP_DIR__", &cleanup_dir)
+        .replace("__WAIT_PID__", &wait_pid)
         .replace("__KIND__", kind_str)
         .replace("__IS_PORTABLE__", is_portable)
         .replace("__RELAUNCH_CENTER__", relaunch_center)
@@ -164,6 +176,8 @@ fn ps_quote(raw: &str) -> String {
 const UPDATE_SCRIPT_TEMPLATE: &str = r#"$ErrorActionPreference = 'Stop'
 $artifact = '__ARTIFACT__'
 $installDir = '__INSTALL_DIR__'
+$cleanupDir = '__CLEANUP_DIR__'
+$waitPid = __WAIT_PID__
 $kind = '__KIND__'
 $isPortable = __IS_PORTABLE__
 $relaunchCenter = __RELAUNCH_CENTER__
@@ -175,7 +189,17 @@ $extractDir = Join-Path $workDir 'extract'
 $deskrExe = Join-Path $installDir 'deskr.exe'
 $centerExe = Join-Path $installDir 'deskr-center.exe'
 
+function Wait-ParentExit {
+    if ($waitPid -le 0) { return }
+    $deadline = (Get-Date).AddSeconds(12)
+    while ((Get-Date) -lt $deadline) {
+        if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { return }
+        Start-Sleep -Milliseconds 120
+    }
+}
+
 function Stop-InstalledDeskr {
+    Wait-ParentExit
     if (Test-Path -LiteralPath $deskrExe) {
         try { & $deskrExe --shutdown | Out-Null } catch {}
     }
@@ -240,133 +264,35 @@ function Apply-ZipUpdate {
 
 function Apply-ExeUpdate {
     $env:DESKR_INSTALL_DIR = $installDir
-    $p = Start-Process -FilePath $artifact -ArgumentList '/Q' -Wait -PassThru -WindowStyle Hidden
-    if ($p.ExitCode -ne 0) {
-        $p2 = Start-Process -FilePath $artifact -ArgumentList '/S' -Wait -PassThru -WindowStyle Hidden
-        if ($p2.ExitCode -ne 0) { throw "installer exited with code $($p2.ExitCode)" }
-    }
+    $env:DESKR_UPGRADE = '1'
+    $cleanDir = $installDir.TrimEnd('\')
+    $p = Start-Process -FilePath $artifact -ArgumentList "/S /D=$cleanDir" -Wait -PassThru -WindowStyle Hidden
+    if ($p.ExitCode -ne 0) { throw "installer exited with code $($p.ExitCode)" }
 }
 
 try {
     Stop-InstalledDeskr
     if ($kind -eq 'zip') { Apply-ZipUpdate } else { Apply-ExeUpdate }
     if (-not $skipRelaunch) {
-        if (Test-Path -LiteralPath $deskrExe) {
-            Start-Process -FilePath $deskrExe -ArgumentList '--host' -WorkingDirectory $installDir
-        }
         if ($relaunchCenter -and (Test-Path -LiteralPath $centerExe)) {
-            Start-Sleep -Milliseconds 300
             Start-Process -FilePath $centerExe -WorkingDirectory $installDir
+        } elseif (Test-Path -LiteralPath $deskrExe) {
+            Start-Process -FilePath $deskrExe -ArgumentList '--host' -WorkingDirectory $installDir
         }
     }
 } finally {
     Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($cleanupDir -and (Test-Path -LiteralPath $cleanupDir)) {
+        try {
+            $tempNorm = [System.IO.Path]::GetFullPath($env:TEMP).TrimEnd('\').ToLowerInvariant()
+            $cleanNorm = [System.IO.Path]::GetFullPath($cleanupDir).TrimEnd('\').ToLowerInvariant()
+            if ($cleanNorm.StartsWith($tempNorm + '\')) {
+                Remove-Item -LiteralPath $cleanupDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        } catch {}
+    }
     if ($selfScript -and (Test-Path -LiteralPath $selfScript)) {
         Remove-Item -LiteralPath $selfScript -Force -ErrorAction SilentlyContinue
     }
 }
 "#;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn stage_zip_update_fixture(root: &Path) -> (PathBuf, PathBuf) {
-        let install_dir = root.join("install");
-        let payload_dir = root.join("payload").join("deskr-1.1.0-portable");
-        fs::create_dir_all(install_dir.join("data")).expect("install data");
-        fs::create_dir_all(payload_dir.join("locales")).expect("payload locales");
-
-        fs::write(install_dir.join("deskr.exe"), b"old-engine").expect("old exe");
-        fs::write(install_dir.join("portable.flag"), b"portable\n").expect("flag");
-        fs::write(
-            install_dir.join("data").join("config.toml"),
-            b"user_boxes = 42\n",
-        )
-        .expect("cfg");
-
-        fs::write(payload_dir.join("deskr.exe"), b"new-engine-v1.1.0").expect("new exe");
-        fs::write(payload_dir.join("deskr_shell_menu.dll"), b"new-dll").expect("new dll");
-        fs::write(
-            payload_dir.join("locales").join("en.toml"),
-            b"title = \"Deskr\"\n",
-        )
-        .expect("en");
-        let zip_path = root.join("deskr-1.1.0-portable.zip");
-        let st = Command::new("tar.exe")
-            .args(["-a", "-cf"])
-            .arg(&zip_path)
-            .arg("deskr-1.1.0-portable")
-            .current_dir(root.join("payload"))
-            .status()
-            .expect("tar zip");
-        assert!(st.success());
-        (install_dir, zip_path)
-    }
-
-    fn execute_rendered_update_script(root: &Path, plan: &UpdateInstallPlan) {
-        let script_path = root.join("run-update.ps1");
-        fs::write(&script_path, render_update_script(plan).expect("render")).expect("write");
-        let run = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-            ])
-            .arg(&script_path)
-            .output()
-            .expect("run updater");
-        assert!(
-            run.status.success(),
-            "stderr={}",
-            String::from_utf8_lossy(&run.stderr)
-        );
-    }
-
-    #[test]
-    fn safe_filename_and_zip_swap_preserve_user_data_without_file_locks() {
-        assert_eq!(
-            safe_artifact_filename(
-                "https://github.com/a/b/releases/download/v1.2.0/deskr-1.2.0-windows-x64-portable.zip",
-                "1.2.0"
-            ),
-            "deskr-1.2.0-windows-x64-portable.zip"
-        );
-        assert_eq!(
-            safe_artifact_filename(
-                "https://github.com/a/b/releases/download/v1.2.0/bad.bat",
-                "1.2.0"
-            ),
-            "deskr-1.2.0-update.zip"
-        );
-
-        let root = std::env::temp_dir().join(format!("deskr_upd_test_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
-        let (install_dir, zip_path) = stage_zip_update_fixture(&root);
-        let plan = UpdateInstallPlan {
-            version: "1.1.0".to_owned(),
-            artifact_path: zip_path,
-            install_dir: install_dir.clone(),
-            is_portable: true,
-            relaunch_center: false,
-            skip_relaunch: true,
-        };
-        execute_rendered_update_script(&root, &plan);
-        assert_eq!(
-            fs::read(install_dir.join("deskr.exe")).expect("new exe"),
-            b"new-engine-v1.1.0"
-        );
-        assert_eq!(
-            fs::read(install_dir.join("deskr_shell_menu.dll")).expect("new dll"),
-            b"new-dll"
-        );
-        assert_eq!(
-            fs::read(install_dir.join("data").join("config.toml")).expect("preserved data"),
-            b"user_boxes = 42\n"
-        );
-        assert!(install_dir.join("portable.flag").is_file());
-        let _ = fs::remove_dir_all(&root);
-    }
-}

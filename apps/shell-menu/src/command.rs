@@ -136,11 +136,7 @@ impl IExplorerCommand_Impl for DeskrRootCommand_Impl {
         Ok(CLSID_DESKR_DESKTOP_MENU)
     }
 
-    fn GetState(
-        &self,
-        psiitemarray: Ref<'_, IShellItemArray>,
-        _foktobeslow: BOOL,
-    ) -> Result<u32> {
+    fn GetState(&self, psiitemarray: Ref<'_, IShellItemArray>, _foktobeslow: BOOL) -> Result<u32> {
         let state = RuntimeMenuState::load_from(&self.state_subkey);
         if !state.is_host_alive() {
             return Ok(ECS_HIDDEN.0 as u32);
@@ -237,11 +233,7 @@ impl IExplorerCommand_Impl for DeskrSubCommand_Impl {
         })
     }
 
-    fn GetState(
-        &self,
-        _psiitemarray: Ref<'_, IShellItemArray>,
-        _foktobeslow: BOOL,
-    ) -> Result<u32> {
+    fn GetState(&self, _psiitemarray: Ref<'_, IShellItemArray>, _foktobeslow: BOOL) -> Result<u32> {
         Ok(ECS_ENABLED.0 as u32)
     }
 

@@ -13,9 +13,9 @@ use std::ffi::c_void;
 use crate::brush_ops::pin_inspectable_handle;
 use crate::protocol::VisualNodeDto;
 use crate::xaml_om::{
-    ComPtr, IID_ICOLUMNDEFINITION, IID_IFRAMEWORKELEMENT, IID_IGRID, IID_IGRID2,
-    IID_IITEMSWRAPGRID, IID_IROWDEFINITION, IID_ISCROLLVIEWER, IID_ITEXTBLOCK, IID_IUIELEMENT,
-    IColumnDefinitionVtbl, IFrameworkElementVtbl, IGrid2Vtbl, IGridVtbl, IItemsWrapGridVtbl,
+    ComPtr, IColumnDefinitionVtbl, IFrameworkElementVtbl, IGrid2Vtbl, IGridVtbl,
+    IID_ICOLUMNDEFINITION, IID_IFRAMEWORKELEMENT, IID_IGRID, IID_IGRID2, IID_IITEMSWRAPGRID,
+    IID_IROWDEFINITION, IID_ISCROLLVIEWER, IID_ITEXTBLOCK, IID_IUIELEMENT, IItemsWrapGridVtbl,
     IRowDefinitionVtbl, IScrollViewerVtbl, ITextBlockVtbl, IUIElementVtbl, IUnknownVtbl,
     IVectorComPtrVtbl, IVisualTreeService3Vtbl, IXamlDiagnosticsVtbl, InstanceHandle,
     WinRtGridLength, WinRtThickness, query_interface,
@@ -170,7 +170,8 @@ impl FolderCanvasRestorer {
         };
         let mut cur = 1u8;
         // SAFETY: Reads live `UIElement.IsHitTestVisible` (slot 19) on XAML UI thread.
-        let read_ok = unsafe { (ui.vtbl().get_IsHitTestVisible)(ui.as_raw(), &raw mut cur) }.is_ok();
+        let read_ok =
+            unsafe { (ui.vtbl().get_IsHitTestVisible)(ui.as_raw(), &raw mut cur) }.is_ok();
         let cur_bool = cur != 0;
         if read_ok {
             self.tracked.insert(handle);
@@ -201,7 +202,9 @@ impl FolderCanvasRestorer {
         nodes: &HashMap<InstanceHandle, VisualNodeDto>,
     ) -> (bool, bool) {
         let children = build_children_index(nodes);
-        let Some(gvc_h) = find_descendant_by_name_idx(modal_h, "GridViewContainer", nodes, &children) else {
+        let Some(gvc_h) =
+            find_descendant_by_name_idx(modal_h, "GridViewContainer", nodes, &children)
+        else {
             return (false, false);
         };
         // Re-check recycled `GridViewItem` containers once on each newly opened folder.
@@ -209,7 +212,9 @@ impl FolderCanvasRestorer {
         let mut mutated = false;
 
         // 1. Stretch `UniversalTileContainer` & `GridViewContainer` across full glass width.
-        if let Some(utc) = find_descendant_by_name_idx(modal_h, "UniversalTileContainer", nodes, &children) {
+        if let Some(utc) =
+            find_descendant_by_name_idx(modal_h, "UniversalTileContainer", nodes, &children)
+        {
             mutated |= self.set_fe_stretch_top(diag, utc, f64::NAN, f64::INFINITY, None);
         }
         mutated |= self.set_fe_stretch_top(
@@ -246,27 +251,32 @@ impl FolderCanvasRestorer {
                 }),
             );
         }
-        if let Some(title_tb) = find_descendant_by_name_idx(gvc_h, "FolderNameTextBlock", nodes, &children) {
+        if let Some(title_tb) =
+            find_descendant_by_name_idx(gvc_h, "FolderNameTextBlock", nodes, &children)
+        {
             mutated |= self.set_fe_align_and_margin(diag, title_tb, Some(0), None, None);
             mutated |= self.set_text_font_size(diag, title_tb, 22.0);
         }
-        if let Some(sub_title_tb) = find_descendant_by_name_idx(gvc_h, "SubFolderNameTextBlock", nodes, &children) {
+        if let Some(sub_title_tb) =
+            find_descendant_by_name_idx(gvc_h, "SubFolderNameTextBlock", nodes, &children)
+        {
             mutated |= self.set_text_font_size(diag, sub_title_tb, 22.0);
         }
-        if let Some(edit_tb) = find_descendant_by_name_idx(gvc_h, "MutableFolderNameTextBox", nodes, &children) {
+        if let Some(edit_tb) =
+            find_descendant_by_name_idx(gvc_h, "MutableFolderNameTextBox", nodes, &children)
+        {
             mutated |= self.set_fe_align_and_margin(diag, edit_tb, Some(0), None, None);
         }
 
         // 3. Reclaim inner host `Grid[idx=1]` full width (remove left-only `Margin=28,0,0,0` &
         //    right `PipsPager` column, and unlock its 252px row cap!).
-        if let Some(host_grid) = children
-            .get(&gvc_h)
-            .and_then(|kids| {
-                kids.iter()
-                    .copied()
-                    .find(|kh| nodes.get(kh).is_some_and(|n| n.child_index == 1 && n.type_name.ends_with("Grid")))
+        if let Some(host_grid) = children.get(&gvc_h).and_then(|kids| {
+            kids.iter().copied().find(|kh| {
+                nodes
+                    .get(kh)
+                    .is_some_and(|n| n.child_index == 1 && n.type_name.ends_with("Grid"))
             })
-        {
+        }) {
             mutated |= self.set_fe_align_and_margin(
                 diag,
                 host_grid,
@@ -303,25 +313,33 @@ impl FolderCanvasRestorer {
 
             // Unlock `ScrollViewer` vertical wheel/touch scroll with scrollbar completely hidden
             // (both `VerticalScrollBarVisibility = Hidden (2)` AND `VerticalScrollBar` opacity 0).
-            if let Some(sv_h) = find_direct_gridview_part_idx(gv, "ScrollViewer", nodes, &children) {
+            if let Some(sv_h) = find_direct_gridview_part_idx(gv, "ScrollViewer", nodes, &children)
+            {
                 mutated |= self.configure_scroll_viewer(diag, sv_h);
             }
-            if let Some(vsb_h) = find_direct_gridview_named_idx(gv, "VerticalScrollBar", nodes, &children) {
+            if let Some(vsb_h) =
+                find_direct_gridview_named_idx(gv, "VerticalScrollBar", nodes, &children)
+            {
                 mutated |= self.set_element_opacity(diag, vsb_h, 0.0);
                 mutated |= self.set_hit_test_visible(diag, vsb_h, false);
             }
 
             // Clear hardcoded `ItemsPresenter.Height` (`252`/`504`/`756`) -> `Auto (NaN)` ONCE per
             // handle lifetime so `StartMenu.dll`'s computed `636px`/`600px` height never loops!
-            if let Some(ip_h) = find_direct_gridview_part_idx(gv, "ItemsPresenter", nodes, &children) {
+            if let Some(ip_h) =
+                find_direct_gridview_part_idx(gv, "ItemsPresenter", nodes, &children)
+            {
                 mutated |= self.unlock_items_presenter_once(diag, ip_h);
             }
 
             // Directly configure `IItemsWrapGrid` (`MaximumRowsOrColumns`, `ItemWidth`, `ItemHeight`)!
-            if let Some(iwg_h) = find_direct_gridview_part_idx(gv, "ItemsWrapGrid", nodes, &children) {
+            if let Some(iwg_h) =
+                find_direct_gridview_part_idx(gv, "ItemsWrapGrid", nodes, &children)
+            {
                 mutated |= self.configure_items_wrap_grid(diag, iwg_h, cols, item_w, item_h);
                 // Refine every materialized top-level `GridViewItem` inside this `ItemsWrapGrid` in O(items).
-                mutated |= self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes, &children);
+                mutated |=
+                    self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes, &children);
             }
         }
 
@@ -340,7 +358,9 @@ impl FolderCanvasRestorer {
         nodes: &HashMap<InstanceHandle, VisualNodeDto>,
     ) -> bool {
         let children = build_children_index(nodes);
-        let Some(gvc_h) = find_descendant_by_name_idx(modal_h, "GridViewContainer", nodes, &children) else {
+        let Some(gvc_h) =
+            find_descendant_by_name_idx(modal_h, "GridViewContainer", nodes, &children)
+        else {
             return false;
         };
         let mut mutated = false;
@@ -357,7 +377,9 @@ impl FolderCanvasRestorer {
             mutated |= self.set_element_opacity(diag, pips, 0.0);
             mutated |= self.set_hit_test_visible(diag, pips, false);
         }
-        if let Some(sub_title_tb) = find_descendant_by_name_idx(gvc_h, "SubFolderNameTextBlock", nodes, &children) {
+        if let Some(sub_title_tb) =
+            find_descendant_by_name_idx(gvc_h, "SubFolderNameTextBlock", nodes, &children)
+        {
             mutated |= self.set_text_font_size(diag, sub_title_tb, 22.0);
         }
         for gv_name in ["LevelOneGridView", "LevelTwoGridView"] {
@@ -365,19 +387,27 @@ impl FolderCanvasRestorer {
                 continue;
             };
             mutated |= self.set_fe_stretch_top(diag, gv, f64::NAN, max_grid_h, None);
-            if let Some(sv_h) = find_direct_gridview_part_idx(gv, "ScrollViewer", nodes, &children) {
+            if let Some(sv_h) = find_direct_gridview_part_idx(gv, "ScrollViewer", nodes, &children)
+            {
                 mutated |= self.configure_scroll_viewer(diag, sv_h);
             }
-            if let Some(vsb_h) = find_direct_gridview_named_idx(gv, "VerticalScrollBar", nodes, &children) {
+            if let Some(vsb_h) =
+                find_direct_gridview_named_idx(gv, "VerticalScrollBar", nodes, &children)
+            {
                 mutated |= self.set_element_opacity(diag, vsb_h, 0.0);
                 mutated |= self.set_hit_test_visible(diag, vsb_h, false);
             }
-            if let Some(ip_h) = find_direct_gridview_part_idx(gv, "ItemsPresenter", nodes, &children) {
+            if let Some(ip_h) =
+                find_direct_gridview_part_idx(gv, "ItemsPresenter", nodes, &children)
+            {
                 mutated |= self.unlock_items_presenter_once(diag, ip_h);
             }
-            if let Some(iwg_h) = find_direct_gridview_part_idx(gv, "ItemsWrapGrid", nodes, &children) {
+            if let Some(iwg_h) =
+                find_direct_gridview_part_idx(gv, "ItemsWrapGrid", nodes, &children)
+            {
                 mutated |= self.configure_items_wrap_grid(diag, iwg_h, cols, item_w, item_h);
-                mutated |= self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes, &children);
+                mutated |=
+                    self.style_grid_view_items(diag, iwg_h, item_w, item_h, nodes, &children);
             }
         }
         mutated
@@ -434,7 +464,8 @@ impl FolderCanvasRestorer {
                 unsafe {
                     let _ = (sv.vtbl().put_HorizontalScrollMode)(sv.as_raw(), saved.orig_h_mode);
                     let _ = (sv.vtbl().put_VerticalScrollMode)(sv.as_raw(), saved.orig_v_mode);
-                    let _ = (sv.vtbl().put_VerticalScrollBarVisibility)(sv.as_raw(), saved.orig_v_bar);
+                    let _ =
+                        (sv.vtbl().put_VerticalScrollBarVisibility)(sv.as_raw(), saved.orig_v_bar);
                 }
             }
         }
@@ -471,7 +502,8 @@ impl FolderCanvasRestorer {
                 && let Some(ui) = query_ui(diag, h)
             {
                 // SAFETY: Restores exact first-touch `UIElement.IsHitTestVisible`.
-                let _ = unsafe { (ui.vtbl().put_IsHitTestVisible)(ui.as_raw(), u8::from(saved.orig)) };
+                let _ =
+                    unsafe { (ui.vtbl().put_IsHitTestVisible)(ui.as_raw(), u8::from(saved.orig)) };
             }
         }
 
@@ -559,11 +591,13 @@ impl FolderCanvasRestorer {
             let _ = (sv.vtbl().get_VerticalScrollBarVisibility)(sv.as_raw(), &raw mut cur_bar);
         }
         self.tracked.insert(handle);
-        self.scroll_viewers.entry(handle).or_insert(SavedScrollViewer {
-            orig_h_mode: cur_h,
-            orig_v_mode: cur_v,
-            orig_v_bar: cur_bar,
-        });
+        self.scroll_viewers
+            .entry(handle)
+            .or_insert(SavedScrollViewer {
+                orig_h_mode: cur_h,
+                orig_v_mode: cur_v,
+                orig_v_bar: cur_bar,
+            });
         let mut mutated = false;
         // SAFETY: Enables smooth vertical wheel/touch scroll (`1`) and hides the vertical scrollbar
         // chrome (`2 = ScrollBarVisibility::Hidden`) so it never cuts across open-folder or nested
@@ -809,13 +843,17 @@ impl FolderCanvasRestorer {
                 continue;
             }
             // Walk ONLY inside this `GridViewItem`'s tiny (~8-node) subtree — O(1) vs full-tree scan!
-            let Some(cp_h) = find_descendant_by_type_idx(gvi_h, "ContentPresenter", nodes, children) else {
+            let Some(cp_h) =
+                find_descendant_by_type_idx(gvi_h, "ContentPresenter", nodes, children)
+            else {
                 continue;
             };
             let Some(tile_grid_h) = children.get(&cp_h).and_then(|kids| {
-                kids.iter()
-                    .copied()
-                    .find(|kh| nodes.get(kh).is_some_and(|n| n.child_index == 0 && n.type_name.ends_with("Grid")))
+                kids.iter().copied().find(|kh| {
+                    nodes
+                        .get(kh)
+                        .is_some_and(|n| n.child_index == 0 && n.type_name.ends_with("Grid"))
+                })
             }) else {
                 continue;
             };
@@ -918,7 +956,9 @@ impl FolderCanvasRestorer {
                 continue;
             };
             // SAFETY: Queries `IRowDefinition`.
-            let Ok(rd) = (unsafe { query_interface::<IRowDefinitionVtbl>(row_unk.as_raw(), &IID_IROWDEFINITION) }) else {
+            let Ok(rd) = (unsafe {
+                query_interface::<IRowDefinitionVtbl>(row_unk.as_raw(), &IID_IROWDEFINITION)
+            }) else {
                 continue;
             };
             let mut gl = WinRtGridLength::default();
@@ -1000,7 +1040,9 @@ impl FolderCanvasRestorer {
                 continue;
             };
             // SAFETY: Queries `IColumnDefinition`.
-            let Ok(cd) = (unsafe { query_interface::<IColumnDefinitionVtbl>(col_unk.as_raw(), &IID_ICOLUMNDEFINITION) }) else {
+            let Ok(cd) = (unsafe {
+                query_interface::<IColumnDefinitionVtbl>(col_unk.as_raw(), &IID_ICOLUMNDEFINITION)
+            }) else {
                 continue;
             };
             let mut gl = WinRtGridLength::default();
@@ -1089,7 +1131,9 @@ impl FolderCanvasRestorer {
         let read_ok = unsafe { (ui.vtbl().get_Opacity)(ui.as_raw(), &raw mut cur) }.is_ok();
         if read_ok {
             self.tracked.insert(handle);
-            self.opacities.entry(handle).or_insert(SavedOpacity { orig: cur });
+            self.opacities
+                .entry(handle)
+                .or_insert(SavedOpacity { orig: cur });
         }
         if read_ok && (cur - opacity).abs() < 0.005 {
             return false;
@@ -1099,7 +1143,11 @@ impl FolderCanvasRestorer {
         true
     }
 
-    fn hide_element(&mut self, diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) -> bool {
+    fn hide_element(
+        &mut self,
+        diag: &ComPtr<IXamlDiagnosticsVtbl>,
+        handle: InstanceHandle,
+    ) -> bool {
         let Some(ui) = query_ui(diag, handle) else {
             return false;
         };
@@ -1119,7 +1167,10 @@ impl FolderCanvasRestorer {
     }
 }
 
-fn query_ui(diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) -> Option<ComPtr<IUIElementVtbl>> {
+fn query_ui(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    handle: InstanceHandle,
+) -> Option<ComPtr<IUIElementVtbl>> {
     let insp = pin_inspectable_handle(diag, handle)?;
     // SAFETY: Standard COM `QueryInterface` for `IUIElement`.
     unsafe { query_interface::<IUIElementVtbl>(insp.as_raw(), &IID_IUIELEMENT) }.ok()
@@ -1134,13 +1185,19 @@ fn query_fe(
     unsafe { query_interface::<IFrameworkElementVtbl>(insp.as_raw(), &IID_IFRAMEWORKELEMENT) }.ok()
 }
 
-fn query_grid(diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) -> Option<ComPtr<IGridVtbl>> {
+fn query_grid(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    handle: InstanceHandle,
+) -> Option<ComPtr<IGridVtbl>> {
     let insp = pin_inspectable_handle(diag, handle)?;
     // SAFETY: Standard COM `QueryInterface` for `IGrid`.
     unsafe { query_interface::<IGridVtbl>(insp.as_raw(), &IID_IGRID) }.ok()
 }
 
-fn query_grid2(diag: &ComPtr<IXamlDiagnosticsVtbl>, handle: InstanceHandle) -> Option<ComPtr<IGrid2Vtbl>> {
+fn query_grid2(
+    diag: &ComPtr<IXamlDiagnosticsVtbl>,
+    handle: InstanceHandle,
+) -> Option<ComPtr<IGrid2Vtbl>> {
     let insp = pin_inspectable_handle(diag, handle)?;
     // SAFETY: Standard COM `QueryInterface` for `IGrid2`.
     unsafe { query_interface::<IGrid2Vtbl>(insp.as_raw(), &IID_IGRID2) }.ok()
@@ -1374,12 +1431,27 @@ mod tests {
         assert!(f64_xaml_eq(129.0, 129.2));
         assert!(!f64_xaml_eq(129.0, 130.0));
         assert!(thickness_eq(
-            WinRtThickness { left: 6.0, top: 10.0, right: 6.0, bottom: 6.0 },
-            WinRtThickness { left: 6.1, top: 9.9, right: 6.0, bottom: 6.2 },
+            WinRtThickness {
+                left: 6.0,
+                top: 10.0,
+                right: 6.0,
+                bottom: 6.0
+            },
+            WinRtThickness {
+                left: 6.1,
+                top: 9.9,
+                right: 6.0,
+                bottom: 6.2
+            },
         ));
         assert!(!thickness_eq(
             WinRtThickness::default(),
-            WinRtThickness { left: 28.0, top: 0.0, right: 0.0, bottom: 0.0 },
+            WinRtThickness {
+                left: 28.0,
+                top: 0.0,
+                right: 0.0,
+                bottom: 0.0
+            },
         ));
     }
 
@@ -1415,7 +1487,8 @@ mod tests {
         r.tracked.insert(h);
         r.tracked.insert(keep);
         r.unlocked_presenters.insert(h);
-        r.visibilities.insert(h, SavedVisibility { handle: h, orig: 1 });
+        r.visibilities
+            .insert(h, SavedVisibility { handle: h, orig: 1 });
         r.hit_tests.insert(h, SavedHitTest { orig: true });
         r.opacities.insert(h, SavedOpacity { orig: 1.0 });
         r.styled_items.insert(h, (121, 102));

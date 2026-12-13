@@ -80,7 +80,11 @@ impl OverlappedIpcClient {
     }
 
     /// Sends one typed [`IpcRequest`] and reads its response within `timeout_ms`.
-    pub fn request(&mut self, req: IpcRequest, timeout_ms: u32) -> Result<IpcResponse, PlatformError> {
+    pub fn request(
+        &mut self,
+        req: IpcRequest,
+        timeout_ms: u32,
+    ) -> Result<IpcResponse, PlatformError> {
         let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
         let req_id = self.next_request_id;
         self.next_request_id = self.next_request_id.saturating_add(1);
@@ -146,11 +150,17 @@ impl OverlappedIpcClient {
             .map_err(|e| PlatformError::OperationFailed(format!("decode IPC frame: {e}")))
     }
 
-    fn write_all_until(&mut self, mut slice: &[u8], deadline: Instant) -> Result<(), PlatformError> {
+    fn write_all_until(
+        &mut self,
+        mut slice: &[u8],
+        deadline: Instant,
+    ) -> Result<(), PlatformError> {
         while !slice.is_empty() {
             let n = self.overlapped_write(slice, remaining_ms(deadline)?)?;
             if n == 0 {
-                return Err(PlatformError::OperationFailed("pipe closed on write".into()));
+                return Err(PlatformError::OperationFailed(
+                    "pipe closed on write".into(),
+                ));
             }
             slice = &slice[n..];
         }
@@ -210,7 +220,9 @@ impl OverlappedIpcClient {
                 let mut done = 0u32;
                 // SAFETY: Synchronous overlapped completion; retrieve exact transferred byte count.
                 unsafe { GetOverlappedResultEx(self.pipe.0, ov, &raw mut done, 0, false) }
-                    .map_err(|e| PlatformError::OperationFailed(format!("IPC {op} completion: {e}")))?;
+                    .map_err(|e| {
+                        PlatformError::OperationFailed(format!("IPC {op} completion: {e}"))
+                    })?;
                 Ok(done as usize)
             }
             Err(err) if err.code() == ERROR_IO_PENDING.to_hresult() => {
@@ -246,9 +258,13 @@ impl OverlappedIpcClient {
 }
 
 fn remaining_ms(deadline: Instant) -> Result<u32, PlatformError> {
-    let rem = deadline.saturating_duration_since(Instant::now()).as_millis();
+    let rem = deadline
+        .saturating_duration_since(Instant::now())
+        .as_millis();
     if rem == 0 {
-        return Err(PlatformError::OperationFailed("IPC request deadline exceeded".into()));
+        return Err(PlatformError::OperationFailed(
+            "IPC request deadline exceeded".into(),
+        ));
     }
     Ok(u32::try_from(rem).unwrap_or(u32::MAX))
 }

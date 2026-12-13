@@ -92,7 +92,11 @@ unsafe extern "system" fn factory_release(this: *mut c_void) -> u32 {
         return 0;
     }
     // SAFETY: `this` points to a live heap-allocated `TapClassFactory`.
-    let prev = unsafe { (&*(this.cast::<TapClassFactory>())).refs.fetch_sub(1, Ordering::AcqRel) };
+    let prev = unsafe {
+        (&*(this.cast::<TapClassFactory>()))
+            .refs
+            .fetch_sub(1, Ordering::AcqRel)
+    };
     let next = prev.saturating_sub(1);
     if next == 0 {
         // SAFETY: Reference count reached 0; destroy Box once.
@@ -251,7 +255,11 @@ unsafe extern "system" fn site_release(this: *mut c_void) -> u32 {
         return 0;
     }
     // SAFETY: `this` points to a live `DeskrTapSite`.
-    let prev = unsafe { (&*(this.cast::<DeskrTapSite>())).refs.fetch_sub(1, Ordering::AcqRel) };
+    let prev = unsafe {
+        (&*(this.cast::<DeskrTapSite>()))
+            .refs
+            .fetch_sub(1, Ordering::AcqRel)
+    };
     let next = prev.saturating_sub(1);
     if next == 0 {
         let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -316,7 +324,9 @@ unsafe extern "system" fn site_set_site(this: *mut c_void, punk_site: *mut c_voi
         }
 
         // SAFETY: Query `IXamlDiagnostics` and `IVisualTreeService3` from the host site.
-        let diag = match unsafe { query_interface::<IXamlDiagnosticsVtbl>(punk_site, &IID_IXAMLDIAGNOSTICS) } {
+        let diag = match unsafe {
+            query_interface::<IXamlDiagnosticsVtbl>(punk_site, &IID_IXAMLDIAGNOSTICS)
+        } {
             Ok(d) => d,
             Err(hr) => return hr,
         };
@@ -330,7 +340,8 @@ unsafe extern "system" fn site_set_site(this: *mut c_void, punk_site: *mut c_voi
 
         let mut init_bstr: RawBstr = std::ptr::null_mut();
         // SAFETY: Reads `wszInitializationData` passed to `InitializeXamlDiagnosticsEx`.
-        let init_hr = unsafe { (diag.vtbl().GetInitializationData)(diag.as_raw(), &raw mut init_bstr) };
+        let init_hr =
+            unsafe { (diag.vtbl().GetInitializationData)(diag.as_raw(), &raw mut init_bstr) };
         let init_data = if init_hr.is_ok() {
             // SAFETY: `init_bstr` was allocated by `IXamlDiagnostics::GetInitializationData`.
             let s = unsafe { bstr_to_string(init_bstr) };

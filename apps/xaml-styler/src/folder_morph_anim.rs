@@ -188,7 +188,13 @@ pub fn spring_progress(u: f64, damping_ratio: f64) -> f64 {
     raw + (1.0 - end_raw) * u * u
 }
 
-fn make_bezier(compositor: &Compositor, x1: f32, y1: f32, x2: f32, y2: f32) -> Result<CompositionEasingFunction, String> {
+fn make_bezier(
+    compositor: &Compositor,
+    x1: f32,
+    y1: f32,
+    x2: f32,
+    y2: f32,
+) -> Result<CompositionEasingFunction, String> {
     compositor
         .CreateCubicBezierEasingFunction(Vector2 { X: x1, Y: y1 }, Vector2 { X: x2, Y: y2 })
         .map_err(|e| format!("CreateCubicBezierEasingFunction: {e}"))?
@@ -247,7 +253,14 @@ pub fn start_folder_open_morph(
             .InsertKeyFrame(k, Vector3 { X: s, Y: s, Z: 1.0 })
             .map_err(|e| format!("open scale k={k}: {e}"))?;
         trans_anim
-            .InsertKeyFrame(k, Vector3 { X: tx, Y: ty, Z: 0.0 })
+            .InsertKeyFrame(
+                k,
+                Vector3 {
+                    X: tx,
+                    Y: ty,
+                    Z: 0.0,
+                },
+            )
             .map_err(|e| format!("open trans k={k}: {e}"))?;
     }
 
@@ -275,12 +288,20 @@ pub fn start_folder_open_morph(
     // Lock safe visible static base properties BEFORE starting the keyframe animations (`SetInitialValueBeforeDelay`
     // holds `0.0` during the 14ms head-start while `SetToFinalValue` guarantees the open folder can NEVER
     // strand invisible if stopped or suspended!).
-    let _ = visual.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+    let _ = visual.SetScale(Vector3 {
+        X: 1.0,
+        Y: 1.0,
+        Z: 1.0,
+    });
     let _ = visual.SetOpacity(1.0);
     if let Ok(props) = visual.Properties() {
         let _ = props.InsertVector3(
             &HSTRING::from("Translation"),
-            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+            Vector3 {
+                X: 0.0,
+                Y: 0.0,
+                Z: 0.0,
+            },
         );
     }
 
@@ -335,7 +356,9 @@ pub fn build_folder_reverse_hide_group(
     let scale = compositor
         .CreateVector3KeyFrameAnimation()
         .map_err(|e| format!("hide scale: {e}"))?;
-    scale.SetTarget(&HSTRING::from("Scale")).map_err(|e| format!("hide scale target: {e}"))?;
+    scale
+        .SetTarget(&HSTRING::from("Scale"))
+        .map_err(|e| format!("hide scale target: {e}"))?;
     scale
         .InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"))
         .map_err(|e| format!("hide scale k0: {e}"))?;
@@ -354,7 +377,9 @@ pub fn build_folder_reverse_hide_group(
         .SetDuration(timespan_ms(glide_ms))
         .map_err(|e| format!("hide scale dur: {e}"))?;
     let _ = scale.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
-    group.Add(&scale).map_err(|e| format!("group.Add(scale): {e}"))?;
+    group
+        .Add(&scale)
+        .map_err(|e| format!("group.Add(scale): {e}"))?;
 
     let trans = compositor
         .CreateVector3KeyFrameAnimation()
@@ -380,7 +405,9 @@ pub fn build_folder_reverse_hide_group(
         .SetDuration(timespan_ms(glide_ms))
         .map_err(|e| format!("hide trans dur: {e}"))?;
     let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
-    group.Add(&trans).map_err(|e| format!("group.Add(trans): {e}"))?;
+    group
+        .Add(&trans)
+        .map_err(|e| format!("group.Add(trans): {e}"))?;
 
     // Dissolve the full-width icon grid rapidly (`0.0 -> 0.42 @ 45% -> 0.0 @ 100%` over `~104ms`)
     // so it disappears completely BEFORE `TopLevelRoot` returns past ~30% opacity and long before
@@ -388,7 +415,8 @@ pub fn build_folder_reverse_hide_group(
     let fade = compositor
         .CreateScalarKeyFrameAnimation()
         .map_err(|e| format!("hide fade: {e}"))?;
-    fade.SetTarget(&HSTRING::from("Opacity")).map_err(|e| format!("hide fade target: {e}"))?;
+    fade.SetTarget(&HSTRING::from("Opacity"))
+        .map_err(|e| format!("hide fade target: {e}"))?;
     fade.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"))
         .map_err(|e| format!("hide fade k0: {e}"))?;
     fade.InsertKeyFrame(0.45, 0.42)
@@ -398,7 +426,9 @@ pub fn build_folder_reverse_hide_group(
     fade.SetDuration(timespan_ms(fade_ms))
         .map_err(|e| format!("hide fade dur: {e}"))?;
     let _ = fade.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
-    group.Add(&fade).map_err(|e| format!("group.Add(fade): {e}"))?;
+    group
+        .Add(&fade)
+        .map_err(|e| format!("group.Add(fade): {e}"))?;
 
     Ok(group)
 }
@@ -421,7 +451,11 @@ pub fn start_title_close_fade(visual: &Visual, compositor: &Compositor, dur_ms: 
         let _ = trans.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
         let _ = trans.InsertKeyFrameWithEasingFunction(
             1.0,
-            Vector3 { X: 0.0, Y: 4.0, Z: 0.0 },
+            Vector3 {
+                X: 0.0,
+                Y: 4.0,
+                Z: 0.0,
+            },
             &ease,
         );
         let _ = trans.SetDuration(timespan_ms(d));
@@ -484,7 +518,11 @@ pub fn apply_level_one_show(visual: &Visual, compositor: &Compositor, dur_ms: u3
     if let Ok(props) = visual.Properties() {
         let _ = props.InsertVector3(
             &HSTRING::from("Translation"),
-            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+            Vector3 {
+                X: 0.0,
+                Y: 0.0,
+                Z: 0.0,
+            },
         );
     }
     let Ok(ease) = make_bezier(compositor, 0.16, 1.0, 0.30, 1.0) else {
@@ -583,7 +621,11 @@ pub fn start_background_return(
         let _ = scale.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
         let _ = scale.InsertKeyFrameWithEasingFunction(
             1.0,
-            Vector3 { X: 1.0, Y: 1.0, Z: 1.0 },
+            Vector3 {
+                X: 1.0,
+                Y: 1.0,
+                Z: 1.0,
+            },
             &ease_ret,
         );
         let _ = scale.SetDuration(timespan_ms(scale_ms));
@@ -594,13 +636,15 @@ pub fn start_background_return(
         let _ = scale.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         let _ = visual.StartAnimation(&HSTRING::from("Scale"), &scale);
     }
-    if animate_translation
-        && let Ok(trans) = compositor.CreateVector3KeyFrameAnimation()
-    {
+    if animate_translation && let Ok(trans) = compositor.CreateVector3KeyFrameAnimation() {
         let _ = trans.InsertExpressionKeyFrame(0.0, &HSTRING::from("this.StartingValue"));
         let _ = trans.InsertKeyFrameWithEasingFunction(
             1.0,
-            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+            Vector3 {
+                X: 0.0,
+                Y: 0.0,
+                Z: 0.0,
+            },
             &ease_ret,
         );
         let _ = trans.SetDuration(timespan_ms(scale_ms));
@@ -633,15 +677,34 @@ pub fn start_title_reveal(visual: &Visual, compositor: &Compositor, delay_ms: u3
     if let Ok(props) = visual.Properties() {
         let _ = props.InsertVector3(
             &HSTRING::from("Translation"),
-            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+            Vector3 {
+                X: 0.0,
+                Y: 0.0,
+                Z: 0.0,
+            },
         );
     }
     let Ok(ease) = make_bezier(compositor, 0.16, 1.0, 0.30, 1.0) else {
         return;
     };
     if let Ok(trans) = compositor.CreateVector3KeyFrameAnimation() {
-        let _ = trans.InsertKeyFrame(0.0, Vector3 { X: 0.0, Y: 6.0, Z: 0.0 });
-        let _ = trans.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 0.0, Y: 0.0, Z: 0.0 }, &ease);
+        let _ = trans.InsertKeyFrame(
+            0.0,
+            Vector3 {
+                X: 0.0,
+                Y: 6.0,
+                Z: 0.0,
+            },
+        );
+        let _ = trans.InsertKeyFrameWithEasingFunction(
+            1.0,
+            Vector3 {
+                X: 0.0,
+                Y: 0.0,
+                Z: 0.0,
+            },
+            &ease,
+        );
         let _ = trans.SetDuration(timespan_ms(dur_ms));
         let _ = trans.SetStopBehavior(AnimationStopBehavior::SetToFinalValue);
         if delay_ms > 0 {
@@ -673,12 +736,20 @@ pub fn start_icon_micro_spread(
     origin_cy: f64,
     delay_ms: u32,
 ) {
-    let _ = visual.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+    let _ = visual.SetScale(Vector3 {
+        X: 1.0,
+        Y: 1.0,
+        Z: 1.0,
+    });
     let _ = visual.SetOpacity(1.0);
     if let Ok(props) = visual.Properties() {
         let _ = props.InsertVector3(
             &HSTRING::from("Translation"),
-            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+            Vector3 {
+                X: 0.0,
+                Y: 0.0,
+                Z: 0.0,
+            },
         );
     }
     let Ok(ease) = make_bezier(compositor, 0.20, 1.0, 0.32, 1.0) else {
@@ -697,10 +768,21 @@ pub fn start_icon_micro_spread(
     let start_ty = (-vy / dist * pull) as f32;
 
     if let Ok(trans) = compositor.CreateVector3KeyFrameAnimation() {
-        let _ = trans.InsertKeyFrame(0.0, Vector3 { X: start_tx, Y: start_ty, Z: 0.0 });
+        let _ = trans.InsertKeyFrame(
+            0.0,
+            Vector3 {
+                X: start_tx,
+                Y: start_ty,
+                Z: 0.0,
+            },
+        );
         let _ = trans.InsertKeyFrameWithEasingFunction(
             1.0,
-            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+            Vector3 {
+                X: 0.0,
+                Y: 0.0,
+                Z: 0.0,
+            },
             &ease,
         );
         let _ = trans.SetDuration(timespan_ms(225));
@@ -712,10 +794,21 @@ pub fn start_icon_micro_spread(
         let _ = visual.StartAnimation(&HSTRING::from("Translation"), &trans);
     }
     if let Ok(scale) = compositor.CreateVector3KeyFrameAnimation() {
-        let _ = scale.InsertKeyFrame(0.0, Vector3 { X: 0.92, Y: 0.92, Z: 1.0 });
+        let _ = scale.InsertKeyFrame(
+            0.0,
+            Vector3 {
+                X: 0.92,
+                Y: 0.92,
+                Z: 1.0,
+            },
+        );
         let _ = scale.InsertKeyFrameWithEasingFunction(
             1.0,
-            Vector3 { X: 1.0, Y: 1.0, Z: 1.0 },
+            Vector3 {
+                X: 1.0,
+                Y: 1.0,
+                Z: 1.0,
+            },
             &ease,
         );
         let _ = scale.SetDuration(timespan_ms(225));
@@ -734,12 +827,20 @@ pub fn reset_visual_clean(visual: &Visual) {
     let _ = visual.StopAnimation(&HSTRING::from("Scale"));
     let _ = visual.StopAnimation(&HSTRING::from("Translation"));
     let _ = visual.StopAnimation(&HSTRING::from("Opacity"));
-    let _ = visual.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+    let _ = visual.SetScale(Vector3 {
+        X: 1.0,
+        Y: 1.0,
+        Z: 1.0,
+    });
     let _ = visual.SetOpacity(1.0);
     if let Ok(props) = visual.Properties() {
         let _ = props.InsertVector3(
             &HSTRING::from("Translation"),
-            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+            Vector3 {
+                X: 0.0,
+                Y: 0.0,
+                Z: 0.0,
+            },
         );
     }
 }
@@ -840,10 +941,7 @@ unsafe extern "system" fn ptr_insp_qi(
     }
 }
 
-unsafe extern "system" fn ptr_ref_get_value(
-    this: *mut c_void,
-    value: *mut *mut c_void,
-) -> HRESULT {
+unsafe extern "system" fn ptr_ref_get_value(this: *mut c_void, value: *mut *mut c_void) -> HRESULT {
     if this.is_null() || value.is_null() {
         return E_POINTER;
     }
@@ -905,7 +1003,8 @@ unsafe extern "system" fn ptr_get_runtime_class_name(
     if name.is_null() {
         return E_POINTER;
     }
-    let hs = HSTRING::from("Windows.Foundation.IReference`1<Windows.UI.Xaml.Input.PointerEventHandler>");
+    let hs =
+        HSTRING::from("Windows.Foundation.IReference`1<Windows.UI.Xaml.Input.PointerEventHandler>");
     // SAFETY: Transfers owned WinRT `HSTRING` handle (`#[repr(transparent)]` pointer) to COM caller.
     unsafe { *name = std::mem::transmute::<HSTRING, *mut c_void>(hs) };
     S_OK
@@ -1138,7 +1237,9 @@ unsafe extern "system" fn dp_release(this: *mut c_void) -> u32 {
         let prev = me.refs.fetch_sub(1, Ordering::AcqRel);
         if prev == 1 {
             std::sync::atomic::fence(Ordering::Acquire);
-            drop(Box::from_raw(this.cast::<DependencyPropertyChangedDelegate>()));
+            drop(Box::from_raw(
+                this.cast::<DependencyPropertyChangedDelegate>(),
+            ));
             0
         } else {
             prev.saturating_sub(1)
@@ -1172,8 +1273,18 @@ mod tests {
             w: 768.0,
             h: 360.0,
         };
-        let top_left = RectF { x: 36.0, y: 80.0, w: 156.0, h: 156.0 };
-        let bottom_right = RectF { x: 636.0, y: 520.0, w: 156.0, h: 156.0 };
+        let top_left = RectF {
+            x: 36.0,
+            y: 80.0,
+            w: 156.0,
+            h: 156.0,
+        };
+        let bottom_right = RectF {
+            x: 636.0,
+            y: 520.0,
+            w: 156.0,
+            h: 156.0,
+        };
         let tf_tl = compute_origin_morph(top_left, target);
         let tf_br = compute_origin_morph(bottom_right, target);
 
@@ -1207,11 +1318,24 @@ mod tests {
     #[test]
     fn close_recede_dissolves_before_colliding_with_category_card() {
         // Productivity tile (48, 434, 156x156) closing from full-width (28, -40, 776x401).
-        let origin = RectF { x: 48.0, y: 434.0, w: 156.0, h: 156.0 };
-        let target = RectF { x: 28.0, y: -40.0, w: 776.0, h: 401.0 };
+        let origin = RectF {
+            x: 48.0,
+            y: 434.0,
+            w: 156.0,
+            h: 156.0,
+        };
+        let target = RectF {
+            x: 28.0,
+            y: -40.0,
+            w: 776.0,
+            h: 401.0,
+        };
         let ctf = compute_content_origin_morph(origin, target);
         let (end_dx, end_dy, end_scale) = compute_close_recede_target(ctf);
-        assert!((0.65..=0.78).contains(&end_scale), "avoid noisy miniature shrink: {end_scale}");
+        assert!(
+            (0.65..=0.78).contains(&end_scale),
+            "avoid noisy miniature shrink: {end_scale}"
+        );
         assert!(end_dx < 0.0 && end_dx.abs() < ctf.dx.abs() * 0.40);
         assert!(end_dy > 0.0 && end_dy.abs() < ctf.dy.abs() * 0.40);
         let fade_ms = folder_close_fade_ms(255);
@@ -1229,11 +1353,8 @@ mod tests {
         unsafe {
             let iid = IID_IPOINTEREVENTHANDLER;
             let mut hptr: *mut c_void = std::ptr::null_mut();
-            let hr = (deleg.vtbl().base.QueryInterface)(
-                deleg.as_raw(),
-                &raw const iid,
-                &raw mut hptr,
-            );
+            let hr =
+                (deleg.vtbl().base.QueryInterface)(deleg.as_raw(), &raw const iid, &raw mut hptr);
             assert!(hr.is_ok() && !hptr.is_null() && hptr != deleg.as_raw());
             let hvtbl = *(hptr.cast::<*const WinRtDelegateVtbl>());
             assert!(((*hvtbl).Invoke)(hptr, std::ptr::null_mut(), std::ptr::null_mut()).is_ok());
@@ -1254,7 +1375,8 @@ mod tests {
         unsafe {
             let iid = IID_IDEPENDENCYPROPERTYCHANGEDCALLBACK;
             let mut ptr: *mut c_void = std::ptr::null_mut();
-            let hr = (deleg.vtbl().base.QueryInterface)(deleg.as_raw(), &raw const iid, &raw mut ptr);
+            let hr =
+                (deleg.vtbl().base.QueryInterface)(deleg.as_raw(), &raw const iid, &raw mut ptr);
             assert!(hr.is_ok() && ptr == deleg.as_raw());
             assert!((deleg.vtbl().Invoke)(ptr, std::ptr::null_mut(), std::ptr::null_mut()).is_ok());
             assert_eq!(count.load(Ordering::Relaxed), 1);

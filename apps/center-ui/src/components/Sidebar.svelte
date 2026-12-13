@@ -71,20 +71,23 @@
   ]);
 
   let navEl = $state<HTMLElement | null>(null);
+  let primaryGroupEl = $state<HTMLElement | null>(null);
+  let utilityGroupEl = $state<HTMLElement | null>(null);
   let itemEls = $state<Record<string, HTMLButtonElement | null>>({});
   let pillY = $state(0);
   let pillH = $state(46);
   let pillReady = $state(false);
 
   let ySpring: SpringController | null = null;
+  let resizeRafId = 0;
 
   function syncIndicator(instant = false) {
     const activeEl = itemEls[store.activeTab];
     if (!activeEl || !navEl) return;
     const navRect = navEl.getBoundingClientRect();
     const elRect = activeEl.getBoundingClientRect();
-    const y = elRect.top - navRect.top;
-    pillH = elRect.height;
+    const y = Math.round((elRect.top - navRect.top) * 2) / 2;
+    pillH = Math.round(elRect.height * 2) / 2;
 
     if (!ySpring) {
       pillY = y;
@@ -95,13 +98,57 @@
     ySpring.setTarget(y, instant);
   }
 
+  function scheduleResizeSnap() {
+    syncIndicator(true);
+    if (resizeRafId) cancelAnimationFrame(resizeRafId);
+    resizeRafId = requestAnimationFrame(() => {
+      resizeRafId = 0;
+      syncIndicator(true);
+    });
+  }
+
   $effect(() => {
     void store.activeTab;
-    void store.locale;
     void tick().then(() => syncIndicator(false));
   });
 
+  $effect(() => {
+    void store.locale;
+    void tick().then(() => syncIndicator(true));
+  });
+
+  $effect(() => {
+    const nav = navEl;
+    const primary = primaryGroupEl;
+    const utility = utilityGroupEl;
+    if (!nav) return;
+
+    const ro = new ResizeObserver(() => {
+      scheduleResizeSnap();
+    });
+    ro.observe(nav);
+    if (primary) ro.observe(primary);
+    if (utility) ro.observe(utility);
+
+    const onWindowResize = () => scheduleResizeSnap();
+    window.addEventListener('resize', onWindowResize, { passive: true });
+    scheduleResizeSnap();
+
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', onWindowResize);
+      if (resizeRafId) {
+        cancelAnimationFrame(resizeRafId);
+        resizeRafId = 0;
+      }
+    };
+  });
+
   onDestroy(() => {
+    if (resizeRafId) {
+      cancelAnimationFrame(resizeRafId);
+      resizeRafId = 0;
+    }
     ySpring?.destroy();
   });
 </script>
@@ -116,7 +163,7 @@
       ></div>
     {/if}
 
-    <div class="nav-group">
+    <div class="nav-group" bind:this={primaryGroupEl}>
       {#each primaryItems as item (item.id)}
         {@const active = store.activeTab === item.id}
         <button
@@ -154,7 +201,7 @@
 
     <div class="nav-spacer"></div>
 
-    <div class="nav-group utility-group">
+    <div class="nav-group utility-group" bind:this={utilityGroupEl}>
       {#each utilityItems as item (item.id)}
         {@const active = store.activeTab === item.id}
         <button

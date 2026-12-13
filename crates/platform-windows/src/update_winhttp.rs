@@ -7,6 +7,7 @@ use std::ffi::c_void;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use deskr_core::sha256::{Sha256Hasher, decode_hex_fixed};
 use deskr_core::{is_allowed_github_https_url, parse_allowed_update_https_url};
@@ -20,6 +21,8 @@ use crate::update_winhttp_raw::{
 };
 
 const MAX_UPDATE_REDIRECTS: usize = 4;
+/// Error string returned when the user cancels an in-progress update download.
+pub const UPDATE_CANCELLED_ERROR: &str = "Update download cancelled.";
 
 /// Windows `WinHTTP` + Windows CNG implementation of [`ReleaseUpdateClient`].
 #[derive(Debug, Default, Clone, Copy)]
@@ -31,17 +34,7 @@ impl ReleaseUpdateClient for WindowsUpdateClient {
         https_url: &str,
         max_bytes: usize,
     ) -> Result<Vec<u8>, PlatformError> {
-        if is_store_packaged() {
-            return Err(PlatformError::OperationFailed(
-                "self-updater disabled in Microsoft Store packaged build".into(),
-            ));
-        }
-        if !is_allowed_github_https_url(https_url) {
-            return Err(PlatformError::OperationFailed(
-                "only https://github.com/ URLs are permitted".into(),
-            ));
-        }
-        fetch_bytes_with_redirects(https_url, max_bytes)
+        fetch_github_bytes(https_url, max_bytes)
     }
 
     fn verify_p256_signature(
@@ -54,13 +47,53 @@ impl ReleaseUpdateClient for WindowsUpdateClient {
     }
 }
 
-/// Downloads a signature-verified GitHub release artifact into `dest_path`, streaming SHA-256
-/// verification against `expected_sha256_hex` before atomically committing the final file.
+/// Downloads a bounded UTF-8 text release asset (such as `SHA256SUMS.txt`) from GitHub Releases.
+pub fn fetch_github_text_asset(https_url: &str, max_bytes: usize) -> Result<String, PlatformError> {
+    let bytes = fetch_github_bytes(https_url, max_bytes)?;
+    String::from_utf8(bytes)
+        .map_err(|e| PlatformError::OperationFailed(format!("release asset UTF-8 error: {e}")))
+}
+
+fn fetch_github_bytes(https_url: &str, max_bytes: usize) -> Result<Vec<u8>, PlatformError> {
+    if is_store_packaged() {
+        return Err(PlatformError::OperationFailed(
+            "self-updater disabled in Microsoft Store packaged build".into(),
+        ));
+    }
+    if !is_allowed_github_https_url(https_url) {
+        return Err(PlatformError::OperationFailed(
+            "only https://github.com/ URLs are permitted".into(),
+        ));
+    }
+    fetch_bytes_with_redirects(https_url, max_bytes)
+}
+
+/// Downloads a verified GitHub release artifact into `dest_path`, streaming SHA-256 verification.
 pub fn download_verified_release_artifact(
     https_url: &str,
     expected_sha256_hex: &str,
     dest_path: &Path,
     max_bytes: usize,
+    on_progress: &mut dyn FnMut(u64, u64),
+) -> Result<u64, PlatformError> {
+    let never_cancel = AtomicBool::new(false);
+    download_verified_release_artifact_cancellable(
+        https_url,
+        expected_sha256_hex,
+        dest_path,
+        max_bytes,
+        &never_cancel,
+        on_progress,
+    )
+}
+
+/// Downloads a verified GitHub release artifact with cooperative cancellation and streaming SHA-256 check.
+pub fn download_verified_release_artifact_cancellable(
+    https_url: &str,
+    expected_sha256_hex: &str,
+    dest_path: &Path,
+    max_bytes: usize,
+    cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<u64, PlatformError> {
     if is_store_packaged() {
@@ -78,25 +111,18 @@ pub fn download_verified_release_artifact(
     let part_path = dest_path.with_extension("part");
     let mut current = https_url.to_owned();
     for _ in 0..=MAX_UPDATE_REDIRECTS {
+        if cancel.load(Ordering::Acquire) {
+            let _ = fs::remove_file(&part_path);
+            return Err(PlatformError::OperationFailed(
+                UPDATE_CANCELLED_ERROR.into(),
+            ));
+        }
         let (host, path) = parse_allowed_update_https_url(&current)
             .map_err(|e| PlatformError::OperationFailed(e.to_string()))?;
-        match download_hop(&host, &path, &part_path, max_bytes, on_progress)? {
+        match download_hop(&host, &path, &part_path, max_bytes, cancel, on_progress)? {
             DownloadHop::Redirect(next) => current = next,
             DownloadHop::Done { written, digest } => {
-                if digest != expected {
-                    let _ = fs::remove_file(&part_path);
-                    return Err(PlatformError::OperationFailed(
-                        "downloaded update SHA-256 mismatch — file rejected and deleted".into(),
-                    ));
-                }
-                if dest_path.exists() {
-                    let _ = fs::remove_file(dest_path);
-                }
-                fs::rename(&part_path, dest_path).map_err(|e| {
-                    let _ = fs::remove_file(&part_path);
-                    PlatformError::OperationFailed(format!("commit update file: {e}"))
-                })?;
-                return Ok(written);
+                return commit_verified_part(dest_path, &part_path, written, digest, expected);
             }
         }
     }
@@ -104,6 +130,29 @@ pub fn download_verified_release_artifact(
     Err(PlatformError::OperationFailed(
         "too many HTTPS redirects while downloading release artifact".into(),
     ))
+}
+
+fn commit_verified_part(
+    dest_path: &Path,
+    part_path: &Path,
+    written: u64,
+    digest: [u8; 32],
+    expected: [u8; 32],
+) -> Result<u64, PlatformError> {
+    if digest != expected {
+        let _ = fs::remove_file(part_path);
+        return Err(PlatformError::OperationFailed(
+            "downloaded update SHA-256 mismatch — file rejected and deleted".into(),
+        ));
+    }
+    if dest_path.exists() {
+        let _ = fs::remove_file(dest_path);
+    }
+    fs::rename(part_path, dest_path).map_err(|e| {
+        let _ = fs::remove_file(part_path);
+        PlatformError::OperationFailed(format!("commit update file: {e}"))
+    })?;
+    Ok(written)
 }
 
 enum BytesHop {
@@ -174,6 +223,7 @@ fn download_hop(
     path: &str,
     part_path: &Path,
     max_bytes: usize,
+    cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<DownloadHop, PlatformError> {
     let (_sg, _cg, rg) = open_update_request(host, path, 60_000)?;
@@ -193,7 +243,7 @@ fn download_hop(
         ));
     }
     let (written, digest) =
-        stream_and_hash_to_file(rg.0, part_path, max_bytes, content_len, on_progress)?;
+        stream_and_hash_to_file(rg.0, part_path, max_bytes, content_len, cancel, on_progress)?;
     Ok(DownloadHop::Done { written, digest })
 }
 
@@ -223,6 +273,7 @@ fn stream_and_hash_to_file(
     part_path: &Path,
     max_bytes: usize,
     total_hint: u64,
+    cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(u64, [u8; 32]), PlatformError> {
     if let Some(parent) = part_path.parent() {
@@ -235,6 +286,13 @@ fn stream_and_hash_to_file(
     let mut written = 0u64;
     let mut buf = [0u8; 32 * 1024];
     loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err(abort_partial_file(
+                file,
+                part_path,
+                PlatformError::OperationFailed(UPDATE_CANCELLED_ERROR.into()),
+            ));
+        }
         let read = match read_http_chunk(req, &mut buf) {
             Ok(n) => n,
             Err(e) => return Err(abort_partial_file(file, part_path, e)),
