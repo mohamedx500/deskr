@@ -144,3 +144,75 @@ fn opacity_scales_monotonically_across_all_opacity_capable_start_menu_presets() 
         assert_preset_opacity_scales(preset, "Background", "AcrylicBorder");
     }
 }
+
+fn assert_unified_bar_tray_transparent(tb: &ShellBuildProfile, unified_id: &str) {
+    let preset = tb
+        .presets
+        .iter()
+        .find(|p| p.id == unified_id)
+        .expect(unified_id);
+    let bg_margin = preset
+        .rules
+        .iter()
+        .find(|r| r.selector.name.as_deref() == Some("BackgroundFill") && r.property == "Margin")
+        .expect("unified outer margin");
+    assert_eq!(bg_margin.value["value"].as_str(), Some("6,3,6,3"));
+    for (prop, field, expected) in [
+        ("Background", "color", "#00000000"),
+        ("BorderBrush", "color", "#00000000"),
+        ("BorderThickness", "value", "0,0,0,0"),
+        ("CornerRadius", "value", "0,0,0,0"),
+        ("Padding", "value", "0,0,0,0"),
+    ] {
+        let rule = preset
+            .rules
+            .iter()
+            .find(|r| {
+                r.selector.name.as_deref() == Some("SystemTrayFrameGrid") && r.property == prop
+            })
+            .unwrap_or_else(|| panic!("{unified_id} missing transparent tray {prop}"));
+        assert_eq!(rule.value[field].as_str(), Some(expected));
+    }
+}
+
+#[test]
+fn taskbar_presets_avoid_hardcoded_widths_and_tray_seams() {
+    let dir = crate::resolve_bundled_assets_dir();
+    let profiles = load_shell_style_profiles(None, dir.as_deref()).expect("profiles.json");
+    let tb = select_shell_profile(&profiles.taskbar_profiles, 26300).expect("tb");
+    for preset in &tb.presets {
+        for rule in &preset.rules {
+            assert!(
+                !matches!(rule.property.as_str(), "Width" | "MaxWidth"),
+                "taskbar preset {} must not hardcode {} on {:?}",
+                preset.id,
+                rule.property,
+                rule.selector
+            );
+        }
+    }
+    for unified_id in ["squircle", "matter"] {
+        assert_unified_bar_tray_transparent(tb, unified_id);
+    }
+    for split_id in ["bubbles", "dock_like"] {
+        let preset = tb
+            .presets
+            .iter()
+            .find(|p| p.id == split_id)
+            .expect(split_id);
+        let pill = preset
+            .rules
+            .iter()
+            .find(|r| {
+                r.selector.name.as_deref() == Some("BackgroundFill") && r.property == "Margin"
+            })
+            .expect("dynamic pill margin");
+        assert_eq!(
+            pill.value["kind"].as_str(),
+            Some("center_icons_pill_margin")
+        );
+        assert!(preset.rules.iter().any(|r| {
+            r.selector.name.as_deref() == Some("BackgroundStroke") && r.property == "Visibility"
+        }));
+    }
+}

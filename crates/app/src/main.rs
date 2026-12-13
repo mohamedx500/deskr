@@ -74,6 +74,13 @@ fn main() -> anyhow::Result<()> {
     };
     if matches!(
         command,
+        Command::Host { dry_run: false } | Command::Center { .. }
+    ) && maybe_relaunch_unelevated(&raw_args)
+    {
+        return Ok(());
+    }
+    if matches!(
+        command,
         Command::Help
             | Command::Version
             | Command::RestoreDefaults { .. }
@@ -115,6 +122,17 @@ fn maybe_remap_msix_startup_cmd(cmd: Command, no_args: bool) -> Command {
     }
     let _ = no_args;
     cmd
+}
+
+fn maybe_relaunch_unelevated(raw_args: &[String]) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(true) = deskr_platform_windows::elevation::try_relaunch_unelevated(raw_args) {
+            return true;
+        }
+    }
+    let _ = raw_args;
+    false
 }
 
 fn attach_cli_console() {

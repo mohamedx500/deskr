@@ -47,10 +47,12 @@
         <button
           type="button"
           class="btn btn-accent btn-sm"
-          onclick={() =>
-            store.runIpc('ClearSafeMode', store.l('Safe Mode cleared', 'تم إنهاء الوضع الآمن'))}
+          disabled={store.exitingSafeMode}
+          onclick={() => store.exitSafeModeAndRestart()}
         >
-          {store.l('Exit Safe Mode', 'إنهاء الوضع الآمن')}
+          {store.exitingSafeMode
+            ? store.l('Restarting...', 'جارٍ إعادة التشغيل...')
+            : store.l('Exit Safe Mode & Restart', 'إنهاء الوضع الآمن وإعادة التشغيل')}
         </button>
       {/if}
       <button type="button" class="btn btn-icon" title={store.l('Refresh', 'تحديث')} onclick={() => store.refresh()}>

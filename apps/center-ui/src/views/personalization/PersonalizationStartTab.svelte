@@ -185,21 +185,26 @@
   const SPEC_MAP = new Map<string, StartVisualSpec>(VISUAL_SPECS.map((s) => [s.id, s]));
 
   let customizeOpen = $state(false);
+  let applyingPreset = $state(false);
+  let applySeq = 0;
   let pers = $derived(store.data?.config.themes.personalization ?? null);
   let xaml = $derived(store.data?.diagnostics?.xaml_styler ?? null);
   let osCompat = $derived(store.data?.os_compat ?? null);
   let xamlUnsupported = $derived(osCompat !== null && !osCompat.supports_xaml_start_menu);
+  let hostSafeMode = $derived(store.safeMode);
   let safeDisabled = $derived(Boolean(pers?.xaml_styler_safe_disabled || xaml?.safe_disabled));
   let disableReason = $derived(xaml?.disable_reason ?? pers?.xaml_styler_disable_reason ?? null);
   let configuredPreset = $derived<StartMenuStylePreset>(pers?.start_menu_style ?? 'initial_setting');
   let xamlPresetMismatch = $derived(
     Boolean(
       store.connected &&
+        !hostSafeMode &&
         !store.configSyncing &&
         !safeDisabled &&
-        xaml &&
-        xaml.warnings.length > 0 &&
+        !applyingPreset &&
         configuredPreset !== 'initial_setting' &&
+        xaml &&
+        (xaml.warnings.length > 0 || Boolean(xaml.disable_reason)) &&
         xaml.active_start_preset !== configuredPreset,
     ),
   );
@@ -263,13 +268,33 @@
       );
       return;
     }
-    await store.updatePersonalization(
-      (p) => {
-        p.start_menu_style = preset.id;
-      },
-      store.l(`Start Menu preset set to ${preset.en}`, `تم تطبيق نمط قائمة ابدأ: ${preset.ar}`),
-      { refreshAfterMs: 300 },
-    );
+    const seq = ++applySeq;
+    applyingPreset = preset.id !== 'initial_setting' && store.connected && !hostSafeMode;
+    try {
+      const notice = hostSafeMode
+        ? store.l(
+            `Saved ${preset.en} — Start Menu styling will apply once Safe Mode is turned off`,
+            `تم حفظ نمط ${preset.ar} — سيُطبّق على قائمة ابدأ فور إنهاء الوضع الآمن`,
+          )
+        : store.l(`Start Menu preset set to ${preset.en}`, `تم تطبيق نمط قائمة ابدأ: ${preset.ar}`);
+      await store.updatePersonalization(
+        (p) => {
+          p.start_menu_style = preset.id;
+        },
+        notice,
+        { refreshAfterMs: 300 },
+      );
+      if (applyingPreset && seq === applySeq) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        if (seq === applySeq) {
+          await store.refresh();
+        }
+      }
+    } finally {
+      if (seq === applySeq) {
+        applyingPreset = false;
+      }
+    }
   }
 
   function canCustomizePreset(preset: StartVisualSpec): boolean {
@@ -342,6 +367,30 @@
         </p>
       </div>
     </div>
+  </section>
+{:else if hostSafeMode}
+  <section class="kill-banner">
+    <div class="kill-left">
+      <AlertTriangle size={16} strokeWidth={1.9} />
+      <div>
+        <strong>{store.l('Start Menu Styling Paused by Safe Mode', 'تنسيق قائمة ابدأ متوقف بسبب الوضع الآمن')}</strong>
+        <p>
+          {store.l(
+            'Presets you pick here are saved, and will apply automatically after you exit Safe Mode.',
+            'الأنماط التي تختارها تُحفظ الآن، وسيتم تطبيقها تلقائياً فور إنهاء الوضع الآمن.',
+          )}
+        </p>
+      </div>
+    </div>
+    <button
+      type="button"
+      class="btn btn-cta btn-sm"
+      disabled={store.exitingSafeMode}
+      onclick={() => store.exitSafeModeAndRestart()}
+    >
+      <RotateCcw size={12.5} strokeWidth={1.8} />
+      <span>{store.l('Exit Safe Mode & Restart', 'إنهاء الوضع الآمن وإعادة التشغيل')}</span>
+    </button>
   </section>
 {:else if safeDisabled}
   <section class="kill-banner">
@@ -457,10 +506,16 @@
               </button>
             {/if}
             {#if isActive}
-              <span class="active-pill">
-                <Check size={14} strokeWidth={2.5} />
-                <span>{store.l('Active', 'نشط')}</span>
-              </span>
+              {#if hostSafeMode && preset.id !== 'initial_setting'}
+                <span class="saved-pill">
+                  <span>{store.l('Saved (Safe Mode)', 'محفوظ (الوضع الآمن)')}</span>
+                </span>
+              {:else}
+                <span class="active-pill">
+                  <Check size={14} strokeWidth={2.5} />
+                  <span>{store.l('Active', 'نشط')}</span>
+                </span>
+              {/if}
             {/if}
           </div>
         </div>
@@ -706,6 +761,20 @@
     border: 1px solid var(--status-live-border);
     color: var(--status-live);
     font-size: 13.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .saved-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 12px;
+    border-radius: var(--radius-pill);
+    background: var(--status-danger-bg);
+    border: 1px solid rgba(248, 113, 113, 0.35);
+    color: var(--status-danger);
+    font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
   }

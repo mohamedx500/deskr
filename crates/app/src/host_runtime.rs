@@ -116,6 +116,8 @@ fn run_resident_host_with_lock(
     let pid = std::process::id();
     let session_id = derive_session_id(now_dur, pid);
     let mut host_only = WindowsDesktopHost;
+    let wakeup = HostWakeupSignal::new()?;
+    let monitor = LifecycleMonitor::create(Some(wakeup.notifier()))?;
     let (heal, mut journal) = {
         let _startup_lock = journal_store.acquire_lock()?;
         let heal = startup_self_heal_with_crashes(
@@ -138,17 +140,19 @@ fn run_resident_host_with_lock(
         (heal, journal)
     };
     let (clean_event, guard_child) =
-        spawn_guard_companion(sid, pid, session_id, &journal_store, &crash_store)?;
+        spawn_guard_companion(sid, pid, session_id, &journal_store, &crash_store);
     let mut ctx = build_host_context(pid, &heal, paths, loaded, false, os_build, log_level_handle);
     start_host_runtime_loop(
         sid,
         &mut ctx,
+        wakeup,
+        monitor,
         &mut host_only,
         &journal_store,
         &mut journal,
         &crash_store,
-        &clean_event,
-        &guard_child,
+        clean_event.as_ref(),
+        guard_child.as_ref(),
     )
 }
 
@@ -156,15 +160,15 @@ fn run_resident_host_with_lock(
 fn start_host_runtime_loop(
     sid: &str,
     ctx: &mut HostRuntimeContext,
+    wakeup: HostWakeupSignal,
+    monitor: LifecycleMonitor,
     host_only: &mut WindowsDesktopHost,
     journal_store: &WindowsJournalStore,
     journal: &mut deskr_core::StateJournal,
     crash_store: &JsonCrashHistoryStore,
-    clean_event: &NamedCleanExitEvent,
-    guard_child: &DesktopChildProcess,
+    clean_event: Option<&NamedCleanExitEvent>,
+    guard_child: Option<&DesktopChildProcess>,
 ) -> anyhow::Result<()> {
-    let wakeup = HostWakeupSignal::new()?;
-    let monitor = LifecycleMonitor::create(Some(wakeup.notifier()))?;
     let mut ipc_server: Option<WindowsIpcServer> = None;
     let loop_res = drive_host_loop(
         sid,
@@ -192,9 +196,9 @@ fn cleanup_host_session(
     host_only: &mut WindowsDesktopHost,
     journal_store: &WindowsJournalStore,
     journal: &mut deskr_core::StateJournal,
-    clean_event: &NamedCleanExitEvent,
+    clean_event: Option<&NamedCleanExitEvent>,
     ipc_server: Option<&mut WindowsIpcServer>,
-    guard_child: &DesktopChildProcess,
+    guard_child: Option<&DesktopChildProcess>,
 ) {
     let mut wp_mgr = WindowsWallpaperManager;
     let _ = deskr_features::wallpaper_engine::restore_journaled_wallpaper(
@@ -221,11 +225,15 @@ fn cleanup_host_session(
         deskr_platform_windows::shell_context_menu::cleanup_registered_desktop_menu();
     }
     let _ = end_session(host_only, journal_store, journal);
-    let _ = clean_event.signal();
+    if let Some(ev) = clean_event {
+        let _ = ev.signal();
+    }
     if let Some(server) = ipc_server {
         server.stop();
     }
-    let _ = guard_child.wait_timeout(1500);
+    if let Some(child) = guard_child {
+        let _ = child.wait_timeout(1500);
+    }
 }
 
 fn capture_initial_desktop_context(journal: &mut deskr_core::StateJournal) {
@@ -242,6 +250,25 @@ fn capture_initial_desktop_context(journal: &mut deskr_core::StateJournal) {
 }
 
 fn spawn_guard_companion(
+    sid: &str,
+    pid: u32,
+    session_id: u64,
+    journal_store: &WindowsJournalStore,
+    crash_store: &JsonCrashHistoryStore,
+) -> (Option<NamedCleanExitEvent>, Option<DesktopChildProcess>) {
+    match try_spawn_guard_companion(sid, pid, session_id, journal_store, crash_store) {
+        Ok((ev, child)) => (Some(ev), Some(child)),
+        Err(err) => {
+            tracing::warn!(
+                error = %err,
+                "failed to launch --guard watchdog; continuing resident host normally"
+            );
+            (None, None)
+        }
+    }
+}
+
+fn try_spawn_guard_companion(
     sid: &str,
     pid: u32,
     session_id: u64,

@@ -119,24 +119,32 @@ pub(crate) fn run_xaml_worker_loop(shared: Arc<XamlWorkerShared>) {
 }
 
 fn publish_snapshot(shared: &XamlWorkerShared, st: &WorkerState, trip: Option<String>) {
-    if let Ok(mut snap) = shared.snapshot.lock() {
-        let preset_of = |s: &Option<AttachedShell>| {
-            s.as_ref()
-                .map_or_else(|| "initial_setting".to_owned(), |a| a.active_preset.clone())
-        };
-        snap.status = XamlStylerStatusInfo {
-            attached_taskbar: st.taskbar.is_some(),
-            attached_start_menu: st.start_menu.is_some(),
-            active_taskbar_preset: preset_of(&st.taskbar),
-            active_start_preset: preset_of(&st.start_menu),
-            safe_disabled: trip.is_some(),
-            disable_reason: trip.clone().or_else(|| st.disabled_note.clone()),
-            os_build_number: st.os_build_num,
-            warnings: st.last_warnings.clone(),
-        };
+    let preset_of = |s: &Option<AttachedShell>| {
+        s.as_ref()
+            .map_or_else(|| "initial_setting".to_owned(), |a| a.active_preset.clone())
+    };
+    let next_status = XamlStylerStatusInfo {
+        attached_taskbar: st.taskbar.is_some(),
+        attached_start_menu: st.start_menu.is_some(),
+        active_taskbar_preset: preset_of(&st.taskbar),
+        active_start_preset: preset_of(&st.start_menu),
+        safe_disabled: trip.is_some(),
+        disable_reason: trip.clone().or_else(|| st.disabled_note.clone()),
+        os_build_number: st.os_build_num,
+        warnings: st.last_warnings.clone(),
+    };
+    let changed = if let Ok(mut snap) = shared.snapshot.lock() {
+        let diff = snap.status != next_status || trip.is_some();
+        snap.status = next_status;
         if trip.is_some() {
             snap.trip_reason = trip;
         }
+        diff
+    } else {
+        false
+    };
+    if changed && let Some(ref wake) = shared.host_wakeup {
+        wake();
     }
 }
 
@@ -250,7 +258,12 @@ impl WorkerState {
             self.disabled_note = Some(reason.clone());
             return Some(reason);
         }
-        if target.safe_mode || target.safe_disabled {
+        if target.safe_mode {
+            self.detach_all();
+            self.disabled_note = Some("Paused while Deskr Safe Mode is active".to_owned());
+            return None;
+        }
+        if target.safe_disabled {
             self.detach_all();
             return None;
         }
@@ -262,15 +275,26 @@ impl WorkerState {
         if !target.enabled || !target.want_sm {
             Self::revert_shell_in_place(&mut self.start_menu, cancel);
         }
-        if !target.enabled
-            || (!target.want_tb && !target.want_sm)
-            || !self.ensure_ready(&target.data_dir)
-        {
+        if !target.enabled || (!target.want_tb && !target.want_sm) {
+            self.disabled_note = None;
             return None;
         }
-        if target.generation < shared.latest_gen.load(Ordering::Acquire) {
+        if !self.ensure_ready(&target.data_dir) {
             return None;
         }
+        self.disabled_note = None;
+        if target.generation >= shared.latest_gen.load(Ordering::Acquire) {
+            self.sync_enabled_shells(shared, target, cancel);
+        }
+        None
+    }
+
+    fn sync_enabled_shells(
+        &mut self,
+        shared: &XamlWorkerShared,
+        target: &PendingXamlTarget,
+        cancel: Option<&OwnedEvent>,
+    ) {
         if target.want_tb {
             self.sync_shell(
                 ShellSyncReq {
@@ -297,7 +321,6 @@ impl WorkerState {
                 cancel,
             );
         }
-        None
     }
 
     fn ensure_ready(&mut self, data_dir: &Path) -> bool {

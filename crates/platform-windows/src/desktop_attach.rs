@@ -13,10 +13,13 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, CreateProcessW, GetCurrentThreadId, GetExitCodeProcess, INFINITE,
-    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-    STARTF_FORCEOFFFEEDBACK, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTF_FORCEOFFFEEDBACK, STARTUPINFOW,
+    TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{PCWSTR, PWSTR, w};
+
+use crate::package_identity::strip_verbatim_prefix;
 
 /// RAII guard restoring the original thread desktop when dropped.
 pub struct DesktopAttachment {
@@ -175,43 +178,77 @@ impl Drop for DesktopChildProcess {
     }
 }
 
-/// Spawns `exe` with `args` explicitly attached to `WinSta0\Default`.
+/// Spawns `exe` with `args` attached to `WinSta0\Default` (inheriting when already on `Default`).
 pub fn spawn_on_default_desktop(
     exe: &Path,
     args: &[&str],
 ) -> Result<DesktopChildProcess, PlatformError> {
+    let clean_exe = strip_verbatim_prefix(exe);
+    let already_default =
+        current_thread_desktop_name().is_ok_and(|name| name.eq_ignore_ascii_case("Default"));
+    let explicit_desktop = !already_default;
+    match try_create_process(&clean_exe, args, explicit_desktop, CREATE_NO_WINDOW) {
+        Ok(child) => Ok(child),
+        Err(first_err) if is_access_denied_error(&first_err) => {
+            try_create_process(&clean_exe, args, false, PROCESS_CREATION_FLAGS(0)).map_err(
+                |retry_err| {
+                    PlatformError::OperationFailed(format!(
+                        "CreateProcessW failed for '{}': {first_err} (fallback retry: {retry_err})",
+                        clean_exe.display()
+                    ))
+                },
+            )
+        }
+        Err(err) => Err(PlatformError::OperationFailed(format!(
+            "CreateProcessW failed for '{}': {err}",
+            clean_exe.display()
+        ))),
+    }
+}
+
+fn try_create_process(
+    exe: &Path,
+    args: &[&str],
+    explicit_default_desktop: bool,
+    flags: PROCESS_CREATION_FLAGS,
+) -> Result<DesktopChildProcess, windows::core::Error> {
+    let app_w = encode_wide_nul(exe.as_os_str());
     let mut cmdline = encode_cmdline(exe, args);
-    let mut desktop_w: Vec<u16> = OsStr::new(r"WinSta0\Default")
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
+    let cwd_w = exe
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| encode_wide_nul(p.as_os_str()));
+    let mut desktop_w =
+        explicit_default_desktop.then(|| encode_wide_nul(OsStr::new(r"WinSta0\Default")));
     let si = STARTUPINFOW {
-        cb: u32::try_from(std::mem::size_of::<STARTUPINFOW>())
-            .map_err(|e| PlatformError::OperationFailed(format!("STARTUPINFOW size: {e}")))?,
-        lpDesktop: PWSTR(desktop_w.as_mut_ptr()),
+        cb: std::mem::size_of::<STARTUPINFOW>() as u32,
+        lpDesktop: desktop_w
+            .as_mut()
+            .map_or(PWSTR::null(), |buf| PWSTR(buf.as_mut_ptr())),
         dwFlags: STARTF_FORCEOFFFEEDBACK,
         ..Default::default()
     };
     let mut pi = PROCESS_INFORMATION::default();
-    let flags = CREATE_NO_WINDOW;
     let _access_hint = PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE;
+    let cwd_ptr = cwd_w
+        .as_ref()
+        .map_or(PCWSTR::null(), |buf| PCWSTR(buf.as_ptr()));
 
-    // SAFETY: `cmdline`, `si.lpDesktop`, and `pi` point to valid initialized/writable buffers.
+    // SAFETY: `app_w`, `cmdline`, `cwd_ptr`, `si.lpDesktop`, and `pi` point to valid buffers.
     unsafe {
         CreateProcessW(
-            PCWSTR::null(),
+            PCWSTR(app_w.as_ptr()),
             Some(PWSTR(cmdline.as_mut_ptr())),
             None,
             None,
             false,
             flags,
             None,
-            PCWSTR::null(),
+            cwd_ptr,
             &si,
             &mut pi,
         )
-    }
-    .map_err(|e| PlatformError::OperationFailed(format!("CreateProcessW failed: {e}")))?;
+    }?;
 
     // SAFETY: `pi.hThread` is no longer needed; `pi.hProcess` ownership transfers to struct.
     let _ = unsafe { CloseHandle(pi.hThread) };
@@ -219,6 +256,15 @@ pub fn spawn_on_default_desktop(
         handle: pi.hProcess,
         pid: pi.dwProcessId,
     })
+}
+
+fn is_access_denied_error(err: &windows::core::Error) -> bool {
+    let code = err.code().0 as u32;
+    matches!(code, 0x8007_0005 | 0xC007_0005 | 0x0000_0005)
+}
+
+fn encode_wide_nul(value: &OsStr) -> Vec<u16> {
+    value.encode_wide().chain(std::iter::once(0)).collect()
 }
 
 fn encode_cmdline(exe: &Path, args: &[&str]) -> Vec<u16> {
@@ -233,8 +279,5 @@ fn encode_cmdline(exe: &Path, args: &[&str]) -> Vec<u16> {
             full.push_str(arg);
         }
     }
-    OsStr::new(&full)
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
+    encode_wide_nul(OsStr::new(&full))
 }

@@ -46,6 +46,7 @@ class CenterStore {
   data = $state<BootstrapStateDto | null>(null);
   loading = $state(true);
   startingEngine = $state(false);
+  exitingSafeMode = $state(false);
   busy = $state(false);
   startupError = $state<string | null>(null);
   statusNotice = $state<string | null>(null);
@@ -83,6 +84,9 @@ class CenterStore {
   private refreshQueued = false;
 
   connected = $derived(this.data?.connected ?? false);
+  safeMode = $derived(Boolean(this.data?.host_status?.safe_mode));
+  safeModeReason = $derived(this.data?.host_status?.safe_mode_reason ?? null);
+  isElevated = $derived(Boolean(this.data?.os_compat?.is_elevated));
   locale = $derived(this.data?.locale_bundle.locale ?? 'en');
   direction = $derived<'ltr' | 'rtl'>(this.data?.locale_bundle.direction ?? 'ltr');
   reducedMotion = $derived(this.data?.os_prefs.reduced_motion ?? false);
@@ -640,7 +644,7 @@ class CenterStore {
       }
       if (!text && this.data) {
         text = [
-          `Deskr Control Center v1.0.0`,
+          `Deskr Control Center v1.0.1`,
           `OS: ${this.data.os_build}`,
           `Mode: ${this.data.is_portable ? 'Portable' : 'Installed'}`,
           `Engine: ${this.connected ? 'Connected' : 'Offline'}`,
@@ -768,6 +772,46 @@ class CenterStore {
       const raw = err instanceof Error ? err.message : String(err);
       this.updateError = raw.replace(/^operation failed:\s*/i, '').trim() || raw;
       this.updating = false;
+    }
+  }
+
+  async exitSafeModeAndRestart(): Promise<void> {
+    if (this.exitingSafeMode) return;
+    this.exitingSafeMode = true;
+    this.busy = true;
+    try {
+      await sendIpc('ClearSafeMode');
+      if (this.connected) {
+        try {
+          await sendIpc('Shutdown');
+        } catch {
+          // Host may close the pipe immediately while shutting down cleanly.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+      const started = await startDeskrEngine();
+      await this.refresh();
+      if (started) {
+        this.notify(
+          this.l(
+            'Exited Safe Mode — Deskr Engine restarted cleanly',
+            'تم إنهاء الوضع الآمن وإعادة تشغيل محرك Deskr بنجاح',
+          ),
+        );
+      } else {
+        this.notify(
+          this.l(
+            'Safe Mode cleared — click Start Engine if it did not reconnect yet',
+            'تم مسح الوضع الآمن — اضغط تشغيل المحرك إذا لم يتصل بعد',
+          ),
+        );
+      }
+    } catch (err) {
+      await this.refresh();
+      this.notify(err instanceof Error ? err.message : String(err));
+    } finally {
+      this.exitingSafeMode = false;
+      this.busy = false;
     }
   }
 

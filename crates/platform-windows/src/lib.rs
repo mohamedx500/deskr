@@ -58,6 +58,8 @@ pub mod desktop_window_state;
 #[cfg(windows)]
 pub mod desktop_zorder;
 #[cfg(windows)]
+pub mod elevation;
+#[cfg(windows)]
 pub mod file_watcher;
 #[cfg(windows)]
 pub mod filesystem;

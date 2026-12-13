@@ -25,6 +25,9 @@ const STARTUP_SHOW_FAILSAFE_MS: u64 = 1_800;
 pub fn run() {
     let started_at = Instant::now();
     let raw_args: Vec<String> = std::env::args().collect();
+    if let Ok(true) = deskr_platform_windows::elevation::try_relaunch_unelevated(&raw_args[1..]) {
+        return;
+    }
     let launch_target = parse_launch_args(&raw_args);
     let bridge = IpcBridge::new();
     // Automatically start `deskr.exe --host` in parallel with WebView2 cold-start so all active

@@ -558,6 +558,7 @@ export interface OsCompatDto {
   xaml_unsupported_notice: string | null;
   is_store_packaged: boolean;
   package_family_name: string | null;
+  is_elevated: boolean;
 }
 
 export interface AutostartStatusDto {

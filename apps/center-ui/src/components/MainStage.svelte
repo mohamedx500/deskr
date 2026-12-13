@@ -1,7 +1,9 @@
 <script lang="ts">
   import AlertCircle from '@lucide/svelte/icons/alert-circle';
+  import AlertTriangle from '@lucide/svelte/icons/alert-triangle';
   import Play from '@lucide/svelte/icons/play';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import X from '@lucide/svelte/icons/x';
   import { store } from '../lib/store.svelte';
   import AboutView from '../views/AboutView.svelte';
@@ -26,6 +28,52 @@
         <button type="button" class="btn btn-sm" onclick={() => store.init()}>
           <RefreshCw size={12} strokeWidth={1.6} />
           <span>{store.l('Retry', 'إعادة المحاولة')}</span>
+        </button>
+      </div>
+    {/if}
+
+    {#if store.isElevated && !store.loading}
+      <div class="strip strip-warn" role="status">
+        <div class="strip-left">
+          <AlertTriangle size={15} strokeWidth={1.8} />
+          <span>
+            {store.l(
+              'Deskr is running as Administrator. Close and launch Deskr as a normal standard user so Windows 11 taskbar styling and desktop drag-and-drop work seamlessly.',
+              'يعمل Deskr حالياً بصلاحيات المسؤول. أغلقه وشغّله كمستخدم عادي ليعمل تنسيق شريط المهام وسحب الأيقونات بسلاسة.',
+            )}
+          </span>
+        </div>
+      </div>
+    {/if}
+
+    {#if store.safeMode && !store.loading}
+      <div class="strip strip-danger" role="alert">
+        <div class="strip-left">
+          <AlertTriangle size={15} strokeWidth={1.9} />
+          <div class="strip-copy">
+            <strong>
+              {store.l(
+                'Safe Mode is active — taskbar, Start Menu, and desktop overlays are paused.',
+                'الوضع الآمن نشط — تنسيق شريط المهام وقائمة ابدأ وتأثيرات سطح المكتب متوقفة مؤقتاً.',
+              )}
+            </strong>
+            {#if store.safeModeReason}
+              <span class="strip-sub">{store.safeModeReason}</span>
+            {/if}
+          </div>
+        </div>
+        <button
+          type="button"
+          class="btn btn-cta btn-sm"
+          disabled={store.exitingSafeMode}
+          onclick={() => store.exitSafeModeAndRestart()}
+        >
+          <RotateCcw size={12} strokeWidth={1.9} />
+          <span>
+            {store.exitingSafeMode
+              ? store.l('Restarting...', 'جارٍ إعادة التشغيل...')
+              : store.l('Exit Safe Mode & Restart', 'إنهاء الوضع الآمن وإعادة التشغيل')}
+          </span>
         </button>
       </div>
     {/if}
@@ -159,7 +207,31 @@
 
   .strip-danger {
     background: var(--status-danger-bg);
+    border: 1px solid rgba(248, 113, 113, 0.34);
     color: var(--text-primary);
+  }
+
+  .strip-warn {
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .strip-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .strip-copy strong {
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .strip-sub {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
   }
 
   .strip-left {

@@ -141,8 +141,9 @@ pub(crate) fn create_windows_adapter(
         cached_placements: BTreeMap::new(),
         widgets: sub.widgets,
         last_icon_style: ctx.config.themes.personalization.desktop_icon_style.clone(),
-        xaml_styler: deskr_platform_windows::xaml_styler_host::WindowsXamlStylerHost::new(
+        xaml_styler: deskr_platform_windows::xaml_styler_host::WindowsXamlStylerHost::with_wakeup(
             &ctx.os_build,
+            Some(wakeup.notifier()),
         ),
     }
 }

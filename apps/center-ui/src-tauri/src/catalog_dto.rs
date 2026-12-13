@@ -196,6 +196,7 @@ pub struct OsCompatDto {
     pub xaml_unsupported_notice: Option<String>,
     pub is_store_packaged: bool,
     pub package_family_name: Option<String>,
+    pub is_elevated: bool,
 }
 
 /// Authoritative live OS startup status reconciled with Windows Task Manager -> Startup apps.
@@ -260,8 +261,14 @@ pub fn build_shell_preset_catalogs(
             }]
         };
         return (
-            initial("Native Windows taskbar untouched", "شريط مهام ويندوز الأصلي بدون تغيير"),
-            initial("Native Windows Start Menu untouched", "قائمة ابدأ الأصلية في ويندوز بدون تغيير"),
+            initial(
+                "Native Windows taskbar untouched",
+                "شريط مهام ويندوز الأصلي بدون تغيير",
+            ),
+            initial(
+                "Native Windows Start Menu untouched",
+                "قائمة ابدأ الأصلية في ويندوز بدون تغيير",
+            ),
         );
     }
     let bundled = resolve_bundled_assets_dir();
@@ -349,32 +356,30 @@ pub fn build_locale_bundle(locale: &str) -> LocaleBundleDto {
 pub fn build_asset_catalogs(paths: &StoragePaths) -> AssetCatalogsDto {
     let wallpapers: Vec<WallpaperDto> =
         discover_wallpaper_library_merged(Some(&paths.user_wallpapers_dir))
-        .into_iter()
-        .map(|w| WallpaperDto {
-            id: w.id,
-            title: w.title,
-            thumb_url: w
-                .thumb_path
-                .as_deref()
-                .and_then(|p| asset_url_for_path(p, paths)),
-            image_url: asset_url_for_path(&w.path, paths),
-            path: w.path.to_string_lossy().into_owned(),
-            author: w.author,
-            source_url: w.source_url,
-            license: w.license,
-            license_url: w.license_url,
-            attribution: w.attribution,
-            width: w.width,
-            height: w.height,
-            tone: w.tone,
-            category: w.category,
-            quality_tier: w.quality_tier,
-            night_pair_path: w
-                .night_pair_path
-                .map(|p| p.to_string_lossy().into_owned()),
-            is_user_asset: w.is_user_asset,
-        })
-        .collect();
+            .into_iter()
+            .map(|w| WallpaperDto {
+                id: w.id,
+                title: w.title,
+                thumb_url: w
+                    .thumb_path
+                    .as_deref()
+                    .and_then(|p| asset_url_for_path(p, paths)),
+                image_url: asset_url_for_path(&w.path, paths),
+                path: w.path.to_string_lossy().into_owned(),
+                author: w.author,
+                source_url: w.source_url,
+                license: w.license,
+                license_url: w.license_url,
+                attribution: w.attribution,
+                width: w.width,
+                height: w.height,
+                tone: w.tone,
+                category: w.category,
+                quality_tier: w.quality_tier,
+                night_pair_path: w.night_pair_path.map(|p| p.to_string_lossy().into_owned()),
+                is_user_asset: w.is_user_asset,
+            })
+            .collect();
 
     let live_wallpapers: Vec<LiveWallpaperDto> =
         discover_live_wallpaper_library_merged(Some(&paths.user_live_wallpapers_dir))
@@ -384,9 +389,15 @@ pub fn build_asset_catalogs(paths: &StoragePaths) -> AssetCatalogsDto {
                 title: l.title,
                 video_url: asset_url_for_path(&l.video_path, paths),
                 video_path: l.video_path.to_string_lossy().into_owned(),
-                poster_url: l.poster_path.as_deref().and_then(|p| asset_url_for_path(p, paths)),
+                poster_url: l
+                    .poster_path
+                    .as_deref()
+                    .and_then(|p| asset_url_for_path(p, paths)),
                 poster_path: l.poster_path.map(|p| p.to_string_lossy().into_owned()),
-                thumb_url: l.thumb_path.as_deref().and_then(|p| asset_url_for_path(p, paths)),
+                thumb_url: l
+                    .thumb_path
+                    .as_deref()
+                    .and_then(|p| asset_url_for_path(p, paths)),
                 author: l.author,
                 source_url: l.source_url,
                 license: l.license,
@@ -463,7 +474,10 @@ pub fn build_asset_catalogs(paths: &StoragePaths) -> AssetCatalogsDto {
 }
 
 fn build_theme_dtos(paths: &StoragePaths) -> Vec<ThemeDto> {
-    let builtins: Vec<String> = builtin_theme_manifests().into_iter().map(|m| m.id).collect();
+    let builtins: Vec<String> = builtin_theme_manifests()
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
     let curated = curated_theme_library();
     let mut out = Vec::new();
     for m in list_available_themes(&paths.themes_dir) {
@@ -472,7 +486,11 @@ fn build_theme_dtos(paths: &StoragePaths) -> Vec<ThemeDto> {
         let thumb_url = curated_meta
             .and_then(|c| c.thumb_path.as_deref())
             .and_then(|p| asset_url_for_path(p, paths))
-            .or_else(|| wp_path.as_deref().and_then(|p| asset_url_for_path(p, paths)));
+            .or_else(|| {
+                wp_path
+                    .as_deref()
+                    .and_then(|p| asset_url_for_path(p, paths))
+            });
         let is_builtin = builtins.iter().any(|id| id == &m.id);
         out.push(theme_dto_from_manifest(
             &m,

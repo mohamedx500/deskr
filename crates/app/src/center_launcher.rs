@@ -4,6 +4,9 @@ use std::path::{Path, PathBuf};
 
 use deskr_core::BoxId;
 use deskr_platform_windows::desktop_attach::spawn_on_default_desktop;
+use deskr_platform_windows::package_identity::{
+    file_exists_packaged_safe, resolve_package_sibling_file,
+};
 use deskr_platform_windows::webview2_probe::is_webview2_runtime_available;
 
 /// Companion Tauri 2 Control Center executable filename placed beside `deskr.exe`.
@@ -22,8 +25,13 @@ pub struct CenterLaunchPlan {
 
 fn locate_tauri_center_exe(current_exe: &Path) -> Option<PathBuf> {
     let sibling = current_exe.with_file_name(TAURI_CENTER_EXE);
-    if sibling.is_file() {
+    if file_exists_packaged_safe(&sibling) {
         return Some(sibling);
+    }
+    if std::env::current_exe().ok().as_deref() == Some(current_exe)
+        && let Some(packaged) = resolve_package_sibling_file(TAURI_CENTER_EXE)
+    {
+        return Some(packaged);
     }
     let dir = current_exe.parent()?;
     let in_cargo_target = dir
@@ -38,7 +46,7 @@ fn locate_tauri_center_exe(current_exe: &Path) -> Option<PathBuf> {
             .join("target")
             .join("release")
             .join(TAURI_CENTER_EXE);
-        if dev_release.is_file() {
+        if file_exists_packaged_safe(&dev_release) {
             return Some(dev_release);
         }
     }

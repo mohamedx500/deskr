@@ -145,11 +145,7 @@ pub fn dispatch_pending_ipc(
         }
     }
 
-    for ev in ctx.pending_events.drain(..) {
-        if let Ok(encoded) = encode_wire_frame(&IpcEnvelope::event(ev)) {
-            let _ = server.broadcast_event_frame(encoded);
-        }
-    }
+    crate::event_loop_sync::flush_pending_ipc_events(ctx, server);
 }
 
 /// Executes a single validated [`IpcRequest`] against `ctx` and returns the [`IpcResponse`].

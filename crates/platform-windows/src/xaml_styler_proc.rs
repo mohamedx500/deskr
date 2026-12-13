@@ -1,8 +1,14 @@
 //! AppContainer DLL staging and current-session shell process discovery for `deskr_xaml_styler.dll`.
 
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE, STILL_ACTIVE};
+use windows::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    GetFinalPathNameByHandleW, OPEN_EXISTING, VOLUME_NAME_DOS,
+};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -11,17 +17,25 @@ use windows::Win32::System::Threading::{
     GetCurrentProcessId, GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::core::PCWSTR;
 
+use crate::package_identity::{
+    file_exists_packaged_safe, resolve_package_sibling_file, strip_verbatim_prefix,
+};
 use crate::xaml_styler_io::grant_appcontainer_rx;
 
-/// Locates `deskr_xaml_styler.dll` beside `deskr.exe` (or dev workspace build dirs).
+/// Locates `deskr_xaml_styler.dll` beside `deskr.exe` (MSIX package-safe, plus dev workspace dirs).
 pub(crate) fn locate_xaml_styler_dll() -> Option<PathBuf> {
+    if let Some(found) = resolve_package_sibling_file("deskr_xaml_styler.dll") {
+        return Some(found);
+    }
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        candidates.push(dir.join("deskr_xaml_styler.dll"));
-        if let Some(root) = dir.parent().and_then(Path::parent) {
+        let clean = strip_verbatim_prefix(dir);
+        candidates.push(clean.join("deskr_xaml_styler.dll"));
+        if let Some(root) = clean.parent().and_then(Path::parent) {
             candidates.push(
                 root.join("apps")
                     .join("xaml-styler")
@@ -38,33 +52,55 @@ pub(crate) fn locate_xaml_styler_dll() -> Option<PathBuf> {
             );
         }
     }
-    candidates.into_iter().find(|p| p.is_file())
+    candidates
+        .into_iter()
+        .find(|p| file_exists_packaged_safe(p))
 }
 
-/// Copies `src_dll` into `<data_dir>/runtime/deskr_xaml_styler.dll` and grants `ALL APPLICATION PACKAGES`
-/// (`S-1-15-2-1:(RX)`) in-process via Win32 Security APIs (`< 0.5 ms`, zero `icacls.exe` spawn).
-///
-/// Inside Microsoft Store MSIX packages, the immutable package install directory already grants
-/// `ALL APPLICATION PACKAGES (RX)`, so `src_dll` is used directly without mutating VFS ACLs.
+/// Copies `src_dll` into a physical runtime directory and enforces `ALL APPLICATION PACKAGES`
+/// (`S-1-15-2-1:(RX)`) ACLs so both `explorer.exe` and AppContainer `StartMenuExperienceHost.exe`
+/// can load it reliably across Store MSIX, per-user installs, and portable folders (`Downloads`/`Desktop`).
 pub(crate) fn stage_xaml_styler_dll(src_dll: &Path, data_dir: &Path) -> Result<PathBuf, String> {
-    if crate::package_identity::is_store_packaged()
-        && let Some(ref pkg_dir) = crate::package_identity::current_package_info().package_path
-        && src_dll.starts_with(pkg_dir)
-        && src_dll.is_file()
-    {
-        return Ok(src_dll.to_path_buf());
+    let primary_dir = data_dir.join("runtime");
+    match stage_into_runtime_dir(src_dll, &primary_dir) {
+        Ok(path) => Ok(path),
+        Err(primary_err) => {
+            if let Some(fallback_dir) = fallback_runtime_dir(&primary_dir)
+                && let Ok(path) = stage_into_runtime_dir(src_dll, &fallback_dir)
+            {
+                return Ok(path);
+            }
+            Err(primary_err)
+        }
     }
-    let runtime_dir = data_dir.join("runtime");
-    let acl_marker = runtime_dir.join(".appcontainer_acl_v1");
-    let had_dir_acl = acl_marker.is_file();
-    std::fs::create_dir_all(&runtime_dir)
+}
+
+fn fallback_runtime_dir(primary_dir: &Path) -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|p| p.join("deskr").join("runtime"))
+        .filter(|p| p != primary_dir);
+    if local.is_some() {
+        return local;
+    }
+    let tmp = std::env::temp_dir().join("deskr-runtime");
+    (tmp != primary_dir).then_some(tmp)
+}
+
+fn stage_into_runtime_dir(src_dll: &Path, runtime_dir: &Path) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(runtime_dir)
         .map_err(|e| format!("create {}: {e}", runtime_dir.display()))?;
-    if !had_dir_acl && grant_appcontainer_rx(&runtime_dir, true).is_ok() {
-        let _ = std::fs::write(&acl_marker, b"1");
-    }
+    let physical_dir = resolve_physical_path(runtime_dir);
+    grant_appcontainer_rx(&physical_dir, true).map_err(|e| {
+        format!(
+            "grant ALL APPLICATION PACKAGES (S-1-15-2-1) RX ACL on '{}': {e}",
+            physical_dir.display()
+        )
+    })?;
+
     let dst = runtime_dir.join("deskr_xaml_styler.dll");
     let same = files_match_fast(src_dll, &dst);
-    let (final_path, copied) = if same {
+    let (staged_path, copied) = if same {
         (dst, false)
     } else {
         match std::fs::copy(src_dll, &dst) {
@@ -77,13 +113,63 @@ pub(crate) fn stage_xaml_styler_dll(src_dll: &Path, data_dir: &Path) -> Result<P
             }
         }
     };
-    if copied || !had_dir_acl {
-        let _ = grant_appcontainer_rx(&final_path, false);
-    }
+    let physical_dll = resolve_physical_path(&staged_path);
+    grant_appcontainer_rx(&physical_dll, false).map_err(|e| {
+        format!(
+            "grant ALL APPLICATION PACKAGES (S-1-15-2-1) RX ACL on '{}': {e}",
+            physical_dll.display()
+        )
+    })?;
     if copied {
-        prune_stale_runtime_dlls(&runtime_dir, &final_path);
+        prune_stale_runtime_dlls(runtime_dir, &staged_path);
     }
-    Ok(final_path)
+    Ok(physical_dll)
+}
+
+/// Resolves the true physical NTFS path via `GetFinalPathNameByHandleW` (unwrapping MSIX VFS
+/// redirection and symlinks so unpackaged `explorer.exe` can load the staged DLL).
+fn resolve_physical_path(path: &Path) -> PathBuf {
+    let wide: Vec<u16> = OsStr::new(path)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: Opens read-only metadata handle (`dwDesiredAccess = 0`) to query final NTFS path.
+    let Ok(handle) = (unsafe {
+        CreateFileW(
+            PCWSTR(wide.as_ptr()),
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            None,
+        )
+    }) else {
+        return strip_verbatim_prefix(path);
+    };
+    if handle.is_invalid() || handle == INVALID_HANDLE_VALUE {
+        return strip_verbatim_prefix(path);
+    }
+    let mut buf = vec![0u16; 512];
+    // SAFETY: `handle` is an open filesystem handle; `buf` receives the NUL-terminated final path.
+    let len = unsafe { GetFinalPathNameByHandleW(handle, &mut buf, VOLUME_NAME_DOS) } as usize;
+    let resolved = if len > 0 && len < buf.len() {
+        strip_verbatim_prefix(Path::new(&String::from_utf16_lossy(&buf[..len])))
+    } else if len >= buf.len() {
+        let mut big = vec![0u16; len + 1];
+        // SAFETY: Resized buffer holds the full final path length reported above.
+        let len2 = unsafe { GetFinalPathNameByHandleW(handle, &mut big, VOLUME_NAME_DOS) } as usize;
+        if len2 > 0 && len2 < big.len() {
+            strip_verbatim_prefix(Path::new(&String::from_utf16_lossy(&big[..len2])))
+        } else {
+            strip_verbatim_prefix(path)
+        }
+    } else {
+        strip_verbatim_prefix(path)
+    };
+    // SAFETY: Closes owned filesystem handle opened above.
+    let _ = unsafe { CloseHandle(handle) };
+    resolved
 }
 
 fn files_match_fast(src: &Path, dst: &Path) -> bool {

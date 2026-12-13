@@ -7,11 +7,20 @@ use deskr_core::{
     should_restore_desktop_icons,
 };
 use deskr_features::portal_inbox::PortalInboxCoordinator;
-use deskr_platform::{JournalStore, PlatformError};
+use deskr_ipc::{IpcEnvelope, encode_wire_frame};
+use deskr_platform::{IpcServer, JournalStore, PlatformError};
 
 use crate::HostError;
 use crate::ipc_dispatch::HostRuntimeContext;
 use crate::lifecycle_handlers::{HostLifecycleState, LifecycleSurfaceAdapter};
+
+pub(crate) fn flush_pending_ipc_events(ctx: &mut HostRuntimeContext, server: &mut dyn IpcServer) {
+    for ev in ctx.pending_events.drain(..) {
+        if let Ok(encoded) = encode_wire_frame(&IpcEnvelope::event(ev)) {
+            let _ = server.broadcast_event_frame(encoded);
+        }
+    }
+}
 
 pub(crate) fn apply_coordinator_batches(
     ctx: &mut HostRuntimeContext,

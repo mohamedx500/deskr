@@ -6,9 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use deskr_core::{Config, StoragePaths};
+use deskr_core::{Config, CrashHistory, StoragePaths};
 use deskr_ipc::{IpcEvent, IpcRequest, IpcResponse};
 use deskr_platform_windows::desktop_attach::spawn_on_default_desktop;
+use deskr_platform_windows::package_identity::{
+    current_package_info, file_exists_packaged_safe, resolve_package_sibling_file,
+    strip_verbatim_prefix,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -28,6 +32,7 @@ pub struct IpcBridge {
     paths: StoragePaths,
     connected: AtomicBool,
     engine_starting: AtomicBool,
+    user_paused: AtomicBool,
     start_lock: Mutex<()>,
     start_done: (Mutex<bool>, Condvar),
     last_start_error: Mutex<Option<String>>,
@@ -48,6 +53,7 @@ impl IpcBridge {
             paths,
             connected: AtomicBool::new(connected),
             engine_starting: AtomicBool::new(false),
+            user_paused: AtomicBool::new(false),
             start_lock: Mutex::new(()),
             start_done: (Mutex::new(true), Condvar::new()),
             last_start_error: Mutex::new(None),
@@ -98,6 +104,7 @@ impl IpcBridge {
     /// Ensures `deskr.exe --host` is started automatically in the background if not yet running.
     pub fn ensure_auto_start_engine(self: &Arc<Self>) {
         if !Self::should_auto_start_host()
+            || self.user_paused.load(Ordering::Acquire)
             || self.is_connected()
             || self.shutdown.load(Ordering::Acquire)
         {
@@ -119,7 +126,10 @@ impl IpcBridge {
             .name("deskr-center-engine-autostart".to_owned())
             .spawn(move || bridge.run_auto_start_worker());
         if spawned.is_err() {
-            self.finish_auto_start(false, Some("failed to spawn engine startup thread".to_owned()));
+            self.finish_auto_start(
+                false,
+                Some("failed to spawn engine startup thread".to_owned()),
+            );
         }
     }
 
@@ -216,6 +226,7 @@ impl IpcBridge {
 
     /// Sends one [`IpcRequest`] with bounded `3000 ms` timeout and automatic offline `config.toml` fallback.
     pub fn send(&self, req: IpcRequest) -> Result<IpcResponse, String> {
+        let is_shutdown = matches!(req, IpcRequest::Shutdown);
         let mut guard = self
             .client
             .lock()
@@ -228,6 +239,13 @@ impl IpcBridge {
         if let Some(ref mut client) = *guard {
             match client.request(req.clone(), DEFAULT_IPC_TIMEOUT_MS) {
                 Ok(resp) => {
+                    if is_shutdown {
+                        self.user_paused.store(true, Ordering::Release);
+                        *guard = None;
+                        drop(guard);
+                        self.set_connected(false);
+                        return Ok(resp);
+                    }
                     drop(guard);
                     self.set_connected(true);
                     return Ok(resp);
@@ -237,6 +255,13 @@ impl IpcBridge {
                     if let Some(ref mut retry) = *guard
                         && let Ok(resp) = retry.request(req.clone(), DEFAULT_IPC_TIMEOUT_MS)
                     {
+                        if is_shutdown {
+                            self.user_paused.store(true, Ordering::Release);
+                            *guard = None;
+                            drop(guard);
+                            self.set_connected(false);
+                            return Ok(resp);
+                        }
                         drop(guard);
                         self.set_connected(true);
                         return Ok(resp);
@@ -248,11 +273,12 @@ impl IpcBridge {
         drop(guard);
 
         self.set_connected(false);
-        handle_offline_request(req, &self.paths.config_toml)
+        handle_offline_request(req, &self.paths)
     }
 
     /// Launches sibling `deskr.exe --host` on `WinSta0\Default` and connects once the pipe comes online.
     pub fn start_host_engine(&self, app: &AppHandle) -> Result<bool, String> {
+        self.user_paused.store(false, Ordering::Release);
         if let Ok(mut slot) = self.app_handle.lock()
             && slot.is_none()
         {
@@ -283,12 +309,11 @@ impl IpcBridge {
             self.set_connected(true);
             return Ok(true);
         }
-        let host_exe = locate_deskr_host_exe()
-            .ok_or_else(|| "could not locate deskr.exe beside deskr-center.exe".to_owned())?;
+        let host_exe = locate_deskr_host_exe().ok_or_else(format_missing_host_error)?;
         let child = spawn_on_default_desktop(&host_exe, &["--host"])
             .map_err(|e| format!("failed to start deskr.exe --host: {e}"))?;
 
-        let deadline = Instant::now() + Duration::from_millis(8000);
+        let deadline = Instant::now() + Duration::from_millis(12000);
         while Instant::now() < deadline && !self.shutdown.load(Ordering::Acquire) {
             if let Ok(client) = OverlappedIpcClient::connect_default(200) {
                 if let Ok(mut guard) = self.client.lock() {
@@ -325,6 +350,8 @@ impl IpcBridge {
         if let Ok(mut slot) = self.app_handle.lock() {
             *slot = Some(app.clone());
         }
+        // Emit current state right away so any fast startup transition before `setup()` is never missed.
+        self.emit_connection_state(self.is_connected(), self.is_engine_starting());
         let bridge = Arc::clone(self);
         let _ = std::thread::Builder::new()
             .name("deskr-center-ipc-watch".to_owned())
@@ -416,18 +443,24 @@ pub fn resolve_center_storage_paths() -> StoragePaths {
 }
 
 fn locate_deskr_host_exe() -> Option<PathBuf> {
+    if let Some(found) = resolve_package_sibling_file("deskr.exe") {
+        return Some(found);
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        let cand = strip_verbatim_prefix(&cwd).join("deskr.exe");
+        if file_exists_packaged_safe(&cand) {
+            return Some(cand);
+        }
+    }
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        let sibling = dir.join("deskr.exe");
-        if sibling.is_file() {
-            return Some(sibling);
-        }
+        let clean_dir = strip_verbatim_prefix(dir);
         // Support running directly from repo build trees (e.g. apps/center-ui/src-tauri/target/release).
-        for ancestor in dir.ancestors().skip(1).take(6) {
+        for ancestor in clean_dir.ancestors().skip(1).take(6) {
             for rel in ["target/release/deskr.exe", "target/debug/deskr.exe"] {
                 let cand = ancestor.join(rel);
-                if cand.is_file() {
+                if file_exists_packaged_safe(&cand) {
                     return Some(cand);
                 }
             }
@@ -436,13 +469,39 @@ fn locate_deskr_host_exe() -> Option<PathBuf> {
     None
 }
 
-fn handle_offline_request(req: IpcRequest, config_path: &Path) -> Result<IpcResponse, String> {
+fn format_missing_host_error() -> String {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(strip_verbatim_prefix))
+        .map_or_else(|| "<unknown>".to_owned(), |p| p.display().to_string());
+    let pkg = current_package_info();
+    if let Some(ref pkg_path) = pkg.package_path {
+        format!(
+            "could not locate deskr.exe beside deskr-center.exe (exe_dir={exe_dir}, package_path={})",
+            strip_verbatim_prefix(pkg_path).display()
+        )
+    } else {
+        format!("could not locate deskr.exe beside deskr-center.exe (exe_dir={exe_dir})")
+    }
+}
+
+fn handle_offline_request(req: IpcRequest, paths: &StoragePaths) -> Result<IpcResponse, String> {
+    let config_path = &paths.config_toml;
     match req {
         IpcRequest::GetConfig => Ok(IpcResponse::Config(Box::new(read_config_or_default(
             config_path,
         )))),
         IpcRequest::UpdateConfig(cfg) => {
             write_config_atomic(&cfg, config_path)?;
+            Ok(IpcResponse::Ack)
+        }
+        IpcRequest::ClearSafeMode => {
+            let mut history =
+                CrashHistory::load_with_recovery(&paths.crash_history_json).unwrap_or_default();
+            history.clear_safe_mode();
+            history
+                .save_atomic(&paths.crash_history_json)
+                .map_err(|e| format!("failed to clear safe mode state: {e}"))?;
             Ok(IpcResponse::Ack)
         }
         IpcRequest::ApplyFirstRunPreset {

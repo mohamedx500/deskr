@@ -22,11 +22,11 @@ use crate::protocol::{
     XamlStyleRule,
 };
 use crate::xaml_om::{
-    BaseValueSource, ComPtr, IID_IAUTOMATIONPEER, IID_IFRAMEWORKELEMENT, IID_IGENERALTRANSFORM,
-    IID_IINVOKEPROVIDER, IID_IUIELEMENT, IID_IUIELEMENT10, IAutomationPeerVtbl,
-    IFrameworkElementVtbl, IGeneralTransformVtbl, IInvokeProviderVtbl, IUIElement10Vtbl,
-    IUIElementVtbl, IUnknownVtbl, IVisualTreeService3Vtbl, IXamlDiagnosticsVtbl, InstanceHandle,
-    OwnedBstr, PropertyChainSource, PropertyChainValue, WinRtPoint, WinRtThickness, WinRtVector2,
+    BaseValueSource, ComPtr, IAutomationPeerVtbl, IFrameworkElementVtbl, IGeneralTransformVtbl,
+    IID_IAUTOMATIONPEER, IID_IFRAMEWORKELEMENT, IID_IGENERALTRANSFORM, IID_IINVOKEPROVIDER,
+    IID_IUIELEMENT, IID_IUIELEMENT10, IInvokeProviderVtbl, IUIElement10Vtbl, IUIElementVtbl,
+    IUnknownVtbl, IVisualTreeService3Vtbl, IXamlDiagnosticsVtbl, InstanceHandle, OwnedBstr,
+    PropertyChainSource, PropertyChainValue, WinRtPoint, WinRtThickness, WinRtVector2,
     WinRtVector3, bstr_to_string, free_property_chain, get_fe_automation_peer_statics,
     os_animations_enabled, query_interface, to_wide,
 };
@@ -126,7 +126,8 @@ impl SharedStyler {
     /// Records the newest monotonic generation received on the pipe (latest-wins coalescing).
     pub fn advance_generation(&self, generation: u64) {
         if generation > 0 {
-            self.latest_generation.fetch_max(generation, Ordering::AcqRel);
+            self.latest_generation
+                .fetch_max(generation, Ordering::AcqRel);
         }
     }
 
@@ -172,13 +173,13 @@ impl SharedStyler {
                         | "GoToLevelOneButton"
                         | "LogoContainer"
                 ) || (self.folder_morph.is_open()
-                    && (type_name.ends_with("GridViewItem") || type_name.ends_with("ItemsWrapGrid")));
+                    && (type_name.ends_with("GridViewItem")
+                        || type_name.ends_with("ItemsWrapGrid")));
                 let is_repeater_related = has_dynamic
                     && (name == "TaskbarFrameRepeater"
-                        || st
-                            .nodes
-                            .get(&parent)
-                            .is_some_and(|p| p.name == "TaskbarFrameRepeater" || p.name == "RootGrid"));
+                        || st.nodes.get(&parent).is_some_and(|p| {
+                            p.name == "TaskbarFrameRepeater" || p.name == "RootGrid"
+                        }));
                 st.nodes.insert(
                     handle,
                     VisualNodeDto {
@@ -199,7 +200,9 @@ impl SharedStyler {
                                 .as_deref()
                                 .is_none_or(|t| type_matches(t, &nr.type_name))
                                 && r.selector.name.as_deref().is_none_or(|n| nr.name == n)
-                                && r.selector.child_index.is_none_or(|idx| nr.child_index == idx)
+                                && r.selector
+                                    .child_index
+                                    .is_none_or(|idx| nr.child_index == idx)
                         })
                     });
                     if maybe_matches_rule {
@@ -232,10 +235,9 @@ impl SharedStyler {
                         .nodes
                         .get(&handle)
                         .is_some_and(|n| n.name == "TaskbarFrameRepeater")
-                        || st
-                            .nodes
-                            .get(&parent)
-                            .is_some_and(|p| p.name == "TaskbarFrameRepeater" || p.name == "RootGrid"));
+                        || st.nodes.get(&parent).is_some_and(|p| {
+                            p.name == "TaskbarFrameRepeater" || p.name == "RootGrid"
+                        }));
                 st.nodes.remove(&handle);
                 st.originals.retain(|&(h, _), _| h != handle);
                 st.applied_handles.retain(|&(h, _), _| h != handle);
@@ -316,7 +318,10 @@ impl SharedStyler {
         if !hr.is_ok() {
             // SAFETY: Free any partial allocations defensively if non-null.
             unsafe { free_property_chain(src_ptr, src_count, val_ptr, val_count) };
-            return Err(format!("GetPropertyValuesChain failed: 0x{:08X}", hr.0 as u32));
+            return Err(format!(
+                "GetPropertyValuesChain failed: 0x{:08X}",
+                hr.0 as u32
+            ));
         }
 
         let mut out = Vec::with_capacity(val_count as usize);
@@ -433,7 +438,9 @@ impl SharedStyler {
                             next_morph_handles.insert(handle);
                             applied_mutations += 1;
                         }
-                        Err(msg) => warnings.push(format!("rule '{}' on 0x{handle:x}: {msg}", rule.id)),
+                        Err(msg) => {
+                            warnings.push(format!("rule '{}' on 0x{handle:x}: {msg}", rule.id))
+                        }
                     }
                     continue;
                 }
@@ -493,7 +500,8 @@ impl SharedStyler {
         timings.layout_us = t_lay.elapsed().as_micros() as u64;
 
         let t_sub = std::time::Instant::now();
-        if has_dynamic && (structural_changed || self.layout_tracker.active_subscription_count() == 0)
+        if has_dynamic
+            && (structural_changed || self.layout_tracker.active_subscription_count() == 0)
         {
             self.sync_dynamic_layout_subscriptions(diag, vts, &rules, &snapshot_nodes);
         }
@@ -663,8 +671,8 @@ impl SharedStyler {
                         } else {
                             None
                         };
-                        let expected_val =
-                            cached_prop_idx.and_then(|pi| st.applied_handles.get(&(node.handle, pi)).copied());
+                        let expected_val = cached_prop_idx
+                            .and_then(|pi| st.applied_handles.get(&(node.handle, pi)).copied());
                         candidates.push(ReapplyCandidate {
                             rule_idx,
                             handle: node.handle,
@@ -686,7 +694,14 @@ impl SharedStyler {
                 }
                 (preset_id, true, has_dynamic_pill, candidates)
             }
-            Err(_) => return (String::new(), 0, 0, vec!["styler mutex poisoned".to_owned()]),
+            Err(_) => {
+                return (
+                    String::new(),
+                    0,
+                    0,
+                    vec!["styler mutex poisoned".to_owned()],
+                );
+            }
         };
         if !has_rules {
             return (preset_id, 0, 0, Vec::new());
@@ -705,7 +720,8 @@ impl SharedStyler {
             let (prop_idx_opt, expected_opt) = if let Some(pi) = cand.cached_prop_idx {
                 (Some(pi), cand.expected_val)
             } else {
-                let pi = self.resolve_prop_index_fast(vts, cand.handle, &cand.type_name, &cand.property);
+                let pi =
+                    self.resolve_prop_index_fast(vts, cand.handle, &cand.type_name, &cand.property);
                 let exp = pi.and_then(|idx| {
                     self.inner
                         .lock()
@@ -765,10 +781,9 @@ impl SharedStyler {
                             reapplied += 1;
                         }
                     }
-                    Err(e) => warnings.push(format!(
-                        "reapply '{}' on 0x{:x}: {e}",
-                        rule.id, handle
-                    )),
+                    Err(e) => {
+                        warnings.push(format!("reapply '{}' on 0x{:x}: {e}", rule.id, handle))
+                    }
                 }
             }
         }
@@ -865,10 +880,9 @@ impl SharedStyler {
                                     .or_insert_with(|| PillSpringState::snapped(t_left, t_width));
                                 let (m, s) = spring.step(t_left, t_width, dt, animate);
                                 let (cl, cw) = (spring.cur_left, spring.cur_width);
-                                let write = st
-                                    .last_written_pill
-                                    .get(&node.handle)
-                                    .is_none_or(|&(pl, pw)| (cl - pl).abs() >= 0.15 || (cw - pw).abs() >= 0.15);
+                                let write = st.last_written_pill.get(&node.handle).is_none_or(
+                                    |&(pl, pw)| (cl - pl).abs() >= 0.15 || (cw - pw).abs() >= 0.15,
+                                );
                                 if write {
                                     st.last_written_pill.insert(node.handle, (cl, cw));
                                 }
@@ -1029,8 +1043,7 @@ impl SharedStyler {
                         let prev = tlb_states.get(&node.handle).map(|x| x.0);
                         if prev != Some(state)
                             || (state > 0
-                                && query_ui_opacity(diag, node.handle)
-                                    .is_some_and(|op| op < 0.98))
+                                && query_ui_opacity(diag, node.handle).is_some_and(|op| op < 0.98))
                         {
                             return true;
                         }
@@ -1059,20 +1072,36 @@ impl SharedStyler {
                         if !selector_matches(&rule.selector, node, snapshot_nodes) {
                             continue;
                         }
-                        let Some(frame_h) = find_ancestor_by_type(node.handle, "TaskbarFrame", snapshot_nodes)
+                        let Some(frame_h) =
+                            find_ancestor_by_type(node.handle, "TaskbarFrame", snapshot_nodes)
                         else {
                             continue;
                         };
-                        let root_h = find_root_grid_for_frame(frame_h, snapshot_nodes).unwrap_or(frame_h);
+                        let root_h =
+                            find_root_grid_for_frame(frame_h, snapshot_nodes).unwrap_or(frame_h);
                         push_unique(&mut size_targets, (root_h, EventSubKind::SizeChanged));
+                        if let Some(tray_h) = find_system_tray_handle(frame_h, snapshot_nodes) {
+                            push_unique(&mut size_targets, (tray_h, EventSubKind::SizeChanged));
+                        }
+                        if let Some(wx_h) = find_weather_pill_handle(frame_h, snapshot_nodes) {
+                            push_unique(&mut size_targets, (wx_h, EventSubKind::SizeChanged));
+                        }
 
                         if let Some(rep) = snapshot_nodes.values().find(|n| {
-                            n.name == *container_name && has_ancestor_handle(n.handle, frame_h, snapshot_nodes)
+                            n.name == *container_name
+                                && has_ancestor_handle(n.handle, frame_h, snapshot_nodes)
                         }) {
                             push_unique(&mut size_targets, (rep.handle, EventSubKind::SizeChanged));
-                            push_unique(&mut layout_targets, (rep.handle, EventSubKind::LayoutUpdated));
-                            for child in snapshot_nodes.values().filter(|n| n.parent == rep.handle) {
-                                push_unique(&mut size_targets, (child.handle, EventSubKind::SizeChanged));
+                            push_unique(
+                                &mut layout_targets,
+                                (rep.handle, EventSubKind::LayoutUpdated),
+                            );
+                            for child in snapshot_nodes.values().filter(|n| n.parent == rep.handle)
+                            {
+                                push_unique(
+                                    &mut size_targets,
+                                    (child.handle, EventSubKind::SizeChanged),
+                                );
                             }
                         }
                     }
@@ -1094,7 +1123,10 @@ impl SharedStyler {
                 .values()
                 .filter(|n| n.name == "TaskbarFrameRepeater")
             {
-                push_unique(&mut layout_targets, (rep.handle, EventSubKind::LayoutUpdated));
+                push_unique(
+                    &mut layout_targets,
+                    (rep.handle, EventSubKind::LayoutUpdated),
+                );
             }
         }
 
@@ -1175,24 +1207,28 @@ impl SharedStyler {
         remove_from_originals: bool,
         warnings: &mut Vec<String>,
     ) -> usize {
-        let mut to_restore: Vec<((InstanceHandle, u32), OriginalPropValue)> = Vec::new();
+        let mut to_restore: Vec<((InstanceHandle, u32), OriginalPropValue, bool)> = Vec::new();
         if let Ok(mut st) = self.inner.lock() {
             for &key in keys {
                 st.applied_handles.remove(&key);
                 st.applied_specs.remove(&key);
                 st.live_brushes.remove(&key);
+                let is_tray_grid = st
+                    .nodes
+                    .get(&key.0)
+                    .is_some_and(|n| n.name == "SystemTrayFrameGrid");
                 if remove_from_originals {
                     if let Some(orig) = st.originals.remove(&key) {
-                        to_restore.push((key, orig));
+                        to_restore.push((key, orig, is_tray_grid));
                     }
                 } else if let Some(orig) = st.originals.get(&key) {
-                    to_restore.push((key, clone_original_value(orig)));
+                    to_restore.push((key, clone_original_value(orig), is_tray_grid));
                 }
             }
         }
 
         let mut restored = 0usize;
-        for ((handle, prop_idx), orig) in to_restore {
+        for ((handle, prop_idx), orig, is_tray_grid) in to_restore {
             let res: Result<(), String> = match orig {
                 OriginalPropValue::LocalInspectable(insp) => {
                     match register_or_get_handle(diag, &insp) {
@@ -1230,9 +1266,31 @@ impl SharedStyler {
                     }
                 }
                 OriginalPropValue::ClearLocalOverride { prop_name } => {
+                    // For `SystemTrayFrameGrid` (natively transparent/borderless StackPanel), explicitly
+                    // reset transparent brush/zero border before clearing so no stale pill seam persists.
+                    if is_tray_grid
+                        && let Some((ty, def_val)) = default_fallback_for_property(&prop_name)
+                        && let Ok(val_h) = create_instance(vts, ty, Some(def_val))
+                    {
+                        // SAFETY: Clears visual chrome on `SystemTrayFrameGrid` prior to `ClearProperty`.
+                        let _ = unsafe {
+                            (vts.vtbl().SetProperty)(vts.as_raw(), handle, val_h, prop_idx)
+                        };
+                    }
                     // SAFETY: Clears local override so native Style/ThemeResource takes effect immediately.
                     let hr = unsafe { (vts.vtbl().ClearProperty)(vts.as_raw(), handle, prop_idx) };
-                    if hr.is_ok() || restore_framework_element_default(diag, handle, &prop_name) {
+                    let fe_reset = if matches!(
+                        prop_name.as_str(),
+                        "Width" | "Height" | "HorizontalAlignment" | "VerticalAlignment"
+                    ) {
+                        restore_framework_element_default(diag, handle, &prop_name)
+                    } else {
+                        false
+                    };
+                    if hr.is_ok()
+                        || fe_reset
+                        || restore_framework_element_default(diag, handle, &prop_name)
+                    {
                         Ok(())
                     } else if let Some((ty, def_val)) = default_fallback_for_property(&prop_name)
                         && let Ok(val_h) = create_instance(vts, ty, Some(def_val))
@@ -1250,7 +1308,10 @@ impl SharedStyler {
                             ))
                         }
                     } else {
-                        Err(format!("ClearProperty({prop_name}) hr=0x{:08X}", hr.0 as u32))
+                        Err(format!(
+                            "ClearProperty({prop_name}) hr=0x{:08X}",
+                            hr.0 as u32
+                        ))
                     }
                 }
                 OriginalPropValue::NativeTaskbarFallback { is_light } => {
@@ -1273,7 +1334,9 @@ impl SharedStyler {
             };
             match res {
                 Ok(()) => restored += 1,
-                Err(msg) => warnings.push(format!("revert handle=0x{handle:x} prop={prop_idx}: {msg}")),
+                Err(msg) => {
+                    warnings.push(format!("revert handle=0x{handle:x} prop={prop_idx}: {msg}"))
+                }
             }
         }
         restored
@@ -1525,13 +1588,17 @@ impl SharedStyler {
             && st.applied_specs.get(&(handle, prop_idx)) == Some(&rule.value)
         {
             let still_valid = if is_brush {
-                st.applied_handles.get(&(handle, prop_idx)).is_some_and(|&expected| {
-                    let mut cur: InstanceHandle = 0;
-                    // SAFETY: Fast handle equality check on XAML UI thread.
-                    unsafe { (vts.vtbl().GetProperty)(vts.as_raw(), handle, prop_idx, &raw mut cur) }
+                st.applied_handles
+                    .get(&(handle, prop_idx))
+                    .is_some_and(|&expected| {
+                        let mut cur: InstanceHandle = 0;
+                        // SAFETY: Fast handle equality check on XAML UI thread.
+                        unsafe {
+                            (vts.vtbl().GetProperty)(vts.as_raw(), handle, prop_idx, &raw mut cur)
+                        }
                         .is_ok()
-                        && cur == expected
-                })
+                            && cur == expected
+                    })
             } else {
                 true
             };
@@ -1568,7 +1635,8 @@ impl SharedStyler {
             });
             if live_hit.is_some() {
                 if let Ok(mut st) = self.inner.lock() {
-                    st.applied_specs.insert((handle, prop_idx), rule.value.clone());
+                    st.applied_specs
+                        .insert((handle, prop_idx), rule.value.clone());
                 }
                 return Ok((vec![prop_idx], true));
             }
@@ -1581,7 +1649,8 @@ impl SharedStyler {
                 if hr.is_ok() {
                     if let Ok(mut st) = self.inner.lock() {
                         st.applied_handles.insert((handle, prop_idx), 0);
-                        st.applied_specs.insert((handle, prop_idx), PropertyValueSpec::Clear);
+                        st.applied_specs
+                            .insert((handle, prop_idx), PropertyValueSpec::Clear);
                         st.live_brushes.remove(&(handle, prop_idx));
                     }
                     Ok((vec![prop_idx], true))
@@ -1593,9 +1662,8 @@ impl SharedStyler {
                 let (val_handle, pinned_brush) =
                     self.create_value_handle(diag, vts, spec, warnings)?;
                 // SAFETY: Applies newly constructed XAML value handle to `prop_idx`.
-                let hr = unsafe {
-                    (vts.vtbl().SetProperty)(vts.as_raw(), handle, val_handle, prop_idx)
-                };
+                let hr =
+                    unsafe { (vts.vtbl().SetProperty)(vts.as_raw(), handle, val_handle, prop_idx) };
                 if hr.is_ok() {
                     let mut tracked_handle = val_handle;
                     let mut tracked_brush = pinned_brush;
@@ -1617,7 +1685,8 @@ impl SharedStyler {
                         }
                     }
                     if let Ok(mut st) = self.inner.lock() {
-                        st.applied_handles.insert((handle, prop_idx), tracked_handle);
+                        st.applied_handles
+                            .insert((handle, prop_idx), tracked_handle);
                         st.applied_specs.insert((handle, prop_idx), spec.clone());
                         if let Some(com) = tracked_brush {
                             st.live_brushes.insert((handle, prop_idx), com);
@@ -1627,7 +1696,10 @@ impl SharedStyler {
                     }
                     Ok((vec![prop_idx], true))
                 } else {
-                    Err(format!("SetProperty({}) hr=0x{:08X}", rule.property, hr.0 as u32))
+                    Err(format!(
+                        "SetProperty({}) hr=0x{:08X}",
+                        rule.property, hr.0 as u32
+                    ))
                 }
             }
         }
@@ -1664,9 +1736,33 @@ impl SharedStyler {
             .resolve_prop_index_fast(vts, handle, node_type, "Margin")
             .ok_or_else(|| "Margin not found on dynamic pill target".to_owned())?;
 
-        self.ensure_original_captured_fast(diag, vts, handle, halign_idx, "HorizontalAlignment", snapshot_nodes, inspected_cache);
-        self.ensure_original_captured_fast(diag, vts, handle, width_idx, "Width", snapshot_nodes, inspected_cache);
-        self.ensure_original_captured_fast(diag, vts, handle, margin_idx, "Margin", snapshot_nodes, inspected_cache);
+        self.ensure_original_captured_fast(
+            diag,
+            vts,
+            handle,
+            halign_idx,
+            "HorizontalAlignment",
+            snapshot_nodes,
+            inspected_cache,
+        );
+        self.ensure_original_captured_fast(
+            diag,
+            vts,
+            handle,
+            width_idx,
+            "Width",
+            snapshot_nodes,
+            inspected_cache,
+        );
+        self.ensure_original_captured_fast(
+            diag,
+            vts,
+            handle,
+            margin_idx,
+            "Margin",
+            snapshot_nodes,
+            inspected_cache,
+        );
 
         let keys = vec![halign_idx, width_idx, margin_idx];
         let Some((pill_left, pill_width)) = self.compute_dynamic_pill_rect(
@@ -1738,7 +1834,15 @@ impl SharedStyler {
         let margin_idx = self
             .resolve_prop_index_fast(vts, handle, node_type, "Margin")
             .ok_or_else(|| "Margin not found on Weather pill".to_owned())?;
-        self.ensure_original_captured_fast(diag, vts, handle, margin_idx, "Margin", snapshot_nodes, inspected_cache);
+        self.ensure_original_captured_fast(
+            diag,
+            vts,
+            handle,
+            margin_idx,
+            "Margin",
+            snapshot_nodes,
+            inspected_cache,
+        );
 
         let (ml, mt, mr, mb) = self
             .compute_weather_pill_margin(
@@ -1781,7 +1885,10 @@ impl SharedStyler {
             // SAFETY: Applies Weather pill margin fallback via `IVisualTreeService3::SetProperty`.
             let hr = unsafe { (vts.vtbl().SetProperty)(vts.as_raw(), handle, vh, margin_idx) };
             if !hr.is_ok() {
-                return Err(format!("SetProperty(Weather Margin) hr=0x{:08X}", hr.0 as u32));
+                return Err(format!(
+                    "SetProperty(Weather Margin) hr=0x{:08X}",
+                    hr.0 as u32
+                ));
             }
         }
         if let Ok(mut st) = self.inner.lock() {
@@ -1816,14 +1923,40 @@ impl SharedStyler {
             .ok_or_else(|| "Background not found on TaskListButton BackgroundElement".to_owned())?;
         let brd_idx = self
             .resolve_prop_index_fast(vts, handle, node_type, "BorderBrush")
-            .ok_or_else(|| "BorderBrush not found on TaskListButton BackgroundElement".to_owned())?;
+            .ok_or_else(|| {
+                "BorderBrush not found on TaskListButton BackgroundElement".to_owned()
+            })?;
         let op_idx = self
             .resolve_prop_index_fast(vts, handle, node_type, "Opacity")
             .ok_or_else(|| "Opacity not found on TaskListButton BackgroundElement".to_owned())?;
 
-        self.ensure_original_captured_fast(diag, vts, handle, bg_idx, "Background", snapshot_nodes, inspected_cache);
-        self.ensure_original_captured_fast(diag, vts, handle, brd_idx, "BorderBrush", snapshot_nodes, inspected_cache);
-        self.ensure_original_captured_fast(diag, vts, handle, op_idx, "Opacity", snapshot_nodes, inspected_cache);
+        self.ensure_original_captured_fast(
+            diag,
+            vts,
+            handle,
+            bg_idx,
+            "Background",
+            snapshot_nodes,
+            inspected_cache,
+        );
+        self.ensure_original_captured_fast(
+            diag,
+            vts,
+            handle,
+            brd_idx,
+            "BorderBrush",
+            snapshot_nodes,
+            inspected_cache,
+        );
+        self.ensure_original_captured_fast(
+            diag,
+            vts,
+            handle,
+            op_idx,
+            "Opacity",
+            snapshot_nodes,
+            inspected_cache,
+        );
 
         let keys = vec![bg_idx, brd_idx, op_idx];
         let Some(node) = snapshot_nodes.get(&handle) else {
@@ -1907,7 +2040,10 @@ impl SharedStyler {
             }
             Ok(())
         } else {
-            Err(format!("SetProperty(solid {color}) hr=0x{:08X}", hr.0 as u32))
+            Err(format!(
+                "SetProperty(solid {color}) hr=0x{:08X}",
+                hr.0 as u32
+            ))
         }
     }
 
@@ -1936,7 +2072,10 @@ impl SharedStyler {
                 let is_light = self
                     .inspect_element(vts, handle)
                     .ok()
-                    .and_then(|ps| ps.into_iter().find(|p| !p.overridden && p.property_name == "ActualTheme"))
+                    .and_then(|ps| {
+                        ps.into_iter()
+                            .find(|p| !p.overridden && p.property_name == "ActualTheme")
+                    })
                     .is_some_and(|p| p.value == "1");
                 return OriginalPropValue::NativeTaskbarFallback { is_light };
             }
@@ -1946,7 +2085,8 @@ impl SharedStyler {
             let hr = unsafe {
                 (vts.vtbl().GetProperty)(vts.as_raw(), handle, prop_info.index, &raw mut orig_val)
             };
-            if hr.is_ok() && orig_val != 0
+            if hr.is_ok()
+                && orig_val != 0
                 && let Some(pinned) = pin_inspectable_handle(diag, orig_val)
             {
                 return OriginalPropValue::LocalInspectable(pinned);
@@ -1977,7 +2117,10 @@ impl SharedStyler {
         let Ok(props) = self.inspect_element(vts, bh) else {
             return false;
         };
-        if let Some(color) = props.iter().find(|p| !p.overridden && p.property_name == "Color") {
+        if let Some(color) = props
+            .iter()
+            .find(|p| !p.overridden && p.property_name == "Color")
+        {
             let v = color.value.trim();
             return v.eq_ignore_ascii_case("Transparent")
                 || v.starts_with("#00")
@@ -2043,36 +2186,58 @@ impl SharedStyler {
             }
             PropertyValueSpec::CornerRadius { value } => {
                 let h = create_instance(vts, "Windows.UI.Xaml.CornerRadius", Some(value)).map_err(
-                    |hr| format!("CreateInstance(CornerRadius, {value}) hr=0x{:08X}", hr.0 as u32),
+                    |hr| {
+                        format!(
+                            "CreateInstance(CornerRadius, {value}) hr=0x{:08X}",
+                            hr.0 as u32
+                        )
+                    },
                 )?;
                 Ok((h, None))
             }
             PropertyValueSpec::Thickness { value } => {
                 let h = create_instance(vts, "Windows.UI.Xaml.Thickness", Some(value)).map_err(
-                    |hr| format!("CreateInstance(Thickness, {value}) hr=0x{:08X}", hr.0 as u32),
+                    |hr| {
+                        format!(
+                            "CreateInstance(Thickness, {value}) hr=0x{:08X}",
+                            hr.0 as u32
+                        )
+                    },
                 )?;
                 Ok((h, None))
             }
             PropertyValueSpec::Visibility { value } => {
                 let h = create_instance(vts, "Windows.UI.Xaml.Visibility", Some(value)).map_err(
-                    |hr| format!("CreateInstance(Visibility, {value}) hr=0x{:08X}", hr.0 as u32),
+                    |hr| {
+                        format!(
+                            "CreateInstance(Visibility, {value}) hr=0x{:08X}",
+                            hr.0 as u32
+                        )
+                    },
                 )?;
                 Ok((h, None))
             }
             PropertyValueSpec::Double { value } => {
-                let h = create_instance(vts, "Windows.Foundation.Double", Some(&format!("{value}")))
-                    .map_err(|hr| format!("CreateInstance(Double, {value}) hr=0x{:08X}", hr.0 as u32))?;
+                let h =
+                    create_instance(vts, "Windows.Foundation.Double", Some(&format!("{value}")))
+                        .map_err(|hr| {
+                            format!("CreateInstance(Double, {value}) hr=0x{:08X}", hr.0 as u32)
+                        })?;
                 Ok((h, None))
             }
             PropertyValueSpec::Int32 { value } => {
                 let h = create_instance(vts, "Windows.Foundation.Int32", Some(&format!("{value}")))
-                    .map_err(|hr| format!("CreateInstance(Int32, {value}) hr=0x{:08X}", hr.0 as u32))?;
+                    .map_err(|hr| {
+                        format!("CreateInstance(Int32, {value}) hr=0x{:08X}", hr.0 as u32)
+                    })?;
                 Ok((h, None))
             }
             PropertyValueSpec::Boolean { value } => {
                 let s = if *value { "True" } else { "False" };
-                let h = create_instance(vts, "Windows.Foundation.Boolean", Some(s))
-                    .map_err(|hr| format!("CreateInstance(Boolean, {s}) hr=0x{:08X}", hr.0 as u32))?;
+                let h =
+                    create_instance(vts, "Windows.Foundation.Boolean", Some(s)).map_err(|hr| {
+                        format!("CreateInstance(Boolean, {s}) hr=0x{:08X}", hr.0 as u32)
+                    })?;
                 Ok((h, None))
             }
             PropertyValueSpec::HorizontalAlignment { value } => {
@@ -2097,14 +2262,22 @@ impl SharedStyler {
             }
             PropertyValueSpec::ElementTheme { value } => {
                 let h = create_instance(vts, "Windows.UI.Xaml.ElementTheme", Some(value)).map_err(
-                    |hr| format!("CreateInstance(ElementTheme, {value}) hr=0x{:08X}", hr.0 as u32),
+                    |hr| {
+                        format!(
+                            "CreateInstance(ElementTheme, {value}) hr=0x{:08X}",
+                            hr.0 as u32
+                        )
+                    },
                 )?;
                 Ok((h, None))
             }
             PropertyValueSpec::Raw { type_name, value } => {
                 let val_opt = (!value.is_empty()).then_some(value.as_str());
                 let h = create_instance(vts, type_name, val_opt).map_err(|hr| {
-                    format!("CreateInstance({type_name}, {value}) hr=0x{:08X}", hr.0 as u32)
+                    format!(
+                        "CreateInstance({type_name}, {value}) hr=0x{:08X}",
+                        hr.0 as u32
+                    )
                 })?;
                 Ok((h, None))
             }
@@ -2164,8 +2337,13 @@ impl SharedStyler {
             return Ok((vec![prop_idx], false));
         }
         let thick_str = format!("{left:.1},{top:.1},{right:.1},{bottom:.1}");
-        let val_h = create_instance(vts, "Windows.UI.Xaml.Thickness", Some(&thick_str))
-            .map_err(|hr| format!("CreateInstance(Thickness, {thick_str}) hr=0x{:08X}", hr.0 as u32))?;
+        let val_h =
+            create_instance(vts, "Windows.UI.Xaml.Thickness", Some(&thick_str)).map_err(|hr| {
+                format!(
+                    "CreateInstance(Thickness, {thick_str}) hr=0x{:08X}",
+                    hr.0 as u32
+                )
+            })?;
         // SAFETY: Sets negative top Margin on `AllAppsGrid > ItemsWrapGrid` on UI thread.
         let hr = unsafe { (vts.vtbl().SetProperty)(vts.as_raw(), handle, val_h, prop_idx) };
         if !hr.is_ok() {
@@ -2192,10 +2370,10 @@ impl SharedStyler {
         min_right: f64,
     ) -> Option<(f64, f64)> {
         let frame_handle = find_ancestor_by_type(target_handle, "TaskbarFrame", snapshot_nodes)?;
-        let root_handle = find_root_grid_for_frame(frame_handle, snapshot_nodes).unwrap_or(frame_handle);
+        let root_handle =
+            find_root_grid_for_frame(frame_handle, snapshot_nodes).unwrap_or(frame_handle);
         let container = snapshot_nodes.values().find(|n| {
-            n.name == container_name
-                && has_ancestor_handle(n.handle, frame_handle, snapshot_nodes)
+            n.name == container_name && has_ancestor_handle(n.handle, frame_handle, snapshot_nodes)
         })?;
 
         let root_ui = query_ui_element(diag, root_handle)?;
@@ -2218,8 +2396,12 @@ impl SharedStyler {
 
         let min_live_h = (root_h - 6.0).max(24.0);
         let mut spans: Vec<(f64, f64)> = Vec::new();
-        for child in snapshot_nodes.values().filter(|n| n.parent == container.handle) {
-            if !exclude_child_type.is_empty() && type_matches(exclude_child_type, &child.type_name) {
+        for child in snapshot_nodes
+            .values()
+            .filter(|n| n.parent == container.handle)
+        {
+            if !exclude_child_type.is_empty() && type_matches(exclude_child_type, &child.type_name)
+            {
                 continue;
             }
             // Exclude recycled `ItemsRepeater` ghost buttons (Build 26300 keeps closed buttons at 44x32!).
@@ -2246,13 +2428,7 @@ impl SharedStyler {
             .map(|r| (r.x, r.x + r.w));
 
         calculate_dynamic_pill_geometry(
-            root_w,
-            &spans,
-            pad_x,
-            min_left,
-            min_right,
-            wx_span,
-            tray_span,
+            root_w, &spans, pad_x, min_left, min_right, wx_span, tray_span,
         )
     }
 
@@ -2289,8 +2465,8 @@ impl SharedStyler {
         let mut content_min_x = f64::INFINITY;
         let mut content_max_x = f64::NEG_INFINITY;
         for node in snapshot_nodes.values() {
-            let is_visual_leaf =
-                type_matches("TextBlock", &node.type_name) || type_matches("Image", &node.type_name);
+            let is_visual_leaf = type_matches("TextBlock", &node.type_name)
+                || type_matches("Image", &node.type_name);
             if !is_visual_leaf || !has_ancestor_handle(node.handle, wx_btn_h, snapshot_nodes) {
                 continue;
             }
@@ -2307,7 +2483,10 @@ impl SharedStyler {
             }
         }
 
-        if !content_min_x.is_finite() || !content_max_x.is_finite() || content_max_x <= content_min_x {
+        if !content_min_x.is_finite()
+            || !content_max_x.is_finite()
+            || content_max_x <= content_min_x
+        {
             return None;
         }
 
@@ -2540,6 +2719,9 @@ fn find_system_tray_handle(
         .map(|n| n.handle)
 }
 
+const MIN_PILL_GAP_DIP: f64 = 8.0;
+const MIN_PILL_WIDTH_DIP: f64 = 36.0;
+
 fn calculate_dynamic_pill_geometry(
     root_width: f64,
     child_spans: &[(f64, f64)],
@@ -2564,28 +2746,43 @@ fn calculate_dynamic_pill_geometry(
         return None;
     }
 
-    let mut left_limit = min_left;
-    let mut right_limit = (root_width - min_right).max(left_limit + 40.0);
+    let icons_center = (min_x + max_x) * 0.5;
+    let mut left_limit = min_left.max(0.0);
+    let mut right_limit = (root_width - min_right.max(0.0)).max(left_limit + MIN_PILL_WIDTH_DIP);
 
-    for obstacle in [weather_span, tray_span].into_iter().flatten() {
-        let (ox0, ox1) = obstacle;
-        if ox1 <= ox0 {
+    // Classify obstacles by side relative to the icon strip center so BOTH LTR and RTL layouts
+    // strictly preserve a minimum gap before SystemTrayFrameGrid and Weather at any DPI/icon count.
+    for (ox0, ox1) in [weather_span, tray_span].into_iter().flatten() {
+        let ow = ox1 - ox0;
+        if !ox0.is_finite() || !ox1.is_finite() || ow <= 1.0 || ow >= root_width * 0.65 {
             continue;
         }
-        if ox1 <= min_x + 24.0 {
-            left_limit = left_limit.max(ox1 + 10.0);
-        } else if ox0 >= max_x - 24.0 {
-            right_limit = right_limit.min(ox0 - 10.0);
+        let obs_center = (ox0 + ox1) * 0.5;
+        if obs_center < icons_center {
+            left_limit = left_limit.max(ox1 + MIN_PILL_GAP_DIP);
+        } else {
+            right_limit = right_limit.min(ox0 - MIN_PILL_GAP_DIP);
         }
     }
-    if right_limit <= left_limit + 40.0 {
-        left_limit = min_left;
-        right_limit = (root_width - min_right).max(left_limit + 40.0);
+
+    // Clamp limits safely without ever discarding a non-overlapping System Tray boundary.
+    if right_limit < left_limit + MIN_PILL_WIDTH_DIP {
+        let mid = (left_limit + right_limit) * 0.5;
+        let half = MIN_PILL_WIDTH_DIP * 0.5;
+        left_limit = (mid - half).clamp(0.0, (root_width - MIN_PILL_WIDTH_DIP).max(0.0));
+        right_limit = (left_limit + MIN_PILL_WIDTH_DIP).min(root_width);
     }
 
-    let pill_left = (min_x - pad_x).clamp(left_limit, (right_limit - 40.0).max(left_limit));
-    let pill_right = (max_x + pad_x).clamp(pill_left + 40.0, right_limit);
-    let pill_width = (pill_right - pill_left).max(40.0);
+    let eff_pad_left = pad_x.max(0.0).min((min_x - left_limit).max(0.0));
+    let eff_pad_right = pad_x.max(0.0).min((right_limit - max_x).max(0.0));
+
+    let max_left = (right_limit - MIN_PILL_WIDTH_DIP).max(left_limit);
+    let pill_left = (min_x - eff_pad_left).clamp(left_limit, max_left);
+    let pill_right = (max_x + eff_pad_right).clamp(
+        (pill_left + MIN_PILL_WIDTH_DIP).min(right_limit),
+        right_limit,
+    );
+    let pill_width = (pill_right - pill_left).max(1.0);
     Some((pill_left, pill_width))
 }
 
@@ -2649,13 +2846,15 @@ fn measure_element_in_visual(
     }
     let mut opacity: f64 = 1.0;
     // SAFETY: Checks `IUIElement::get_Opacity` to ignore hidden/recycled items.
-    if unsafe { (ui.vtbl().get_Opacity)(ui.as_raw(), &raw mut opacity) }.is_ok() && opacity <= 0.01 {
+    if unsafe { (ui.vtbl().get_Opacity)(ui.as_raw(), &raw mut opacity) }.is_ok() && opacity <= 0.01
+    {
         return None;
     }
 
     // SAFETY: Standard COM `QueryInterface` for `IFrameworkElement`.
-    let fe = unsafe { query_interface::<IFrameworkElementVtbl>(insp.as_raw(), &IID_IFRAMEWORKELEMENT) }
-        .ok()?;
+    let fe =
+        unsafe { query_interface::<IFrameworkElementVtbl>(insp.as_raw(), &IID_IFRAMEWORKELEMENT) }
+            .ok()?;
     let mut w = 0.0f64;
     let mut h = 0.0f64;
     // SAFETY: Queries live `ActualWidth` / `ActualHeight` on UI thread.
@@ -2667,20 +2866,23 @@ fn measure_element_in_visual(
 
     let mut raw_xform: *mut c_void = std::ptr::null_mut();
     // SAFETY: Invokes `IUIElement::TransformToVisual` (slot 98) relative to `root_ui`.
-    let thr = unsafe {
-        (ui.vtbl().TransformToVisual)(ui.as_raw(), root_ui.as_raw(), &raw mut raw_xform)
-    };
+    let thr =
+        unsafe { (ui.vtbl().TransformToVisual)(ui.as_raw(), root_ui.as_raw(), &raw mut raw_xform) };
     if thr.is_ok()
         && !raw_xform.is_null()
         && let Some(xf_unk) = unsafe { ComPtr::<IUnknownVtbl>::from_raw(raw_xform) }
         && let Ok(xf) =
             // SAFETY: Standard COM `QueryInterface` for `IGeneralTransform`.
-            unsafe { query_interface::<IGeneralTransformVtbl>(xf_unk.as_raw(), &IID_IGENERALTRANSFORM) }
+            unsafe {
+                query_interface::<IGeneralTransformVtbl>(xf_unk.as_raw(), &IID_IGENERALTRANSFORM)
+            }
     {
         let mut pt = WinRtPoint { X: 0.0, Y: 0.0 };
         // SAFETY: Transforms local origin `(0, 0)` into `root_ui` coordinates.
-        if unsafe { (xf.vtbl().TransformPoint)(xf.as_raw(), WinRtPoint { X: 0.0, Y: 0.0 }, &raw mut pt) }
-            .is_ok()
+        if unsafe {
+            (xf.vtbl().TransformPoint)(xf.as_raw(), WinRtPoint { X: 0.0, Y: 0.0 }, &raw mut pt)
+        }
+        .is_ok()
             && pt.X.is_finite()
             && pt.Y.is_finite()
         {
@@ -2760,11 +2962,15 @@ fn restore_framework_element_default(
         // SAFETY: Restores canonical `FrameworkElement.MaxHeight = Infinity`.
         "MaxHeight" => unsafe { (fe.vtbl().put_MaxHeight)(fe.as_raw(), f64::INFINITY) }.is_ok(),
         // SAFETY: Restores canonical `HorizontalAlignment = Stretch`.
-        "HorizontalAlignment" => unsafe { (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), 3) }.is_ok(),
+        "HorizontalAlignment" => {
+            unsafe { (fe.vtbl().put_HorizontalAlignment)(fe.as_raw(), 3) }.is_ok()
+        }
         // SAFETY: Restores canonical `VerticalAlignment = Stretch`.
         "VerticalAlignment" => unsafe { (fe.vtbl().put_VerticalAlignment)(fe.as_raw(), 3) }.is_ok(),
         // SAFETY: Restores canonical `Margin = 0,0,0,0`.
-        "Margin" => unsafe { (fe.vtbl().put_Margin)(fe.as_raw(), WinRtThickness::default()) }.is_ok(),
+        "Margin" => {
+            unsafe { (fe.vtbl().put_Margin)(fe.as_raw(), WinRtThickness::default()) }.is_ok()
+        }
         _ => false,
     }
 }
@@ -2777,8 +2983,9 @@ pub fn invoke_ui_element(
 ) -> Result<(), String> {
     let ui = query_ui_element(diag, handle)
         .ok_or_else(|| format!("QI(IUIElement) failed on 0x{handle:x}"))?;
-    let statics = get_fe_automation_peer_statics()
-        .ok_or_else(|| "FrameworkElementAutomationPeer activation factory unavailable".to_owned())?;
+    let statics = get_fe_automation_peer_statics().ok_or_else(|| {
+        "FrameworkElementAutomationPeer activation factory unavailable".to_owned()
+    })?;
     let mut raw_peer: *mut c_void = std::ptr::null_mut();
     // SAFETY: Calls `FrameworkElementAutomationPeer::CreatePeerForElement` (slot 7) on UI thread.
     let hr = unsafe {
@@ -2791,8 +2998,9 @@ pub fn invoke_ui_element(
     let peer_unk = unsafe { ComPtr::<IUnknownVtbl>::from_raw(raw_peer) }
         .ok_or_else(|| "null automation peer".to_owned())?;
     // SAFETY: Queries `IAutomationPeer`.
-    let peer = unsafe { query_interface::<IAutomationPeerVtbl>(peer_unk.as_raw(), &IID_IAUTOMATIONPEER) }
-        .map_err(|e| format!("QI(IAutomationPeer) hr=0x{:08X}", e.0 as u32))?;
+    let peer =
+        unsafe { query_interface::<IAutomationPeerVtbl>(peer_unk.as_raw(), &IID_IAUTOMATIONPEER) }
+            .map_err(|e| format!("QI(IAutomationPeer) hr=0x{:08X}", e.0 as u32))?;
     let mut raw_pat: *mut c_void = std::ptr::null_mut();
     // SAFETY: Queries `PatternInterface::Invoke` (`0`) via slot 8 `GetPattern`.
     let phr = unsafe { (peer.vtbl().GetPattern)(peer.as_raw(), 0, &raw mut raw_pat) };
@@ -2803,8 +3011,9 @@ pub fn invoke_ui_element(
     let pat_unk = unsafe { ComPtr::<IUnknownVtbl>::from_raw(raw_pat) }
         .ok_or_else(|| "null invoke pattern".to_owned())?;
     // SAFETY: Queries `IInvokeProvider`.
-    let inv = unsafe { query_interface::<IInvokeProviderVtbl>(pat_unk.as_raw(), &IID_IINVOKEPROVIDER) }
-        .map_err(|e| format!("QI(IInvokeProvider) hr=0x{:08X}", e.0 as u32))?;
+    let inv =
+        unsafe { query_interface::<IInvokeProviderVtbl>(pat_unk.as_raw(), &IID_IINVOKEPROVIDER) }
+            .map_err(|e| format!("QI(IInvokeProvider) hr=0x{:08X}", e.0 as u32))?;
     // SAFETY: Calls `IInvokeProvider::Invoke()` (slot 6) on XAML UI thread.
     let ihr = unsafe { (inv.vtbl().Invoke)(inv.as_raw()) };
     if ihr.is_ok() {
@@ -2825,8 +3034,9 @@ pub fn go_to_visual_state(
     let insp = pin_inspectable_handle(diag, handle)
         .ok_or_else(|| format!("GetIInspectableFromHandle failed on 0x{handle:x}"))?;
     // SAFETY: Standard COM `QueryInterface` for `Windows.UI.Xaml.Controls.IControl`.
-    let ctrl = unsafe { query_interface::<IUnknownVtbl>(insp.as_raw(), &crate::xaml_om::IID_ICONTROL) }
-        .map_err(|e| format!("QI(IControl) hr=0x{:08X}", e.0 as u32))?;
+    let ctrl =
+        unsafe { query_interface::<IUnknownVtbl>(insp.as_raw(), &crate::xaml_om::IID_ICONTROL) }
+            .map_err(|e| format!("QI(IControl) hr=0x{:08X}", e.0 as u32))?;
     let vsm = crate::xaml_om::get_visual_state_manager_statics()
         .ok_or_else(|| "VisualStateManager activation factory unavailable".to_owned())?;
     let hs = windows::core::HSTRING::from(state);
@@ -2847,7 +3057,10 @@ pub fn go_to_visual_state(
     if hr.is_ok() {
         Ok(ok_flag != 0)
     } else {
-        Err(format!("VisualStateManager::GoToState({state}) hr=0x{:08X}", hr.0 as u32))
+        Err(format!(
+            "VisualStateManager::GoToState({state}) hr=0x{:08X}",
+            hr.0 as u32
+        ))
     }
 }
 
@@ -2859,9 +3072,8 @@ fn query_element_offset_and_size(
     let mut raw_el10: *mut c_void = std::ptr::null_mut();
     let iid: GUID = IID_IUIELEMENT10;
     // SAFETY: Standard COM `QueryInterface` for `Windows.UI.Xaml.IUIElement10`.
-    let qhr = unsafe {
-        (insp.vtbl().QueryInterface)(insp.as_raw(), &raw const iid, &raw mut raw_el10)
-    };
+    let qhr =
+        unsafe { (insp.vtbl().QueryInterface)(insp.as_raw(), &raw const iid, &raw mut raw_el10) };
     if !qhr.is_ok() || raw_el10.is_null() {
         return None;
     }
@@ -2913,7 +3125,9 @@ fn clone_original_value(orig: &OriginalPropValue) -> OriginalPropValue {
             }
         }
         OriginalPropValue::NativeTaskbarFallback { is_light } => {
-            OriginalPropValue::NativeTaskbarFallback { is_light: *is_light }
+            OriginalPropValue::NativeTaskbarFallback {
+                is_light: *is_light,
+            }
         }
     }
 }
@@ -2921,11 +3135,13 @@ fn clone_original_value(orig: &OriginalPropValue) -> OriginalPropValue {
 fn default_fallback_for_property(prop_name: &str) -> Option<(&'static str, &'static str)> {
     match prop_name {
         "Visibility" => Some(("Windows.UI.Xaml.Visibility", "Visible")),
-        "Margin" | "Padding" | "BorderThickness" => {
-            Some(("Windows.UI.Xaml.Thickness", "0,0,0,0"))
-        }
+        "Margin" | "Padding" | "BorderThickness" => Some(("Windows.UI.Xaml.Thickness", "0,0,0,0")),
         "CornerRadius" => Some(("Windows.UI.Xaml.CornerRadius", "0,0,0,0")),
-        "RadiusX" | "RadiusY" => Some(("Windows.Foundation.Double", "0")),
+        "Background" | "BorderBrush" | "Stroke" => {
+            Some(("Windows.UI.Xaml.Media.SolidColorBrush", "#00000000"))
+        }
+        "RadiusX" | "RadiusY" | "StrokeThickness" => Some(("Windows.Foundation.Double", "0")),
+        "Width" | "Height" => Some(("Windows.Foundation.Double", "NaN")),
         "Opacity" => Some(("Windows.Foundation.Double", "1")),
         "HorizontalAlignment" => Some(("Windows.UI.Xaml.HorizontalAlignment", "Stretch")),
         "VerticalAlignment" => Some(("Windows.UI.Xaml.VerticalAlignment", "Stretch")),
@@ -2981,7 +3197,9 @@ fn create_instance(
 ) -> Result<InstanceHandle, HRESULT> {
     let t_bstr = OwnedBstr::new(type_name);
     let v_bstr = value.map(OwnedBstr::new);
-    let v_raw = v_bstr.as_ref().map_or(std::ptr::null_mut(), OwnedBstr::as_raw);
+    let v_raw = v_bstr
+        .as_ref()
+        .map_or(std::ptr::null_mut(), OwnedBstr::as_raw);
     let mut handle: InstanceHandle = 0;
     // SAFETY: `t_bstr` is valid and `v_raw` is either a valid BSTR or NULL (default constructor).
     let hr = unsafe {
@@ -3165,16 +3383,31 @@ mod tests {
     #[test]
     fn flyout_and_thumbnail_popups_are_strictly_excluded() {
         let mut all = HashMap::new();
-        all.insert(1, mk(1, 0, "Windows.UI.Xaml.Hosting.DesktopWindowXamlSource", ""));
+        all.insert(
+            1,
+            mk(1, 0, "Windows.UI.Xaml.Hosting.DesktopWindowXamlSource", ""),
+        );
         all.insert(2, mk(2, 1, "Taskbar.TaskbarFrame", "TaskbarFrame"));
         all.insert(3, mk(3, 2, "Windows.UI.Xaml.Controls.Grid", "RootGrid"));
-        all.insert(4, mk(4, 3, "Taskbar.TaskbarBackground", "BackgroundControl"));
+        all.insert(
+            4,
+            mk(4, 3, "Taskbar.TaskbarBackground", "BackgroundControl"),
+        );
         all.insert(5, mk(5, 4, "Windows.UI.Xaml.Controls.Grid", ""));
-        all.insert(6, mk(6, 5, "Windows.UI.Xaml.Shapes.Rectangle", "BackgroundFill"));
+        all.insert(
+            6,
+            mk(6, 5, "Windows.UI.Xaml.Shapes.Rectangle", "BackgroundFill"),
+        );
 
         all.insert(10, mk(10, 1, "Windows.UI.Xaml.PopupRoot", ""));
-        all.insert(11, mk(11, 10, "Taskbar.TaskListThumbnailView", "ThumbnailView"));
-        all.insert(12, mk(12, 11, "Windows.UI.Xaml.Shapes.Rectangle", "BackgroundFill"));
+        all.insert(
+            11,
+            mk(11, 10, "Taskbar.TaskListThumbnailView", "ThumbnailView"),
+        );
+        all.insert(
+            12,
+            mk(12, 11, "Windows.UI.Xaml.Shapes.Rectangle", "BackgroundFill"),
+        );
 
         let unscoped = ElementSelector {
             type_name: Some("Rectangle".to_owned()),
@@ -3214,6 +3447,76 @@ mod tests {
         .unwrap_or_default();
         assert!((x2 - 660.0).abs() < 0.01);
         assert!((w2 - 600.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn dynamic_pill_geometry_never_overlaps_tray_on_dense_high_dpi_rtl_or_secondary_monitor() {
+        // Dense icons + wide Search box on 1280 logical DIPs (e.g., 1920px @ 150% DPI):
+        // Tray starts at x = 1020.0, icons reach x = 1012.0 -> pill MUST stop at <= 1012.0 (8px gap).
+        let dense_spans = vec![(140.0, 184.0), (184.0, 420.0), (420.0, 1012.0)];
+        let (x, w) = calculate_dynamic_pill_geometry(
+            1280.0,
+            &dense_spans,
+            12.0,
+            6.0,
+            6.0,
+            Some((6.0, 118.0)),
+            Some((1020.0, 1274.0)),
+        )
+        .expect("dense high-dpi pill");
+        assert!(
+            x >= 118.0 + MIN_PILL_GAP_DIP - 0.01,
+            "x={x} overlapped weather"
+        );
+        assert!(
+            x + w <= 1020.0 - MIN_PILL_GAP_DIP + 0.01,
+            "right={} overlapped tray",
+            x + w
+        );
+
+        // RTL layout: SystemTrayFrameGrid on left [6..260], icons in center/right [280..1120], Weather on right [1150..1274].
+        let rtl_spans = vec![(280.0, 740.0), (740.0, 1120.0)];
+        let (rx, rw) = calculate_dynamic_pill_geometry(
+            1280.0,
+            &rtl_spans,
+            12.0,
+            6.0,
+            6.0,
+            Some((1150.0, 1274.0)),
+            Some((6.0, 260.0)),
+        )
+        .expect("rtl pill");
+        assert!(
+            rx >= 260.0 + MIN_PILL_GAP_DIP - 0.01,
+            "rtl x={rx} overlapped left tray"
+        );
+        assert!(
+            rx + rw <= 1150.0 - MIN_PILL_GAP_DIP + 0.01,
+            "rtl right={} overlapped right weather",
+            rx + rw
+        );
+
+        // Multi-monitor secondary taskbar (left-aligned, no Weather, no System Tray).
+        let sec_spans = vec![(12.0, 56.0), (56.0, 240.0)];
+        let (sx, sw) =
+            calculate_dynamic_pill_geometry(1920.0, &sec_spans, 12.0, 6.0, 6.0, None, None)
+                .expect("secondary monitor pill");
+        assert!((sx - 6.0).abs() < 0.01);
+        assert!((sx + sw - 252.0).abs() < 0.01);
+
+        // Revert fallback covers brush/border/width defaults so preset switches leave zero seams.
+        assert_eq!(
+            default_fallback_for_property("Background"),
+            Some(("Windows.UI.Xaml.Media.SolidColorBrush", "#00000000"))
+        );
+        assert_eq!(
+            default_fallback_for_property("BorderBrush"),
+            Some(("Windows.UI.Xaml.Media.SolidColorBrush", "#00000000"))
+        );
+        assert_eq!(
+            default_fallback_for_property("Width"),
+            Some(("Windows.Foundation.Double", "NaN"))
+        );
     }
 
     #[test]

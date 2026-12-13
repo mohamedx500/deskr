@@ -88,6 +88,7 @@ pub fn sync_host_xaml_styler(
         reenable,
         now_mono,
     );
+    let status_changed = status != ctx.themes.xaml_status;
     ctx.themes.xaml_status = status;
     if let Some(reason) = trip {
         tracing::error!(reason = %reason, "XAML styler 30s 2-crash kill-switch tripped");
@@ -99,6 +100,10 @@ pub fn sync_host_xaml_styler(
         ctx.themes.xaml_status.safe_disabled = true;
         ctx.themes.xaml_status.disable_reason = p.xaml_styler_disable_reason.clone();
         let _ = persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
+        ctx.pending_events.push(IpcEvent::ConfigReloaded {
+            locale_changed: false,
+        });
+    } else if status_changed {
         ctx.pending_events.push(IpcEvent::ConfigReloaded {
             locale_changed: false,
         });

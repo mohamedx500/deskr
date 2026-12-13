@@ -29,6 +29,13 @@ pub(crate) fn handle_clear_safe_mode(
             ctx.recent_crash_count = 0;
             ctx.layout_dirty = true;
             ctx.rescan_requested = true;
+            ctx.wallpaper.dirty = true;
+            ctx.cursors.dirty = true;
+            ctx.themes.dirty = true;
+            ctx.widgets.dirty = true;
+            ctx.pending_events.push(IpcEvent::ConfigReloaded {
+                locale_changed: false,
+            });
             IpcResponse::Ack
         }
         Err(e) => err_resp(IpcErrorCode::Internal, &e.to_string()),

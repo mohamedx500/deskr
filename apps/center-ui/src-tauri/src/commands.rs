@@ -150,6 +150,7 @@ pub async fn get_bootstrap_state(state: State<'_, AppState>) -> Result<Bootstrap
             xaml_unsupported_notice: caps.xaml_unsupported_notice(),
             is_store_packaged: pkg.is_packaged,
             package_family_name: pkg.package_family_name.clone(),
+            is_elevated: deskr_platform_windows::elevation::is_current_process_elevated(),
         };
         let paths = bridge.paths();
         let (taskbar_presets, start_menu_presets) =
@@ -158,7 +159,7 @@ pub async fn get_bootstrap_state(state: State<'_, AppState>) -> Result<Bootstrap
         // If automatic engine startup is still booting in parallel with WebView2, wait briefly
         // so first paint arrives already live & connected without flashing a paused state.
         if !bridge.is_connected() && bridge.is_engine_starting() {
-            bridge.wait_for_auto_start(std::time::Duration::from_millis(900));
+            bridge.wait_for_auto_start(std::time::Duration::from_millis(1_600));
         }
 
         let host_status = match bridge.send(IpcRequest::GetHostStatus) {

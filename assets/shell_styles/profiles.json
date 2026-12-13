@@ -1115,11 +1115,11 @@
                                                                                      "kind":  "center_icons_pill_margin",
                                                                                      "container_name":  "TaskbarFrameRepeater",
                                                                                      "exclude_child_type":  "AugmentedEntryPointButton",
-                                                                                     "pad_x":  18.0,
-                                                                                     "top":  3.0,
-                                                                                     "bottom":  5.0,
-                                                                                     "min_left":  12.0,
-                                                                                     "min_right":  12.0
+                                                                                     "pad_x":  12,
+                                                                                     "top":  3,
+                                                                                     "bottom":  3,
+                                                                                     "min_left":  6,
+                                                                                     "min_right":  6
                                                                                  }
                                                                    },
                                                                    {
@@ -1268,11 +1268,11 @@
                                                                        "property":  "Margin",
                                                                        "value":  {
                                                                                      "kind":  "weather_pill_margin",
-                                                                                     "pad_left":  15.0,
-                                                                                     "pad_right":  17.0,
-                                                                                     "top":  3.0,
-                                                                                     "bottom":  5.0,
-                                                                                     "min_left":  12.0
+                                                                                     "pad_left":  10,
+                                                                                     "pad_right":  12,
+                                                                                     "top":  3,
+                                                                                     "bottom":  3,
+                                                                                     "min_left":  6
                                                                                  }
                                                                    },
                                                                    {
@@ -1348,7 +1348,7 @@
                                                                        "property":  "Margin",
                                                                        "value":  {
                                                                                      "kind":  "thickness",
-                                                                                     "value":  "0,3,12,5"
+                                                                                     "value":  "0,3,6,3"
                                                                                  }
                                                                    },
                                                                    {
@@ -1361,7 +1361,7 @@
                                                                        "property":  "Padding",
                                                                        "value":  {
                                                                                      "kind":  "thickness",
-                                                                                     "value":  "14,0,14,0"
+                                                                                     "value":  "10,0,10,0"
                                                                                  }
                                                                    },
                                                                    {
@@ -1420,21 +1420,6 @@
                                                                        "value":  {
                                                                                      "kind":  "visibility",
                                                                                      "value":  "Collapsed"
-                                                                                 }
-                                                                   },
-                                                                   {
-                                                                       "id":  "tb_bub_rep_lift",
-                                                                       "selector":  {
-                                                                                        "type_name":  "ItemsRepeater",
-                                                                                        "name":  "TaskbarFrameRepeater",
-                                                                                        "ancestor_types":  [
-                                                                                                               "Taskbar.TaskbarFrame"
-                                                                                                           ]
-                                                                                    },
-                                                                       "property":  "Margin",
-                                                                       "value":  {
-                                                                                     "kind":  "thickness",
-                                                                                     "value":  "0,0,0,2"
                                                                                  }
                                                                    },
                                                                    {
@@ -1522,11 +1507,11 @@
                                                                                      "kind":  "center_icons_pill_margin",
                                                                                      "container_name":  "TaskbarFrameRepeater",
                                                                                      "exclude_child_type":  "AugmentedEntryPointButton",
-                                                                                     "pad_x":  18.0,
-                                                                                     "top":  3.0,
-                                                                                     "bottom":  5.0,
-                                                                                     "min_left":  12.0,
-                                                                                     "min_right":  12.0
+                                                                                     "pad_x":  12,
+                                                                                     "top":  3,
+                                                                                     "bottom":  3,
+                                                                                     "min_left":  6,
+                                                                                     "min_right":  6
                                                                                  }
                                                                    },
                                                                    {
@@ -1542,7 +1527,7 @@
                                                                        "property":  "RadiusX",
                                                                        "value":  {
                                                                                      "kind":  "double",
-                                                                                     "value":  14.0
+                                                                                     "value":  12
                                                                                  }
                                                                    },
                                                                    {
@@ -1558,7 +1543,7 @@
                                                                        "property":  "RadiusY",
                                                                        "value":  {
                                                                                      "kind":  "double",
-                                                                                     "value":  14.0
+                                                                                     "value":  12
                                                                                  }
                                                                    },
                                                                    {
@@ -1659,7 +1644,7 @@
                                                                        "property":  "CornerRadius",
                                                                        "value":  {
                                                                                      "kind":  "corner_radius",
-                                                                                     "value":  "14,14,14,14"
+                                                                                     "value":  "12,12,12,12"
                                                                                  }
                                                                    },
                                                                    {
@@ -1675,11 +1660,11 @@
                                                                        "property":  "Margin",
                                                                        "value":  {
                                                                                      "kind":  "weather_pill_margin",
-                                                                                     "pad_left":  15.0,
-                                                                                     "pad_right":  17.0,
-                                                                                     "top":  3.0,
-                                                                                     "bottom":  5.0,
-                                                                                     "min_left":  12.0
+                                                                                     "pad_left":  10,
+                                                                                     "pad_right":  12,
+                                                                                     "top":  3,
+                                                                                     "bottom":  3,
+                                                                                     "min_left":  6
                                                                                  }
                                                                    },
                                                                    {
@@ -1742,7 +1727,7 @@
                                                                        "property":  "CornerRadius",
                                                                        "value":  {
                                                                                      "kind":  "corner_radius",
-                                                                                     "value":  "14,14,14,14"
+                                                                                     "value":  "12,12,12,12"
                                                                                  }
                                                                    },
                                                                    {
@@ -1755,7 +1740,7 @@
                                                                        "property":  "Margin",
                                                                        "value":  {
                                                                                      "kind":  "thickness",
-                                                                                     "value":  "0,3,12,5"
+                                                                                     "value":  "0,3,6,3"
                                                                                  }
                                                                    },
                                                                    {
@@ -1768,7 +1753,7 @@
                                                                        "property":  "Padding",
                                                                        "value":  {
                                                                                      "kind":  "thickness",
-                                                                                     "value":  "14,0,14,0"
+                                                                                     "value":  "10,0,10,0"
                                                                                  }
                                                                    },
                                                                    {
@@ -1827,21 +1812,6 @@
                                                                        "value":  {
                                                                                      "kind":  "visibility",
                                                                                      "value":  "Collapsed"
-                                                                                 }
-                                                                   },
-                                                                   {
-                                                                       "id":  "tb_dock_rep_lift",
-                                                                       "selector":  {
-                                                                                        "type_name":  "ItemsRepeater",
-                                                                                        "name":  "TaskbarFrameRepeater",
-                                                                                        "ancestor_types":  [
-                                                                                                               "Taskbar.TaskbarFrame"
-                                                                                                           ]
-                                                                                    },
-                                                                       "property":  "Margin",
-                                                                       "value":  {
-                                                                                     "kind":  "thickness",
-                                                                                     "value":  "0,0,0,2"
                                                                                  }
                                                                    },
                                                                    {
@@ -1922,7 +1892,7 @@
                                                                        "property":  "Margin",
                                                                        "value":  {
                                                                                      "kind":  "thickness",
-                                                                                     "value":  "12,3,12,5"
+                                                                                     "value":  "6,3,6,3"
                                                                                  }
                                                                    },
                                                                    {
@@ -1938,7 +1908,7 @@
                                                                        "property":  "RadiusX",
                                                                        "value":  {
                                                                                      "kind":  "double",
-                                                                                     "value":  11.0
+                                                                                     "value":  10
                                                                                  }
                                                                    },
                                                                    {
@@ -1954,7 +1924,7 @@
                                                                        "property":  "RadiusY",
                                                                        "value":  {
                                                                                      "kind":  "double",
-                                                                                     "value":  11.0
+                                                                                     "value":  10
                                                                                  }
                                                                    },
                                                                    {
@@ -2022,6 +1992,71 @@
                                                                                  }
                                                                    },
                                                                    {
+                                                                       "id":  "tb_mat_tray_bg",
+                                                                       "selector":  {
+                                                                                        "type_name":  "StackPanel",
+                                                                                        "name":  "SystemTrayFrameGrid",
+                                                                                        "parent_type":  "SystemTray.SystemTrayFrame"
+                                                                                    },
+                                                                       "property":  "Background",
+                                                                       "value":  {
+                                                                                     "color":  "#00000000",
+                                                                                     "kind":  "solid_color_brush"
+                                                                                 }
+                                                                   },
+                                                                   {
+                                                                       "id":  "tb_mat_tray_border",
+                                                                       "selector":  {
+                                                                                        "type_name":  "StackPanel",
+                                                                                        "name":  "SystemTrayFrameGrid",
+                                                                                        "parent_type":  "SystemTray.SystemTrayFrame"
+                                                                                    },
+                                                                       "property":  "BorderBrush",
+                                                                       "value":  {
+                                                                                     "color":  "#00000000",
+                                                                                     "kind":  "solid_color_brush"
+                                                                                 }
+                                                                   },
+                                                                   {
+                                                                       "id":  "tb_mat_tray_bth",
+                                                                       "selector":  {
+                                                                                        "type_name":  "StackPanel",
+                                                                                        "name":  "SystemTrayFrameGrid",
+                                                                                        "parent_type":  "SystemTray.SystemTrayFrame"
+                                                                                    },
+                                                                       "property":  "BorderThickness",
+                                                                       "value":  {
+                                                                                     "value":  "0,0,0,0",
+                                                                                     "kind":  "thickness"
+                                                                                 }
+                                                                   },
+                                                                   {
+                                                                       "id":  "tb_mat_tray_radius",
+                                                                       "selector":  {
+                                                                                        "type_name":  "StackPanel",
+                                                                                        "name":  "SystemTrayFrameGrid",
+                                                                                        "parent_type":  "SystemTray.SystemTrayFrame"
+                                                                                    },
+                                                                       "property":  "CornerRadius",
+                                                                       "value":  {
+                                                                                     "value":  "0,0,0,0",
+                                                                                     "kind":  "corner_radius"
+                                                                                 }
+                                                                   },
+                                                                   {
+                                                                       "id":  "tb_mat_tray_padding",
+                                                                       "selector":  {
+                                                                                        "type_name":  "StackPanel",
+                                                                                        "name":  "SystemTrayFrameGrid",
+                                                                                        "parent_type":  "SystemTray.SystemTrayFrame"
+                                                                                    },
+                                                                       "property":  "Padding",
+                                                                       "value":  {
+                                                                                     "value":  "0,0,0,0",
+                                                                                     "kind":  "thickness"
+                                                                                 }
+                                                                   },
+                                                                   {
                                                                        "id":  "tb_mat_tray_inset",
                                                                        "selector":  {
                                                                                         "type_name":  "StackPanel",
@@ -2031,7 +2066,7 @@
                                                                        "property":  "Margin",
                                                                        "value":  {
                                                                                      "kind":  "thickness",
-                                                                                     "value":  "0,3,18,5"
+                                                                                     "value":  "0,3,10,3"
                                                                                  }
                                                                    },
                                                                    {
@@ -2067,21 +2102,6 @@
                                                                                  }
                                                                    },
                                                                    {
-                                                                       "id":  "tb_mat_rep_lift",
-                                                                       "selector":  {
-                                                                                        "type_name":  "ItemsRepeater",
-                                                                                        "name":  "TaskbarFrameRepeater",
-                                                                                        "ancestor_types":  [
-                                                                                                               "Taskbar.TaskbarFrame"
-                                                                                                           ]
-                                                                                    },
-                                                                       "property":  "Margin",
-                                                                       "value":  {
-                                                                                     "kind":  "thickness",
-                                                                                     "value":  "0,0,0,2"
-                                                                                 }
-                                                                   },
-                                                                   {
                                                                        "id":  "tb_mat_wx_inset",
                                                                        "selector":  {
                                                                                         "type_name":  "Taskbar.AugmentedEntryPointButton",
@@ -2093,7 +2113,7 @@
                                                                        "property":  "Margin",
                                                                        "value":  {
                                                                                      "kind":  "thickness",
-                                                                                     "value":  "8,0,0,0"
+                                                                                     "value":  "6,0,0,0"
                                                                                  }
                                                                    },
                                                                    {
@@ -2179,7 +2199,7 @@
                                                                        "property":  "Margin",
                                                                        "value":  {
                                                                                      "kind":  "thickness",
-                                                                                     "value":  "12,3,12,5"
+                                                                                     "value":  "6,3,6,3"
                                                                                  }
                                                                    },
                                                                    {
@@ -2195,7 +2215,7 @@
                                                                        "property":  "RadiusX",
                                                                        "value":  {
                                                                                      "kind":  "double",
-                                                                                     "value":  18.0
+                                                                                     "value":  16
                                                                                  }
                                                                    },
                                                                    {
@@ -2211,7 +2231,7 @@
                                                                        "property":  "RadiusY",
                                                                        "value":  {
                                                                                      "kind":  "double",
-                                                                                     "value":  18.0
+                                                                                     "value":  16
                                                                                  }
                                                                    },
                                                                    {
@@ -2279,6 +2299,71 @@
                                                                                  }
                                                                    },
                                                                    {
+                                                                       "id":  "tb_sq_tray_bg",
+                                                                       "selector":  {
+                                                                                        "type_name":  "StackPanel",
+                                                                                        "name":  "SystemTrayFrameGrid",
+                                                                                        "parent_type":  "SystemTray.SystemTrayFrame"
+                                                                                    },
+                                                                       "property":  "Background",
+                                                                       "value":  {
+                                                                                     "color":  "#00000000",
+                                                                                     "kind":  "solid_color_brush"
+                                                                                 }
+                                                                   },
+                                                                   {
+                                                                       "id":  "tb_sq_tray_border",
+                                                                       "selector":  {
+                                                                                        "type_name":  "StackPanel",
+                                                                                        "name":  "SystemTrayFrameGrid",
+                                                                                        "parent_type":  "SystemTray.SystemTrayFrame"
+                                                                                    },
+                                                                       "property":  "BorderBrush",
+                                                                       "value":  {
+                                                                                     "color":  "#00000000",
+                                                                                     "kind":  "solid_color_brush"
+                                                                                 }
+                                                                   },
+                                                                   {
+                                                                       "id":  "tb_sq_tray_bth",
+                                                                       "selector":  {
+                                                                                        "type_name":  "StackPanel",
+                                                                                        "name":  "SystemTrayFrameGrid",
+                                                                                        "parent_type":  "SystemTray.SystemTrayFrame"
+                                                                                    },
+                                                                       "property":  "BorderThickness",
+                                                                       "value":  {
+                                                                                     "value":  "0,0,0,0",
+                                                                                     "kind":  "thickness"
+                                                                                 }
+                                                                   },
+                                                                   {
+                                                                       "id":  "tb_sq_tray_radius",
+                                                                       "selector":  {
+                                                                                        "type_name":  "StackPanel",
+                                                                                        "name":  "SystemTrayFrameGrid",
+                                                                                        "parent_type":  "SystemTray.SystemTrayFrame"
+                                                                                    },
+                                                                       "property":  "CornerRadius",
+                                                                       "value":  {
+                                                                                     "value":  "0,0,0,0",
+                                                                                     "kind":  "corner_radius"
+                                                                                 }
+                                                                   },
+                                                                   {
+                                                                       "id":  "tb_sq_tray_padding",
+                                                                       "selector":  {
+                                                                                        "type_name":  "StackPanel",
+                                                                                        "name":  "SystemTrayFrameGrid",
+                                                                                        "parent_type":  "SystemTray.SystemTrayFrame"
+                                                                                    },
+                                                                       "property":  "Padding",
+                                                                       "value":  {
+                                                                                     "value":  "0,0,0,0",
+                                                                                     "kind":  "thickness"
+                                                                                 }
+                                                                   },
+                                                                   {
                                                                        "id":  "tb_sq_tray_inset",
                                                                        "selector":  {
                                                                                         "type_name":  "StackPanel",
@@ -2288,7 +2373,7 @@
                                                                        "property":  "Margin",
                                                                        "value":  {
                                                                                      "kind":  "thickness",
-                                                                                     "value":  "0,3,20,5"
+                                                                                     "value":  "0,3,10,3"
                                                                                  }
                                                                    },
                                                                    {
@@ -2324,21 +2409,6 @@
                                                                                  }
                                                                    },
                                                                    {
-                                                                       "id":  "tb_sq_rep_lift",
-                                                                       "selector":  {
-                                                                                        "type_name":  "ItemsRepeater",
-                                                                                        "name":  "TaskbarFrameRepeater",
-                                                                                        "ancestor_types":  [
-                                                                                                               "Taskbar.TaskbarFrame"
-                                                                                                           ]
-                                                                                    },
-                                                                       "property":  "Margin",
-                                                                       "value":  {
-                                                                                     "kind":  "thickness",
-                                                                                     "value":  "0,0,0,2"
-                                                                                 }
-                                                                   },
-                                                                   {
                                                                        "id":  "tb_sq_wx_inset",
                                                                        "selector":  {
                                                                                         "type_name":  "Taskbar.AugmentedEntryPointButton",
@@ -2350,7 +2420,7 @@
                                                                        "property":  "Margin",
                                                                        "value":  {
                                                                                      "kind":  "thickness",
-                                                                                     "value":  "10,0,0,0"
+                                                                                     "value":  "6,0,0,0"
                                                                                  }
                                                                    },
                                                                    {

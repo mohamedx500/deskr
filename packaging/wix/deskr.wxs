@@ -3,7 +3,7 @@
   <Package
       Name="deskr"
       Language="1033"
-      Version="1.0.0.0"
+      Version="1.0.1.0"
       Manufacturer="deskr Contributors"
       UpgradeCode="8D96B8C6-04E3-4E2A-9D1C-5E489D16B701"
       Scope="perUser">

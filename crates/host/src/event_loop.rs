@@ -98,6 +98,7 @@ pub fn step_host_once(
         now_mono,
         now_epoch_secs,
     );
+    crate::event_loop_sync::flush_pending_ipc_events(ctx, server);
     Ok(ctx.shutdown_requested)
 }
 
@@ -181,6 +182,8 @@ fn process_inputs_and_ipc(
         now_mono,
         now_epoch_secs,
     );
+    // Refresh live worker snapshot before IPC so GetDiagnostics never returns stale attach state.
+    crate::theme_sync::sync_host_xaml_styler(ctx, adapter, now_mono);
     dispatch_pending_ipc(
         ctx,
         server,

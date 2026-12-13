@@ -56,6 +56,7 @@ pub(crate) struct XamlWorkerShared {
     pub wake: Condvar,
     pub cancel_event: Option<OwnedEvent>,
     pub snapshot: Mutex<XamlWorkerSnapshot>,
+    pub host_wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 pub(crate) fn wait_for_next_batch(
@@ -144,6 +145,15 @@ impl WindowsXamlStylerHost {
     /// Creates an idle XAML styler handle (`0` worker threads until a non-default preset is requested).
     #[must_use]
     pub fn new(os_build_str: &str) -> Self {
+        Self::with_wakeup(os_build_str, None)
+    }
+
+    /// Creates an idle XAML styler handle wired to `--host`'s wakeup notifier for instant status pushes.
+    #[must_use]
+    pub fn with_wakeup(
+        os_build_str: &str,
+        host_wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Self {
         let os_build_num = parse_windows_build_number(os_build_str);
         let caps = WindowsBuildCapabilities::from_build_number(os_build_num);
         let init_status = XamlStylerStatusInfo {
@@ -164,6 +174,7 @@ impl WindowsXamlStylerHost {
                     status: init_status,
                     trip_reason: None,
                 }),
+                host_wakeup,
             }),
             worker: None,
             last_key: None,
