@@ -230,16 +230,54 @@ mod tests {
     use super::*;
     use deskr_core::resolve_bundled_assets_dir;
 
+    fn write_test_bmp(path: &Path) {
+        let (w, h): (u32, u32) = (32, 20);
+        let file_size = 54 + w * h * 3;
+        let mut buf = Vec::with_capacity(file_size as usize);
+        buf.extend_from_slice(b"BM");
+        buf.extend_from_slice(&file_size.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&54u32.to_le_bytes());
+        buf.extend_from_slice(&40u32.to_le_bytes());
+        buf.extend_from_slice(&w.to_le_bytes());
+        buf.extend_from_slice(&h.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes());
+        buf.extend_from_slice(&24u16.to_le_bytes());
+        buf.extend_from_slice(&[0u8; 24]);
+        for _ in 0..(w * h) {
+            buf.extend_from_slice(&[110, 64, 30]);
+        }
+        std::fs::write(path, buf).expect("write test bmp");
+    }
+
+    fn is_missing_webp_codec_err(err: &PlatformError) -> bool {
+        let msg = err.to_string();
+        msg.contains("0x88982F8B") || msg.contains("0x88982F50")
+    }
+
     #[test]
     fn decodes_bundled_webp_wallpapers_and_external_cursors_to_valid_premultiplied_bgra() {
+        let bmp = std::env::temp_dir().join(format!("deskr_wic_thumb_{}.bmp", std::process::id()));
+        write_test_bmp(&bmp);
+        let native_wp = decode_wallpaper_thumbnail(&bmp, 160, 100).expect("native WIC BMP");
+        let _ = std::fs::remove_file(&bmp);
+        assert_eq!((native_wp.width, native_wp.height), (160, 100));
+        assert!(native_wp.is_valid_premultiplied());
+
         let assets = resolve_bundled_assets_dir().expect("bundled assets");
         for rel in [
             "wallpapers/abyfjorden_milky_way.webp",
             "wallpapers/thumbs/abyfjorden_milky_way.webp",
         ] {
-            let wp = decode_wallpaper_thumbnail(&assets.join(rel), 160, 100).expect(rel);
-            assert_eq!((wp.width, wp.height), (160, 100));
-            assert!(wp.is_valid_premultiplied());
+            match decode_wallpaper_thumbnail(&assets.join(rel), 160, 100) {
+                Ok(wp) => {
+                    assert_eq!((wp.width, wp.height), (160, 100));
+                    assert!(wp.is_valid_premultiplied());
+                }
+                // Windows Server CI runners omit the optional Microsoft Store WebP WIC codec.
+                Err(err) if is_missing_webp_codec_err(&err) => {}
+                Err(err) => panic!("{rel}: {err}"),
+            }
         }
 
         for rel in [

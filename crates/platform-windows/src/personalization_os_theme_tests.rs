@@ -56,18 +56,57 @@ fn isolated_registry_roundtrips_os_theme_dwm_accent_and_32byte_accent_palette() 
     mgr.cleanup_test_subkey();
 }
 
+fn write_solid_dark_bmp(path: &std::path::Path) {
+    let (w, h): (u32, u32) = (16, 16);
+    let img_bytes = w * h * 3;
+    let file_size = 54 + img_bytes;
+    let mut buf = Vec::with_capacity(file_size as usize);
+    buf.extend_from_slice(b"BM");
+    buf.extend_from_slice(&file_size.to_le_bytes());
+    buf.extend_from_slice(&0u32.to_le_bytes());
+    buf.extend_from_slice(&54u32.to_le_bytes());
+    buf.extend_from_slice(&40u32.to_le_bytes());
+    buf.extend_from_slice(&w.to_le_bytes());
+    buf.extend_from_slice(&h.to_le_bytes());
+    buf.extend_from_slice(&1u16.to_le_bytes());
+    buf.extend_from_slice(&24u16.to_le_bytes());
+    buf.extend_from_slice(&[0u8; 24]);
+    for _ in 0..(w * h) {
+        buf.extend_from_slice(&[92, 46, 22]); // dark cobalt BGR
+    }
+    std::fs::write(path, buf).expect("write test bmp");
+}
+
+fn is_missing_webp_codec_err(err: &deskr_platform::PlatformError) -> bool {
+    let msg = err.to_string();
+    msg.contains("0x88982F8B") || msg.contains("0x88982F50")
+}
+
 #[test]
 fn live_wallpaper_wic_accent_extraction_succeeds() {
+    let mgr = WindowsPersonalizationManager::new();
+    let bmp = std::env::temp_dir().join(format!("deskr_wic_accent_{}.bmp", std::process::id()));
+    write_solid_dark_bmp(&bmp);
+    let bmp_ex = mgr
+        .extract_wallpaper_theme(&bmp)
+        .expect("extract OKLab accent from native WIC BMP");
+    let _ = std::fs::remove_file(&bmp);
+    assert!(bmp_ex.is_dark);
+    assert_eq!(bmp_ex.palette_stops.len(), 8);
+
     let wp = deskr_core::resolve_bundled_assets_dir()
         .expect("bundled assets")
         .join("wallpapers")
         .join("kiruna_arctic_aurora.webp");
     if wp.is_file() {
-        let mgr = WindowsPersonalizationManager::new();
-        let ex = mgr
-            .extract_wallpaper_theme(&wp)
-            .expect("extract OKLab accent");
-        assert!(ex.is_dark);
-        assert_eq!(ex.palette_stops.len(), 8);
+        match mgr.extract_wallpaper_theme(&wp) {
+            Ok(ex) => {
+                assert!(ex.is_dark);
+                assert_eq!(ex.palette_stops.len(), 8);
+            }
+            // Windows Server CI runners omit the optional Microsoft Store WebP WIC codec.
+            Err(err) if is_missing_webp_codec_err(&err) => {}
+            Err(err) => panic!("extract OKLab accent from WebP failed unexpectedly: {err}"),
+        }
     }
 }

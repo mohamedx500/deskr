@@ -69,13 +69,15 @@ impl MockFs {
 
 pub fn make_entry(path: &str, file_id: u128, size: u64, mtime: u64) -> ScannedEntry {
     let pb = PathBuf::from(path);
-    let name = pb
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let ext = pb
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    let name = trimmed
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(trimmed)
+        .to_owned();
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
     ScannedEntry {
         path: pb,
