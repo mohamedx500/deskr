@@ -90,7 +90,7 @@ pub(crate) fn resize_surface_with_retry(
     width: u32,
     height: u32,
     dpi: f32,
-) -> Result<(), UiError> {
+) -> Result<bool, UiError> {
     let dev = device
         .as_ref()
         .ok_or_else(|| UiError::Backend("D2D shared device unavailable".into()))?;
@@ -98,7 +98,7 @@ pub(crate) fn resize_surface_with_retry(
         .get_mut(&surface_id)
         .ok_or(UiError::SurfaceNotFound(surface_id))?;
     match surf.resize(dev, width, height, dpi) {
-        Ok(()) => Ok(()),
+        Ok(changed) => Ok(changed),
         Err(SurfaceRenderErr::DeviceLost(_)) => {
             rebuild_surfaces(
                 device,

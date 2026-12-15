@@ -10,7 +10,7 @@ use deskr_core::{
 };
 use deskr_features::persistence::DebouncedPersistence;
 use deskr_host::FrameWaitHint;
-use deskr_platform::{PlatformError, TrayHost};
+use deskr_platform::{LiveWallpaperEngine, PlatformError, TrayHost};
 use deskr_ui_kit::RendererBackend;
 
 use super::WindowsSurfaceAdapter;
@@ -38,7 +38,8 @@ impl WindowsSurfaceAdapter {
             }
             self.ensure_d2d_surface(box_id, &specs);
         }
-        self.sync_auxiliary_surfaces(desktop_root_hwnd, workspace, monitors);
+        self.refresh_box_fingerprints(workspace, placements);
+        self.sync_auxiliary_surfaces(desktop_root_hwnd, workspace, monitors, true);
         self.render.mark_all_dirty();
         Ok(())
     }
@@ -71,7 +72,6 @@ impl WindowsSurfaceAdapter {
                         .resize_surface(sid, w as u32, h as u32, mon.dpi.max(96) as f32);
             }
         }
-        let _ = self.renderer.commit_batch();
         self.render.mark_all_dirty();
         Ok(())
     }
@@ -97,7 +97,6 @@ impl WindowsSurfaceAdapter {
                 rect_px.height.max(1) as u32,
                 dpi.max(96) as f32,
             );
-            let _ = self.renderer.commit_batch();
             self.render.mark_box_dirty(box_id);
         }
         Ok(())
@@ -111,6 +110,8 @@ impl WindowsSurfaceAdapter {
         monitors: &[MonitorDescriptor],
         unboxed_enabled: bool,
     ) -> Result<(), PlatformError> {
+        let env_changed =
+            self.last_desktop_root != desktop_root_hwnd || self.cached_monitors != monitors;
         self.last_desktop_root = desktop_root_hwnd;
         self.cached_monitors = monitors.to_vec();
         self.cached_placements = placements.clone();
@@ -123,6 +124,7 @@ impl WindowsSurfaceAdapter {
             .copied()
             .filter(|id| !desired_ids.contains(id))
             .collect();
+        let removed_any = !stale.is_empty();
         for id in stale {
             if let Some(sid) = self.surface_ids.remove(&id) {
                 let _ = self.renderer.destroy_surface(sid);
@@ -130,11 +132,18 @@ impl WindowsSurfaceAdapter {
             self.hwnd_to_box.retain(|_, &mut b| b != id);
         }
         let created = self.manager.sync_boxes(desktop_root_hwnd, &specs)?;
-        for box_id in created {
+        let created_any = !created.is_empty();
+        for &box_id in &created {
             self.ensure_d2d_surface(box_id, &specs);
+            self.render.mark_box_dirty(box_id);
         }
-        self.sync_auxiliary_surfaces(desktop_root_hwnd, workspace, monitors);
-        self.render.mark_all_dirty();
+        self.mark_dirty_boxes_from_fingerprints(workspace, placements, env_changed);
+        self.sync_auxiliary_surfaces(
+            desktop_root_hwnd,
+            workspace,
+            monitors,
+            created_any || removed_any || env_changed,
+        );
         Ok(())
     }
 
@@ -158,8 +167,7 @@ impl WindowsSurfaceAdapter {
             monitors,
         );
         if self.live_wallpaper.raw_hwnd() != prev {
-            let order: Vec<BoxId> = self.cached_placements.keys().copied().collect();
-            self.restack_with_box_order(&order);
+            self.live_wallpaper.pin_bottom();
         }
     }
 
@@ -184,7 +192,7 @@ impl WindowsSurfaceAdapter {
             &mut self.renderer,
             now_epoch_secs,
         ) {
-            let order: Vec<BoxId> = self.cached_placements.keys().copied().collect();
+            let order = self.ordered_box_ids_focused_top(self.cached_placements.keys().copied());
             self.restack_with_box_order(&order);
         }
     }
@@ -303,7 +311,13 @@ impl WindowsSurfaceAdapter {
             persistence.mark_dirty(now_mono);
             *layout_dirty = true;
             self.render.workspace_changed = true;
-            self.render.mark_all_dirty();
+            if sum.dirty_boxes.is_empty() {
+                self.render.mark_all_dirty();
+            } else {
+                for box_id in sum.dirty_boxes {
+                    self.render.mark_box_dirty(box_id);
+                }
+            }
             self.unboxed.mark_dirty();
         } else if (sum.positions_changed || self.unboxed.has_dirty_positions())
             && !persistence.is_dirty()
@@ -324,13 +338,16 @@ impl WindowsSurfaceAdapter {
             doc.state(),
             self.desktop_folders.as_ref(),
         );
-        self.sync_config_side_effects(config, boxes_visible, has_boxed_desktop);
+        let has_any_boxes = !doc.state().boxes.is_empty();
+        self.sync_config_side_effects(config, boxes_visible, has_boxed_desktop, has_any_boxes);
         let placements = if self.cached_placements.is_empty() {
             &doc.state().default_layouts
         } else {
             &self.cached_placements
         };
-        let eff_unboxed = self.unboxed_enabled && !crate::host_adapter::is_headless_test_desktop();
+        let eff_unboxed = (self.unboxed_enabled
+            || (self.native_icons_hidden_by_deskr && self.unboxed.is_active()))
+            && !crate::host_adapter::is_headless_test_desktop();
         let hint = self.render.step_and_render(
             &self.manager,
             &mut self.renderer,
@@ -344,10 +361,14 @@ impl WindowsSurfaceAdapter {
             &self.dnd,
             &mut self.unboxed,
             eff_unboxed,
+            self.native_icons_hidden_by_deskr,
             now_mono,
         );
         if std::mem::take(&mut self.render.visibility_restack_needed) {
+            self.render.aux_restack_needed = false;
             self.restack_all_surfaces(doc.state());
+        } else if std::mem::take(&mut self.render.aux_restack_needed) {
+            self.pin_auxiliary_surfaces_bottom();
         }
         hint
     }

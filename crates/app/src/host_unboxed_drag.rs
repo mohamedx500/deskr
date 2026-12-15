@@ -105,9 +105,9 @@ impl UnboxedDragState {
         grid: &DesktopGridSpec,
         collapse_on_click_up: bool,
     ) -> Self {
-        let anchor_cell = tile_rects_px.get(anchor_idx).map_or((0, 0), |r| {
-            grid.screen_px_to_cell(grid.work_area_px.x + r.x, grid.work_area_px.y + r.y)
-        });
+        let anchor_cell = tile_rects_px
+            .get(anchor_idx)
+            .map_or((0, 0), |r| grid.tile_rect_to_cell(*r));
         let mut items = Vec::with_capacity(selected_indices.len().max(1));
         if let Some(anchor) = entries.get(anchor_idx) {
             items.push(DraggedUnboxedItem {
@@ -121,8 +121,7 @@ impl UnboxedDragState {
             if idx != anchor_idx
                 && let (Some(entry), Some(r)) = (entries.get(idx), tile_rects_px.get(idx))
             {
-                let cell =
-                    grid.screen_px_to_cell(grid.work_area_px.x + r.x, grid.work_area_px.y + r.y);
+                let cell = grid.tile_rect_to_cell(*r);
                 items.push(DraggedUnboxedItem {
                     entry_idx: idx,
                     identity: entry.identity.clone(),
@@ -258,8 +257,7 @@ pub(crate) fn occupied_cells_from_rects_excluding(
         if excluded.contains(&idx) {
             continue;
         }
-        occupied
-            .insert(grid.screen_px_to_cell(grid.work_area_px.x + r.x, grid.work_area_px.y + r.y));
+        occupied.insert(grid.tile_rect_to_cell(*r));
     }
     occupied
 }

@@ -250,7 +250,7 @@
           <div class="setting-row">
             <div class="setting-copy">
               <span class="setting-title">
-                {store.l('Deskr', 'Deskr')} <span class="mono ver-tag">v1.0.4</span>
+                {store.l('Deskr', 'Deskr')} <span class="mono ver-tag">v1.0.5</span>
               </span>
               <span class="setting-desc">
                 {store.l(

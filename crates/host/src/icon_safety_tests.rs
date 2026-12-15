@@ -5,16 +5,18 @@ use deskr_platform::PlatformError;
 
 use super::*;
 
-struct SurfaceProbeAdapter {
-    displayed: bool,
-    overlay_healthy: bool,
-    backdrop_valid: bool,
-    dragging: bool,
-    icons_visible: bool,
-    fast_visible: bool,
-    set_visible_calls: usize,
-    live_state: Option<deskr_platform::DesktopIconState>,
-    explorer_pid: Option<u32>,
+pub(super) struct SurfaceProbeAdapter {
+    pub(super) displayed: bool,
+    pub(super) overlay_healthy: bool,
+    pub(super) backdrop_valid: bool,
+    pub(super) dragging: bool,
+    pub(super) icons_visible: bool,
+    pub(super) fast_visible: bool,
+    pub(super) set_visible_calls: usize,
+    pub(super) last_synced_unboxed_enabled: Option<bool>,
+    pub(super) events: Vec<&'static str>,
+    pub(super) live_state: Option<deskr_platform::DesktopIconState>,
+    pub(super) explorer_pid: Option<u32>,
 }
 
 impl LifecycleSurfaceAdapter for SurfaceProbeAdapter {
@@ -35,6 +37,8 @@ impl LifecycleSurfaceAdapter for SurfaceProbeAdapter {
         self.set_visible_calls += 1;
         self.icons_visible = v;
         self.fast_visible = v;
+        self.events
+            .push(if v { "show_defview" } else { "hide_defview" });
         Ok(())
     }
     fn reattach_or_recreate_boxes(
@@ -87,12 +91,38 @@ impl LifecycleSurfaceAdapter for SurfaceProbeAdapter {
             .clone()
             .ok_or(PlatformError::Unsupported("mock"))
     }
+    fn sync_box_windows(
+        &mut self,
+        _: isize,
+        _: &deskr_core::WorkspaceState,
+        _: &std::collections::BTreeMap<deskr_core::BoxId, deskr_core::BoxPlacement>,
+        _: &[deskr_core::MonitorDescriptor],
+        unboxed_enabled: bool,
+    ) -> Result<(), PlatformError> {
+        self.last_synced_unboxed_enabled = Some(unboxed_enabled);
+        Ok(())
+    }
+    fn prepare_native_desktop_hide(&mut self) {
+        self.events.push("prepare_hide_cover");
+    }
+    fn on_native_desktop_hidden(&mut self) {
+        self.events.push("clear_hide_cover");
+    }
+    fn prepare_native_desktop_restore(&mut self) {
+        self.events.push("prepare_restore_cover");
+    }
+    fn commit_native_desktop_positions_visible(&mut self) {
+        self.events.push("commit_positions_visible");
+    }
+    fn on_native_desktop_restored(&mut self) {
+        self.events.push("dismiss_overlay_after_restore");
+    }
     fn current_explorer_pid(&self) -> Option<u32> {
         self.explorer_pid
     }
 }
 
-fn sample_probe_adapter(displayed: bool, overlay_healthy: bool) -> SurfaceProbeAdapter {
+pub(super) fn sample_probe_adapter(displayed: bool, overlay_healthy: bool) -> SurfaceProbeAdapter {
     SurfaceProbeAdapter {
         displayed,
         overlay_healthy,
@@ -101,12 +131,14 @@ fn sample_probe_adapter(displayed: bool, overlay_healthy: bool) -> SurfaceProbeA
         icons_visible: true,
         fast_visible: true,
         set_visible_calls: 0,
+        last_synced_unboxed_enabled: None,
+        events: Vec::new(),
         live_state: None,
         explorer_pid: Some(777),
     }
 }
 
-fn create_box_with_item(
+pub(super) fn create_box_with_item(
     ctx: &mut HostRuntimeContext,
     title: &str,
 ) -> (deskr_core::BoxId, deskr_core::TabId) {
@@ -128,7 +160,7 @@ fn create_box_with_item(
     (box_id, tab_id)
 }
 
-fn setup_hide_ctx(unboxed_stay_visible: bool) -> HostRuntimeContext {
+pub(super) fn setup_hide_ctx(unboxed_stay_visible: bool) -> HostRuntimeContext {
     let mut ctx = sample_host_ctx();
     ctx.safe_mode = false;
     ctx.desktop_icons_hidden = false;
@@ -137,7 +169,7 @@ fn setup_hide_ctx(unboxed_stay_visible: bool) -> HostRuntimeContext {
     ctx
 }
 
-fn reconcile(
+pub(super) fn reconcile(
     ctx: &mut HostRuntimeContext,
     adapter: &mut SurfaceProbeAdapter,
     jstore: &MockJournalStore<'_>,
@@ -146,7 +178,7 @@ fn reconcile(
     crate::event_loop_sync::reconcile_desktop_icon_safety(ctx, adapter, jstore, journal);
 }
 
-fn make_jstore(jh: &mut MockHost) -> MockJournalStore<'_> {
+pub(super) fn make_jstore(jh: &mut MockHost) -> MockJournalStore<'_> {
     MockJournalStore {
         host: RefCell::new(jh),
         saved: RefCell::new(None),
@@ -298,18 +330,28 @@ fn explorer_refresh_reshowing_defview_is_rehidden_and_deleting_last_box_restores
 
     reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
+    let calls_after_hide = adapter.set_visible_calls;
 
-    // Simulate Explorer F5/Refresh unexpectedly flipping SHELLDLL_DefView visible again.
-    adapter.icons_visible = true;
-    adapter.fast_visible = true;
-    adapter.live_state = Some(deskr_platform::DesktopIconState {
+    // Keeping SHELLDLL_DefView visible (Win11 24H2/26H2 wallpaper) with SysListView32 hidden must not loop.
+    let mut live = deskr_platform::DesktopIconState {
         registry_hide_icons: Some(0),
         shell_hide_icons: false,
         defview_visible: true,
-        listview_visible: true,
-    });
+        listview_visible: false,
+    };
+    adapter.fast_visible = true;
+    adapter.live_state = Some(live.clone());
+    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
+    assert_eq!(adapter.set_visible_calls, calls_after_hide);
+
+    // Simulate Explorer F5/Refresh unexpectedly flipping SysListView32 visible again.
+    live.listview_visible = true;
+    adapter.icons_visible = true;
+    adapter.fast_visible = true;
+    adapter.live_state = Some(live);
     reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(!adapter.icons_visible && ctx.desktop_icons_hidden);
+    assert_eq!(adapter.set_visible_calls, calls_after_hide + 1);
 
     // Deleting the last remaining box immediately restores native Windows desktop icons.
     ctx.doc.delete_box(box_id, 100).expect("delete");
@@ -353,30 +395,4 @@ fn quick_hide_keeps_native_icons_hidden_while_backdrop_valid_and_restores_if_bac
     adapter.backdrop_valid = false;
     reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
     assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
-}
-
-#[test]
-fn empty_box_create_and_delete_emits_zero_desktop_icon_mutations() {
-    let mut ctx = setup_hide_ctx(true);
-    let mut jh = MockHost {
-        defview_visible: true,
-    };
-    let jstore = make_jstore(&mut jh);
-    let mut journal = StateJournal::new(1, 1, 1);
-    let mut adapter = sample_probe_adapter(true, true);
-
-    // 0 -> 1 empty box: native desktop icons stay untouched (ZERO set_desktop_icons_visible calls).
-    let (box_id, _) = ctx
-        .doc
-        .create_box("Empty", "Main", deskr_core::BoxPlacement::default())
-        .expect("create empty");
-    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
-    assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
-    assert_eq!(adapter.set_visible_calls, 0);
-
-    // 1 -> 0 empty box deletion: still zero mutations to native desktop icons.
-    ctx.doc.delete_box(box_id, 100).expect("delete empty");
-    reconcile(&mut ctx, &mut adapter, &jstore, &mut journal);
-    assert!(adapter.icons_visible && !ctx.desktop_icons_hidden);
-    assert_eq!(adapter.set_visible_calls, 0);
 }

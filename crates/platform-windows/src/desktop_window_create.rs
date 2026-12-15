@@ -49,7 +49,20 @@ pub(crate) fn create_layer_hwnd(
 }
 
 pub(crate) fn pin_above_desktop_root(hwnd: HWND, state: &WindowState) -> Result<(), PlatformError> {
-    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+    pin_above_desktop_root_with_visibility(hwnd, state, true)
+}
+
+pub(crate) fn pin_above_desktop_root_with_visibility(
+    hwnd: HWND,
+    state: &WindowState,
+    initially_visible: bool,
+) -> Result<(), PlatformError> {
+    let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    if initially_visible {
+        flags |= SWP_SHOWWINDOW;
+    } else {
+        state.last_visible.set(Some(false));
+    }
     state.pinning_bottom.set(true);
     // SAFETY: `HWND_BOTTOM` pins the owned window immediately above its `desktop_root_hwnd` owner.
     let res = unsafe { SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, flags) };

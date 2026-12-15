@@ -190,6 +190,38 @@ pub fn map_box_to_wallpaper_crop(
     )
 }
 
+/// Plans an exact 1:1 (unblurred, full-resolution) wallpaper crop for `target_rect_px` on `monitor_bounds_px`.
+#[must_use]
+pub fn map_wallpaper_crop_exact(
+    img_w: u32,
+    img_h: u32,
+    monitor_bounds_px: RectI32,
+    target_rect_px: RectI32,
+    position: WallpaperPosition,
+) -> PreblurCropPlan {
+    let tw = target_rect_px.width.max(1) as u32;
+    let th = target_rect_px.height.max(1) as u32;
+    let scale = (4096.0_f64 / f64::from(tw.max(th))).min(1.0);
+    let canvas_w = ((f64::from(tw)) * scale).round().max(1.0) as u32;
+    let canvas_h = ((f64::from(th)) * scale).round().max(1.0) as u32;
+    if img_w == 0 || img_h == 0 || monitor_bounds_px.width <= 0 || monitor_bounds_px.height <= 0 {
+        return empty_plan(canvas_w, canvas_h, 0);
+    }
+    if position == WallpaperPosition::Tile {
+        return crate::preblur_blur::plan_tile(
+            img_w,
+            img_h,
+            monitor_bounds_px,
+            target_rect_px,
+            canvas_w,
+            canvas_h,
+            0,
+        );
+    }
+    let placed = placed_image_rect_on_monitor(img_w, img_h, monitor_bounds_px, position);
+    plan_from_placed(img_w, img_h, placed, target_rect_px, canvas_w, canvas_h, 0)
+}
+
 fn downsample_factor(w: u32, h: u32, max_edge: u32) -> f64 {
     let long_edge = w.max(h).max(1) as f64;
     let quarter = 0.25_f64;

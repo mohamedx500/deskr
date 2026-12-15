@@ -352,6 +352,9 @@ mod tests {
 
     #[test]
     fn backdrop_window_is_valid_visible_and_emits_double_click() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetLayeredWindowAttributes, LAYERED_WINDOW_ATTRIBUTES_FLAGS, SendMessageW,
+        };
         let root =
             crate::desktop_hierarchy::detect_desktop_hierarchy().map_or(0, |h| h.desktop_root_hwnd);
         let (tx, rx) = mpsc::channel();
@@ -359,15 +362,26 @@ mod tests {
             DesktopBackdropWindow::create(root, RectI32::new(-32_000, -32_000, 64, 64), tx, None)
                 .expect("backdrop");
         assert!(bd.is_valid_and_visible());
-        // SAFETY: Synthetic `WM_LBUTTONDBLCLK` on our own test backdrop HWND verifies message routing.
-        unsafe {
-            windows::Win32::UI::WindowsAndMessaging::SendMessageW(
-                HWND(bd.raw_hwnd() as *mut std::ffi::c_void),
-                WM_LBUTTONDBLCLK,
-                None,
-                None,
-            );
-        }
+        let raw = HWND(bd.raw_hwnd() as *mut std::ffi::c_void);
+        // SAFETY: Queries read-only extended styles on our own live test backdrop HWND.
+        let ex = unsafe { GetWindowLongPtrW(raw, GWL_EXSTYLE) } as u32;
+        assert_ne!(ex & WS_EX_LAYERED.0, 0, "backdrop must be WS_EX_LAYERED");
+        let (mut cr, mut alpha, mut flags) = (COLORREF(0), 0u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+        // SAFETY: Reads layered alpha attribute from our own live test backdrop HWND.
+        let got = unsafe {
+            GetLayeredWindowAttributes(
+                raw,
+                Some(&raw mut cr),
+                Some(&raw mut alpha),
+                Some(&raw mut flags),
+            )
+        };
+        assert!(
+            got.is_ok() && flags == LWA_ALPHA && alpha == 1,
+            "backdrop must keep LWA_ALPHA=1 so it never occludes wallpaper (flags={flags:?}, alpha={alpha})"
+        );
+        // SAFETY: Synthetic `WM_LBUTTONDBLCLK` on our own test backdrop HWND verifies routing.
+        unsafe { SendMessageW(raw, WM_LBUTTONDBLCLK, None, None) };
         assert!(matches!(
             rx.try_recv().ok(),
             Some(HostInputEvent::BackdropDoubleClick)

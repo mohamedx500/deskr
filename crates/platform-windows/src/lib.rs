@@ -166,6 +166,8 @@ pub mod visual_prefs;
 #[cfg(windows)]
 pub mod wallpaper_accent;
 #[cfg(windows)]
+pub mod wallpaper_cover;
+#[cfg(windows)]
 pub mod wallpaper_manager;
 #[cfg(windows)]
 pub mod wallpaper_pause_probe;

@@ -166,7 +166,7 @@ pub(crate) fn frame_size(frame: &IWICBitmapFrameDecode) -> Result<(u32, u32), Pl
     Ok((w, h))
 }
 
-fn build_canvas_bgra(
+pub(crate) fn build_canvas_bgra(
     factory: &IWICImagingFactory,
     frame: &IWICBitmapFrameDecode,
     plan: &PreblurCropPlan,

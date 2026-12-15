@@ -8,11 +8,12 @@ use crate::icon_style::draw_styled_icon_frame;
 use crate::scene::{DrawOp, FrameScene};
 use crate::text::{FontWeight, TextAlign, TextDirection, TextRequest, TextStyle};
 use crate::tokens::{Color, DesignTokens};
-use crate::unboxed_scene::UnboxedTileView;
+use crate::unboxed_scene::{UnboxedOverlayMetrics, UnboxedTileView};
 
 pub(crate) fn draw_unboxed_tile(
     tile: &UnboxedTileView<'_>,
     icon_style: &DesktopIconStyleConfig,
+    metrics: &UnboxedOverlayMetrics,
     tokens: &DesignTokens,
     dir: LayoutDirection,
     locale: &str,
@@ -24,8 +25,16 @@ pub(crate) fn draw_unboxed_tile(
     }
     let opacity = if tile.is_drag_source { 0.35 } else { 1.0 };
     draw_unboxed_tile_chrome(tile, r, tokens, scene);
-    let icon_sz = 48.0_f32.min((r.width - 12.0).max(16.0));
-    let icon_rect = Rect::new(r.x + (r.width - icon_sz) * 0.5, r.y + 6.0, icon_sz, icon_sz);
+    let icon_sz = metrics
+        .icon_size_dip
+        .clamp(16.0, 256.0)
+        .min((r.width - 4.0).max(16.0));
+    let icon_rect = Rect::new(
+        r.x + (r.width - icon_sz) * 0.5,
+        r.y + metrics.icon_top_pad_dip.max(0.0),
+        icon_sz,
+        icon_sz,
+    );
     let inner_rect = draw_styled_icon_frame(icon_rect, icon_style, opacity, tokens, scene);
     if let Some(bmp) = tile.icon {
         scene.push(DrawOp::DrawBitmap {
@@ -54,6 +63,7 @@ pub(crate) fn draw_unboxed_tile(
         icon_rect,
         tile.is_selected,
         opacity,
+        metrics,
         tokens,
         dir,
         locale,
@@ -111,39 +121,45 @@ pub(crate) fn draw_unboxed_label(
     icon_rect: Rect,
     allow_expanded: bool,
     opacity: f32,
+    metrics: &UnboxedOverlayMetrics,
     tokens: &DesignTokens,
     dir: LayoutDirection,
     locale: &str,
     scene: &mut FrameScene,
 ) {
-    let font_size = 11.5 * tokens.text_scale;
-    let line_h = (font_size * 1.32).ceil();
-    let label_top = icon_rect.bottom() + 4.0;
-    let available_h = (tile_rect.bottom() - label_top - 3.0).max(line_h);
-    let label_h = if allow_expanded {
-        available_h.max(line_h * 3.0)
+    let font_size = if metrics.label_font_size_dip > 0.0 {
+        metrics.label_font_size_dip
     } else {
-        available_h.min(line_h * 2.0)
-    };
-    let bounds = Rect::new(
-        tile_rect.x + 3.0,
-        label_top,
-        (tile_rect.width - 6.0).max(16.0),
-        label_h,
+        12.0
+    } * tokens.text_scale;
+    let (shaped, single_line, bounds) = compute_unboxed_label_layout(
+        label,
+        tile_rect,
+        icon_rect,
+        allow_expanded,
+        font_size,
+        metrics,
     );
     let alpha = |a: u8| ((f32::from(a) * opacity).round().clamp(0.0, 255.0)) as u8;
+    let mut emit = |rect: Rect, color: Color| {
+        push_label_text(
+            &shaped,
+            rect,
+            font_size,
+            color,
+            single_line,
+            metrics,
+            tokens,
+            dir,
+            locale,
+            scene,
+        );
+    };
     if !tokens.high_contrast {
         for (dx, dy, a) in [(0.0, 1.0, 225u8), (1.0, 1.0, 150u8)] {
-            let s = Rect::new(bounds.x + dx, bounds.y + dy, bounds.width, bounds.height);
-            push_label_text(
-                label,
-                s,
-                font_size,
+            emit(
+                Rect::new(bounds.x + dx, bounds.y + dy, bounds.width, bounds.height),
                 Color::rgba(0, 0, 0, alpha(a)),
-                tokens,
-                dir,
-                locale,
-                scene,
             );
         }
     }
@@ -152,7 +168,35 @@ pub(crate) fn draw_unboxed_label(
     } else {
         Color::rgba(255, 255, 255, alpha(250))
     };
-    push_label_text(label, bounds, font_size, fg, tokens, dir, locale, scene);
+    emit(bounds, fg);
+}
+
+fn compute_unboxed_label_layout<'a>(
+    label: &'a str,
+    tile_rect: Rect,
+    icon_rect: Rect,
+    allow_expanded: bool,
+    font_size: f32,
+    metrics: &UnboxedOverlayMetrics,
+) -> (std::borrow::Cow<'a, str>, bool, Rect) {
+    let line_h = (font_size * 1.32).ceil();
+    let label_top = icon_rect.bottom() + metrics.label_gap_dip.max(0.0);
+    let available_h = (tile_rect.bottom() - label_top - 2.0).max(line_h);
+    let single_line = !allow_expanded && !label.chars().any(char::is_whitespace);
+    let shaped = if !allow_expanded && !single_line && label.contains('-') {
+        std::borrow::Cow::Owned(label.replace('-', "-\u{2060}"))
+    } else {
+        std::borrow::Cow::Borrowed(label)
+    };
+    let label_h = if allow_expanded {
+        available_h.max(line_h * 3.0)
+    } else if single_line {
+        line_h
+    } else {
+        available_h.min(line_h * 2.0)
+    };
+    let bounds = Rect::new(tile_rect.x, label_top, tile_rect.width.max(16.0), label_h);
+    (shaped, single_line, bounds)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -161,25 +205,32 @@ fn push_label_text(
     bounds: Rect,
     font_size: f32,
     color: Color,
+    single_line: bool,
+    metrics: &UnboxedOverlayMetrics,
     tokens: &DesignTokens,
     dir: LayoutDirection,
     locale: &str,
     scene: &mut FrameScene,
 ) {
+    let family = if metrics.label_font_family.trim().is_empty() {
+        tokens.font_family.clone()
+    } else {
+        metrics.label_font_family.clone()
+    };
     scene.push(DrawOp::DrawText {
         request: TextRequest {
             text: label.to_owned(),
             bounds,
             style: TextStyle {
-                font_family: tokens.font_family.clone(),
+                font_family: family,
                 font_size,
-                weight: FontWeight::Regular,
+                weight: metrics.label_font_weight,
                 color,
                 align: TextAlign::Center,
                 direction: TextDirection::from_layout(dir),
                 locale: locale.to_owned(),
             },
-            single_line: false,
+            single_line,
         },
     });
 }

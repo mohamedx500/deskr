@@ -658,7 +658,7 @@ class CenterStore {
       }
       if (!text && this.data) {
         text = [
-          `Deskr Control Center v1.0.4`,
+          `Deskr Control Center v1.0.5`,
           `OS: ${this.data.os_build}`,
           `Mode: ${this.data.is_portable ? 'Portable' : 'Installed'}`,
           `Engine: ${this.connected ? 'Connected' : 'Offline'}`,

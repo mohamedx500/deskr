@@ -17,6 +17,7 @@ use deskr_platform::{
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_platform_windows::shell_desktop_view::{
     cursor_screen_pos_px, position_native_desktop_items, read_native_desktop_items,
+    read_native_desktop_metrics,
 };
 use deskr_platform_windows::shell_ops::WindowsShellOps;
 
@@ -136,6 +137,7 @@ impl DropTargetHandler for DesktopDropHandler {
 pub(crate) struct DesktopDropOutcome {
     pub(crate) doc_changed: bool,
     pub(crate) positions_changed: bool,
+    pub(crate) source_box: Option<BoxId>,
     pub(crate) native_targets: Vec<(ShellItemIdentity, (i32, i32))>,
 }
 
@@ -231,6 +233,7 @@ fn apply_box_to_desktop_drop(
     DesktopDropOutcome {
         doc_changed: true,
         positions_changed: true,
+        source_box: Some(source_box),
         native_targets,
     }
 }
@@ -249,7 +252,8 @@ fn apply_unboxed_reposition_drop(
     DesktopDropOutcome {
         doc_changed: false,
         positions_changed: !targets.is_empty(),
-        native_targets: Vec::new(),
+        source_box: None,
+        native_targets: targets,
     }
 }
 
@@ -306,6 +310,7 @@ fn apply_external_files_to_desktop(
     DesktopDropOutcome {
         doc_changed: false,
         positions_changed: !idents.is_empty(),
+        source_box: None,
         native_targets: Vec::new(),
     }
 }
@@ -320,13 +325,25 @@ pub(crate) fn compute_native_drop_positions(
     let Some(primary) = monitors.iter().find(|m| m.is_primary).or(monitors.first()) else {
         return Vec::new();
     };
-    let live = if crate::host_adapter::is_headless_test_desktop() {
-        Vec::new()
+    let (live, metrics) = if crate::host_adapter::is_headless_test_desktop() {
+        (Vec::new(), None)
     } else {
-        read_native_desktop_items(monitors).unwrap_or_default()
+        (
+            read_native_desktop_items(monitors).unwrap_or_default(),
+            Some(read_native_desktop_metrics(primary.dpi)),
+        )
     };
     let samples: Vec<(i32, i32)> = live.iter().filter_map(|s| s.original_pos_px).collect();
-    let grid = DesktopGridSpec::from_native_positions(primary.work_area_px, primary.dpi, &samples);
+    let grid = match metrics {
+        Some(m) => DesktopGridSpec::from_native_metrics(
+            primary.work_area_px,
+            primary.dpi,
+            m.icon_size_px,
+            m.spacing_px,
+            &samples,
+        ),
+        None => DesktopGridSpec::from_native_positions(primary.work_area_px, primary.dpi, &samples),
+    };
     let returning_paths: std::collections::BTreeSet<String> = identities
         .iter()
         .map(|i| normalize_path_key(i.resolvable_name()))

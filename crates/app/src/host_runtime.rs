@@ -369,6 +369,7 @@ fn drive_host_loop(
         ),
         None => Ok(()),
     };
+    deskr_host::restore_native_icons_for_shutdown(ctx, &mut adapter, journal_store, journal);
     adapter.shutdown_surfaces();
     loop_res?;
     Ok(())

@@ -12,6 +12,7 @@ pub use layout::{
     allocate_non_overlapping_drop_cells, is_pos_visible_on_monitors,
     layout_unboxed_entries_with_saved, reconcile_unboxed_layout,
 };
+use layout::{collect_local_samples, infer_axis_grid, infer_axis_origin};
 
 /// DPI-scaled desktop icon grid strictly inside a monitor work area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,10 +21,18 @@ pub struct DesktopGridSpec {
     pub work_area_px: RectI32,
     /// Effective monitor DPI (`96` = 100%).
     pub dpi: u32,
-    /// Horizontal origin offset inside `work_area_px` in physical pixels (matches Explorer grid).
+    /// Live native Explorer icon glyph edge in physical pixels (`IFolderView2::GetViewModeAndIconSize`).
+    pub icon_size_px: i32,
+    /// Native Explorer `IFolderView` horizontal icon-anchor origin inside `work_area_px` (e.g. `14` px).
     pub origin_x_px: i32,
-    /// Vertical origin offset inside `work_area_px` in physical pixels (matches Explorer grid).
+    /// Native Explorer `IFolderView` vertical icon-anchor origin inside `work_area_px` (e.g. `2` px).
     pub origin_y_px: i32,
+    /// Overlay-local tile horizontal origin centered on `origin_x_px` (e.g. `1` px so icon sits at `14` px).
+    pub tile_origin_x_px: i32,
+    /// Overlay-local tile vertical origin aligned above `origin_y_px` (e.g. `0` px).
+    pub tile_origin_y_px: i32,
+    /// Vertical offset in physical pixels from tile top to icon glyph top (`origin_y - tile_y + 4 DIP`).
+    pub icon_top_pad_px: i32,
     /// Uniform icon cell width in physical pixels.
     pub cell_w_px: i32,
     /// Uniform icon cell height in physical pixels.
@@ -51,6 +60,7 @@ impl DesktopGridSpec {
         Self::build(
             work_area_px,
             dpi,
+            px(48).max(16),
             px(14),
             px(2),
             px(76).max(40),
@@ -66,27 +76,52 @@ impl DesktopGridSpec {
         dpi: u32,
         positions_px: &[(i32, i32)],
     ) -> Self {
-        let base = Self::for_work_area(work_area_px, dpi);
+        let scale = dpi.max(96) as i32;
+        let icon_px = (((48 * scale) + 48) / 96).max(16);
+        Self::from_native_metrics(work_area_px, dpi, icon_px, None, positions_px)
+    }
+
+    /// Builds a pixel-exact desktop grid matching live `IFolderView2::GetViewModeAndIconSize`,
+    /// `IFolderView::GetSpacing`, and captured `IFolderView::GetItemPosition` anchors.
+    #[must_use]
+    pub fn from_native_metrics(
+        work_area_px: RectI32,
+        dpi: u32,
+        icon_size_px: i32,
+        spacing_px: Option<(i32, i32)>,
+        positions_px: &[(i32, i32)],
+    ) -> Self {
         let scale = dpi.max(96) as i32;
         let px = |dip: i32| ((dip * scale) + 48) / 96;
-        let mut xs = Vec::new();
-        let mut ys = Vec::new();
-        for &(sx, sy) in positions_px {
-            let lx = sx - work_area_px.x;
-            let ly = sy - work_area_px.y;
-            if lx >= 0 && ly >= 0 && lx < work_area_px.width && ly < work_area_px.height {
-                xs.push(lx);
-                ys.push(ly);
+        let icon_sz = icon_size_px.clamp(16, 256);
+        let default_sx = spacing_px
+            .map(|(sx, _)| sx)
+            .unwrap_or_else(|| px(76).max(icon_sz + px(28)));
+        let default_sy = spacing_px
+            .map(|(_, sy)| sy)
+            .unwrap_or_else(|| px(100).max(icon_sz + px(52)));
+        let default_ox = ((default_sx - icon_sz) / 2).max(0);
+        let default_oy = px(2);
+        let (xs, ys) = collect_local_samples(work_area_px, positions_px);
+        let (ox, step_x) = match spacing_px {
+            Some((sx, _)) if (32..=400).contains(&sx) => {
+                (infer_axis_origin(&xs, sx, default_ox), sx)
             }
-        }
-        let (ox, step_x) = infer_axis_grid(&xs, px(56), px(140), base.origin_x_px, base.step_x_px);
-        let (oy, step_y) = infer_axis_grid(&ys, px(64), px(160), base.origin_y_px, base.step_y_px);
-        Self::build(work_area_px, dpi, ox, oy, step_x, step_y)
+            _ => infer_axis_grid(&xs, px(48).max(icon_sz), px(220), default_ox, default_sx),
+        };
+        let (oy, step_y) = match spacing_px {
+            Some((_, sy)) if (32..=400).contains(&sy) => {
+                (infer_axis_origin(&ys, sy, default_oy), sy)
+            }
+            _ => infer_axis_grid(&ys, px(56).max(icon_sz), px(260), default_oy, default_sy),
+        };
+        Self::build(work_area_px, dpi, icon_sz, ox, oy, step_x, step_y)
     }
 
     fn build(
         work_area_px: RectI32,
         dpi: u32,
+        icon_size_px: i32,
         origin_x_px: i32,
         origin_y_px: i32,
         step_x_px: i32,
@@ -94,23 +129,32 @@ impl DesktopGridSpec {
     ) -> Self {
         let scale = dpi.max(96) as i32;
         let px = |dip: i32| ((dip * scale) + 48) / 96;
-        let step_x = step_x_px.max(px(48)).max(40);
-        let step_y = step_y_px.max(px(56)).max(48);
+        let icon_sz = icon_size_px.clamp(16, 256);
+        let step_x = step_x_px.max(px(48)).max(icon_sz + 4).max(40);
+        let step_y = step_y_px.max(px(56)).max(icon_sz + px(20)).max(48);
         let gap_x = px(2).max(2).min(step_x / 4);
         let gap_y = px(4).max(2).min(step_y / 4);
-        let cell_w = (step_x - gap_x).max(36);
-        let cell_h = (step_y - gap_y).max(40);
-        let ox = origin_x_px.clamp(0, (work_area_px.width - cell_w).max(0));
-        let oy = origin_y_px.clamp(0, (work_area_px.height - cell_h).max(0));
-        let usable_w = (work_area_px.width - ox).max(cell_w);
-        let usable_h = (work_area_px.height - oy).max(cell_h);
+        let cell_w = (step_x - gap_x).max(icon_sz).max(36);
+        let cell_h = (step_y - gap_y).max(icon_sz + 16).max(40);
+        let ox = origin_x_px.clamp(0, (work_area_px.width - icon_sz).max(0));
+        let oy = origin_y_px.clamp(0, (work_area_px.height - icon_sz).max(0));
+        let icon_inset_x = ((cell_w - icon_sz) / 2).max(0);
+        let tile_ox = (ox - icon_inset_x).clamp(0, (work_area_px.width - cell_w).max(0));
+        let tile_oy = (oy - px(2)).clamp(0, (work_area_px.height - cell_h).max(0));
+        let icon_top_pad = ((oy - tile_oy) + px(4)).clamp(0, (cell_h - icon_sz).max(0));
+        let usable_w = (work_area_px.width - tile_ox).max(cell_w);
+        let usable_h = (work_area_px.height - tile_oy).max(cell_h);
         let max_cols = ((usable_w - cell_w) / step_x + 1).max(1) as usize;
         let rows_per_col = ((usable_h - cell_h) / step_y + 1).max(1) as usize;
         Self {
             work_area_px,
             dpi: dpi.max(96),
+            icon_size_px: icon_sz,
             origin_x_px: ox,
             origin_y_px: oy,
+            tile_origin_x_px: tile_ox,
+            tile_origin_y_px: tile_oy,
+            icon_top_pad_px: icon_top_pad,
             cell_w_px: cell_w,
             cell_h_px: cell_h,
             gap_x_px: gap_x,
@@ -122,27 +166,53 @@ impl DesktopGridSpec {
         }
     }
 
-    /// Returns the overlay-local physical pixel rectangle for grid cell `(col, row)`.
+    /// Returns the overlay-local physical pixel tile rectangle centered on grid cell `(col, row)`.
     #[must_use]
     pub fn cell_rect(&self, col: usize, row: usize) -> RectI32 {
         let c = col.min(self.max_cols.saturating_sub(1)) as i32;
         let r = row.min(self.rows_per_col.saturating_sub(1)) as i32;
         RectI32::new(
-            self.origin_x_px + c * self.step_x_px,
-            self.origin_y_px + r * self.step_y_px,
+            self.tile_origin_x_px + c * self.step_x_px,
+            self.tile_origin_y_px + r * self.step_y_px,
             self.cell_w_px,
             self.cell_h_px,
         )
     }
 
-    /// Returns the virtual-screen physical pixel top-left origin for grid cell `(col, row)`.
+    /// Returns the overlay-local physical pixel rectangle of the icon glyph in `(col, row)`.
     #[must_use]
-    pub fn cell_screen_origin(&self, col: usize, row: usize) -> (i32, i32) {
+    pub fn icon_rect(&self, col: usize, row: usize) -> RectI32 {
         let r = self.cell_rect(col, row);
-        (self.work_area_px.x + r.x, self.work_area_px.y + r.y)
+        let edge = self.icon_size_px.min(r.width).min(r.height).max(16);
+        let inset_x = ((r.width - edge) / 2).max(0);
+        RectI32::new(r.x + inset_x, r.y + self.icon_top_pad_px, edge, edge)
     }
 
-    /// Converts a virtual-screen physical pixel top-left origin to the closest valid grid `(col, row)`.
+    /// Returns the native Explorer `IFolderView` virtual-screen physical pixel anchor for `(col, row)`.
+    #[must_use]
+    pub fn cell_screen_origin(&self, col: usize, row: usize) -> (i32, i32) {
+        let c = col.min(self.max_cols.saturating_sub(1)) as i32;
+        let r = row.min(self.rows_per_col.saturating_sub(1)) as i32;
+        (
+            self.work_area_px.x + self.origin_x_px + c * self.step_x_px,
+            self.work_area_px.y + self.origin_y_px + r * self.step_y_px,
+        )
+    }
+
+    /// Converts an overlay-local tile rectangle (from [`Self::cell_rect`]) back to `(col, row)`.
+    #[must_use]
+    pub fn tile_rect_to_cell(&self, rect_px: RectI32) -> (usize, usize) {
+        let lx = rect_px.x - self.tile_origin_x_px;
+        let ly = rect_px.y - self.tile_origin_y_px;
+        let col = ((lx + self.step_x_px / 2).max(0) / self.step_x_px) as usize;
+        let row = ((ly + self.step_y_px / 2).max(0) / self.step_y_px) as usize;
+        (
+            col.min(self.max_cols.saturating_sub(1)),
+            row.min(self.rows_per_col.saturating_sub(1)),
+        )
+    }
+
+    /// Converts a virtual-screen native `IFolderView` anchor position to the closest grid `(col, row)`.
     #[must_use]
     pub fn screen_px_to_cell(&self, screen_x: i32, screen_y: i32) -> (usize, usize) {
         let lx = screen_x - self.work_area_px.x - self.origin_x_px;
@@ -158,8 +228,8 @@ impl DesktopGridSpec {
     /// Converts a virtual-screen cursor point to the grid `(col, row)` directly under the pointer.
     #[must_use]
     pub fn cursor_px_to_cell(&self, screen_x: i32, screen_y: i32) -> (usize, usize) {
-        let lx = screen_x - self.work_area_px.x - self.origin_x_px;
-        let ly = screen_y - self.work_area_px.y - self.origin_y_px;
+        let lx = screen_x - self.work_area_px.x - self.tile_origin_x_px;
+        let ly = screen_y - self.work_area_px.y - self.tile_origin_y_px;
         let col = (lx.max(0) / self.step_x_px) as usize;
         let row = (ly.max(0) / self.step_y_px) as usize;
         (
@@ -228,66 +298,6 @@ impl DesktopGridSpec {
         }
         None
     }
-}
-
-fn infer_axis_grid(
-    coords: &[i32],
-    min_step: i32,
-    max_step: i32,
-    fallback_origin: i32,
-    fallback_step: i32,
-) -> (i32, i32) {
-    if coords.is_empty() {
-        return (fallback_origin, fallback_step);
-    }
-    let mut uniq: Vec<i32> = coords.to_vec();
-    uniq.sort_unstable();
-    uniq.dedup();
-    let mut all_gcd = 0i32;
-    let mut step_counts: BTreeMap<i32, usize> = BTreeMap::new();
-    for pair in uniq.windows(2) {
-        let diff = pair[1] - pair[0];
-        if diff > 0 {
-            all_gcd = gcd_i32(all_gcd, diff);
-        }
-    }
-    for (i, &a) in uniq.iter().enumerate() {
-        for &b in &uniq[i + 1..] {
-            let diff = b - a;
-            if diff > max_step {
-                break;
-            }
-            if diff >= min_step {
-                *step_counts.entry(diff).or_insert(0) += 1;
-            }
-        }
-    }
-    let step = if all_gcd >= min_step && all_gcd <= max_step {
-        all_gcd
-    } else {
-        step_counts
-            .into_iter()
-            .max_by(|(d1, c1), (d2, c2)| c1.cmp(c2).then_with(|| d2.cmp(d1)))
-            .map_or(fallback_step, |(d, _)| d)
-    };
-    let mut mod_counts: BTreeMap<i32, usize> = BTreeMap::new();
-    for &v in coords {
-        *mod_counts.entry(v.rem_euclid(step)).or_insert(0) += 1;
-    }
-    let origin = mod_counts
-        .into_iter()
-        .max_by(|(r1, c1), (r2, c2)| c1.cmp(c2).then_with(|| r2.cmp(r1)))
-        .map_or(fallback_origin, |(r, _)| r);
-    (origin, step)
-}
-
-const fn gcd_i32(mut a: i32, mut b: i32) -> i32 {
-    while b != 0 {
-        let r = a % b;
-        a = b;
-        b = r;
-    }
-    a.abs()
 }
 
 /// Builds a deterministic persistent storage key from a [`ShellItemIdentity`].
@@ -375,3 +385,7 @@ pub fn record_saved_position(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "unboxed_grid_tests.rs"]
+mod tests;

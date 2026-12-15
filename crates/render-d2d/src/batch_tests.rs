@@ -268,3 +268,123 @@ fn nonzero_render_frame_commits_prior_deferred_and_clears_pending() {
     assert_eq!(capture_center_rgba(w1.hwnd, 64, 64), (255, 0, 0, 255));
     assert_eq!(capture_center_rgba(w2.hwnd, 64, 64), (0, 0, 255, 255));
 }
+
+#[test]
+fn default_renderer_prefers_hardware_with_warp_fallback() {
+    let renderer = D2dRenderer::default();
+    assert!(
+        renderer.prefer_hardware,
+        "D2dRenderer::default() must prefer hardware D3D11 (with WARP fallback per ADR-0002)"
+    );
+}
+
+#[test]
+fn multi_surface_clip_isolation_and_deferred_resize_commit() {
+    let mut renderer = D2dRenderer::new_warp().unwrap_or_else(|e| panic!("new_warp: {e}"));
+    let w1 = TestDcompWindow::create(160, 120);
+    let w2 = TestDcompWindow::create(160, 120);
+    let cfg = SurfaceConfig {
+        width: 160,
+        height: 120,
+        dpi: 96.0,
+        premultiplied_alpha: true,
+    };
+    let s1 = renderer
+        .create_surface(NativeSurfaceHandle(w1.raw_hwnd()), cfg)
+        .unwrap_or_else(|e| panic!("create s1: {e}"));
+    let s2 = renderer
+        .create_surface(NativeSurfaceHandle(w2.raw_hwnd()), cfg)
+        .unwrap_or_else(|e| panic!("create s2: {e}"));
+
+    // Draw Box 2 solid blue once and never touch it again while Box 1 overdraws past its bounds.
+    let blue = solid_scene(160.0, 120.0, Color::rgba(16, 64, 220, 255), None);
+    let mut bleed = solid_scene(160.0, 120.0, Color::rgba(220, 32, 32, 255), None);
+    bleed.push(DrawOp::FillRoundedRect {
+        rect: Rect::new(-40.0, -40.0, 480.0, 480.0),
+        radius: 0.0,
+        color: Color::rgba(255, 220, 0, 255),
+    });
+    assert!(renderer.render_frame_deferred(s1, &bleed).is_ok());
+    assert!(renderer.render_frame_deferred(s2, &blue).is_ok());
+    assert!(renderer.commit_batch().is_ok());
+
+    for _ in 0..6 {
+        assert!(renderer.render_frame_deferred(s1, &bleed).is_ok());
+        assert!(renderer.commit_batch().is_ok());
+        assert_eq!(capture_center_rgba(w2.hwnd, 160, 120), (16, 64, 220, 255));
+    }
+
+    // Resizing s1 must defer Commit() via pending_commit until the resized frame is drawn.
+    assert!(!renderer.pending_commit);
+    assert!(renderer.resize_surface(s1, 200, 140, 96.0).is_ok());
+    assert!(renderer.pending_commit);
+    let green = solid_scene(200.0, 140.0, Color::rgba(0, 180, 90, 255), None);
+    assert!(renderer.render_frame_deferred(s1, &green).is_ok());
+    assert!(renderer.commit_batch().is_ok());
+    assert!(!renderer.pending_commit);
+    assert_eq!(capture_center_rgba(w2.hwnd, 160, 120), (16, 64, 220, 255));
+}
+
+#[test]
+fn full_opacity_detaches_idle_dcomp_effect_group() {
+    let mut renderer = D2dRenderer::new_warp().unwrap_or_else(|e| panic!("new_warp: {e}"));
+    let win = TestDcompWindow::create(96, 96);
+    let cfg = SurfaceConfig {
+        width: 96,
+        height: 96,
+        dpi: 96.0,
+        premultiplied_alpha: true,
+    };
+    let sid = renderer
+        .create_surface(NativeSurfaceHandle(win.raw_hwnd()), cfg)
+        .unwrap_or_else(|e| panic!("create surface: {e}"));
+    assert!(renderer.surfaces[&sid].effect_group.is_none());
+
+    assert!(renderer.set_surface_opacity(sid, 0.5).is_ok());
+    assert!(renderer.surfaces[&sid].effect_group.is_some());
+
+    assert!(renderer.set_surface_opacity(sid, 1.0).is_ok());
+    assert!(
+        renderer.surfaces[&sid].effect_group.is_none(),
+        "returning to full opacity must detach idle IDCompositionEffectGroup"
+    );
+}
+
+#[test]
+fn overlay_surface_clears_opaque_cover_back_to_transparent() {
+    let mut renderer = D2dRenderer::default();
+    let win = TestDcompWindow::create(160, 120);
+    let cfg = SurfaceConfig {
+        width: 160,
+        height: 120,
+        dpi: 96.0,
+        premultiplied_alpha: true,
+    };
+    let sid = renderer
+        .create_surface(NativeSurfaceHandle(win.raw_hwnd()), cfg)
+        .unwrap_or_else(|e| panic!("create overlay surface: {e}"));
+    assert!(renderer.surfaces[&sid].config.premultiplied_alpha);
+
+    // Frame 1: opaque handoff cover fills the entire overlay surface.
+    let cover = solid_scene(160.0, 120.0, Color::rgba(28, 64, 140, 255), None);
+    assert!(renderer.render_frame_deferred(sid, &cover).is_ok());
+    assert!(renderer.commit_batch().is_ok());
+    assert_eq!(capture_center_rgba(win.hwnd, 160, 120), (28, 64, 140, 255));
+
+    // Frame 2: normal transparent overlay mode (only a corner tile; center clears to alpha=0).
+    let mut normal = FrameScene::with_capacity(160.0, 120.0, LayoutDirection::Ltr, 1);
+    normal.push(DrawOp::FillRoundedRect {
+        rect: Rect::new(4.0, 4.0, 24.0, 24.0),
+        radius: 4.0,
+        color: Color::rgba(240, 200, 40, 255),
+    });
+    assert!(renderer.render_frame_deferred(sid, &normal).is_ok());
+    assert!(renderer.commit_batch().is_ok());
+    let (r, g, b, _) = capture_center_rgba(win.hwnd, 160, 120);
+    assert_eq!(
+        (r, g, b),
+        (0, 0, 0),
+        "center of normal overlay must clear cover pixels back to transparent (0,0,0,0)"
+    );
+    assert!(renderer.surfaces[&sid].effect_group.is_none());
+}

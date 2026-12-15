@@ -341,3 +341,5 @@ fn arabic_first_run_preset_syncs_inbox_name_and_requests_rescan() {
 
 #[path = "icon_safety_tests.rs"]
 mod icon_safety_tests;
+#[path = "restore_order_tests.rs"]
+mod restore_order_tests;

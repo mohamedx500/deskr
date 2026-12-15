@@ -54,7 +54,6 @@ pub enum RenderError {
 }
 
 /// Direct2D + DirectWrite + DirectComposition implementation of [`deskr_ui_kit::RendererBackend`].
-#[derive(Default)]
 pub struct D2dRenderer {
     #[cfg(windows)]
     pub(crate) device: Option<D2dSharedDevice>,
@@ -74,6 +73,12 @@ pub struct D2dRenderer {
     pub(crate) pending_commit: bool,
     #[cfg(not(windows))]
     pub(crate) _surfaces: BTreeMap<u64, SurfaceConfig>,
+}
+
+impl Default for D2dRenderer {
+    fn default() -> Self {
+        Self::new_lazy(true)
+    }
 }
 
 /// Backward-compatible alias for [`D2dRenderer`].

@@ -45,6 +45,23 @@ fn normalize_bgra_handles_zero_alpha_straight_and_premul() {
 }
 
 #[test]
+fn nonsquare_thumbnail_is_centered_on_transparent_square_canvas() {
+    let thumb = DecodedBitmap {
+        width: 24,
+        height: 48,
+        pixels: vec![200u8; 24 * 48 * 4],
+        is_thumbnail: true,
+    };
+    let padded = pad_nonsquare_thumbnail_to_square(thumb, 48);
+    assert_eq!((padded.width, padded.height), (48, 48));
+    assert!(padded.is_valid_premultiplied());
+    // Left gutter (x=0..12) is transparent; center pixel (x=24, y=24) retains thumbnail data.
+    assert_eq!(&padded.pixels[0..4], &[0, 0, 0, 0]);
+    let center = (24 * 48 + 24) * 4;
+    assert_eq!(&padded.pixels[center..center + 4], &[200, 200, 200, 200]);
+}
+
+#[test]
 fn extract_icon_rejects_empty_path() {
     let provider = WindowsIconProvider;
     let res = provider.extract_icon(&IconRequest {

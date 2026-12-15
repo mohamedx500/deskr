@@ -1,6 +1,8 @@
 //! Rendered, interactive `UnboxedDesktopOverlay` surface manager with marquee & multi-select.
 #![cfg(windows)]
 
+#[path = "host_unboxed_cover.rs"]
+mod cover;
 #[path = "host_unboxed_gestures.rs"]
 mod gestures;
 #[path = "host_unboxed_input.rs"]
@@ -19,11 +21,12 @@ use deskr_features::unboxed_grid::{
     DesktopGridSpec, reconcile_unboxed_layout, stable_identity_key,
 };
 use deskr_features::unboxed_items::{UnboxedDesktopEntry, compute_unboxed_entries};
-use deskr_platform::{DesktopFolders, DirectoryScanner, SurfacePresentationMode};
+use deskr_platform::{DesktopFolders, SurfacePresentationMode};
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_platform_windows::desktop_window::DesktopWindowConfig;
-use deskr_platform_windows::filesystem::WindowsFilesystem;
-use deskr_platform_windows::shell_desktop_view::read_native_desktop_items;
+use deskr_platform_windows::shell_desktop_view::{
+    NativeDesktopMetrics, read_native_desktop_items, read_native_desktop_metrics,
+};
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::{FrameScene, NativeSurfaceHandle, Rect, RendererBackend, SurfaceConfig};
 
@@ -35,6 +38,7 @@ use crate::host_unboxed_drag::{
 #[derive(Debug, Clone, Default)]
 pub(crate) struct UnboxedInputResult {
     pub(crate) doc_changed: bool,
+    pub(crate) dirty_box: Option<deskr_core::BoxId>,
     pub(crate) positions_changed: bool,
     pub(crate) empty_double_click: bool,
     pub(crate) empty_context_menu: Option<(i32, i32)>,
@@ -56,6 +60,7 @@ pub(crate) struct HostUnboxedState {
     pub(super) active: bool,
     pub(super) positions_dirty: Cell<bool>,
     pub(super) grid: Option<DesktopGridSpec>,
+    pub(super) native_metrics: NativeDesktopMetrics,
     pub(super) tile_rects_px: Vec<RectI32>,
     pub(super) tile_rects_dip: Vec<Rect>,
     pub(super) work_area_px: RectI32,
@@ -66,6 +71,7 @@ pub(crate) struct HostUnboxedState {
     pub(super) drag: Option<UnboxedDragState>,
     pub(super) marquee: Option<UnboxedMarqueeState>,
     external_drag: Option<ExternalBoxDragPreview>,
+    cover: cover::OverlayCoverState,
     pub(super) dirty: bool,
     last_render_ok: bool,
     scene: FrameScene,
@@ -94,6 +100,7 @@ impl HostUnboxedState {
             active: false,
             positions_dirty: Cell::new(false),
             grid: None,
+            native_metrics: NativeDesktopMetrics::default(),
             tile_rects_px: Vec::new(),
             tile_rects_dip: Vec::new(),
             work_area_px: RectI32::new(0, 0, 0, 0),
@@ -104,6 +111,7 @@ impl HostUnboxedState {
             drag: None,
             marquee: None,
             external_drag: None,
+            cover: cover::OverlayCoverState::default(),
             dirty: false,
             last_render_ok: true,
             scene: FrameScene::default(),
@@ -148,38 +156,6 @@ impl HostUnboxedState {
         (self.work_area_px, self.dpi)
     }
 
-    /// Returns the active native-matched desktop grid spec (or computes one from fallback metrics).
-    pub(crate) fn active_grid(&self, fallback_wa: RectI32, fallback_dpi: u32) -> DesktopGridSpec {
-        if let Some(g) = self.grid {
-            return g;
-        }
-        let wa = if self.work_area_px.width > 0 && self.work_area_px.height > 0 {
-            self.work_area_px
-        } else {
-            fallback_wa
-        };
-        let dpi = if self.work_area_px.width > 0 {
-            self.dpi
-        } else {
-            fallback_dpi
-        }
-        .max(96);
-        let samples = self.native_position_samples();
-        DesktopGridSpec::from_native_positions(wa, dpi, &samples)
-    }
-
-    fn native_position_samples(&self) -> Vec<(i32, i32)> {
-        let mut samples: Vec<(i32, i32)> = self
-            .cached_shell_items
-            .iter()
-            .filter_map(|s| s.original_pos_px)
-            .collect();
-        if samples.len() < 2 {
-            samples.extend(self.saved_positions.values().copied());
-        }
-        samples
-    }
-
     #[cfg(test)]
     pub(crate) fn saved_positions(&self) -> &BTreeMap<String, (i32, i32)> {
         &self.saved_positions
@@ -190,14 +166,25 @@ impl HostUnboxedState {
         self.dirty = true;
     }
 
-    /// Returns `true` when the overlay is healthy (or has zero unboxed items to display).
+    /// Returns `true` when the overlay is ready to replace `SHELLDLL_DefView` (or has zero unboxed items).
     #[must_use]
-    pub(crate) fn is_healthy(&self, manager: &WindowsDesktopManager) -> bool {
+    pub(crate) fn is_healthy(
+        &self,
+        manager: &WindowsDesktopManager,
+        native_icons_hidden: bool,
+    ) -> bool {
         if self.entries.is_empty() {
             return true;
         }
-        self.last_render_ok
-            && self.surface_id.is_some()
+        let surface_ok = self.last_render_ok && self.surface_id.is_some();
+        if !native_icons_hidden {
+            return surface_ok
+                && self.cover.warmup_ready
+                && manager
+                    .unboxed_overlay()
+                    .is_some_and(|w| w.is_valid_window());
+        }
+        surface_ok
             && manager
                 .unboxed_overlay()
                 .is_some_and(|w| w.is_valid_and_visible())
@@ -233,8 +220,12 @@ impl HostUnboxedState {
             presentation: SurfacePresentationMode::DirectComposition,
             corner_radius_px: 0,
         };
-        if let Ok(Some(hwnd)) = manager.sync_unboxed_overlay(desktop_root, Some(&cfg), hit_rects_px)
-        {
+        if let Ok(Some(hwnd)) = manager.sync_unboxed_overlay_with_visibility(
+            desktop_root,
+            Some(&cfg),
+            hit_rects_px,
+            false,
+        ) {
             self.ensure_surface(
                 hwnd,
                 cfg.width as u32,
@@ -255,24 +246,9 @@ impl HostUnboxedState {
         monitors: &[MonitorDescriptor],
         primary: &MonitorDescriptor,
     ) -> Vec<RectI32> {
-        let scanned = scan_desktop_entries(desktop_folders);
+        let scanned = sync_live::scan_desktop_entries(desktop_folders);
         let entering_overlay = !self.active;
-        if (entering_overlay || self.cached_shell_items.is_empty())
-            && !crate::host_adapter::is_headless_test_desktop()
-            && let Ok(live_shell) = read_native_desktop_items(monitors)
-            && !live_shell.is_empty()
-        {
-            self.cached_shell_items = live_shell;
-            if entering_overlay {
-                self.suppressed_hidden_keys = sync_live::reconcile_live_shell_activation(
-                    &scanned,
-                    &self.cached_shell_items,
-                    workspace,
-                    monitors,
-                    &mut self.saved_positions,
-                );
-            }
-        }
+        self.refresh_live_shell_if_needed(&scanned, entering_overlay, workspace, monitors, primary);
         self.active = true;
         let doc = DesktopDocument::from_parts(workspace.clone(), Vec::new(), 1).unwrap_or_default();
         self.entries = compute_unboxed_entries(&scanned, &self.cached_shell_items, &doc);
@@ -284,8 +260,23 @@ impl HostUnboxedState {
         self.work_area_px = primary.work_area_px;
         self.dpi = primary.dpi.max(96);
         let samples = self.native_position_samples();
-        let grid = DesktopGridSpec::from_native_positions(self.work_area_px, self.dpi, &samples);
+        let grid = DesktopGridSpec::from_native_metrics(
+            self.work_area_px,
+            self.dpi,
+            self.native_metrics.icon_size_px,
+            self.native_metrics.spacing_px,
+            &samples,
+        );
         self.grid = Some(grid);
+        if entering_overlay {
+            self.cover.begin_warmup(!self.entries.is_empty());
+            tracing::debug!(
+                metrics = ?self.native_metrics,
+                ?grid,
+                items = self.entries.len(),
+                "UnboxedDesktopOverlay activated with live Explorer metrics"
+            );
+        }
         let (placed, mutated) =
             reconcile_unboxed_layout(&self.entries, &mut self.saved_positions, &grid);
         if mutated {
@@ -309,12 +300,46 @@ impl HostUnboxedState {
         self.tile_rects_px.clone()
     }
 
+    fn refresh_live_shell_if_needed(
+        &mut self,
+        scanned: &[deskr_platform::ScannedEntry],
+        entering_overlay: bool,
+        workspace: &WorkspaceState,
+        monitors: &[MonitorDescriptor],
+        primary: &MonitorDescriptor,
+    ) {
+        if crate::host_adapter::is_headless_test_desktop() {
+            return;
+        }
+        let next_dpi = primary.dpi.max(96);
+        if entering_overlay || next_dpi != self.dpi || self.native_metrics.spacing_px.is_none() {
+            self.native_metrics = read_native_desktop_metrics(next_dpi);
+        }
+        if (entering_overlay || self.cached_shell_items.is_empty())
+            && let Ok(live_shell) = read_native_desktop_items(monitors)
+            && !live_shell.is_empty()
+        {
+            self.cached_shell_items = live_shell;
+            if entering_overlay {
+                self.suppressed_hidden_keys = sync_live::reconcile_live_shell_activation(
+                    scanned,
+                    &self.cached_shell_items,
+                    workspace,
+                    monitors,
+                    &mut self.saved_positions,
+                );
+            }
+        }
+    }
+
     fn teardown(
         &mut self,
         manager: &mut WindowsDesktopManager,
         renderer: &mut D2dRenderer,
         desktop_root: isize,
     ) {
+        self.release_cover_bitmap(renderer);
+        self.cover.reset();
         if let Some(sid) = self.surface_id.take() {
             let _ = renderer.destroy_surface(sid);
         }
@@ -372,21 +397,4 @@ impl HostUnboxedState {
             .iter()
             .position(|r| x_dip >= r.x && y_dip >= r.y && x_dip < r.right() && y_dip < r.bottom())
     }
-}
-
-fn scan_desktop_entries(
-    desktop_folders: Option<&DesktopFolders>,
-) -> Vec<deskr_platform::ScannedEntry> {
-    let Some(f) = desktop_folders else {
-        return Vec::new();
-    };
-    let mut out = WindowsFilesystem
-        .scan_directory(&f.user_desktop, Default::default())
-        .unwrap_or_default();
-    if let Some(ref pub_dir) = f.public_desktop
-        && let Ok(p) = WindowsFilesystem.scan_directory(pub_dir, Default::default())
-    {
-        out.extend(p);
-    }
-    out
 }

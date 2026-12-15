@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: deskr.deskr
-PackageVersion: 1.0.4
+PackageVersion: 1.0.5
 Platform:
   - Windows.Desktop
 MinimumOSVersion: 10.0.19045.0
@@ -15,8 +15,8 @@ ReleaseDate: 2026-12-15
 Installers:
   - Architecture: x64
     InstallerType: exe
-    InstallerUrl: https://github.com/mohamedx500/deskr/releases/download/v1.0.4/deskr-1.0.4-windows-x64-setup.exe
-    InstallerSha256: e6a64dff3cbeaadb1da88feddfefbda4b31806670546612e904f97b96cf712f9
+    InstallerUrl: https://github.com/mohamedx500/deskr/releases/download/v1.0.5/deskr-1.0.5-windows-x64-setup.exe
+    InstallerSha256: 8aa9dd79c6893ddb85e924c2e6737ee61a2547459d66f03308c75e4addc5df48
     InstallerSwitches:
       Silent: /S
       SilentWithProgress: /S

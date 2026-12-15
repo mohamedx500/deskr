@@ -48,6 +48,12 @@ impl IconViewportCoordinator {
         std::mem::take(&mut self.pending_gpu_uploads)
     }
 
+    /// Returns `true` when CPU-cached icons are still queued for GPU upload on a subsequent frame.
+    #[must_use]
+    pub const fn has_pending_gpu_uploads(&self) -> bool {
+        self.pending_gpu_uploads
+    }
+
     /// Reconfigures CPU/GPU cache budgets cleanly (`ConfigChangeMask::icon_budget`).
     pub fn reconfigure(&mut self, config: IconCacheConfig, renderer: &mut impl RendererBackend) {
         self.cache.reconfigure(config, renderer);
@@ -59,16 +65,27 @@ impl IconViewportCoordinator {
         max_drain: usize,
         renderer: &mut impl RendererBackend,
     ) -> usize {
+        self.drain_completed_sources(max_drain, renderer).len()
+    }
+
+    /// Drains up to `max_drain` completed worker icons into CPU storage and returns their source keys.
+    pub fn drain_completed_sources(
+        &mut self,
+        max_drain: usize,
+        renderer: &mut impl RendererBackend,
+    ) -> Vec<IconSourceKey> {
         let completed = self.pool.drain_completed(max_drain);
-        let count = completed.len();
+        let mut sources = Vec::with_capacity(completed.len());
         for item in completed {
+            let src = item.key.source.clone();
             if let Ok(bitmap) = item.result {
                 let _ = self
                     .cache
                     .insert_cpu_only(item.key, bitmap, item.content_stamp, renderer);
             }
+            sources.push(src);
         }
-        count
+        sources
     }
 
     fn lookup_valid_fallback(

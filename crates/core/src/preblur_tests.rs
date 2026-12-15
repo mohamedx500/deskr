@@ -293,3 +293,15 @@ fn tile_crop_planning_preserves_phase_seam_wrap_and_overhang_clip() {
     assert_eq!(overhang.tile_phase_px, (0, 0));
     assert!(overhang.tile_repeat);
 }
+
+#[test]
+fn exact_wallpaper_crop_preserves_full_work_area_resolution_without_downsampling() {
+    let mon = rect(0, 0, 1920, 1080);
+    let work_area = rect(0, 0, 1920, 1032);
+    let plan = map_wallpaper_crop_exact(3840, 2160, mon, work_area, WallpaperPosition::Fill);
+    assert_eq!(plan.canvas_w, 1920);
+    assert_eq!(plan.canvas_h, 1032);
+    assert_eq!(plan.scaled_blur_radius, 0);
+    assert_eq!(plan.src_crop_px, rect(0, 0, 3840, 2064));
+    assert_eq!(plan.dest_paste_px, rect(0, 0, 1920, 1032));
+}

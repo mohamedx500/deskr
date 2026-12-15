@@ -114,7 +114,9 @@ fn multi_icon_drag_into_box_moves_all_selected_and_preserves_remaining_anchors()
     // Remaining icon D stays at its exact original anchor (166, 202), zero reflow.
     let remaining = vec![entries[3].clone()];
     let (placed1, _) = reconcile_unboxed_layout(&remaining, &mut saved, &grid);
-    assert_eq!((placed1[0].1.x, placed1[0].1.y), (166, 202));
+    assert_eq!(placed1[0].1, grid.cell_rect(2, 2));
+    assert_eq!(grid.icon_rect(2, 2).x, 166);
+    assert_eq!(grid.cell_screen_origin(2, 2), (166, 202));
 }
 
 #[test]
@@ -333,8 +335,10 @@ fn live_shell_activation_suppresses_offscreen_and_hidden_icons_and_beats_stale_s
 
     let grid = DesktopGridSpec::for_work_area(mons[0].work_area_px, 96);
     let (placed, _) = reconcile_unboxed_layout(&entries, &mut saved, &grid);
-    assert_eq!((placed[0].1.x, placed[0].1.y), (14, 2));
-    assert_eq!((placed[1].1.x, placed[1].1.y), (166, 202));
+    assert_eq!(placed[0].1, grid.cell_rect(0, 0));
+    assert_eq!(placed[1].1, grid.cell_rect(2, 2));
+    assert_eq!(grid.icon_rect(0, 0).x, 14);
+    assert_eq!(grid.icon_rect(2, 2).x, 166);
 
     let folders = DesktopFolders {
         user_desktop: PathBuf::from(r"C:\Users\u\Desktop"),

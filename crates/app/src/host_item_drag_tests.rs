@@ -302,3 +302,77 @@ fn return_to_desktop_menu_restores_remembered_slot_without_shifting_other_icons(
         Some((166, 202))
     );
 }
+
+#[test]
+fn dropping_into_box_marks_only_target_box_dirty_leaving_sibling_untouched() {
+    let mut doc = DesktopDocument::new(4);
+    let (b1, t1) = doc
+        .create_box("Upper", "Main", BoxPlacement::default())
+        .expect("b1");
+    let (b2, _t2) = doc
+        .create_box("Lower", "Main", BoxPlacement::default())
+        .expect("b2");
+    let i1 = doc
+        .add_item(t1, sample_obs(901, "Alpha.txt"), 100)
+        .expect("i1");
+    let i2 = doc
+        .add_item(t1, sample_obs(902, "Beta.txt"), 100)
+        .expect("i2");
+    let mut env = DragTestEnv::new(doc);
+    let fp_b2_before = crate::host_adapter::box_content_fingerprint(
+        &env.doc.state().boxes[1],
+        &env.doc.state().items,
+        env.doc.state().default_layouts.get(&b2),
+    );
+    env.render.dirty_all = false;
+    env.render.dirty_boxes.clear();
+
+    // Reorder inside b1: only b1 is reported dirty; untouched empty b2 stays clean.
+    let sum = env.push_and_drain(box_insert_op(b1, t1, Some(0), b1, t1, vec![i2]), 210);
+    assert!(sum.doc_changed);
+    assert_eq!(sum.dirty_boxes, vec![b1]);
+    let fp_b2_after = crate::host_adapter::box_content_fingerprint(
+        &env.doc.state().boxes[1],
+        &env.doc.state().items,
+        env.doc.state().default_layouts.get(&b2),
+    );
+    assert_eq!(fp_b2_before, fp_b2_after);
+
+    // Icon drain for overlay + Box 1 must mark ONLY Box 1 dirty (never empty Box 2).
+    let overlay_src = IconSourceKey::FileId {
+        volume_serial: 1,
+        file_id: 5555,
+    };
+    let box1_src = env.doc.state().items[&i1].source.clone();
+    env.render
+        .mark_boxes_matching_icon_sources(&env.doc, &[overlay_src, box1_src]);
+    assert!(!env.render.dirty_all);
+    assert!(env.render.dirty_boxes.contains(&b1));
+    assert!(!env.render.dirty_boxes.contains(&b2));
+}
+
+#[test]
+fn active_topology_key_matches_same_stable_id_fallback() {
+    use deskr_core::MonitorTopologyKey;
+
+    let mut doc = DesktopDocument::new(4);
+    let (b1, _) = doc
+        .create_box("One", "Main", BoxPlacement::default())
+        .expect("b1");
+    let orig = MonitorDescriptor {
+        stable_id: "MON-1".into(),
+        bounds_px: RectI32::new(0, 0, 1920, 1080),
+        work_area_px: RectI32::new(0, 0, 1920, 1032),
+        dpi: 96,
+        is_primary: true,
+    };
+    let orig_key = MonitorTopologyKey::from_monitors(std::slice::from_ref(&orig));
+    doc.set_box_placement(Some(&orig_key), b1, BoxPlacement::default())
+        .expect("set");
+    let tweaked = MonitorDescriptor {
+        work_area_px: RectI32::new(0, 0, 1920, 1040),
+        ..orig
+    };
+    let resolved = crate::host_input_actions::active_topology_key(doc.state(), &[tweaked]);
+    assert_eq!(resolved, Some(orig_key));
+}

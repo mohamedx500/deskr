@@ -10,9 +10,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ValidateRect;
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, GetWindowRect, HTCLIENT,
-    HTTRANSPARENT, HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW,
-    SetWindowPos, WINDOWPOS, WM_ACTIVATE, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND,
-    WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_SETCURSOR, WM_WINDOWPOSCHANGING,
+    HTTRANSPARENT, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos,
+    WINDOWPOS, WM_ACTIVATE, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_NCDESTROY,
+    WM_NCHITTEST, WM_PAINT, WM_SETCURSOR, WM_WINDOWPOSCHANGING,
 };
 
 use crate::desktop_window_pointer::{
@@ -273,11 +273,16 @@ fn handle_state_msg(
 fn clamp_windowpos_bottom(lparam: LPARAM, state: &WindowState) -> LRESULT {
     // SAFETY: `lparam` points to mutable `WINDOWPOS` during `WM_WINDOWPOSCHANGING`.
     let wp = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
-    let z_or_show = (wp.flags & SWP_NOZORDER).0 == 0 || (wp.flags & SWP_SHOWWINDOW).0 != 0;
-    if z_or_show && !state.pinning_bottom.get() {
-        wp.flags &= !SWP_NOZORDER;
-        wp.flags |= SWP_NOACTIVATE;
-        wp.hwndInsertAfter = HWND_BOTTOM;
+    let wants_z_change = (wp.flags & SWP_NOZORDER).0 == 0;
+    let wants_show = (wp.flags & SWP_SHOWWINDOW).0 != 0;
+    if (wants_z_change || wants_show) && !state.pinning_bottom.get() {
+        // Block unsolicited Z-order mutations in-place instead of pushing to `HWND_BOTTOM`:
+        // pushing to `HWND_BOTTOM` drops a Box below `UnboxedDesktopOverlay`, making desktop
+        // icons behind the Box pop on top of it during clicks, focus changes, and item drags.
+        wp.flags |= SWP_NOZORDER;
+        if wants_show {
+            wp.flags |= SWP_NOACTIVATE;
+        }
         state.emit_lifecycle(DesktopLifecycleEvent::ForegroundOrMinimizeEnded);
     }
     LRESULT(0)

@@ -172,7 +172,7 @@ pub(crate) fn return_items_to_desktop(
     hctx.persistence.mark_dirty(hctx.now_mono);
     *hctx.layout_dirty = true;
     hctx.render.workspace_changed = true;
-    hctx.render.mark_all_dirty();
+    hctx.render.mark_box_dirty(box_id);
     hctx.unboxed.mark_dirty();
     true
 }

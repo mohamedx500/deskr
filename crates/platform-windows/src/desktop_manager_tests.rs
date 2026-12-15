@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use deskr_core::BoxId;
 use deskr_platform::SurfacePresentationMode;
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, HWND_TOP, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
@@ -204,4 +205,137 @@ fn live_win32_z_order_keeps_normal_apps_above_boxes_above_widgets_above_overlay(
     boxes_mgr.restack_desktop_stack_atomic(&[BoxId(1), BoxId(2)], Some(&widgets_mgr), None);
     let pos = z_order_positions(&[app_hwnd, box2_hwnd, box1_hwnd, wid_hwnd, ov_hwnd]);
     assert_desktop_z_order(&pos, app_hwnd, box2_hwnd, box1_hwnd, wid_hwnd, ov_hwnd);
+}
+
+#[test]
+fn unboxed_overlay_created_hidden_never_flashes_visible_and_pins_below_boxes() {
+    let root =
+        crate::desktop_hierarchy::detect_desktop_hierarchy().map_or(0, |h| h.desktop_root_hwnd);
+    let mut mgr = WindowsDesktopManager::new(None, None);
+    let specs = [
+        (BoxId(1), make_ztest_cfg("deskr_hid_box1")),
+        (BoxId(2), make_ztest_cfg("deskr_hid_box2")),
+    ];
+    let created = mgr.sync_boxes(root, &specs).expect("create boxes");
+    assert_eq!(created, vec![BoxId(1), BoxId(2)]);
+    let second = mgr.sync_boxes(root, &specs).expect("idempotent sync");
+    assert!(second.is_empty());
+
+    let ov_hwnd = mgr
+        .sync_unboxed_overlay_with_visibility(
+            root,
+            Some(&make_ztest_cfg("deskr_hid_ov")),
+            Vec::new(),
+            false,
+        )
+        .expect("hidden ov")
+        .expect("ov hwnd");
+    let ov = mgr.unboxed_overlay().expect("ov");
+    assert!(ov.is_valid_window());
+    assert!(
+        !ov.is_valid_and_visible(),
+        "initially_visible=false must keep unpainted overlay hidden"
+    );
+    ov.set_visible(true);
+    mgr.pin_auxiliary_below_boxes(None);
+    let b1 = mgr.get(BoxId(1)).expect("b1").raw_hwnd();
+    let b2 = mgr.get(BoxId(2)).expect("b2").raw_hwnd();
+    let pos = z_order_positions(&[b2, b1, ov_hwnd]);
+    assert!(pos[&b2] < pos[&ov_hwnd] && pos[&b1] < pos[&ov_hwnd]);
+}
+
+#[test]
+fn validate_stack_indices_detects_box_drop_below_overlay_and_top_box_drift() {
+    use crate::desktop_zorder::validate_stack_indices;
+
+    // Valid: app(1) < box2(4) < box1(5) < wid(6) < ov(7) < bd(8) < progman(9)
+    assert!(validate_stack_indices(
+        true,
+        Some(9),
+        Some(1),
+        &[(20, 4), (10, 5)],
+        Some(20),
+        &[6],
+        Some(7),
+        Some(8),
+    ));
+    // Box 1 dropped below overlay (idx 8 > ov 7) -> invalid!
+    assert!(!validate_stack_indices(
+        true,
+        Some(9),
+        Some(1),
+        &[(20, 4), (10, 8)],
+        None,
+        &[6],
+        Some(7),
+        None,
+    ));
+    // Box 1 raised above normal app (idx 0 < app 1) -> invalid!
+    assert!(!validate_stack_indices(
+        true,
+        Some(9),
+        Some(1),
+        &[(10, 0), (20, 4)],
+        None,
+        &[6],
+        Some(7),
+        Some(8),
+    ));
+    // Requested top box (10) is below sibling box (20) -> invalid!
+    assert!(!validate_stack_indices(
+        true,
+        Some(9),
+        Some(1),
+        &[(20, 4), (10, 5)],
+        Some(10),
+        &[6],
+        Some(7),
+        Some(8),
+    ));
+}
+
+#[test]
+fn focus_and_external_raise_never_drop_box_behind_unboxed_overlay_even_before_restack() {
+    let root =
+        crate::desktop_hierarchy::detect_desktop_hierarchy().map_or(0, |h| h.desktop_root_hwnd);
+    let app = TestNormalAppWindow::create();
+    let app_hwnd = app.0.0 as isize;
+    let (mut boxes_mgr, mut widgets_mgr) = (
+        WindowsDesktopManager::new(None, None),
+        WindowsDesktopManager::new(None, None),
+    );
+    boxes_mgr
+        .sync_boxes(
+            root,
+            &[
+                (BoxId(1), make_ztest_cfg("deskr_focus_box1")),
+                (BoxId(2), make_ztest_cfg("deskr_focus_box2")),
+            ],
+        )
+        .expect("boxes");
+    let ov_hwnd = boxes_mgr
+        .sync_unboxed_overlay(root, Some(&make_ztest_cfg("deskr_focus_ov")), Vec::new())
+        .expect("ov")
+        .expect("ov hwnd");
+    widgets_mgr
+        .sync_boxes(root, &[(BoxId(10), make_ztest_cfg("deskr_focus_wid"))])
+        .expect("widget");
+    boxes_mgr.restack_desktop_stack_atomic(&[BoxId(1), BoxId(2)], Some(&widgets_mgr), None);
+
+    let box1_hwnd = boxes_mgr.get(BoxId(1)).expect("box1").raw_hwnd();
+    let box2_hwnd = boxes_mgr.get(BoxId(2)).expect("box2").raw_hwnd();
+    let wid_hwnd = widgets_mgr.get(BoxId(10)).expect("wid").raw_hwnd();
+
+    // Simulate clicking/moving an item inside Box 1 (`SetFocus`) and an external `HWND_TOP` raise
+    // WITHOUT calling `restack_desktop_stack_atomic` afterward.
+    attempt_external_raise(box1_hwnd);
+    // SAFETY: `box1_hwnd` is our own test window on this thread.
+    let _ = unsafe { SetFocus(Some(HWND(box1_hwnd as *mut _))) };
+
+    let pos = z_order_positions(&[app_hwnd, box2_hwnd, box1_hwnd, wid_hwnd, ov_hwnd]);
+    assert_desktop_z_order(&pos, app_hwnd, box2_hwnd, box1_hwnd, wid_hwnd, ov_hwnd);
+    assert!(
+        boxes_mgr.is_desktop_stack_z_order_valid(root, Some(BoxId(2)), Some(&widgets_mgr), None),
+        "stack must remain strictly valid with zero drift after SetFocus / external raise"
+    );
 }

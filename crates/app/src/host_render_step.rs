@@ -54,6 +54,7 @@ impl HostRenderState {
         dnd: &HostDndCoordinator,
         unboxed: &mut HostUnboxedState,
         unboxed_enabled: bool,
+        native_icons_hidden: bool,
         _now_mono: Duration,
     ) -> FrameWaitHint {
         let env = FrameEnv {
@@ -77,6 +78,7 @@ impl HostRenderState {
         let (unboxed_drew, unboxed_shown) = unboxed.render_if_dirty(
             unboxed_enabled,
             boxes_visible,
+            native_icons_hidden,
             manager,
             renderer,
             &mut self.icons,
@@ -87,6 +89,7 @@ impl HostRenderState {
         );
         self.finalize_frame_and_hint(
             prep,
+            doc,
             all_ok,
             any_dcomp_draw,
             unboxed_drew,
@@ -100,6 +103,7 @@ impl HostRenderState {
     fn finalize_frame_and_hint(
         &mut self,
         prep: PreparedFrame,
+        doc: &DesktopDocument,
         all_ok: bool,
         any_dcomp_draw: bool,
         unboxed_drew: bool,
@@ -108,13 +112,23 @@ impl HostRenderState {
         unboxed: &mut HostUnboxedState,
     ) -> FrameWaitHint {
         if unboxed_shown {
-            self.visibility_restack_needed = true;
+            self.aux_restack_needed = true;
         }
         let batch_ok = !(any_dcomp_draw || unboxed_drew) || renderer.commit_batch().is_ok();
         self.last_render_ok = all_ok && batch_ok;
         let more_uploads = self.icons.take_pending_gpu_uploads();
         if more_uploads {
-            self.dirty_all = true;
+            for dbox in &doc.state().boxes {
+                let has_items = dbox
+                    .tabs
+                    .iter()
+                    .find(|t| t.id == dbox.active_tab)
+                    .or_else(|| dbox.tabs.first())
+                    .is_some_and(|t| !t.item_ids.is_empty());
+                if has_items {
+                    self.mark_box_dirty(dbox.id);
+                }
+            }
             unboxed.mark_dirty();
         }
         let mut next_deadline_ms = prep.step.next_deadline.map(|dl| {
@@ -128,8 +142,9 @@ impl HostRenderState {
                 rem
             }
         });
-        if more_uploads {
-            next_deadline_ms = Some(next_deadline_ms.map_or(16, |d| d.min(16)));
+        if more_uploads || unboxed.is_warming_up() {
+            let cap = if unboxed.is_warming_up() { 8 } else { 16 };
+            next_deadline_ms = Some(next_deadline_ms.map_or(cap, |d| d.min(cap)));
         }
         FrameWaitHint {
             anim_active: prep.step.any_active,
@@ -246,9 +261,13 @@ impl HostRenderState {
             self.catalog = LocaleCatalog::for_locale(&env.config.general.locale);
             self.dirty_all = true;
         }
-        let icons_drained = self.icons.drain_completed(16, renderer) > 0;
-        if icons_drained || self.preblur_cache.drain_completed() {
+        let drain_budget = if unboxed.is_warming_up() { 64 } else { 16 };
+        let drained_sources = self.icons.drain_completed_sources(drain_budget, renderer);
+        let icons_drained = !drained_sources.is_empty();
+        if self.preblur_cache.drain_completed() {
             self.dirty_all = true;
+        } else if icons_drained && !self.dirty_all {
+            self.mark_boxes_matching_icon_sources(env.doc, &drained_sources);
         }
         let now = Instant::now();
         let dir = self.catalog.direction();
@@ -258,6 +277,10 @@ impl HostRenderState {
             &self.os_build,
             dir == LayoutDirection::Rtl,
         );
+        if tokens != self.last_tokens {
+            self.dirty_all = true;
+            self.last_tokens = tokens.clone();
+        }
         let step = self.step_animations_and_dirty_flags(env, motion, unboxed, &tokens, now);
         self.release_idle_glass_if_unused(env, renderer, &tokens);
         PreparedFrame {
@@ -328,6 +351,33 @@ impl HostRenderState {
             });
         if !any_glass_box {
             self.preblur_cache.release_gpu_resources(renderer);
+        }
+    }
+
+    pub(crate) fn mark_boxes_matching_icon_sources(
+        &mut self,
+        doc: &DesktopDocument,
+        sources: &[deskr_core::IconSourceKey],
+    ) {
+        let state = doc.state();
+        for dbox in &state.boxes {
+            let Some(tab) = dbox
+                .tabs
+                .iter()
+                .find(|t| t.id == dbox.active_tab)
+                .or_else(|| dbox.tabs.first())
+            else {
+                continue;
+            };
+            let matches = tab.item_ids.iter().any(|id| {
+                state
+                    .items
+                    .get(id)
+                    .is_some_and(|it| sources.contains(&it.source))
+            });
+            if matches {
+                self.mark_box_dirty(dbox.id);
+            }
         }
     }
 }

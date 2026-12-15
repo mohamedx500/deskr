@@ -1,11 +1,13 @@
 //! Deterministic desktop-layer Z-order stack computation and atomic `DeferWindowPos` commit.
 
 use deskr_core::BoxId;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, HWND_BOTTOM, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+    BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, EnumWindows, GWL_EXSTYLE,
+    GetWindowLongPtrW, HWND_BOTTOM, IsWindowVisible, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetWindowPos, WS_EX_TOOLWINDOW,
 };
+use windows::core::BOOL;
 
 /// Ordered desktop-layer Z-order target passed from top to bottom strictly below all normal apps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,4 +110,149 @@ fn fallback_pin_bottom_sequential(chain_top_to_bottom: &[HWND]) {
         // SAFETY: Sequential `HWND_BOTTOM` pin preserves strict top-to-bottom order.
         let _ = unsafe { SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, flags) };
     }
+}
+
+struct StackScan<'a> {
+    progman: isize,
+    boxes: &'a [isize],
+    widgets: &'a [isize],
+    overlay: Option<isize>,
+    backdrop: Option<isize>,
+    visible_idx: usize,
+    progman_idx: Option<usize>,
+    lowest_app_idx: Option<usize>,
+    box_positions: Vec<(isize, usize)>,
+    widget_positions: Vec<usize>,
+    overlay_idx: Option<usize>,
+    backdrop_idx: Option<usize>,
+}
+
+/// Checks in a single read-only `EnumWindows` pass whether all visible Deskr surfaces already
+/// satisfy `Normal Apps > Boxes > Widgets > UnboxedOverlay > Backdrop > Progman` (and optionally
+/// that `required_top_box` is already topmost among visible Boxes).
+pub(crate) fn is_desktop_stack_z_order_valid(
+    progman_hwnd: isize,
+    box_hwnds: &[isize],
+    required_top_box: Option<isize>,
+    widget_hwnds: &[isize],
+    overlay_hwnd: Option<isize>,
+    backdrop_hwnd: Option<isize>,
+) -> bool {
+    let mut scan = StackScan {
+        progman: progman_hwnd,
+        boxes: box_hwnds,
+        widgets: widget_hwnds,
+        overlay: overlay_hwnd.filter(|&h| h != 0),
+        backdrop: backdrop_hwnd.filter(|&h| h != 0),
+        visible_idx: 0,
+        progman_idx: None,
+        lowest_app_idx: None,
+        box_positions: Vec::with_capacity(box_hwnds.len()),
+        widget_positions: Vec::with_capacity(widget_hwnds.len()),
+        overlay_idx: None,
+        backdrop_idx: None,
+    };
+    let ptr = (&raw mut scan) as isize;
+    // SAFETY: `enum_stack_scan_proc` accesses `scan` exclusively during synchronous `EnumWindows`.
+    let _ = unsafe { EnumWindows(Some(enum_stack_scan_proc), LPARAM(ptr)) };
+    validate_stack_indices(
+        progman_hwnd != 0,
+        scan.progman_idx,
+        scan.lowest_app_idx,
+        &scan.box_positions,
+        required_top_box,
+        &scan.widget_positions,
+        scan.overlay_idx,
+        scan.backdrop_idx,
+    )
+}
+
+// SAFETY: Synchronous `EnumWindows` callback reading `StackScan` on the caller stack.
+unsafe extern "system" fn enum_stack_scan_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    // SAFETY: `IsWindowVisible` safely inspects any enumerated `HWND`.
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+        return BOOL(1);
+    }
+    // SAFETY: `lparam` points to `StackScan` alive for the synchronous `EnumWindows` call.
+    let scan = unsafe { &mut *(lparam.0 as *mut StackScan<'_>) };
+    let raw = hwnd.0 as isize;
+    let idx = scan.visible_idx;
+    scan.visible_idx += 1;
+
+    if scan.progman != 0 && raw == scan.progman {
+        scan.progman_idx = Some(idx);
+    } else if scan.boxes.contains(&raw) {
+        scan.box_positions.push((raw, idx));
+    } else if scan.widgets.contains(&raw) {
+        scan.widget_positions.push(idx);
+    } else if scan.overlay == Some(raw) {
+        scan.overlay_idx = Some(idx);
+    } else if scan.backdrop == Some(raw) {
+        scan.backdrop_idx = Some(idx);
+    } else if scan.progman_idx.is_none() {
+        // SAFETY: `GetWindowLongPtrW` reads extended styles to classify normal app windows.
+        let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+        if (ex & WS_EX_TOOLWINDOW.0) == 0 {
+            scan.lowest_app_idx = Some(idx);
+        }
+    }
+    BOOL(1)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn validate_stack_indices(
+    require_progman: bool,
+    progman_idx: Option<usize>,
+    lowest_app_idx: Option<usize>,
+    box_positions: &[(isize, usize)],
+    required_top_box: Option<isize>,
+    widget_positions: &[usize],
+    overlay_idx: Option<usize>,
+    backdrop_idx: Option<usize>,
+) -> bool {
+    let min_box = box_positions.iter().map(|&(_, i)| i).min();
+    let max_box = box_positions.iter().map(|&(_, i)| i).max();
+    let min_wid = widget_positions.iter().copied().min();
+    let max_wid = widget_positions.iter().copied().max();
+    let all_layers = [
+        min_box,
+        max_box,
+        min_wid,
+        max_wid,
+        overlay_idx,
+        backdrop_idx,
+    ];
+    let Some(topmost_deskr) = all_layers.into_iter().flatten().min() else {
+        return true;
+    };
+    let Some(bottommost_deskr) = all_layers.into_iter().flatten().max() else {
+        return true;
+    };
+    if require_progman && progman_idx.is_none() {
+        return false;
+    }
+    if progman_idx.is_some_and(|p| bottommost_deskr >= p) {
+        return false;
+    }
+    if lowest_app_idx.is_some_and(|app| topmost_deskr <= app) {
+        return false;
+    }
+    if let (Some(req), Some(top_b)) = (required_top_box, min_box)
+        && let Some(&(_, req_idx)) = box_positions.iter().find(|&&(h, _)| h == req)
+        && req_idx != top_b
+    {
+        return false;
+    }
+    let layer_bounds = [
+        max_box.zip(min_wid),
+        max_box.zip(overlay_idx),
+        max_box.zip(backdrop_idx),
+        max_wid.zip(overlay_idx),
+        max_wid.zip(backdrop_idx),
+        overlay_idx.zip(backdrop_idx),
+    ];
+    layer_bounds
+        .into_iter()
+        .flatten()
+        .all(|(upper, lower)| upper < lower)
 }

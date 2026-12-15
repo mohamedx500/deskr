@@ -24,9 +24,9 @@ use windows::Win32::UI::Shell::Common::{
 };
 use windows::Win32::UI::Shell::{
     CSIDL_DESKTOP, IFolderView, IShellBrowser, IShellFolder, IShellLinkW, IShellWindows,
-    SEE_MASK_IDLIST, SHELLEXECUTEINFOW, SHGDN_FORPARSING, SHGDN_NORMAL, SHParseDisplayName,
-    SID_STopLevelBrowser, SLGP_RAWPATH, SVGIO_ALLVIEW, SWC_DESKTOP, SWFO_NEEDDISPATCH,
-    ShellExecuteExW, ShellLink, ShellWindows,
+    SEE_MASK_IDLIST, SHELLEXECUTEINFOW, SHGDN_FORPARSING, SHGDN_INFOLDER, SHGDN_NORMAL, SHGDNF,
+    SHParseDisplayName, SID_STopLevelBrowser, SLGP_RAWPATH, SVGIO_ALLVIEW, SWC_DESKTOP,
+    SWFO_NEEDDISPATCH, ShellExecuteExW, ShellLink, ShellWindows,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PCWSTR, w};
@@ -34,8 +34,11 @@ use windows::core::{HSTRING, Interface, PCWSTR, w};
 use crate::icon_extract::ComApartmentGuard;
 use crate::shell_ops::WindowsShellOps;
 
+#[path = "shell_desktop_view_metrics.rs"]
+mod metrics;
 #[path = "shell_desktop_view_pos.rs"]
 mod pos;
+pub use metrics::{NativeDesktopMetrics, read_native_desktop_metrics};
 pub use pos::{
     cursor_screen_pos_px, is_point_over_native_desktop, position_native_desktop_items,
     release_active_mouse_capture,
@@ -75,9 +78,12 @@ pub fn read_native_desktop_items(
     // SAFETY: `folder_view` is a live COM `IFolderView` on this STA thread.
     let count = unsafe { folder_view.ItemCount(SVGIO_ALLVIEW) }
         .map_err(|e| PlatformError::OperationFailed(format!("IFolderView::ItemCount: {e}")))?;
+    let lv_origin = metrics::query_listview_client_origin_px();
     let mut items = Vec::with_capacity(usize::try_from(count.max(0)).unwrap_or(0));
     for idx in 0..count {
-        if let Some(entry) = read_single_desktop_item(&folder_view, &shell_folder, idx, monitors) {
+        if let Some(entry) =
+            read_single_desktop_item(&folder_view, &shell_folder, idx, lv_origin, monitors)
+        {
             items.push(entry);
         }
     }
@@ -127,6 +133,7 @@ fn read_single_desktop_item(
     folder_view: &IFolderView,
     shell_folder: &IShellFolder,
     idx: i32,
+    lv_origin: (i32, i32),
     monitors: &[MonitorDescriptor],
 ) -> Option<JournaledDesktopItem> {
     // SAFETY: `idx` is within `0..ItemCount`; returned PIDL is freed by `OwnedPidl`.
@@ -137,22 +144,22 @@ fn read_single_desktop_item(
     }
 
     let parsing_name = get_display_name(shell_folder, pidl.0, SHGDN_FORPARSING)?;
+    let infolder_parsing = get_display_name(
+        shell_folder,
+        pidl.0,
+        SHGDNF(SHGDN_FORPARSING.0 | SHGDN_INFOLDER.0),
+    );
     let display_name = get_display_name(shell_folder, pidl.0, SHGDN_NORMAL)
         .unwrap_or_else(|| parsing_name.clone());
 
     // SAFETY: `pidl.0` is a valid child PIDL from `folder_view.Item`.
     let original_pos_px = unsafe { folder_view.GetItemPosition(pidl.0) }
         .ok()
-        .map(|pt| (pt.x, pt.y));
+        .map(|pt| (pt.x + lv_origin.0, pt.y + lv_origin.1));
 
     let (monitor_id, dpi) = resolve_monitor_context(original_pos_px, monitors);
-    let identity = if parsing_name.starts_with("::") {
-        ShellItemIdentity::virtual_shell(&parsing_name)
-    } else {
-        let path = Path::new(&parsing_name);
-        let is_dir = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
-        build_filesystem_or_shortcut_identity(path, is_dir)
-    };
+    let identity =
+        metrics::classify_desktop_shell_identity(&parsing_name, infolder_parsing.as_deref());
 
     Some(JournaledDesktopItem {
         identity,

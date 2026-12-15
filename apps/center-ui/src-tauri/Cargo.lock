@@ -685,11 +685,11 @@ dependencies = [
 
 [[package]]
 name = "deskr-anim"
-version = "1.0.4"
+version = "1.0.5"
 
 [[package]]
 name = "deskr-center-ui"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-core",
  "deskr-features",
@@ -706,7 +706,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-core"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-features"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-anim",
  "deskr-core",
@@ -733,7 +733,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-ipc"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-core",
  "serde",
@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-platform"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-core",
  "thiserror 2.0.21",
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-platform-windows"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-core",
  "deskr-ipc",
@@ -764,7 +764,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-ui-kit"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-anim",
  "deskr-core",

@@ -10,7 +10,24 @@ use deskr_features::unboxed_grid::{
     is_pos_visible_on_monitors, record_saved_position, stable_identity_key,
 };
 use deskr_features::unboxed_items::UnboxedDesktopEntry;
-use deskr_platform::ScannedEntry;
+use deskr_platform::{DesktopFolders, DirectoryScanner, ScannedEntry};
+use deskr_platform_windows::filesystem::WindowsFilesystem;
+
+/// Scans user and public desktop folders for unboxed overlay reconciliation.
+pub(crate) fn scan_desktop_entries(desktop_folders: Option<&DesktopFolders>) -> Vec<ScannedEntry> {
+    let Some(f) = desktop_folders else {
+        return Vec::new();
+    };
+    let mut out = WindowsFilesystem
+        .scan_directory(&f.user_desktop, Default::default())
+        .unwrap_or_default();
+    if let Some(ref pub_dir) = f.public_desktop
+        && let Ok(p) = WindowsFilesystem.scan_directory(pub_dir, Default::default())
+    {
+        out.extend(p);
+    }
+    out
+}
 
 /// Builds the set of pre-existing hidden/off-screen desktop identity keys and seeds `saved_positions`
 /// with fresh live `IFolderView` coordinates so stale persisted positions never scramble the desktop.

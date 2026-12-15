@@ -196,3 +196,86 @@ pub fn allocate_non_overlapping_drop_cells(
     }
     out
 }
+
+pub(super) fn collect_local_samples(
+    work_area_px: RectI32,
+    positions_px: &[(i32, i32)],
+) -> (Vec<i32>, Vec<i32>) {
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    for &(sx, sy) in positions_px {
+        let lx = sx - work_area_px.x;
+        let ly = sy - work_area_px.y;
+        if lx >= 0 && ly >= 0 && lx < work_area_px.width && ly < work_area_px.height {
+            xs.push(lx);
+            ys.push(ly);
+        }
+    }
+    (xs, ys)
+}
+
+pub(super) fn infer_axis_origin(coords: &[i32], step: i32, fallback_origin: i32) -> i32 {
+    if coords.is_empty() || step <= 0 {
+        return fallback_origin;
+    }
+    let mut mod_counts: BTreeMap<i32, usize> = BTreeMap::new();
+    for &v in coords {
+        *mod_counts.entry(v.rem_euclid(step)).or_insert(0) += 1;
+    }
+    mod_counts
+        .into_iter()
+        .max_by(|(r1, c1), (r2, c2)| c1.cmp(c2).then_with(|| r2.cmp(r1)))
+        .map_or(fallback_origin, |(r, _)| r)
+}
+
+pub(super) fn infer_axis_grid(
+    coords: &[i32],
+    min_step: i32,
+    max_step: i32,
+    fallback_origin: i32,
+    fallback_step: i32,
+) -> (i32, i32) {
+    if coords.is_empty() {
+        return (fallback_origin, fallback_step);
+    }
+    let mut uniq: Vec<i32> = coords.to_vec();
+    uniq.sort_unstable();
+    uniq.dedup();
+    let mut all_gcd = 0i32;
+    let mut step_counts: BTreeMap<i32, usize> = BTreeMap::new();
+    for pair in uniq.windows(2) {
+        let diff = pair[1] - pair[0];
+        if diff > 0 {
+            all_gcd = gcd_i32(all_gcd, diff);
+        }
+    }
+    for (i, &a) in uniq.iter().enumerate() {
+        for &b in &uniq[i + 1..] {
+            let diff = b - a;
+            if diff > max_step {
+                break;
+            }
+            if diff >= min_step {
+                *step_counts.entry(diff).or_insert(0) += 1;
+            }
+        }
+    }
+    let step = if all_gcd >= min_step && all_gcd <= max_step {
+        all_gcd
+    } else {
+        step_counts
+            .into_iter()
+            .max_by(|(d1, c1), (d2, c2)| c1.cmp(c2).then_with(|| d2.cmp(d1)))
+            .map_or(fallback_step, |(d, _)| d)
+    };
+    (infer_axis_origin(coords, step, fallback_origin), step)
+}
+
+const fn gcd_i32(mut a: i32, mut b: i32) -> i32 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a.abs()
+}

@@ -74,9 +74,15 @@ impl HostUnboxedState {
         out
     }
 
-    /// Queues targeted native `IFolderView` positioning for explicitly returned/moved items.
+    /// Queues targeted native `IFolderView` positioning for explicitly returned/moved items,
+    /// replacing any older pending target for the same desktop item.
     pub(crate) fn queue_native_positions(&mut self, targets: Vec<(ShellItemIdentity, (i32, i32))>) {
-        self.pending_native_positions.extend(targets);
+        for (ident, pos) in targets {
+            let key = stable_identity_key(&ident);
+            self.pending_native_positions
+                .retain(|(existing, _)| stable_identity_key(existing) != key);
+            self.pending_native_positions.push((ident, pos));
+        }
     }
 
     /// Takes queued targeted native `IFolderView` positions for flushing once Explorer is visible.
@@ -349,26 +355,14 @@ impl HostUnboxedState {
                 }
                 return UnboxedInputResult {
                     doc_changed: true,
+                    dirty_box: Some(target_box),
                     ..Default::default()
                 };
             }
         }
-        let grid = self.active_grid(self.work_area_px, self.dpi);
-        if reposition_unboxed_entries_at_drop(
-            &d.items,
-            &mut self.tile_rects_px,
-            &mut self.tile_rects_dip,
-            &mut self.saved_positions,
-            drop_px,
-            &grid,
-        ) {
-            if let Some(win) = manager.unboxed_overlay() {
-                win.set_passthrough_hit_rects(
-                    self.tile_rects_px.is_empty(),
-                    self.tile_rects_px.clone(),
-                );
-            }
-            self.positions_dirty.set(true);
+        let targets = self.reposition_dragged_items_at(&d.items, drop_px, manager);
+        if !targets.is_empty() {
+            self.queue_native_positions(targets);
             return UnboxedInputResult {
                 positions_changed: true,
                 ..Default::default()

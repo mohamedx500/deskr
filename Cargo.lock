@@ -191,7 +191,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
 name = "deskr"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "anyhow",
  "deskr-center",
@@ -213,7 +213,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-anim"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "criterion",
  "proptest",
@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-center"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-anim",
  "deskr-core",
@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-core"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "criterion",
  "proptest",
@@ -247,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-features"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-anim",
  "deskr-core",
@@ -265,7 +265,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-guard"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-core",
  "deskr-ipc",
@@ -276,7 +276,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-host"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-anim",
  "deskr-core",
@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-ipc"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-core",
  "serde",
@@ -300,7 +300,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-platform"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-core",
  "thiserror",
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-platform-linux"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-core",
  "deskr-platform",
@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-platform-windows"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-core",
  "deskr-ipc",
@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-render-d2d"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-core",
  "deskr-platform",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-ui-kit"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "criterion",
  "deskr-anim",
@@ -351,7 +351,7 @@ dependencies = [
 
 [[package]]
 name = "deskr-worker"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "deskr-core",
  "deskr-ipc",
@@ -953,7 +953,7 @@ checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 
 [[package]]
 name = "xtask"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "anyhow",
  "serde",

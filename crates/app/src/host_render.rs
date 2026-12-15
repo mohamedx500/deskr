@@ -22,7 +22,7 @@ use deskr_platform_windows::icon_extract::WindowsIconProvider;
 use deskr_platform_windows::visual_prefs::WindowsVisualPreferencesProvider;
 use deskr_platform_windows::wallpaper_query::WindowsWallpaperQuery;
 use deskr_platform_windows::wic_preblur::WindowsPreblurCodec;
-use deskr_ui_kit::{BoxHitMap, FrameScene, OsVisualSnapshot};
+use deskr_ui_kit::{BoxHitMap, DesignTokens, FrameScene, LayoutDirection, OsVisualSnapshot};
 
 use crate::host_item_drag::ActiveBoxItemDrag;
 
@@ -62,6 +62,7 @@ pub(crate) struct HostRenderState {
     pub(crate) last_frosted_glass: bool,
     pub(crate) interactions: BoxInteractionMap,
     pub(crate) visual_prefs: OsVisualPreferences,
+    pub(crate) last_tokens: DesignTokens,
     pub(crate) os_build: String,
     pub(crate) catalog: LocaleCatalog,
     pub(crate) scenes: BTreeMap<BoxId, FrameScene>,
@@ -76,6 +77,7 @@ pub(crate) struct HostRenderState {
     pub(crate) menu_open_box: Option<BoxId>,
     pub(crate) workspace_changed: bool,
     pub(crate) visibility_restack_needed: bool,
+    pub(crate) aux_restack_needed: bool,
     pub(crate) filter_buf: Vec<ItemId>,
     pub(crate) last_render_ok: bool,
 }
@@ -88,6 +90,13 @@ impl HostRenderState {
         wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Self {
         let visual_prefs = WindowsVisualPreferencesProvider.read_visual_preferences();
+        let catalog = LocaleCatalog::for_locale(&config.general.locale);
+        let last_tokens = DesignTokens::resolve(
+            &config.appearance,
+            &to_ui_visual(&visual_prefs),
+            &os_build,
+            catalog.direction() == LayoutDirection::Rtl,
+        );
         let cache_cfg = IconCacheConfig {
             max_entries: config.performance.icon_cache_max_entries,
             max_bytes: config.performance.icon_cache_max_bytes,
@@ -112,8 +121,9 @@ impl HostRenderState {
             last_frosted_glass: config.appearance.frosted_glass_enabled,
             interactions: BoxInteractionMap::new(),
             visual_prefs,
+            last_tokens,
             os_build,
-            catalog: LocaleCatalog::for_locale(&config.general.locale),
+            catalog,
             scenes: BTreeMap::new(),
             hit_maps: BTreeMap::new(),
             dirty_boxes: BTreeSet::new(),
@@ -126,6 +136,7 @@ impl HostRenderState {
             menu_open_box: None,
             workspace_changed: false,
             visibility_restack_needed: false,
+            aux_restack_needed: false,
             filter_buf: Vec::new(),
             last_render_ok: false,
         }

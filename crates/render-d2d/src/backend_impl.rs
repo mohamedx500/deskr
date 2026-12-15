@@ -71,7 +71,7 @@ impl RendererBackend for D2dRenderer {
         #[cfg(windows)]
         {
             let _ = self.ensure_device()?;
-            resize_surface_with_retry(
+            if resize_surface_with_retry(
                 &mut self.device,
                 &mut self.surfaces,
                 &mut self.fmt_cache,
@@ -82,7 +82,10 @@ impl RendererBackend for D2dRenderer {
                 width,
                 height,
                 dpi,
-            )
+            )? {
+                self.pending_commit = true;
+            }
+            Ok(())
         }
         #[cfg(not(windows))]
         {

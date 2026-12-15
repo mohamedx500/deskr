@@ -165,7 +165,8 @@ impl IconProvider for WindowsIconProvider {
             .map_err(|_| PlatformError::OperationFailed("target_px overflow".into()))?;
         let size = SIZE { cx: edge, cy: edge };
         let (hbmp, is_thumbnail) = fetch_shell_bitmap(&factory, size, req)?;
-        extract_hbitmap_premul_bgra(hbmp.0, is_thumbnail)
+        let bmp = extract_hbitmap_premul_bgra(hbmp.0, is_thumbnail)?;
+        Ok(pad_nonsquare_thumbnail_to_square(bmp, req.target_px))
     }
 }
 
@@ -279,6 +280,33 @@ fn extract_hbitmap_premul_bgra(
         pixels,
         is_thumbnail,
     })
+}
+
+fn pad_nonsquare_thumbnail_to_square(bmp: DecodedBitmap, target_px: u32) -> DecodedBitmap {
+    if !bmp.is_thumbnail || bmp.width == bmp.height {
+        return bmp;
+    }
+    let edge = target_px.max(bmp.width).max(bmp.height);
+    if edge == 0 || edge > 1024 {
+        return bmp;
+    }
+    let mut out = vec![0u8; (edge as usize) * (edge as usize) * 4];
+    let ox = (edge - bmp.width) as usize / 2;
+    let oy = (edge - bmp.height) as usize / 2;
+    let row_bytes = (bmp.width as usize) * 4;
+    let dst_stride = (edge as usize) * 4;
+    for y in 0..(bmp.height as usize) {
+        let src_off = y * row_bytes;
+        let dst_off = (oy + y) * dst_stride + ox * 4;
+        out[dst_off..dst_off + row_bytes]
+            .copy_from_slice(&bmp.pixels[src_off..src_off + row_bytes]);
+    }
+    DecodedBitmap {
+        width: edge,
+        height: edge,
+        pixels: out,
+        is_thumbnail: true,
+    }
 }
 
 fn build_32bpp_topdown_bmi(width: i32, height: u32) -> Result<BITMAPINFO, PlatformError> {

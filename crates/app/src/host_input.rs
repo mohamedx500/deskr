@@ -126,7 +126,11 @@ fn handle_overlay_input_event(ev: &HostInputEvent, hctx: &mut HostInputContext<'
         hctx.persistence.mark_dirty(hctx.now_mono);
         *hctx.layout_dirty = true;
         hctx.render.workspace_changed = true;
-        hctx.render.mark_all_dirty();
+        if let Some(bid) = res.dirty_box {
+            hctx.render.mark_box_dirty(bid);
+        } else {
+            hctx.render.mark_all_dirty();
+        }
         hctx.unboxed.mark_dirty();
     } else if res.positions_changed {
         hctx.persistence.mark_dirty(hctx.now_mono);
@@ -197,11 +201,11 @@ pub(crate) fn create_default_box(hctx: &mut HostInputContext<'_>) {
     let title = format!("{} {}", hctx.render.catalog.box_ui.new_box_title, count + 1);
     let tab = hctx.render.catalog.box_ui.untitled_tab.clone();
     let default_app = hctx.config.appearance.default_box_appearance();
-    if hctx
+    if let Ok((new_box_id, _)) = hctx
         .doc
         .create_box_with_appearance(&title, &tab, pl, default_app)
-        .is_ok()
     {
+        let was_visible = *hctx.boxes_visible;
         if !*hctx.boxes_visible {
             *hctx.boxes_visible = true;
             if let Some(tray) = hctx.tray.as_deref_mut() {
@@ -211,6 +215,10 @@ pub(crate) fn create_default_box(hctx: &mut HostInputContext<'_>) {
         hctx.persistence.mark_dirty(hctx.now_mono);
         *hctx.layout_dirty = true;
         hctx.render.workspace_changed = true;
-        hctx.render.mark_all_dirty();
+        if was_visible {
+            hctx.render.mark_box_dirty(new_box_id);
+        } else {
+            hctx.render.mark_all_dirty();
+        }
     }
 }

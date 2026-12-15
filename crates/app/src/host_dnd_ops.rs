@@ -24,6 +24,7 @@ use crate::host_unboxed::HostUnboxedState;
 pub(crate) struct DndDrainSummary {
     pub(crate) doc_changed: bool,
     pub(crate) positions_changed: bool,
+    pub(crate) dirty_boxes: Vec<BoxId>,
 }
 
 /// Drains and applies all queued OLE drag-and-drop operations across Boxes and Desktop surfaces.
@@ -69,7 +70,10 @@ fn apply_single_pending_op(
 ) {
     match op {
         PendingDndOp::HoverTab { box_id, tab_id } => {
-            summary.doc_changed |= doc.set_active_tab(box_id, tab_id).is_ok();
+            if doc.set_active_tab(box_id, tab_id).is_ok() {
+                summary.doc_changed = true;
+                push_unique_box(&mut summary.dirty_boxes, box_id);
+            }
         }
         PendingDndOp::DropOnBox {
             box_id,
@@ -87,7 +91,7 @@ fn apply_single_pending_op(
                 internal.as_ref(),
                 now_epoch_secs,
             );
-            apply_box_drop_selection_cleanup(out, render, unboxed, summary);
+            apply_box_drop_selection_cleanup(box_id, out, render, unboxed, summary);
         }
         PendingDndOp::DropOnDesktop {
             drop_screen_px,
@@ -107,16 +111,34 @@ fn apply_single_pending_op(
                 effect,
                 internal,
             );
-            summary.doc_changed |= out.doc_changed;
-            summary.positions_changed |= out.positions_changed;
-            if !out.native_targets.is_empty() {
-                unboxed.queue_native_positions(out.native_targets);
-            }
+            record_desktop_drop_outcome(out, unboxed, summary);
         }
     }
 }
 
+fn record_desktop_drop_outcome(
+    out: crate::host_dnd::desktop::DesktopDropOutcome,
+    unboxed: &mut HostUnboxedState,
+    summary: &mut DndDrainSummary,
+) {
+    summary.doc_changed |= out.doc_changed;
+    summary.positions_changed |= out.positions_changed;
+    if let Some(src_box) = out.source_box {
+        push_unique_box(&mut summary.dirty_boxes, src_box);
+    }
+    if !out.native_targets.is_empty() {
+        unboxed.queue_native_positions(out.native_targets);
+    }
+}
+
+fn push_unique_box(boxes: &mut Vec<BoxId>, id: BoxId) {
+    if !boxes.contains(&id) {
+        boxes.push(id);
+    }
+}
+
 fn apply_box_drop_selection_cleanup(
+    target_box: BoxId,
     out: BoxDropOutcome,
     render: &mut HostRenderState,
     unboxed: &mut HostUnboxedState,
@@ -127,11 +149,15 @@ fn apply_box_drop_selection_cleanup(
         for id in ids {
             inter.selected.remove(&id);
         }
+        push_unique_box(&mut summary.dirty_boxes, src_box);
     }
     if !out.clear_unboxed_keys.is_empty() {
         unboxed.remove_selected_keys(&out.clear_unboxed_keys);
     }
-    summary.doc_changed |= out.doc_changed;
+    if out.doc_changed {
+        summary.doc_changed = true;
+        push_unique_box(&mut summary.dirty_boxes, target_box);
+    }
 }
 
 /// Outcome of applying a [`crate::host_dnd::PendingDndOp::DropOnBox`] operation.

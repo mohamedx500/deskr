@@ -3,7 +3,7 @@
 
 #[path = "host_adapter_sync.rs"]
 mod sync;
-pub(crate) use sync::{build_window_specs, sync_focus_and_dnd};
+pub(crate) use sync::{box_content_fingerprint, build_window_specs, sync_focus_and_dnd};
 
 use std::collections::BTreeMap;
 use std::sync::mpsc;
@@ -24,11 +24,13 @@ use deskr_platform_windows::hotkeys::WindowsHotkeyHost;
 use deskr_platform_windows::live_wallpaper_engine::WindowsLiveWallpaperEngine;
 use deskr_platform_windows::shell_context_menu::WindowsShellContextMenu;
 use deskr_platform_windows::tray_icon::WindowsTrayIcon;
+use deskr_platform_windows::xaml_styler_host::WindowsXamlStylerHost;
 use deskr_render_d2d::D2dRenderer;
 use deskr_ui_kit::{NativeSurfaceHandle, RendererBackend, SurfaceConfig};
 
 use crate::host_dnd::HostDndCoordinator;
 use crate::host_hotkeys::register_configured_hotkeys;
+use crate::host_input_actions::workspace_has_desktop_items;
 use crate::host_render::HostRenderState;
 use crate::host_surface::WindowsSurfaceAdapter;
 use crate::host_unboxed::HostUnboxedState;
@@ -101,28 +103,26 @@ pub(crate) fn create_windows_adapter(
     let headless = is_headless_test_desktop();
     let sub = create_adapter_subsystems(ctx, headless, window_events_tx, wakeup);
     let desktop_folders = WindowsFilesystem.desktop_folders().ok();
-    let has_boxed_desktop = crate::host_input_actions::workspace_has_desktop_items(
-        ctx.doc.state(),
-        desktop_folders.as_ref(),
-    );
+    let has_boxed = workspace_has_desktop_items(ctx.doc.state(), desktop_folders.as_ref());
     let active_dedup =
-        !headless && !ctx.safe_mode && ctx.config.general.hide_desktop_icons && has_boxed_desktop;
+        !headless && !ctx.safe_mode && ctx.config.general.hide_desktop_icons && has_boxed;
     let unboxed_enabled = active_dedup && ctx.config.general.unboxed_icons_stay_visible;
-    let backdrop_enabled = active_dedup;
     let saved_unboxed = ctx
         .store
         .as_ref()
         .and_then(|s| s.load_unboxed_positions().ok())
         .unwrap_or_default();
+    let xaml_styler = WindowsXamlStylerHost::with_wakeup(&ctx.os_build, Some(wakeup.notifier()));
     WindowsSurfaceAdapter {
         host: WindowsDesktopHost,
         manager: sub.manager,
-        renderer: D2dRenderer::default(),
+        renderer: D2dRenderer::new_lazy(!headless),
         surface_ids: BTreeMap::new(),
         hwnd_to_box: BTreeMap::new(),
         safe_mode: ctx.safe_mode,
         unboxed_enabled,
-        backdrop_enabled,
+        backdrop_enabled: active_dedup,
+        native_icons_hidden_by_deskr: false,
         desktop_folders,
         unboxed: HostUnboxedState::with_initial_state(saved_unboxed, initial_shell_items.to_vec()),
         render: sub.render,
@@ -131,6 +131,7 @@ pub(crate) fn create_windows_adapter(
         input_rx: sub.input_rx,
         wakeup: Some(wakeup.notifier()),
         backdrop: None,
+        last_backdrop_state: None,
         live_wallpaper: WindowsLiveWallpaperEngine::new(),
         cursor_overlay: sub.cursor_overlay,
         tray: sub.tray,
@@ -143,12 +144,10 @@ pub(crate) fn create_windows_adapter(
         last_perf_cfg: ctx.config.performance.clone(),
         cached_monitors: Vec::new(),
         cached_placements: BTreeMap::new(),
+        cached_box_fingerprints: BTreeMap::new(),
         widgets: sub.widgets,
         last_icon_style: ctx.config.themes.personalization.desktop_icon_style.clone(),
-        xaml_styler: deskr_platform_windows::xaml_styler_host::WindowsXamlStylerHost::with_wakeup(
-            &ctx.os_build,
-            Some(wakeup.notifier()),
-        ),
+        xaml_styler,
     }
 }
 
@@ -185,6 +184,7 @@ impl WindowsSurfaceAdapter {
         self.xaml_styler.detach_all();
         self.cursor_overlay = None;
         self.backdrop = None;
+        self.last_backdrop_state = None;
         self.shell_menu = None;
         self.hotkeys = None;
         self.tray = None;
@@ -206,7 +206,17 @@ impl WindowsSurfaceAdapter {
                 self.ensure_d2d_surface(box_id, &specs);
             }
         }
-        self.sync_auxiliary_surfaces(desktop_root, workspace, monitors);
+        self.cached_box_fingerprints = workspace
+            .boxes
+            .iter()
+            .map(|b| {
+                (
+                    b.id,
+                    box_content_fingerprint(b, &workspace.items, placements.get(&b.id)),
+                )
+            })
+            .collect();
+        self.sync_auxiliary_surfaces(desktop_root, workspace, monitors, true);
     }
 
     pub(crate) fn sync_auxiliary_surfaces(
@@ -214,8 +224,11 @@ impl WindowsSurfaceAdapter {
         desktop_root: isize,
         workspace: &WorkspaceState,
         monitors: &[MonitorDescriptor],
+        boxes_changed: bool,
     ) {
         self.dnd.sync_box_targets(&self.manager.hwnd_entries());
+        let prev_bd = self.backdrop.as_ref().map(DesktopBackdropWindow::raw_hwnd);
+        let prev_ov = self.manager.unboxed_overlay().map(|w| w.raw_hwnd());
         self.sync_backdrop(desktop_root, monitors);
         let eff_unboxed = self.unboxed_enabled && !is_headless_test_desktop();
         self.unboxed.sync(
@@ -227,13 +240,19 @@ impl WindowsSurfaceAdapter {
             workspace,
             monitors,
         );
-        if !self.last_boxes_visible
+        if (!self.last_boxes_visible || !self.native_icons_hidden_by_deskr)
             && let Some(ov) = self.manager.unboxed_overlay()
         {
             ov.set_visible(false);
         }
         self.sync_desktop_drop_targets();
-        self.restack_all_surfaces(workspace);
+        let next_bd = self.backdrop.as_ref().map(DesktopBackdropWindow::raw_hwnd);
+        let next_ov = self.manager.unboxed_overlay().map(|w| w.raw_hwnd());
+        if boxes_changed {
+            self.restack_all_surfaces(workspace);
+        } else if next_bd != prev_bd || next_ov != prev_ov {
+            self.pin_auxiliary_surfaces_bottom();
+        }
     }
 
     pub(crate) fn sync_desktop_drop_targets(&mut self) {
@@ -248,7 +267,7 @@ impl WindowsSurfaceAdapter {
     }
 
     pub(crate) fn restack_all_surfaces(&self, workspace: &WorkspaceState) {
-        let order: Vec<BoxId> = workspace.boxes.iter().map(|b| b.id).collect();
+        let order = self.ordered_box_ids_focused_top(workspace.boxes.iter().map(|b| b.id));
         self.restack_with_box_order(&order);
     }
 
@@ -263,12 +282,29 @@ impl WindowsSurfaceAdapter {
         self.live_wallpaper.pin_bottom();
     }
 
+    /// Pins ONLY auxiliary desktop surfaces (`UnboxedOverlay > Backdrop > LiveWallpaper`) strictly
+    /// beneath all existing Boxes and Widgets without touching any Box `HWND`.
+    pub(crate) fn pin_auxiliary_surfaces_bottom(&self) {
+        let bd_hwnd = self.backdrop.as_ref().map(DesktopBackdropWindow::raw_hwnd);
+        self.manager.pin_auxiliary_below_boxes(bd_hwnd);
+        self.live_wallpaper.pin_bottom();
+    }
+
     /// Raises `top_box` cleanly above sibling Boxes while keeping Widgets & `UnboxedOverlay` strictly below.
     pub(crate) fn raise_box_within_desktop_layer(
         &self,
         workspace: &WorkspaceState,
         top_box: BoxId,
     ) {
+        let bd_hwnd = self.backdrop.as_ref().map(DesktopBackdropWindow::raw_hwnd);
+        if self.manager.is_desktop_stack_z_order_valid(
+            self.last_desktop_root,
+            Some(top_box),
+            Some(self.widgets.desktop_manager()),
+            bd_hwnd,
+        ) {
+            return;
+        }
         let mut order: Vec<BoxId> = workspace
             .boxes
             .iter()
@@ -313,7 +349,7 @@ impl WindowsSurfaceAdapter {
 
     pub(crate) fn sync_backdrop(&mut self, desktop_root: isize, monitors: &[MonitorDescriptor]) {
         if !self.backdrop_enabled {
-            if self.backdrop.is_some() {
+            if !self.native_icons_hidden_by_deskr && self.backdrop.is_some() {
                 self.dnd.sync_desktop_targets(
                     &self
                         .manager
@@ -323,6 +359,7 @@ impl WindowsSurfaceAdapter {
                         .collect::<Vec<_>>(),
                 );
                 self.backdrop = None;
+                self.last_backdrop_state = None;
             }
             return;
         }
@@ -331,8 +368,14 @@ impl WindowsSurfaceAdapter {
             return;
         };
         if let Some(ref bd) = self.backdrop {
-            bd.reattach(desktop_root);
-            bd.reposition_px(bounds);
+            let prev = self.last_backdrop_state;
+            if prev.is_none_or(|(r, _)| r != desktop_root) {
+                bd.reattach(desktop_root);
+            }
+            if prev.is_none_or(|(_, b)| b != bounds) {
+                bd.reposition_px(bounds);
+            }
+            self.last_backdrop_state = Some((desktop_root, bounds));
         } else {
             self.backdrop = DesktopBackdropWindow::create(
                 desktop_root,
@@ -341,6 +384,7 @@ impl WindowsSurfaceAdapter {
                 self.wakeup.clone(),
             )
             .ok();
+            self.last_backdrop_state = self.backdrop.as_ref().map(|_| (desktop_root, bounds));
         }
     }
 }

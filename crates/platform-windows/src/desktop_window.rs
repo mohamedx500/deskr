@@ -26,7 +26,9 @@ use crate::desktop_surface::{
     ZOrderPlacement, has_desktop_layer_ex_styles_for, inspect_z_order, is_window_cloaked,
     paint_layered_argb_surface, window_rect,
 };
-use crate::desktop_window_create::{create_layer_hwnd, pin_above_desktop_root};
+use crate::desktop_window_create::{
+    create_layer_hwnd, pin_above_desktop_root, pin_above_desktop_root_with_visibility,
+};
 pub use crate::desktop_window_state::{DesktopWindowConfig, pump_pending_messages};
 use crate::desktop_window_state::{WindowState, layer_wndproc, wait_idle_pumping_messages};
 use crate::win32_raii::{OwnedHwnd, RegisteredClass};
@@ -51,6 +53,16 @@ impl DesktopLayerWindow {
     pub fn create(
         desktop_root_hwnd: isize,
         cfg: &DesktopWindowConfig,
+    ) -> Result<Self, PlatformError> {
+        Self::create_with_visibility(desktop_root_hwnd, cfg, true)
+    }
+
+    /// Creates and pins a desktop-layer window at `HWND_BOTTOM`, optionally keeping it hidden
+    /// until its first painted DirectComposition frame is committed.
+    pub fn create_with_visibility(
+        desktop_root_hwnd: isize,
+        cfg: &DesktopWindowConfig,
+        initially_visible: bool,
     ) -> Result<Self, PlatformError> {
         enable_per_monitor_dpi_v2();
         let class_name = format!(
@@ -78,7 +90,7 @@ impl DesktopLayerWindow {
         if cfg.presentation == SurfacePresentationMode::LayeredBitmap {
             paint_layered_argb_surface(handle.hwnd(), cfg.x, cfg.y, cfg.width, cfg.height)?;
         }
-        pin_above_desktop_root(handle.hwnd(), &state)?;
+        pin_above_desktop_root_with_visibility(handle.hwnd(), &state, initially_visible)?;
         Ok(Self {
             handle,
             state,

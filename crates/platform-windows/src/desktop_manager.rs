@@ -8,11 +8,11 @@ use deskr_platform::{DesktopLifecycleEvent, HostInputEvent, PlatformError};
 use windows::Win32::Foundation::HWND;
 
 use crate::desktop_window::{DesktopLayerWindow, DesktopWindowConfig};
-use crate::desktop_zorder::commit_atomic_bottom_chain;
 pub use crate::desktop_zorder::{
     DesktopZLayerEntry, compute_desktop_z_order_pin_sequence,
     compute_desktop_z_order_pin_sequence_full,
 };
+use crate::desktop_zorder::{commit_atomic_bottom_chain, is_desktop_stack_z_order_valid};
 
 /// Owns active box surface windows (and optional unboxed overlay) pinned to `desktop_root_hwnd`.
 pub struct WindowsDesktopManager {
@@ -86,18 +86,22 @@ impl WindowsDesktopManager {
     ) -> Result<Vec<BoxId>, PlatformError> {
         let desired: BTreeMap<BoxId, &DesktopWindowConfig> =
             specs.iter().map(|(id, cfg)| (*id, cfg)).collect();
+        let prev_len = self.windows.len();
         self.windows.retain(|id, _| desired.contains_key(id));
+        let removed_any = self.windows.len() != prev_len;
 
         let mut created = Vec::new();
         for (box_id, cfg) in specs {
             if !self.windows.contains_key(box_id) {
-                let win = self.create_bound_window(Some(*box_id), desktop_root_hwnd, cfg)?;
+                let win = self.create_bound_window(Some(*box_id), desktop_root_hwnd, cfg, true)?;
                 self.windows.insert(*box_id, win);
                 created.push(*box_id);
             }
         }
-        let order: Vec<BoxId> = specs.iter().map(|(id, _)| *id).collect();
-        self.restack_boxes(&order);
+        if !created.is_empty() || removed_any {
+            let order: Vec<BoxId> = specs.iter().map(|(id, _)| *id).collect();
+            self.restack_boxes(&order);
+        }
         Ok(created)
     }
 
@@ -121,6 +125,28 @@ impl WindowsDesktopManager {
     pub fn pin_unboxed_overlay_bottom(&self) {
         if let Some(overlay) = &self.unboxed_overlay {
             let _ = overlay.pin_bottom_preserving_visibility();
+        }
+    }
+
+    /// Atomically pins ONLY auxiliary surfaces (`UnboxedOverlay > Backdrop`) strictly to
+    /// `HWND_BOTTOM` beneath all Boxes and Widgets without touching any Box `HWND`.
+    pub fn pin_auxiliary_below_boxes(&self, backdrop_hwnd: Option<isize>) {
+        let mut chain = Vec::with_capacity(2);
+        if let Some(ov) = &self.unboxed_overlay {
+            chain.push(HWND(ov.raw_hwnd() as *mut _));
+        }
+        if let Some(bd) = backdrop_hwnd.filter(|&h| h != 0) {
+            chain.push(HWND(bd as *mut _));
+        }
+        if chain.is_empty() {
+            return;
+        }
+        if let Some(ov) = &self.unboxed_overlay {
+            ov.set_pinning_bottom(true);
+        }
+        commit_atomic_bottom_chain(&chain);
+        if let Some(ov) = &self.unboxed_overlay {
+            ov.set_pinning_bottom(false);
         }
     }
 
@@ -193,7 +219,7 @@ impl WindowsDesktopManager {
                 .is_none_or(|w| !w.is_valid_window());
             if needs_recreate {
                 self.windows.remove(box_id);
-                let win = self.create_bound_window(Some(*box_id), desktop_root_hwnd, cfg)?;
+                let win = self.create_bound_window(Some(*box_id), desktop_root_hwnd, cfg, true)?;
                 self.windows.insert(*box_id, win);
                 recreated.push(*box_id);
             } else if let Some(win) = self.windows.get_mut(box_id) {
@@ -245,6 +271,24 @@ impl WindowsDesktopManager {
         }
     }
 
+    /// Returns `true` when all visible desktop-layer surfaces satisfy strict Z-order with zero drift.
+    #[must_use]
+    pub fn is_desktop_stack_z_order_valid(
+        &self,
+        progman_hwnd: isize,
+        required_top_box: Option<BoxId>,
+        widgets: Option<&WindowsDesktopManager>,
+        backdrop_hwnd: Option<isize>,
+    ) -> bool {
+        let boxes: Vec<isize> = self.windows.values().map(|w| w.raw_hwnd()).collect();
+        let wids: Vec<isize> = widgets
+            .map(|wm| wm.windows.values().map(|w| w.raw_hwnd()).collect())
+            .unwrap_or_default();
+        let req = required_top_box.and_then(|id| self.windows.get(&id).map(|w| w.raw_hwnd()));
+        let ov = self.unboxed_overlay.as_ref().map(|w| w.raw_hwnd());
+        is_desktop_stack_z_order_valid(progman_hwnd, &boxes, req, &wids, ov, backdrop_hwnd)
+    }
+
     /// Re-verifies Z-order across all managed windows and re-pins any that drifted relative to `progman_hwnd`.
     pub fn verify_z_order_all(&mut self, progman_hwnd: isize) -> Result<(), PlatformError> {
         let drifted = self
@@ -274,18 +318,34 @@ impl WindowsDesktopManager {
         cfg: Option<&DesktopWindowConfig>,
         hit_rects: Vec<RectI32>,
     ) -> Result<Option<isize>, PlatformError> {
+        self.sync_unboxed_overlay_with_visibility(desktop_root_hwnd, cfg, hit_rects, true)
+    }
+
+    /// Ensures or removes the click-through unboxed icons overlay surface, optionally keeping a
+    /// newly created overlay hidden until its first frame is painted.
+    pub fn sync_unboxed_overlay_with_visibility(
+        &mut self,
+        desktop_root_hwnd: isize,
+        cfg: Option<&DesktopWindowConfig>,
+        hit_rects: Vec<RectI32>,
+        initially_visible: bool,
+    ) -> Result<Option<isize>, PlatformError> {
         let Some(cfg) = cfg else {
             self.unboxed_overlay = None;
             return Ok(None);
         };
         let win = match self.unboxed_overlay.as_ref() {
             Some(existing) if existing.is_valid_window() => {
-                existing.reposition_px(cfg.x, cfg.y, cfg.width, cfg.height)?;
+                let target = (cfg.x, cfg.y, cfg.x + cfg.width, cfg.y + cfg.height);
+                if existing.bounds().ok() != Some(target) {
+                    existing.reposition_px(cfg.x, cfg.y, cfg.width, cfg.height)?;
+                }
                 existing.set_passthrough_hit_rects(hit_rects.is_empty(), hit_rects);
                 existing
             }
             _ => {
-                let created = self.create_bound_window(None, desktop_root_hwnd, cfg)?;
+                let created =
+                    self.create_bound_window(None, desktop_root_hwnd, cfg, initially_visible)?;
                 created.set_passthrough_hit_rects(hit_rects.is_empty(), hit_rects);
                 if let Some(tx) = &self.input_tx {
                     created.set_overlay_input_sink(tx.clone(), self.wakeup.clone());
@@ -304,8 +364,10 @@ impl WindowsDesktopManager {
         box_id: Option<BoxId>,
         desktop_root_hwnd: isize,
         cfg: &DesktopWindowConfig,
+        initially_visible: bool,
     ) -> Result<DesktopLayerWindow, PlatformError> {
-        let win = DesktopLayerWindow::create(desktop_root_hwnd, cfg)?;
+        let win =
+            DesktopLayerWindow::create_with_visibility(desktop_root_hwnd, cfg, initially_visible)?;
         if let Some(tx) = &self.lifecycle_tx {
             win.set_lifecycle_sink(tx.clone(), self.wakeup.clone());
         }

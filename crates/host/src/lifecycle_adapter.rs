@@ -207,7 +207,25 @@ pub trait LifecycleSurfaceAdapter {
         workspace_has_any_boxed_items(workspace)
     }
 
-    /// Invoked right after native `SHELLDLL_DefView` visibility is restored to visible.
+    /// Invoked strictly BEFORE hiding native `SHELLDLL_DefView` (`SW_HIDE`) so `UnboxedDesktopOverlay`
+    /// renders an opaque wallpaper-backed frame + icons and flushes DWM first (zero double-layer reflection).
+    fn prepare_native_desktop_hide(&mut self) {}
+
+    /// Invoked right after hiding native `SHELLDLL_DefView` completes (or aborts), returning
+    /// `UnboxedDesktopOverlay` to normal transparent rendering and freeing temporary cover GPU memory.
+    fn on_native_desktop_hidden(&mut self) {}
+
+    /// Invoked strictly BEFORE unhiding native `SHELLDLL_DefView` (`SW_SHOW`) so `UnboxedDesktopOverlay`
+    /// paints an opaque wallpaper-backed frame + icons above `SHELLDLL_DefView` and flushes DWM first.
+    fn prepare_native_desktop_restore(&mut self) {}
+
+    /// Invoked immediately AFTER `SHELLDLL_DefView` becomes visible behind the opaque handoff cover,
+    /// applying queued `IFolderView::SelectAndPositionItems` + `RedrawWindow(RDW_UPDATENOW)` + `DwmFlush`
+    /// while DWM actively repaints the visible desktop redirection surface.
+    fn commit_native_desktop_positions_visible(&mut self) {}
+
+    /// Invoked right after native `SHELLDLL_DefView` is visible and freshly composited behind the
+    /// opaque cover, dismissing the cover, `UnboxedDesktopOverlay`, and `DesktopBackdropWindow`.
     fn on_native_desktop_restored(&mut self) {}
 
     /// Returns the PID of `explorer.exe` currently owning `SHELLDLL_DefView`, if detected.

@@ -18,7 +18,24 @@ pub(crate) fn active_topology_key(
         return None;
     }
     let key = MonitorTopologyKey::from_monitors(monitors);
-    state.topology_layouts.contains_key(&key).then_some(key)
+    if state.topology_layouts.contains_key(&key) {
+        return Some(key);
+    }
+    let mut target_ids: Vec<&str> = monitors.iter().map(|m| m.stable_id.as_str()).collect();
+    target_ids.sort_unstable();
+    state
+        .topology_layouts
+        .keys()
+        .find(|cand| {
+            let mut ids: Vec<&str> = cand
+                .monitors()
+                .iter()
+                .map(|m| m.stable_id.as_str())
+                .collect();
+            ids.sort_unstable();
+            ids == target_ids
+        })
+        .cloned()
 }
 
 pub(crate) fn resolved_box_placement<'a>(

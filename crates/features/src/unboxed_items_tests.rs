@@ -317,13 +317,18 @@ fn moving_icon_into_box_leaves_empty_gap_and_keeps_all_other_icons_fixed() {
     let mut saved = BTreeMap::new();
 
     let pos_before = layout_positions(&scanned, &shell, &doc, &mut saved, &grid);
-    assert_eq!(pos_before["Icon1.txt"], (14, 2));
-    assert_eq!(pos_before["Icon2.txt"], (14, 102));
-    assert_eq!(pos_before["Icon3.txt"], (14, 202));
-    assert_eq!(pos_before["Icon4.txt"], (166, 2));
-    assert_eq!(pos_before["Icon5.txt"], (394, 302));
+    assert_eq!(pos_before["Icon1.txt"], (1, 0));
+    assert_eq!(pos_before["Icon2.txt"], (1, 100));
+    assert_eq!(pos_before["Icon3.txt"], (1, 200));
+    assert_eq!(pos_before["Icon4.txt"], (153, 0));
+    assert_eq!(pos_before["Icon5.txt"], (381, 300));
+    assert_eq!(grid.icon_rect(0, 0).x, 14);
+    assert_eq!(grid.icon_rect(2, 0).x, 166);
+    assert_eq!(grid.icon_rect(5, 3).x, 394);
+    assert_eq!(grid.cell_screen_origin(0, 0), (14, 2));
+    assert_eq!(grid.cell_screen_origin(5, 3), (394, 302));
 
-    // Move Icon #2 into Box -> must leave (14, 102) empty and never move #1, #3, #4, or #5.
+    // Move Icon #2 into Box -> must leave (1, 100) empty and never move #1, #3, #4, or #5.
     doc.add_item(tab_id, scanned[1].to_observation(), 100)
         .expect("add icon 2");
     let pos_after = layout_positions(&scanned, &shell, &doc, &mut saved, &grid);
@@ -336,7 +341,7 @@ fn moving_icon_into_box_leaves_empty_gap_and_keeps_all_other_icons_fixed() {
         );
     }
     assert!(
-        !pos_after.values().any(|&p| p == (14, 102)),
+        !pos_after.values().any(|&p| p == (1, 100)),
         "Icon2 slot must remain empty"
     );
 }

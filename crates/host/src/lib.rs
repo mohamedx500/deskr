@@ -7,6 +7,7 @@ pub mod cursor_sync;
 pub mod event_loop;
 mod event_loop_sync;
 pub mod guard_process;
+mod icon_safety;
 mod ipc_center_handlers;
 pub mod ipc_dispatch;
 mod ipc_doc_handlers;
@@ -39,6 +40,7 @@ pub use catalog_sync::HostCatalogRuntime;
 pub use cursor_sync::HostCursorRuntime;
 pub use event_loop::{FrameWaitHint, HostLoopDriver, run_host_event_loop, step_host_once};
 pub use guard_process::{GuardSpawnSpec, build_guard_args, spawn_guard_std};
+pub use icon_safety::restore_native_icons_for_shutdown;
 pub use ipc_dispatch::{HostRuntimeContext, dispatch_pending_ipc, handle_ipc_request};
 pub use lifecycle_handlers::{HostLifecycleState, LifecycleSurfaceAdapter, handle_lifecycle_event};
 pub use session::{

@@ -47,8 +47,9 @@ pub use tokens::{Color, DesignTokens, ElevationLevel, RadiusScale};
 pub use tokens_contrast::{blend_over, rendered_contrast, resolve_contrast_safe_tokens};
 pub use tokens_resolve::{OsVisualSnapshot, contrast_ratio, select_system_font};
 pub use unboxed_scene::{
-    UnboxedDragGhost, UnboxedTileView, build_unboxed_overlay_scene,
-    build_unboxed_overlay_scene_styled, build_unboxed_overlay_scene_with_drag,
+    UnboxedDragGhost, UnboxedOpaqueCover, UnboxedOverlayMetrics, UnboxedTileView,
+    build_unboxed_overlay_scene, build_unboxed_overlay_scene_styled,
+    build_unboxed_overlay_scene_with_drag, build_unboxed_overlay_scene_with_metrics,
 };
 pub use widget_scene::{
     WidgetHitAction, WidgetHitRegion, WidgetLabels, WidgetSceneInput, build_widget_scene,

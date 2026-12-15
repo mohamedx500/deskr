@@ -1,6 +1,8 @@
 //! Windows `LifecycleSurfaceAdapter` bridging `deskr-host` to `WindowsDesktopManager`, `D2dRenderer`, D&D, tray, hotkeys, and animations.
 #![cfg(windows)]
 
+#[path = "host_surface_handoff.rs"]
+mod handoff;
 #[path = "host_surface_ops.rs"]
 mod ops;
 
@@ -47,6 +49,7 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) safe_mode: bool,
     pub(crate) unboxed_enabled: bool,
     pub(crate) backdrop_enabled: bool,
+    pub(crate) native_icons_hidden_by_deskr: bool,
     pub(crate) desktop_folders: Option<DesktopFolders>,
     pub(crate) unboxed: HostUnboxedState,
     pub(crate) render: HostRenderState,
@@ -55,6 +58,7 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) input_rx: mpsc::Receiver<HostInputEvent>,
     pub(crate) wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
     pub(crate) backdrop: Option<DesktopBackdropWindow>,
+    pub(crate) last_backdrop_state: Option<(isize, RectI32)>,
     pub(crate) cursor_overlay: Option<WindowsCursorOverlay>,
     pub(crate) tray: Option<WindowsTrayIcon>,
     pub(crate) shell_menu:
@@ -67,6 +71,7 @@ pub(crate) struct WindowsSurfaceAdapter {
     pub(crate) last_perf_cfg: PerformanceConfig,
     pub(crate) cached_monitors: Vec<MonitorDescriptor>,
     pub(crate) cached_placements: BTreeMap<BoxId, BoxPlacement>,
+    pub(crate) cached_box_fingerprints: BTreeMap<BoxId, u64>,
     pub(crate) widgets: HostWidgetSurfaces,
     pub(crate) last_icon_style: deskr_core::DesktopIconStyleConfig,
 }
@@ -82,9 +87,14 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
 
     fn set_desktop_icons_visible(&mut self, visible: bool) -> Result<(), PlatformError> {
         if crate::host_adapter::is_headless_test_desktop() {
+            self.native_icons_hidden_by_deskr = !visible;
             return Ok(());
         }
-        self.host.set_desktop_icons_visible(visible)
+        let res = self.host.set_desktop_icons_visible(visible);
+        if res.is_ok() {
+            self.native_icons_hidden_by_deskr = !visible;
+        }
+        res
     }
 
     fn reattach_or_recreate_boxes(
@@ -110,9 +120,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         placements: &BTreeMap<BoxId, BoxPlacement>,
         monitors: &[MonitorDescriptor],
     ) {
-        self.cached_monitors = monitors.to_vec();
-        self.cached_placements = placements.clone();
-        self.render.mark_all_dirty();
+        self.sync_placements_only_op(placements, monitors);
     }
 
     fn resize_box_dpi(
@@ -124,9 +132,8 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         self.resize_box_dpi_op(hwnd, dpi, rect_px)
     }
 
-    fn verify_z_order(&mut self, _progman_hwnd: isize) -> Result<(), PlatformError> {
-        let order: Vec<BoxId> = self.cached_placements.keys().copied().collect();
-        self.restack_with_box_order(&order);
+    fn verify_z_order(&mut self, progman_hwnd: isize) -> Result<(), PlatformError> {
+        self.verify_z_order_if_drifted(progman_hwnd);
         Ok(())
     }
 
@@ -160,6 +167,7 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         self.render
             .preblur_cache
             .invalidate_wallpapers(&mut self.renderer);
+        self.unboxed.release_cover_bitmap(&mut self.renderer);
         self.live_wallpaper.pin_bottom();
         self.render.mark_all_dirty();
         self.widgets.mark_dirty();
@@ -312,7 +320,9 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
     fn has_healthy_unboxed_overlay(&self) -> bool {
         !self.unboxed_enabled
             || crate::host_adapter::is_headless_test_desktop()
-            || self.unboxed.is_healthy(&self.manager)
+            || self
+                .unboxed
+                .is_healthy(&self.manager, self.native_icons_hidden_by_deskr)
     }
 
     fn has_valid_quick_hide_backdrop(&self) -> bool {
@@ -354,14 +364,24 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         )
     }
 
+    fn prepare_native_desktop_hide(&mut self) {
+        self.prepare_native_desktop_hide_op();
+    }
+
+    fn on_native_desktop_hidden(&mut self) {
+        self.on_native_desktop_hidden_op();
+    }
+
+    fn prepare_native_desktop_restore(&mut self) {
+        self.prepare_native_desktop_restore_op();
+    }
+
+    fn commit_native_desktop_positions_visible(&mut self) {
+        self.commit_native_desktop_positions_visible_op();
+    }
+
     fn on_native_desktop_restored(&mut self) {
-        let targets = self.unboxed.take_pending_native_positions();
-        if !targets.is_empty() && !crate::host_adapter::is_headless_test_desktop() {
-            let _ = deskr_platform_windows::shell_desktop_view::position_native_desktop_items(
-                &targets,
-                &self.cached_monitors,
-            );
-        }
+        self.on_native_desktop_restored_op();
     }
 
     fn current_explorer_pid(&self) -> Option<u32> {

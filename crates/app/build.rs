@@ -56,8 +56,8 @@ fn render_rc(icon_path: &Path, manifest_path: &Path) -> String {
         "1 ICON \"{icon}\"\r\n\
          1 24 \"{manifest}\"\r\n\
          1 VERSIONINFO\r\n\
-         FILEVERSION 1,0,4,0\r\n\
-         PRODUCTVERSION 1,0,4,0\r\n\
+         FILEVERSION 1,0,5,0\r\n\
+         PRODUCTVERSION 1,0,5,0\r\n\
          FILEOS 0x40004L\r\n\
          FILETYPE 0x1L\r\n\
          BEGIN\r\n\
@@ -67,11 +67,11 @@ fn render_rc(icon_path: &Path, manifest_path: &Path) -> String {
              BEGIN\r\n\
                VALUE \"CompanyName\", \"Deskr Contributors\"\r\n\
                VALUE \"FileDescription\", \"Deskr\"\r\n\
-               VALUE \"FileVersion\", \"1.0.4.0\"\r\n\
+               VALUE \"FileVersion\", \"1.0.5.0\"\r\n\
                VALUE \"InternalName\", \"deskr\"\r\n\
                VALUE \"OriginalFilename\", \"deskr.exe\"\r\n\
                VALUE \"ProductName\", \"Deskr\"\r\n\
-               VALUE \"ProductVersion\", \"1.0.4.0\"\r\n\
+               VALUE \"ProductVersion\", \"1.0.5.0\"\r\n\
              END\r\n\
            END\r\n\
            BLOCK \"VarFileInfo\"\r\n\

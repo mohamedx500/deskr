@@ -75,9 +75,9 @@ fn scenario_1_normal_shutdown(
 
     let mut journal = start_journaled_session(&mut host, &store, 1)?;
     let mid = read_desktop_icon_state()?;
-    if mid.defview_visible {
+    if mid.listview_visible || !mid.defview_visible {
         return Err(PlatformError::OperationFailed(
-            "Scenario 1: SHELLDLL_DefView remained visible while session active".into(),
+            "Scenario 1: SysListView32 remained visible or SHELLDLL_DefView was hidden".into(),
         ));
     }
 
@@ -378,7 +378,7 @@ fn wait_until_icons_hidden(timeout: Duration) -> Result<(), PlatformError> {
     let start = Instant::now();
     while start.elapsed() < timeout {
         if let Ok(state) = read_desktop_icon_state()
-            && !state.defview_visible
+            && !state.listview_visible
         {
             return Ok(());
         }

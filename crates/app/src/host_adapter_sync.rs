@@ -2,6 +2,8 @@
 #![cfg(windows)]
 
 use std::collections::BTreeMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
 use deskr_core::{
@@ -26,10 +28,11 @@ impl WindowsSurfaceAdapter {
         config: &Config,
         boxes_visible: bool,
         has_boxed_desktop: bool,
+        has_any_boxes: bool,
     ) {
         self.sync_hotkey_locale_and_visibility(config, boxes_visible);
         self.sync_render_and_icon_prefs(config);
-        self.sync_overlay_and_backdrop_flags(config, has_boxed_desktop);
+        self.sync_overlay_and_backdrop_flags(config, has_boxed_desktop, has_any_boxes);
     }
 
     fn sync_hotkey_locale_and_visibility(&mut self, config: &Config, boxes_visible: bool) {
@@ -88,23 +91,30 @@ impl WindowsSurfaceAdapter {
         }
     }
 
-    fn sync_overlay_and_backdrop_flags(&mut self, config: &Config, has_boxed_desktop: bool) {
+    fn sync_overlay_and_backdrop_flags(
+        &mut self,
+        config: &Config,
+        has_boxed_desktop: bool,
+        has_any_boxes: bool,
+    ) {
+        let keep_latched = self.native_icons_hidden_by_deskr && has_any_boxes;
         let active_dedup = !is_headless_test_desktop()
             && !self.safe_mode
             && config.general.hide_desktop_icons
-            && has_boxed_desktop;
+            && (has_boxed_desktop || keep_latched);
         self.backdrop_enabled = active_dedup;
         self.unboxed_enabled = active_dedup && config.general.unboxed_icons_stay_visible;
-        if !self.backdrop_enabled && self.backdrop.is_some() {
+        if !self.backdrop_enabled && !self.native_icons_hidden_by_deskr && self.backdrop.is_some() {
             self.dnd.sync_desktop_targets(&[]);
             self.backdrop = None;
+            self.last_backdrop_state = None;
         } else if self.backdrop_enabled && self.backdrop.is_none() && self.last_desktop_root != 0 {
             let mons = self.cached_monitors.clone();
             self.sync_backdrop(self.last_desktop_root, &mons);
             self.sync_desktop_drop_targets();
-            self.render.visibility_restack_needed = true;
+            self.render.aux_restack_needed = true;
         }
-        if !self.unboxed_enabled && self.unboxed.is_active() {
+        if !self.unboxed_enabled && !self.native_icons_hidden_by_deskr && self.unboxed.is_active() {
             self.dnd.sync_desktop_targets(&[]);
             self.unboxed.teardown_now(
                 &mut self.manager,
@@ -119,6 +129,92 @@ impl WindowsSurfaceAdapter {
             self.safe_mode,
             config,
         );
+    }
+
+    pub(crate) fn refresh_box_fingerprints(
+        &mut self,
+        workspace: &WorkspaceState,
+        placements: &BTreeMap<BoxId, BoxPlacement>,
+    ) {
+        self.cached_box_fingerprints = workspace
+            .boxes
+            .iter()
+            .map(|b| {
+                (
+                    b.id,
+                    box_content_fingerprint(b, &workspace.items, placements.get(&b.id)),
+                )
+            })
+            .collect();
+    }
+
+    pub(crate) fn mark_dirty_boxes_from_fingerprints(
+        &mut self,
+        workspace: &WorkspaceState,
+        placements: &BTreeMap<BoxId, BoxPlacement>,
+        force_all: bool,
+    ) {
+        let mut next_fps = BTreeMap::new();
+        for dbox in &workspace.boxes {
+            let fp = box_content_fingerprint(dbox, &workspace.items, placements.get(&dbox.id));
+            if force_all || self.cached_box_fingerprints.get(&dbox.id) != Some(&fp) {
+                self.render.mark_box_dirty(dbox.id);
+            }
+            next_fps.insert(dbox.id, fp);
+        }
+        self.cached_box_fingerprints = next_fps;
+        if force_all {
+            self.render.mark_all_dirty();
+        }
+    }
+
+    pub(crate) fn sync_placements_only_op(
+        &mut self,
+        placements: &BTreeMap<BoxId, BoxPlacement>,
+        monitors: &[MonitorDescriptor],
+    ) {
+        if self.cached_monitors != monitors {
+            self.render.mark_all_dirty();
+        } else {
+            for (&box_id, pl) in placements {
+                if self.cached_placements.get(&box_id) != Some(pl) {
+                    self.render.mark_box_dirty(box_id);
+                }
+            }
+        }
+        self.cached_monitors = monitors.to_vec();
+        self.cached_placements = placements.clone();
+    }
+
+    pub(crate) fn ordered_box_ids_focused_top(
+        &self,
+        ids: impl IntoIterator<Item = BoxId>,
+    ) -> Vec<BoxId> {
+        let mut order: Vec<BoxId> = ids.into_iter().collect();
+        if let Some(focused) = self.render.last_focused_box
+            && let Some(pos) = order.iter().position(|&id| id == focused)
+        {
+            order.remove(pos);
+            order.push(focused);
+        }
+        order
+    }
+
+    pub(crate) fn verify_z_order_if_drifted(&self, progman_hwnd: isize) {
+        let bd_hwnd = self
+            .backdrop
+            .as_ref()
+            .map(deskr_platform_windows::backdrop_window::DesktopBackdropWindow::raw_hwnd);
+        if self.manager.is_desktop_stack_z_order_valid(
+            progman_hwnd,
+            None,
+            Some(self.widgets.desktop_manager()),
+            bd_hwnd,
+        ) {
+            return;
+        }
+        let order = self.ordered_box_ids_focused_top(self.cached_placements.keys().copied());
+        self.restack_with_box_order(&order);
     }
 }
 
@@ -234,4 +330,56 @@ pub(crate) fn build_window_specs(
             ))
         })
         .collect()
+}
+
+/// Computes a fast per-box content + placement fingerprint so unchanged sibling boxes are never
+/// redrawn during layout syncs triggered by drops or edits on another box.
+pub(crate) fn box_content_fingerprint(
+    dbox: &DesktopBox,
+    items: &BTreeMap<ItemId, ItemRef>,
+    placement: Option<&BoxPlacement>,
+) -> u64 {
+    let mut h = DefaultHasher::new();
+    dbox.id.hash(&mut h);
+    dbox.title.hash(&mut h);
+    dbox.active_tab.hash(&mut h);
+    dbox.title_visibility.hash(&mut h);
+    dbox.opacity.to_bits().hash(&mut h);
+    dbox.away_opacity.to_bits().hash(&mut h);
+    dbox.color_rgb.hash(&mut h);
+    dbox.title_font_family.hash(&mut h);
+    dbox.title_font_size_dip.map(f32::to_bits).hash(&mut h);
+    dbox.auto_rollup.hash(&mut h);
+    for tab in &dbox.tabs {
+        tab.id.hash(&mut h);
+        tab.name.hash(&mut h);
+        tab.sort.hash(&mut h);
+        tab.view.hash(&mut h);
+        tab.item_ids.len().hash(&mut h);
+        for id in &tab.item_ids {
+            id.hash(&mut h);
+            if let Some(it) = items.get(id) {
+                it.path.hash(&mut h);
+                it.display_name.hash(&mut h);
+                it.kind.hash(&mut h);
+                it.availability.hash(&mut h);
+                it.source.hash(&mut h);
+                it.metadata.size_bytes.hash(&mut h);
+                it.metadata.modified_epoch_secs.hash(&mut h);
+            }
+        }
+    }
+    if let Some(pl) = placement {
+        pl.monitor_id.hash(&mut h);
+        pl.rect_dip.x.to_bits().hash(&mut h);
+        pl.rect_dip.y.to_bits().hash(&mut h);
+        pl.rect_dip.width.to_bits().hash(&mut h);
+        pl.rect_dip.height.to_bits().hash(&mut h);
+        pl.z_order.hash(&mut h);
+        pl.frozen.hash(&mut h);
+        pl.rolled_up.hash(&mut h);
+        pl.visible.hash(&mut h);
+        pl.maximized.hash(&mut h);
+    }
+    h.finish()
 }
