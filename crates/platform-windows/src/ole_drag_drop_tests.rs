@@ -121,6 +121,7 @@ fn self_canceling_do_drag_drop_exits_with_zero_com_refs() {
 #[test]
 fn duplicate_register_drop_target_on_same_host_returns_err() {
     let _guard = OLE_TEST_MUTEX.lock();
+    let _zlock = crate::desktop_zorder::lock_live_zorder_test();
     let _ole = match OleStaGuard::init() {
         Ok(g) => g,
         Err(e) => panic!("OleStaGuard::init failed: {e}"),
@@ -242,6 +243,7 @@ fn multi_item_shell_and_fallback_data_objects_preserve_all_paths_and_drag_image(
 #[test]
 fn backdrop_window_registers_and_revokes_ole_drop_target_safely() {
     let _guard = OLE_TEST_MUTEX.lock();
+    let _zlock = crate::desktop_zorder::lock_live_zorder_test();
     let _ole = OleStaGuard::init().expect("OleStaGuard");
     let root =
         crate::desktop_hierarchy::detect_desktop_hierarchy().map_or(0, |h| h.desktop_root_hwnd);

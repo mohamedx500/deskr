@@ -256,3 +256,10 @@ pub(crate) fn validate_stack_indices(
         .flatten()
         .all(|(upper, lower)| upper < lower)
 }
+
+#[cfg(test)]
+pub(crate) fn lock_live_zorder_test() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

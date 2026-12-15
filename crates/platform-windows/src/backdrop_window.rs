@@ -355,6 +355,7 @@ mod tests {
         use windows::Win32::UI::WindowsAndMessaging::{
             GWL_EXSTYLE, GetLayeredWindowAttributes, LAYERED_WINDOW_ATTRIBUTES_FLAGS, SendMessageW,
         };
+        let _zlock = crate::desktop_zorder::lock_live_zorder_test();
         let root =
             crate::desktop_hierarchy::detect_desktop_hierarchy().map_or(0, |h| h.desktop_root_hwnd);
         let (tx, rx) = mpsc::channel();

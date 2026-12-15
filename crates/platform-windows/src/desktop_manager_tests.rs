@@ -168,6 +168,7 @@ fn assert_desktop_z_order(
 
 #[test]
 fn live_win32_z_order_keeps_normal_apps_above_boxes_above_widgets_above_overlay() {
+    let _zlock = crate::desktop_zorder::lock_live_zorder_test();
     let root =
         crate::desktop_hierarchy::detect_desktop_hierarchy().map_or(0, |h| h.desktop_root_hwnd);
     let app = TestNormalAppWindow::create();
@@ -209,6 +210,7 @@ fn live_win32_z_order_keeps_normal_apps_above_boxes_above_widgets_above_overlay(
 
 #[test]
 fn unboxed_overlay_created_hidden_never_flashes_visible_and_pins_below_boxes() {
+    let _zlock = crate::desktop_zorder::lock_live_zorder_test();
     let root =
         crate::desktop_hierarchy::detect_desktop_hierarchy().map_or(0, |h| h.desktop_root_hwnd);
     let mut mgr = WindowsDesktopManager::new(None, None);
@@ -241,7 +243,13 @@ fn unboxed_overlay_created_hidden_never_flashes_visible_and_pins_below_boxes() {
     let b1 = mgr.get(BoxId(1)).expect("b1").raw_hwnd();
     let b2 = mgr.get(BoxId(2)).expect("b2").raw_hwnd();
     let pos = z_order_positions(&[b2, b1, ov_hwnd]);
-    assert!(pos[&b2] < pos[&ov_hwnd] && pos[&b1] < pos[&ov_hwnd]);
+    assert!(
+        pos[&b2] < pos[&ov_hwnd] && pos[&b1] < pos[&ov_hwnd],
+        "expected boxes strictly above overlay, got b2={} b1={} ov={}",
+        pos[&b2],
+        pos[&b1],
+        pos[&ov_hwnd]
+    );
 }
 
 #[test]
@@ -296,6 +304,7 @@ fn validate_stack_indices_detects_box_drop_below_overlay_and_top_box_drift() {
 
 #[test]
 fn focus_and_external_raise_never_drop_box_behind_unboxed_overlay_even_before_restack() {
+    let _zlock = crate::desktop_zorder::lock_live_zorder_test();
     let root =
         crate::desktop_hierarchy::detect_desktop_hierarchy().map_or(0, |h| h.desktop_root_hwnd);
     let app = TestNormalAppWindow::create();
