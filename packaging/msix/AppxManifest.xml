@@ -20,7 +20,7 @@
   <Identity
     Name="Deskr.DesktopSuite"
     Publisher="CN=Deskr Contributors"
-    Version="1.0.3.0"
+    Version="1.0.4.0"
     ProcessorArchitecture="x64" />
 
   <Properties>

@@ -12,7 +12,7 @@
     Name="Deskr.ShellContextMenu"
     ProcessorArchitecture="neutral"
     Publisher="CN=deskr Contributors"
-    Version="1.0.3.0" />
+    Version="1.0.4.0" />
   <Properties>
     <DisplayName>Deskr</DisplayName>
     <PublisherDisplayName>deskr Contributors</PublisherDisplayName>

@@ -27,7 +27,7 @@ use deskr_platform_windows::update_sha256sums::{
 };
 use deskr_platform_windows::update_winhttp::{
     UPDATE_CANCELLED_ERROR, WindowsUpdateClient, download_verified_release_artifact_cancellable,
-    fetch_github_text_asset,
+    fetch_github_text_asset, verify_existing_file_sha256,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -427,80 +427,113 @@ fn execute_verified_update_install(
     };
 
     let stage_dir = update_staging_dir(&release.version);
-    let _ = fs::remove_dir_all(&stage_dir);
+    let _ = fs::create_dir_all(&stage_dir);
     let file_name = safe_artifact_filename(&release.download_url, &release.version);
     let dest_path = stage_dir.join(&file_name);
 
-    emit_update_progress(
-        app,
-        "downloading",
-        0,
-        release.artifact_size_bytes,
-        0,
-        "Downloading update package...",
-    );
+    let cached_len = if dest_path.is_file() {
+        emit_update_progress(
+            app,
+            "verifying",
+            0,
+            release.artifact_size_bytes,
+            0,
+            "Checking cached update package SHA-256...",
+        );
+        verify_existing_file_sha256(&dest_path, &expected_sha256, MAX_UPDATE_ARTIFACT_BYTES)
+            .unwrap_or(None)
+    } else {
+        None
+    };
 
-    let started_at = Instant::now();
-    let mut last_emit = started_at - Duration::from_secs(1);
-    let mut last_bytes = 0u64;
-    let mut last_speed = 0u64;
-    let advertised = release.artifact_size_bytes;
+    let written = if let Some(cached) = cached_len {
+        emit_update_progress(
+            app,
+            "verifying",
+            cached,
+            cached,
+            0,
+            "Reusing verified cached update package.",
+        );
+        cached
+    } else {
+        if dest_path.exists() {
+            let _ = fs::remove_file(&dest_path);
+        }
+        emit_update_progress(
+            app,
+            "downloading",
+            0,
+            release.artifact_size_bytes,
+            0,
+            "Downloading update package...",
+        );
 
-    let dl_res = download_verified_release_artifact_cancellable(
-        &release.download_url,
-        &expected_sha256,
-        &dest_path,
-        MAX_UPDATE_ARTIFACT_BYTES,
-        cancel,
-        &mut |written, total| {
-            let elapsed = last_emit.elapsed();
-            if elapsed >= Duration::from_millis(150) {
-                let secs = elapsed.as_secs_f64().max(0.05);
-                let delta = written.saturating_sub(last_bytes);
-                let instant_speed = (delta as f64 / secs) as u64;
-                last_speed = if last_speed == 0 {
-                    instant_speed
-                } else {
-                    (last_speed * 2 + instant_speed) / 3
-                };
-                last_bytes = written;
-                last_emit = Instant::now();
-                let effective_total = total.max(advertised).max(written);
+        let started_at = Instant::now();
+        let mut last_emit = started_at - Duration::from_secs(1);
+        let mut last_bytes = 0u64;
+        let mut last_speed = 0u64;
+        let advertised = release.artifact_size_bytes;
+
+        let dl_res = download_verified_release_artifact_cancellable(
+            &release.download_url,
+            &expected_sha256,
+            &dest_path,
+            MAX_UPDATE_ARTIFACT_BYTES,
+            cancel,
+            &mut |written, total| {
+                let elapsed = last_emit.elapsed();
+                if elapsed >= Duration::from_millis(150) {
+                    let secs = elapsed.as_secs_f64().max(0.05);
+                    let delta = written.saturating_sub(last_bytes);
+                    let instant_speed = (delta as f64 / secs) as u64;
+                    last_speed = if last_speed == 0 {
+                        instant_speed
+                    } else {
+                        (last_speed * 2 + instant_speed) / 3
+                    };
+                    last_bytes = written;
+                    last_emit = Instant::now();
+                    let effective_total = total.max(advertised).max(written);
+                    emit_update_progress(
+                        app,
+                        "downloading",
+                        written,
+                        effective_total,
+                        last_speed,
+                        "Downloading update package...",
+                    );
+                }
+            },
+        );
+
+        match dl_res {
+            Ok(w) => {
                 emit_update_progress(
                     app,
-                    "downloading",
-                    written,
-                    effective_total,
-                    last_speed,
-                    "Downloading update package...",
+                    "verifying",
+                    w,
+                    w,
+                    0,
+                    "SHA-256 integrity verified.",
                 );
+                w
             }
-        },
-    );
-
-    let written = match dl_res {
-        Ok(w) => w,
-        Err(e) => {
-            let _ = fs::remove_dir_all(&stage_dir);
-            let msg = e.to_string();
-            let phase = if cancel.load(Ordering::Acquire) || msg.contains(UPDATE_CANCELLED_ERROR) {
-                "cancelled"
-            } else {
-                "failed"
-            };
-            emit_update_progress(app, phase, 0, 0, 0, &msg);
-            return Err(msg);
+            Err(e) => {
+                let _ = fs::remove_file(dest_path.with_extension("part"));
+                let msg = e.to_string();
+                let phase =
+                    if cancel.load(Ordering::Acquire) || msg.contains(UPDATE_CANCELLED_ERROR) {
+                        "cancelled"
+                    } else {
+                        "failed"
+                    };
+                emit_update_progress(app, phase, 0, 0, 0, &msg);
+                return Err(msg);
+            }
         }
     };
 
-    emit_update_progress(
-        app,
-        "verifying",
-        written,
-        written,
-        0,
-        "SHA-256 integrity verified.",
-    );
     emit_update_progress(
         app,
         "staging",
@@ -522,11 +555,11 @@ fn execute_verified_update_install(
         is_portable: paths.is_portable,
         relaunch_center: true,
         wait_for_pid: Some(std::process::id()),
-        cleanup_dir: Some(stage_dir.clone()),
+        cleanup_dir: Some(stage_dir),
+        log_path: Some(paths.logs_dir.join("updater.log")),
         skip_relaunch: false,
     };
     if let Err(e) = launch_update_handoff(&plan) {
-        let _ = fs::remove_dir_all(&stage_dir);
         let msg = e.to_string();
         emit_update_progress(app, "failed", written, written, 0, &msg);
         return Err(msg);

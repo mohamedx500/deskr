@@ -5,7 +5,7 @@
 
 use std::ffi::c_void;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -66,6 +66,51 @@ fn fetch_github_bytes(https_url: &str, max_bytes: usize) -> Result<Vec<u8>, Plat
         ));
     }
     fetch_bytes_with_redirects(https_url, max_bytes)
+}
+
+/// Verifies an already-staged local file against `expected_sha256_hex` and `max_bytes`.
+///
+/// Returns `Ok(Some(bytes))` only when `path` exists, is non-empty, stays within `max_bytes`,
+/// and matches `expected_sha256_hex` exactly. Returns `Ok(None)` if missing or mismatched.
+pub fn verify_existing_file_sha256(
+    path: &Path,
+    expected_sha256_hex: &str,
+    max_bytes: usize,
+) -> Result<Option<u64>, PlatformError> {
+    let expected = decode_hex_fixed::<32>(expected_sha256_hex)
+        .ok_or_else(|| PlatformError::OperationFailed("invalid expected SHA-256 hex".into()))?;
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let meta = match fs::metadata(path) {
+        Ok(m) => m,
+        Err(_) => return Ok(None),
+    };
+    if meta.len() == 0 || meta.len() > max_bytes as u64 {
+        return Ok(None);
+    }
+    let mut file = match File::open(path) {
+        Ok(f) => f,
+        Err(_) => return Ok(None),
+    };
+    let mut hasher = Sha256Hasher::new();
+    let mut total = 0u64;
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = match file.read(&mut buf) {
+            Ok(n) => n,
+            Err(_) => return Ok(None),
+        };
+        if n == 0 {
+            break;
+        }
+        total = total.saturating_add(n as u64);
+        if total > max_bytes as u64 {
+            return Ok(None);
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok((total > 0 && hasher.finalize() == expected).then_some(total))
 }
 
 /// Downloads a verified GitHub release artifact into `dest_path`, streaming SHA-256 verification.

@@ -1,19 +1,22 @@
 //! Crash-safe, zero-"file in use" standalone auto-update handoff (Store-packaged builds bypassed).
 //!
 //! Safely shuts down running `deskr.exe --host` (detaching XAML sessions & signaling `--guard`),
-//! waits for `deskr.exe` / `deskr-center.exe` to exit, handles transiently loaded DLLs via atomic
-//! rename-aside (`.old`), preserves all user settings/boxes (`%LOCALAPPDATA%\deskr` and portable
-//! `data/`), rolls back automatically on failure, and relaunches Deskr cleanly.
+//! waits for `deskr.exe` / `deskr-center.exe` (and WebView2 children) to exit, handles transiently
+//! loaded DLLs via atomic rename-aside (`.old`), preserves all user settings/boxes
+//! (`%LOCALAPPDATA%\deskr` and portable `data/`), logs every step to `updater.log`, preserves
+//! verified downloads on failure, and relaunches Deskr cleanly only on installer exit code `0`.
 
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use deskr_platform::PlatformError;
-use windows::Win32::System::Threading::{CREATE_NO_WINDOW, DETACHED_PROCESS};
+use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
 
 use crate::package_identity::is_store_packaged;
+
+const UPDATE_SCRIPT_TEMPLATE: &str = include_str!("update_handoff.ps1");
 
 /// Kind of cryptographically verified release artifact to apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,8 +42,10 @@ pub struct UpdateInstallPlan {
     pub relaunch_center: bool,
     /// Optional calling process PID (`deskr-center.exe`) to wait on before modifying files.
     pub wait_for_pid: Option<u32>,
-    /// Optional temp staging directory under `%TEMP%` to delete after applying the update.
+    /// Optional temp staging directory under `%TEMP%` to delete ONLY after a successful upgrade.
     pub cleanup_dir: Option<PathBuf>,
+    /// Optional explicit updater log path (defaults to `%LOCALAPPDATA%\deskr\logs\updater.log`).
+    pub log_path: Option<PathBuf>,
     /// Test-only hook to skip relaunching processes after verifying file swap.
     pub skip_relaunch: bool,
 }
@@ -91,7 +96,25 @@ pub fn safe_artifact_filename(download_url: &str, version: &str) -> String {
     }
 }
 
+/// Resolves Windows PowerShell 5.1 explicitly under `%SystemRoot%` (falling back to `PATH`).
+fn resolve_powershell_exe() -> PathBuf {
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        let candidate = PathBuf::from(root)
+            .join("System32")
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    PathBuf::from("powershell.exe")
+}
+
 /// Writes and spawns the detached updater helper script (refused immediately in Store MSIX builds).
+///
+/// Uses `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` (NEVER `DETACHED_PROCESS`, which causes
+/// Windows PowerShell 5.1 `ConsoleHost` to exit immediately with code 0 without executing `-File`).
 pub fn launch_update_handoff(plan: &UpdateInstallPlan) -> Result<PathBuf, PlatformError> {
     if is_store_packaged() {
         return Err(PlatformError::OperationFailed(
@@ -115,7 +138,7 @@ pub fn launch_update_handoff(plan: &UpdateInstallPlan) -> Result<PathBuf, Platfo
     fs::write(&script_path, script.as_bytes())
         .map_err(|e| PlatformError::OperationFailed(format!("write updater script: {e}")))?;
 
-    Command::new("powershell.exe")
+    Command::new(resolve_powershell_exe())
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -126,19 +149,28 @@ pub fn launch_update_handoff(plan: &UpdateInstallPlan) -> Result<PathBuf, Platfo
             "-File",
         ])
         .arg(&script_path)
-        .creation_flags((CREATE_NO_WINDOW | DETACHED_PROCESS).0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags((CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP).0)
         .spawn()
         .map_err(|e| PlatformError::OperationFailed(format!("spawn updater helper: {e}")))?;
     Ok(script_path)
 }
 
-/// Renders the self-cleaning PowerShell updater script handling shutdown, lock-safe swap, rollback, and relaunch.
+/// Renders the self-cleaning PowerShell updater script handling shutdown, lock-safe swap, logging, and relaunch.
 pub fn render_update_script(plan: &UpdateInstallPlan) -> Result<String, PlatformError> {
     let kind = classify_artifact_kind(&plan.artifact_path)?;
+    let version = ps_quote(&plan.version);
     let artifact = ps_quote(&plan.artifact_path.to_string_lossy());
     let install_dir = ps_quote(&plan.install_dir.to_string_lossy());
     let cleanup_dir = plan
         .cleanup_dir
+        .as_ref()
+        .map(|p| ps_quote(&p.to_string_lossy()))
+        .unwrap_or_default();
+    let log_path = plan
+        .log_path
         .as_ref()
         .map(|p| ps_quote(&p.to_string_lossy()))
         .unwrap_or_default();
@@ -147,152 +179,23 @@ pub fn render_update_script(plan: &UpdateInstallPlan) -> Result<String, Platform
         UpdateArtifactKind::ZipArchive => "zip",
         UpdateArtifactKind::SetupExe => "exe",
     };
-    let is_portable = if plan.is_portable { "$true" } else { "$false" };
-    let relaunch_center = if plan.relaunch_center {
-        "$true"
-    } else {
-        "$false"
-    };
-    let skip_relaunch = if plan.skip_relaunch {
-        "$true"
-    } else {
-        "$false"
-    };
     Ok(UPDATE_SCRIPT_TEMPLATE
+        .replace("__VERSION__", &version)
         .replace("__ARTIFACT__", &artifact)
         .replace("__INSTALL_DIR__", &install_dir)
         .replace("__CLEANUP_DIR__", &cleanup_dir)
+        .replace("__LOG_PATH__", &log_path)
         .replace("__WAIT_PID__", &wait_pid)
         .replace("__KIND__", kind_str)
-        .replace("__IS_PORTABLE__", is_portable)
-        .replace("__RELAUNCH_CENTER__", relaunch_center)
-        .replace("__SKIP_RELAUNCH__", skip_relaunch))
+        .replace("__IS_PORTABLE__", ps_bool(plan.is_portable))
+        .replace("__RELAUNCH_CENTER__", ps_bool(plan.relaunch_center))
+        .replace("__SKIP_RELAUNCH__", ps_bool(plan.skip_relaunch)))
+}
+
+fn ps_bool(v: bool) -> &'static str {
+    if v { "$true" } else { "$false" }
 }
 
 fn ps_quote(raw: &str) -> String {
     raw.replace('\'', "''")
 }
-
-const UPDATE_SCRIPT_TEMPLATE: &str = r#"$ErrorActionPreference = 'Stop'
-$artifact = '__ARTIFACT__'
-$installDir = '__INSTALL_DIR__'
-$cleanupDir = '__CLEANUP_DIR__'
-$waitPid = __WAIT_PID__
-$kind = '__KIND__'
-$isPortable = __IS_PORTABLE__
-$relaunchCenter = __RELAUNCH_CENTER__
-$skipRelaunch = __SKIP_RELAUNCH__
-$selfScript = $MyInvocation.MyCommand.Path
-$workDir = Join-Path $env:TEMP ("deskr-update-work-" + $PID)
-$backupDir = Join-Path $workDir 'backup'
-$extractDir = Join-Path $workDir 'extract'
-$deskrExe = Join-Path $installDir 'deskr.exe'
-$centerExe = Join-Path $installDir 'deskr-center.exe'
-
-function Wait-ParentExit {
-    if ($waitPid -le 0) { return }
-    $deadline = (Get-Date).AddSeconds(12)
-    while ((Get-Date) -lt $deadline) {
-        if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { return }
-        Start-Sleep -Milliseconds 120
-    }
-}
-
-function Stop-InstalledDeskr {
-    Wait-ParentExit
-    if (Test-Path -LiteralPath $deskrExe) {
-        try { & $deskrExe --shutdown | Out-Null } catch {}
-    }
-    $deadline = (Get-Date).AddSeconds(10)
-    $normDir = $installDir.TrimEnd('\').ToLowerInvariant()
-    while ((Get-Date) -lt $deadline) {
-        $alive = Get-Process -Name 'deskr','deskr-center' -ErrorAction SilentlyContinue | Where-Object {
-            try { $_.Path -and (Split-Path -Parent $_.Path).TrimEnd('\').ToLowerInvariant() -eq $normDir } catch { $false }
-        }
-        if (-not $alive) { return }
-        Start-Sleep -Milliseconds 150
-    }
-    Get-Process -Name 'deskr','deskr-center' -ErrorAction SilentlyContinue | Where-Object {
-        try { $_.Path -and (Split-Path -Parent $_.Path).TrimEnd('\').ToLowerInvariant() -eq $normDir } catch { $false }
-    } | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 300
-}
-
-function Copy-FileLockSafe([string]$src, [string]$dst) {
-    $parent = Split-Path -Parent $dst
-    if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-    try {
-        Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop
-    } catch {
-        if (Test-Path -LiteralPath $dst) {
-            $aside = "$dst.old.$PID"
-            Move-Item -LiteralPath $dst -Destination $aside -Force -ErrorAction Stop
-            Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop
-        } else {
-            throw
-        }
-    }
-}
-
-function Apply-ZipUpdate {
-    New-Item -ItemType Directory -Force -Path $extractDir, $backupDir | Out-Null
-    & tar.exe -xf $artifact -C $extractDir
-    if ($LASTEXITCODE -ne 0) { throw "tar.exe failed with exit code $LASTEXITCODE" }
-    $topEntries = @(Get-ChildItem -LiteralPath $extractDir)
-    $payloadRoot = if ($topEntries.Count -eq 1 -and $topEntries[0].PSIsContainer) { $topEntries[0].FullName } else { $extractDir }
-
-    Get-ChildItem -LiteralPath $installDir -Filter '*.old.*' -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
-    foreach ($f in @('deskr.exe', 'deskr-center.exe', 'deskr_xaml_styler.dll', 'deskr_shell_menu.dll')) {
-        $cur = Join-Path $installDir $f
-        if (Test-Path -LiteralPath $cur) { Copy-Item -LiteralPath $cur -Destination (Join-Path $backupDir $f) -Force }
-    }
-    try {
-        Get-ChildItem -LiteralPath $payloadRoot -Recurse -File | ForEach-Object {
-            $rel = $_.FullName.Substring($payloadRoot.Length).TrimStart('\', '/')
-            if ($rel -ieq 'portable.flag' -and (-not $isPortable)) { return }
-            if ($rel -imatch '^data(\\|/|$)') { return }
-            Copy-FileLockSafe $_.FullName (Join-Path $installDir $rel)
-        }
-    } catch {
-        foreach ($f in @('deskr.exe', 'deskr-center.exe', 'deskr_xaml_styler.dll', 'deskr_shell_menu.dll')) {
-            $bak = Join-Path $backupDir $f
-            if (Test-Path -LiteralPath $bak) { Copy-Item -LiteralPath $bak -Destination (Join-Path $installDir $f) -Force -ErrorAction SilentlyContinue }
-        }
-        throw
-    }
-}
-
-function Apply-ExeUpdate {
-    $env:DESKR_INSTALL_DIR = $installDir
-    $env:DESKR_UPGRADE = '1'
-    $cleanDir = $installDir.TrimEnd('\')
-    $p = Start-Process -FilePath $artifact -ArgumentList "/S /D=$cleanDir" -Wait -PassThru -WindowStyle Hidden
-    if ($p.ExitCode -ne 0) { throw "installer exited with code $($p.ExitCode)" }
-}
-
-try {
-    Stop-InstalledDeskr
-    if ($kind -eq 'zip') { Apply-ZipUpdate } else { Apply-ExeUpdate }
-    if (-not $skipRelaunch) {
-        if ($relaunchCenter -and (Test-Path -LiteralPath $centerExe)) {
-            Start-Process -FilePath $centerExe -WorkingDirectory $installDir
-        } elseif (Test-Path -LiteralPath $deskrExe) {
-            Start-Process -FilePath $deskrExe -ArgumentList '--host' -WorkingDirectory $installDir
-        }
-    }
-} finally {
-    Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
-    if ($cleanupDir -and (Test-Path -LiteralPath $cleanupDir)) {
-        try {
-            $tempNorm = [System.IO.Path]::GetFullPath($env:TEMP).TrimEnd('\').ToLowerInvariant()
-            $cleanNorm = [System.IO.Path]::GetFullPath($cleanupDir).TrimEnd('\').ToLowerInvariant()
-            if ($cleanNorm.StartsWith($tempNorm + '\')) {
-                Remove-Item -LiteralPath $cleanupDir -Recurse -Force -ErrorAction SilentlyContinue
-            }
-        } catch {}
-    }
-    if ($selfScript -and (Test-Path -LiteralPath $selfScript)) {
-        Remove-Item -LiteralPath $selfScript -Force -ErrorAction SilentlyContinue
-    }
-}
-"#;

@@ -5,7 +5,7 @@ self-signed for local sideload testing) including compiled resources.pri and man
 
 .EXAMPLE
 # Build unsigned MSIX for Microsoft Partner Center submission:
-.\scripts\package-msix.ps1 -IdentityName "12345Publisher.Deskr" -Publisher "CN=YOUR-PARTNER-CENTER-GUID" -PublisherDisplayName "Your Name" -Version "1.0.3.0"
+.\scripts\package-msix.ps1 -IdentityName "12345Publisher.Deskr" -Publisher "CN=YOUR-PARTNER-CENTER-GUID" -PublisherDisplayName "Your Name" -Version "1.0.4.0"
 
 .EXAMPLE
 # Build and self-sign a local test MSIX for sideloading via Add-AppxPackage:
@@ -16,7 +16,7 @@ param(
     [string]$IdentityName = "Deskr.DesktopSuite",
     [string]$Publisher = "CN=Deskr Contributors",
     [string]$PublisherDisplayName = "Deskr Contributors",
-    [string]$Version = "1.0.3.0",
+    [string]$Version = "1.0.4.0",
     [string]$OutDir = "",
     [switch]$SelfSign,
     [string]$PfxPath = "",

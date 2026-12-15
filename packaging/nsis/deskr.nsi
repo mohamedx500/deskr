@@ -7,7 +7,7 @@ Unicode True
   !error "OUT_EXE must be defined (pass /DOUT_EXE=...)"
 !endif
 !ifndef APP_VERSION
-  !define APP_VERSION "1.0.3"
+  !define APP_VERSION "1.0.4"
 !endif
 
 !include "MUI2.nsh"
@@ -90,11 +90,53 @@ Function LaunchDeskrAfterInstall
     Exec '"$INSTDIR\deskr.exe" --center'
 FunctionEnd
 
+!macro SafeInstallFile SRC_FILE DST_NAME
+  !define _SAFE_ID "${__LINE__}"
+  ; Best-effort cleanup of stale rename-aside files from earlier upgrades
+  Delete "$INSTDIR\${DST_NAME}.old"
+  Delete "$INSTDIR\${DST_NAME}.old.2"
+  Delete "$INSTDIR\${DST_NAME}.old.3"
+
+  ; Probe/remove existing target first so mapped DLLs (explorer.exe/dllhost.exe) rename aside cleanly
+  ; without silent-mode sharing violations or interactive retry popups.
+  IfFileExists "$INSTDIR\${DST_NAME}" 0 safe_extract_${_SAFE_ID}
+    Delete "$INSTDIR\${DST_NAME}"
+    IfFileExists "$INSTDIR\${DST_NAME}" 0 safe_extract_${_SAFE_ID}
+      ClearErrors
+      Rename "$INSTDIR\${DST_NAME}" "$INSTDIR\${DST_NAME}.old"
+      IfFileExists "$INSTDIR\${DST_NAME}" 0 safe_renamed_1_${_SAFE_ID}
+        ClearErrors
+        Rename "$INSTDIR\${DST_NAME}" "$INSTDIR\${DST_NAME}.old.2"
+        IfFileExists "$INSTDIR\${DST_NAME}" 0 safe_renamed_2_${_SAFE_ID}
+          ClearErrors
+          Rename "$INSTDIR\${DST_NAME}" "$INSTDIR\${DST_NAME}.old.3"
+          IfFileExists "$INSTDIR\${DST_NAME}" safe_fail_${_SAFE_ID} safe_renamed_3_${_SAFE_ID}
+      safe_renamed_1_${_SAFE_ID}:
+        Delete /REBOOTOK "$INSTDIR\${DST_NAME}.old"
+        Goto safe_extract_${_SAFE_ID}
+      safe_renamed_2_${_SAFE_ID}:
+        Delete /REBOOTOK "$INSTDIR\${DST_NAME}.old.2"
+        Goto safe_extract_${_SAFE_ID}
+      safe_renamed_3_${_SAFE_ID}:
+        Delete /REBOOTOK "$INSTDIR\${DST_NAME}.old.3"
+  safe_extract_${_SAFE_ID}:
+    ClearErrors
+    File "/oname=${DST_NAME}" "${SRC_FILE}"
+    IfErrors safe_fail_${_SAFE_ID} safe_ok_${_SAFE_ID}
+  safe_fail_${_SAFE_ID}:
+    SetErrors
+    Abort "Failed to install ${DST_NAME} (file locked or access denied)"
+  safe_ok_${_SAFE_ID}:
+  !undef _SAFE_ID
+!macroend
+
 Section "Deskr Application (Required)" SecApp
   SectionIn RO
 
   ; Gracefully stop any running Deskr instance installed in this target folder
+  ; (skipped during automated smoke tests and in-app silent upgrades where the handoff helper already stopped Deskr).
   StrCmp $SkipShortcuts "1" skip_stop
+  StrCmp $IsUpgrade "1" skip_stop
   IfFileExists "$INSTDIR\deskr.exe" 0 skip_stop
     nsExec::ExecToStack '"$INSTDIR\deskr.exe" --shutdown'
     Pop $0
@@ -103,10 +145,12 @@ Section "Deskr Application (Required)" SecApp
   skip_stop:
 
   SetOutPath "$INSTDIR"
-  File "${STAGE_DIR}\deskr.exe"
-  File "${STAGE_DIR}\deskr-center.exe"
-  File "${STAGE_DIR}\deskr_xaml_styler.dll"
-  File "${STAGE_DIR}\deskr_shell_menu.dll"
+  Delete "$INSTDIR\*.old"
+  Delete "$INSTDIR\*.old.*"
+  !insertmacro SafeInstallFile "${STAGE_DIR}\deskr.exe" "deskr.exe"
+  !insertmacro SafeInstallFile "${STAGE_DIR}\deskr-center.exe" "deskr-center.exe"
+  !insertmacro SafeInstallFile "${STAGE_DIR}\deskr_xaml_styler.dll" "deskr_xaml_styler.dll"
+  !insertmacro SafeInstallFile "${STAGE_DIR}\deskr_shell_menu.dll" "deskr_shell_menu.dll"
   File "${STAGE_DIR}\LICENSE-MIT"
   File "${STAGE_DIR}\LICENSE-APACHE"
   File "${STAGE_DIR}\README.md"
@@ -248,6 +292,8 @@ Section "Uninstall"
   Delete "$INSTDIR\deskr-center.exe"
   Delete "$INSTDIR\deskr_xaml_styler.dll"
   Delete "$INSTDIR\deskr_shell_menu.dll"
+  Delete /REBOOTOK "$INSTDIR\*.old"
+  Delete /REBOOTOK "$INSTDIR\*.old.*"
   Delete "$INSTDIR\LICENSE-MIT"
   Delete "$INSTDIR\LICENSE-APACHE"
   Delete "$INSTDIR\README.md"
