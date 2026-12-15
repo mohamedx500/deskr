@@ -34,7 +34,14 @@ use windows::core::{HSTRING, Interface, PCWSTR, w};
 use crate::icon_extract::ComApartmentGuard;
 use crate::shell_ops::WindowsShellOps;
 
-struct OwnedPidl(*mut ITEMIDLIST);
+#[path = "shell_desktop_view_pos.rs"]
+mod pos;
+pub use pos::{
+    cursor_screen_pos_px, is_point_over_native_desktop, position_native_desktop_items,
+    release_active_mouse_capture,
+};
+
+pub(super) struct OwnedPidl(pub(super) *mut ITEMIDLIST);
 
 impl Drop for OwnedPidl {
     fn drop(&mut self) {
@@ -77,7 +84,7 @@ pub fn read_native_desktop_items(
     Ok(items)
 }
 
-fn open_desktop_folder_view() -> Result<(IFolderView, IShellFolder), PlatformError> {
+pub(super) fn open_desktop_folder_view() -> Result<(IFolderView, IShellFolder), PlatformError> {
     // SAFETY: `ShellWindows` is the standard documented Shell COM automation class.
     let windows_com: IShellWindows = unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_ALL) }
         .map_err(|e| {
@@ -178,7 +185,7 @@ fn resolve_monitor_context(
         .map_or((None, 96), |m| (Some(m.stable_id.clone()), m.dpi.max(96)))
 }
 
-fn get_display_name(
+pub(super) fn get_display_name(
     folder: &IShellFolder,
     pidl: *const ITEMIDLIST,
     flags: windows::Win32::UI::Shell::SHGDNF,

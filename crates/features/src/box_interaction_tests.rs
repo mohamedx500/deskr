@@ -224,8 +224,8 @@ fn menu_button_defers_open_box_menu_until_mouse_up() {
     );
 }
 
-fn build_500_item_hitmap() -> deskr_ui_kit::BoxHitMap {
-    let items: Vec<_> = (0..500u64)
+pub(super) fn build_item_hitmap(count: u64) -> deskr_ui_kit::BoxHitMap {
+    let items: Vec<_> = (0..count)
         .map(|i| deskr_ui_kit::BoxItemView {
             id: ItemId(i + 1),
             label: "item.txt",
@@ -287,7 +287,7 @@ fn build_500_item_hitmap() -> deskr_ui_kit::BoxHitMap {
 
 #[test]
 fn long_icon_list_scrolls_past_2000_dips_via_wheel_and_scrollbar_drag() {
-    let hm = build_500_item_hitmap();
+    let hm = build_item_hitmap(500);
     assert!(hm.max_scroll_dip() > 8_000.0);
 
     let mut st = BoxInteractionState::default();

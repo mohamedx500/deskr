@@ -347,6 +347,23 @@ impl LifecycleSurfaceAdapter for WindowsSurfaceAdapter {
         }
     }
 
+    fn has_boxed_desktop_items(&self, workspace: &WorkspaceState) -> bool {
+        crate::host_input_actions::workspace_has_desktop_items(
+            workspace,
+            self.desktop_folders.as_ref(),
+        )
+    }
+
+    fn on_native_desktop_restored(&mut self) {
+        let targets = self.unboxed.take_pending_native_positions();
+        if !targets.is_empty() && !crate::host_adapter::is_headless_test_desktop() {
+            let _ = deskr_platform_windows::shell_desktop_view::position_native_desktop_items(
+                &targets,
+                &self.cached_monitors,
+            );
+        }
+    }
+
     fn current_explorer_pid(&self) -> Option<u32> {
         (!crate::host_adapter::is_headless_test_desktop())
             .then(deskr_platform_windows::icon_visibility::current_explorer_pid)

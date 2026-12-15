@@ -38,7 +38,7 @@ impl HostUnboxedState {
                 x_dip,
                 y_dip,
                 screen_px,
-            } => self.on_pointer_moved(x_dip, y_dip, screen_px, doc, &env),
+            } => return self.on_pointer_moved(x_dip, y_dip, screen_px, doc, &env),
             HostInputEvent::OverlayPointerLeft => self.on_pointer_left(),
             HostInputEvent::OverlayMouseDown {
                 button,

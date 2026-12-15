@@ -1,9 +1,148 @@
 //! Move and resize drag-state helpers for [`super::box_interaction::BoxInteractionState`].
 
-use deskr_core::{BoxId, RectDip};
+use std::collections::BTreeSet;
+
+use deskr_core::{BoxId, ItemId, RectDip};
+use deskr_platform::KeyModifiers;
 use deskr_ui_kit::{Point, Rect, ResizeEdgeKind};
 
-use crate::box_interaction::BoxInteractionAction;
+use crate::box_interaction::{BoxInteractionAction, BoxInteractionState};
+
+impl BoxInteractionState {
+    pub(crate) fn on_item_tile_mouse_down(
+        &mut self,
+        item_id: ItemId,
+        x_dip: f32,
+        y_dip: f32,
+        mods: KeyModifiers,
+        ordered_items: &[ItemId],
+    ) -> BoxInteractionAction {
+        self.filter_focused = false;
+        let collapse_on_click_up = !mods.ctrl
+            && !mods.shift
+            && self.selected.contains(&item_id)
+            && self.selected.len() > 1;
+        if collapse_on_click_up {
+            self.focused = Some(item_id);
+        } else {
+            self.apply_item_click_selection(item_id, mods, ordered_items);
+        }
+        self.drag_candidate = self
+            .selected
+            .contains(&item_id)
+            .then_some(ItemDragCandidate {
+                item_id,
+                start: Point::new(x_dip, y_dip),
+                collapse_on_click_up,
+            });
+        BoxInteractionAction::Redraw
+    }
+
+    pub(crate) fn on_empty_content_mouse_down(
+        &mut self,
+        x_dip: f32,
+        y_dip: f32,
+        mods: KeyModifiers,
+    ) -> BoxInteractionAction {
+        self.filter_focused = false;
+        self.rubber_band_base = if mods.ctrl || mods.shift {
+            self.selected.clone()
+        } else {
+            self.selected.clear();
+            BTreeSet::new()
+        };
+        self.rubber_band_mods = mods;
+        let pt = Point::new(x_dip, y_dip);
+        self.rubber_band = Some(RubberBandState {
+            origin: pt,
+            current: pt,
+        });
+        BoxInteractionAction::Redraw
+    }
+
+    pub(crate) fn step_item_drag_or_rubber_band(
+        &mut self,
+        box_id: BoxId,
+        x_dip: f32,
+        y_dip: f32,
+        hit_map: &deskr_ui_kit::BoxHitMap,
+    ) -> BoxInteractionAction {
+        if let Some(cand) = self.drag_candidate {
+            let dx = x_dip - cand.start.x;
+            let dy = y_dip - cand.start.y;
+            if dx * dx + dy * dy >= 16.0 {
+                self.drag_candidate = None;
+                let items = collect_selected_in_visual_order(&self.selected, hit_map);
+                if !items.is_empty() {
+                    return BoxInteractionAction::StartOutboundDrag { box_id, items };
+                }
+            }
+        }
+        if let Some(ref mut rb) = self.rubber_band {
+            rb.current = Point::new(x_dip, y_dip);
+            self.selected = apply_box_rubber_band(
+                rb.rect(),
+                hit_map,
+                &self.rubber_band_base,
+                self.rubber_band_mods,
+            );
+            if self.anchor.is_none() {
+                self.anchor = self.selected.iter().next().copied();
+            }
+            return BoxInteractionAction::Redraw;
+        }
+        BoxInteractionAction::None
+    }
+}
+
+/// Pending item-drag start candidate armed on `WM_LBUTTONDOWN` until threshold is crossed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ItemDragCandidate {
+    pub(crate) item_id: ItemId,
+    pub(crate) start: Point,
+    pub(crate) collapse_on_click_up: bool,
+}
+
+/// Computes the updated box selection set for a rubber-band rectangle with `Ctrl`/`Shift` support.
+pub(crate) fn apply_box_rubber_band(
+    rect: Rect,
+    hit_map: &deskr_ui_kit::BoxHitMap,
+    base: &BTreeSet<ItemId>,
+    mods: KeyModifiers,
+) -> BTreeSet<ItemId> {
+    let mut hits = BTreeSet::new();
+    for &(id, item_rect) in hit_map.item_rects() {
+        if rect.intersect(item_rect).is_some() {
+            hits.insert(id);
+        }
+    }
+    if mods.ctrl {
+        base.symmetric_difference(&hits).copied().collect()
+    } else if mods.shift {
+        base.union(&hits).copied().collect()
+    } else {
+        hits
+    }
+}
+
+/// Collects all selected item IDs in deterministic visual order (including scrolled-out items).
+pub(crate) fn collect_selected_in_visual_order(
+    selected: &BTreeSet<ItemId>,
+    hit_map: &deskr_ui_kit::BoxHitMap,
+) -> Vec<ItemId> {
+    let mut items: Vec<ItemId> = hit_map
+        .item_rects()
+        .iter()
+        .map(|&(id, _)| id)
+        .filter(|id| selected.contains(id))
+        .collect();
+    for &id in selected {
+        if !items.contains(&id) {
+            items.push(id);
+        }
+    }
+    items
+}
 
 /// Active drag-selection rectangle in box-local DIPs.
 #[derive(Debug, Clone, Copy, PartialEq)]

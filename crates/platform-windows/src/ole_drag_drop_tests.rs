@@ -199,3 +199,68 @@ fn data_object_set_data_with_frelease_uses_release_stg_medium() {
     }
     assert!(com_live_object_counts().all_zero());
 }
+
+#[test]
+fn multi_item_shell_and_fallback_data_objects_preserve_all_paths_and_drag_image() {
+    let _guard = OLE_TEST_MUTEX.lock();
+    let dir_a = TempTestDir::new("deskr_ole_multi_a");
+    let dir_b = TempTestDir::new("deskr_ole_multi_b");
+    let _ole = OleStaGuard::init().expect("OleStaGuard");
+
+    let f1 = dir_a.path().join("alpha.txt");
+    let f2 = dir_a.path().join("beta.txt");
+    let folder = dir_a.path().join("project_dir");
+    let f_other = dir_b.path().join("gamma.txt");
+    assert!(std::fs::write(&f1, "1").is_ok());
+    assert!(std::fs::write(&f2, "2").is_ok());
+    assert!(std::fs::create_dir_all(&folder).is_ok());
+    assert!(std::fs::write(&f_other, "3").is_ok());
+
+    {
+        // Same-folder multi-selection -> genuine SHCreateDataObject carries all 3 items + drag image.
+        let same_dir = vec![f1.clone(), f2.clone(), folder.clone()];
+        let shell_obj = crate::ole_drag_image::try_create_shell_data_object(&same_dir)
+            .expect("SHCreateDataObject for same-folder selection");
+        crate::ole_drag_image::attach_shell_drag_image(&shell_obj, &same_dir);
+        let DragPayload::Files(extracted) =
+            crate::ole_drop_target::extract_cf_hdrop(&shell_obj).expect("extract CF_HDROP");
+        assert_eq!(extracted.len(), 3);
+
+        // Multi-folder selection -> falls back cleanly to FileDropDataObject carrying all paths.
+        let cross_dir = vec![f1.clone(), f_other.clone()];
+        assert!(crate::ole_drag_image::try_create_shell_data_object(&cross_dir).is_none());
+        let fallback = create_file_drop_data_object(&cross_dir, DROPEFFECT_NONE);
+        crate::ole_drag_image::attach_shell_drag_image(&fallback, &cross_dir);
+        let DragPayload::Files(fb_extracted) =
+            crate::ole_drop_target::extract_cf_hdrop(&fallback).expect("extract fallback CF_HDROP");
+        assert_eq!(fb_extracted, cross_dir);
+    }
+    crate::desktop_window_state::pump_pending_messages();
+    assert!(com_live_object_counts().all_zero());
+}
+
+#[test]
+fn backdrop_window_registers_and_revokes_ole_drop_target_safely() {
+    let _guard = OLE_TEST_MUTEX.lock();
+    let _ole = OleStaGuard::init().expect("OleStaGuard");
+    let root =
+        crate::desktop_hierarchy::detect_desktop_hierarchy().map_or(0, |h| h.desktop_root_hwnd);
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let bd = crate::backdrop_window::DesktopBackdropWindow::create(
+        root,
+        deskr_core::RectI32::new(-32_000, -32_000, 64, 64),
+        tx,
+        None,
+    )
+    .expect("backdrop");
+    let mut host = WindowsDragDropHost::default();
+    assert!(
+        host.register_drop_target(bd.raw_hwnd(), Box::new(NoopDropHandler))
+            .is_ok()
+    );
+    assert!(host.revoke_drop_target(bd.raw_hwnd()).is_ok());
+    drop(host);
+    drop(bd);
+    crate::desktop_window_state::pump_pending_messages();
+    assert!(com_live_object_counts().all_zero());
+}

@@ -21,7 +21,7 @@
           </svg>
         </div>
         <div>
-          <h1>Deskr <span class="ver mono"><bdi>v1.0.2</bdi></span></h1>
+          <h1>Deskr <span class="ver mono"><bdi>v1.0.3</bdi></span></h1>
           <p class="secondary">
             {store.l(
               'Pure-Rust Windows desktop engine paired with an ephemeral Control Center.',

@@ -4,16 +4,20 @@ use std::time::Duration;
 
 use deskr_core::{
     BoxPlacement, Config, DesktopDocument, FileObjectId, IconSourceKey, ItemKind, ItemMetadata,
-    ItemObservation, MonitorDescriptor, MotionConfig, RectDip, RectI32, ShellItemIdentity,
+    ItemObservation, MonitorDescriptor, MotionConfig, RectI32, ShellItemIdentity,
 };
 use deskr_features::persistence::DebouncedPersistence;
-use deskr_features::unboxed_grid::{DesktopGridSpec, layout_unboxed_entries_with_saved};
+use deskr_features::unboxed_grid::{
+    DesktopGridSpec, layout_unboxed_entries_with_saved, lookup_saved_position,
+};
 use deskr_features::unboxed_items::UnboxedDesktopEntry;
+use deskr_platform::{DropEffect, DropTargetHit};
 use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_render_d2d::D2dRenderer;
 
 use super::*;
-use crate::host_dnd::HostDndCoordinator;
+use crate::host_dnd::{ActiveInternalDrag, HostDndCoordinator, PendingDndOp};
+use crate::host_dnd_ops::drain_and_apply_dnd_ops;
 use crate::host_render::HostRenderState;
 use crate::host_unboxed::HostUnboxedState;
 
@@ -123,101 +127,143 @@ fn sample_unboxed_entry(file_id: u128, name: &str) -> UnboxedDesktopEntry {
     }
 }
 
-#[test]
-fn box_to_desktop_drag_out_removes_item_and_snaps_to_drop_coordinates() {
-    let mut doc = DesktopDocument::new(4);
-    let (b1, t1) = doc
-        .create_box(
-            "Box 1",
-            "Main",
-            BoxPlacement {
-                rect_dip: RectDip::new(40.0, 40.0, 260.0, 200.0),
-                ..BoxPlacement::default()
-            },
+impl DragTestEnv {
+    fn push_and_drain(
+        &mut self,
+        op: PendingDndOp,
+        ts: u64,
+    ) -> crate::host_dnd_ops::DndDrainSummary {
+        self.dnd.shared.borrow_mut().pending_ops.push_back(op);
+        drain_and_apply_dnd_ops(
+            &self.dnd,
+            &mut self.doc,
+            &mut self.render,
+            &mut self.unboxed,
+            &self.manager,
+            &self.monitors,
+            None,
+            ts,
         )
-        .expect("b1");
-    let item_id = doc
-        .add_item(t1, sample_obs(777, "GL.png"), 100)
-        .expect("add");
-    let mut env = DragTestEnv::new(doc);
-    {
-        let mut hctx = env.ctx();
-        begin_box_item_drag(b1, vec![item_id], &mut hctx);
-        assert!(hctx.render.active_item_drag.is_some());
-        assert!(step_box_item_drag(
-            b1,
-            700.0,
-            420.0,
-            Some((740, 460)),
-            &mut hctx
-        ));
-        assert!(finish_box_item_drag(
-            b1,
-            700.0,
-            420.0,
-            Some((740, 460)),
-            &mut hctx
-        ));
     }
-    assert!(env.doc.state().boxes[0].tabs[0].item_ids.is_empty());
-    assert!(env.doc.state().items.is_empty());
-    assert!(env.layout_dirty && env.persistence.is_dirty());
+}
 
-    let work = env.monitors[0].work_area_px;
-    let grid = DesktopGridSpec::for_work_area(work, 96);
-    let (col, row) = grid.cursor_px_to_cell(740, 460);
-    let entry = sample_unboxed_entry(777, "GL.png");
-    let placed =
-        layout_unboxed_entries_with_saved(&[entry], env.unboxed.saved_positions(), work, 96);
-    assert_eq!(placed[0].1, grid.cell_rect(col, row));
+fn box_insert_op(
+    box_id: BoxId,
+    tab_id: TabId,
+    insert_index: Option<usize>,
+    source_box: BoxId,
+    source_tab: TabId,
+    item_ids: Vec<ItemId>,
+) -> PendingDndOp {
+    PendingDndOp::DropOnBox {
+        box_id,
+        hit: DropTargetHit::BoxInsertion {
+            box_id,
+            tab_id,
+            insert_index,
+            preferred_effect: DropEffect::Copy,
+            is_virtual_box: true,
+        },
+        paths: vec![],
+        effect: DropEffect::Copy,
+        internal: Some(ActiveInternalDrag::BoxItems {
+            source_box,
+            source_tab,
+            source_is_manual: true,
+            item_ids,
+            paths: vec![],
+        }),
+    }
 }
 
 #[test]
-fn box_to_box_drag_moves_item_between_manual_tabs() {
+fn multi_item_box_to_desktop_drop_removes_all_and_places_in_non_overlapping_grid_slots() {
     let mut doc = DesktopDocument::new(4);
     let (b1, t1) = doc
-        .create_box(
-            "One",
-            "Main",
-            BoxPlacement {
-                rect_dip: RectDip::new(40.0, 40.0, 260.0, 200.0),
-                ..BoxPlacement::default()
-            },
-        )
+        .create_box("Box 1", "Main", BoxPlacement::default())
         .expect("b1");
-    let (_b2, _t2) = doc
-        .create_box(
-            "Two",
-            "Main",
-            BoxPlacement {
-                rect_dip: RectDip::new(500.0, 40.0, 260.0, 200.0),
-                ..BoxPlacement::default()
-            },
-        )
-        .expect("b2");
-    let item_id = doc
-        .add_item(t1, sample_obs(888, "notes.txt"), 100)
-        .expect("add");
+    let i1 = doc.add_item(t1, sample_obs(701, "A.png"), 100).expect("i1");
+    let i2 = doc.add_item(t1, sample_obs(702, "B.png"), 100).expect("i2");
+    let i3 = doc.add_item(t1, sample_obs(703, "C.png"), 100).expect("i3");
+    let paths: Vec<PathBuf> = ["A.png", "B.png", "C.png"]
+        .iter()
+        .map(|n| PathBuf::from(format!(r"C:\Users\u\Desktop\{n}")))
+        .collect();
     let mut env = DragTestEnv::new(doc);
-    {
-        let mut hctx = env.ctx();
-        begin_box_item_drag(b1, vec![item_id], &mut hctx);
-        assert!(finish_box_item_drag(
-            b1,
-            560.0,
-            120.0,
-            Some((600, 120)),
-            &mut hctx
-        ));
-    }
+    let sum = env.push_and_drain(
+        PendingDndOp::DropOnDesktop {
+            drop_screen_px: (740, 460),
+            paths: paths.clone(),
+            effect: DropEffect::Move,
+            internal: Some(ActiveInternalDrag::BoxItems {
+                source_box: b1,
+                source_tab: t1,
+                source_is_manual: true,
+                item_ids: vec![i1, i2, i3],
+                paths,
+            }),
+        },
+        200,
+    );
+    assert!(sum.doc_changed && sum.positions_changed);
     assert!(env.doc.state().boxes[0].tabs[0].item_ids.is_empty());
-    assert_eq!(env.doc.state().boxes[1].tabs[0].item_ids, vec![item_id]);
+    assert!(env.doc.state().items.is_empty());
+
+    let work = env.monitors[0].work_area_px;
+    let grid = DesktopGridSpec::for_work_area(work, 96);
+    let (base_c, base_r) = grid.cursor_px_to_cell(740, 460);
+    let entries = [
+        sample_unboxed_entry(701, "A.png"),
+        sample_unboxed_entry(702, "B.png"),
+        sample_unboxed_entry(703, "C.png"),
+    ];
+    let placed =
+        layout_unboxed_entries_with_saved(&entries, env.unboxed.saved_positions(), work, 96);
+    assert_eq!(placed[0].1, grid.cell_rect(base_c, base_r));
+    assert_ne!(placed[0].1, placed[1].1);
+    assert_ne!(placed[1].1, placed[2].1);
+    assert_ne!(placed[0].1, placed[2].1);
+}
+
+#[test]
+fn multi_item_box_to_box_and_tab_ole_drop_moves_all_atomically_and_reorders() {
+    let mut doc = DesktopDocument::new(4);
+    let (b1, t1) = doc
+        .create_box("One", "Main", BoxPlacement::default())
+        .expect("b1");
+    let (b2, _t2) = doc
+        .create_box("Two", "Main", BoxPlacement::default())
+        .expect("b2");
+    let t2_alt = doc.add_tab(b2, "Work", TabSource::Manual).expect("tab2");
+    let i1 = doc.add_item(t1, sample_obs(801, "1.txt"), 100).expect("1");
+    let i2 = doc.add_item(t1, sample_obs(802, "2.txt"), 100).expect("2");
+    let i3 = doc.add_item(t1, sample_obs(803, "3.txt"), 100).expect("3");
+    let mut env = DragTestEnv::new(doc);
+    env.render.interactions.entry(b1).or_default().selected = [i1, i2, i3].into_iter().collect();
+
+    // Move all 3 directly onto Box 2's inactive tab pill (`t2_alt`).
+    let sum = env.push_and_drain(
+        box_insert_op(b2, t2_alt, None, b1, t1, vec![i1, i2, i3]),
+        200,
+    );
+    assert!(sum.doc_changed);
+    assert!(env.doc.state().boxes[0].tabs[0].item_ids.is_empty());
+    assert!(env.render.interactions[&b1].selected.is_empty());
+    assert_eq!(env.doc.state().boxes[1].tabs[1].item_ids, vec![i1, i2, i3]);
+    assert_eq!(env.doc.state().boxes[1].active_tab, t2_alt);
+
+    // Reorder [i2, i3] to front inside the same tab preserving both items.
+    let sum2 = env.push_and_drain(
+        box_insert_op(b2, t2_alt, Some(0), b2, t2_alt, vec![i2, i3]),
+        201,
+    );
+    assert!(sum2.doc_changed);
+    assert_eq!(env.doc.state().boxes[1].tabs[1].item_ids, vec![i2, i3, i1]);
 }
 
 #[test]
 fn return_to_desktop_menu_restores_remembered_slot_without_shifting_other_icons() {
     use deskr_core::JournaledDesktopItem;
-    use deskr_features::unboxed_grid::lookup_saved_position;
 
     let mut doc = DesktopDocument::new(4);
     let (b1, t1) = doc
@@ -248,7 +294,6 @@ fn return_to_desktop_menu_restores_remembered_slot_without_shifting_other_icons(
     );
     {
         let mut hctx = env.ctx();
-        // Context-menu Return to Desktop passes drop_screen_px = None.
         assert!(return_items_to_desktop(b1, t1, &[item_id], None, &mut hctx));
     }
     assert!(env.doc.state().boxes[0].tabs[0].item_ids.is_empty());

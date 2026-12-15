@@ -7,6 +7,8 @@ mod gestures;
 mod input;
 #[path = "host_unboxed_render.rs"]
 mod render;
+#[path = "host_unboxed_sync.rs"]
+pub(crate) mod sync_live;
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,12 +32,16 @@ use crate::host_unboxed_drag::{
 };
 
 /// Outcome returned from [`HostUnboxedState::handle_input`] to the host input dispatcher.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct UnboxedInputResult {
     pub(crate) doc_changed: bool,
     pub(crate) positions_changed: bool,
     pub(crate) empty_double_click: bool,
     pub(crate) empty_context_menu: Option<(i32, i32)>,
+    pub(crate) start_ole_drag: Option<(
+        Vec<crate::host_unboxed_drag::DraggedUnboxedItem>,
+        Vec<std::path::PathBuf>,
+    )>,
 }
 
 /// Tracks the rendered `DirectComposition` overlay displaying unboxed desktop items.
@@ -45,6 +51,9 @@ pub(crate) struct HostUnboxedState {
     pub(super) entries: Vec<UnboxedDesktopEntry>,
     pub(super) cached_shell_items: Vec<deskr_core::JournaledDesktopItem>,
     pub(super) saved_positions: BTreeMap<String, (i32, i32)>,
+    pub(super) suppressed_hidden_keys: BTreeSet<String>,
+    pub(super) pending_native_positions: Vec<(deskr_core::ShellItemIdentity, (i32, i32))>,
+    pub(super) active: bool,
     pub(super) positions_dirty: Cell<bool>,
     pub(super) grid: Option<DesktopGridSpec>,
     pub(super) tile_rects_px: Vec<RectI32>,
@@ -80,6 +89,9 @@ impl HostUnboxedState {
             entries: Vec::new(),
             cached_shell_items,
             saved_positions,
+            suppressed_hidden_keys: BTreeSet::new(),
+            pending_native_positions: Vec::new(),
+            active: false,
             positions_dirty: Cell::new(false),
             grid: None,
             tile_rects_px: Vec::new(),
@@ -100,6 +112,19 @@ impl HostUnboxedState {
 
     pub(crate) fn mark_dirty(&mut self) {
         self.dirty = true;
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.active || self.surface_id.is_some()
+    }
+
+    pub(crate) fn teardown_now(
+        &mut self,
+        manager: &mut WindowsDesktopManager,
+        renderer: &mut D2dRenderer,
+        desktop_root: isize,
+    ) {
+        self.teardown(manager, renderer, desktop_root);
     }
 
     pub(crate) fn dragged_screen_px(&self) -> Option<(i32, i32)> {
@@ -153,10 +178,6 @@ impl HostUnboxedState {
             samples.extend(self.saved_positions.values().copied());
         }
         samples
-    }
-
-    pub(crate) fn tile_rects_px(&self) -> &[RectI32] {
-        &self.tile_rects_px
     }
 
     #[cfg(test)]
@@ -235,15 +256,31 @@ impl HostUnboxedState {
         primary: &MonitorDescriptor,
     ) -> Vec<RectI32> {
         let scanned = scan_desktop_entries(desktop_folders);
-        if self.cached_shell_items.is_empty()
+        let entering_overlay = !self.active;
+        if (entering_overlay || self.cached_shell_items.is_empty())
             && !crate::host_adapter::is_headless_test_desktop()
             && let Ok(live_shell) = read_native_desktop_items(monitors)
             && !live_shell.is_empty()
         {
             self.cached_shell_items = live_shell;
+            if entering_overlay {
+                self.suppressed_hidden_keys = sync_live::reconcile_live_shell_activation(
+                    &scanned,
+                    &self.cached_shell_items,
+                    workspace,
+                    monitors,
+                    &mut self.saved_positions,
+                );
+            }
         }
+        self.active = true;
         let doc = DesktopDocument::from_parts(workspace.clone(), Vec::new(), 1).unwrap_or_default();
         self.entries = compute_unboxed_entries(&scanned, &self.cached_shell_items, &doc);
+        sync_live::retain_visible_unboxed_entries(
+            &mut self.entries,
+            &self.suppressed_hidden_keys,
+            monitors,
+        );
         self.work_area_px = primary.work_area_px;
         self.dpi = primary.dpi.max(96);
         let samples = self.native_position_samples();
@@ -282,6 +319,8 @@ impl HostUnboxedState {
             let _ = renderer.destroy_surface(sid);
         }
         self.bound_hwnd = None;
+        self.active = false;
+        self.suppressed_hidden_keys.clear();
         self.entries.clear();
         self.tile_rects_px.clear();
         self.tile_rects_dip.clear();

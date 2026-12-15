@@ -3,15 +3,144 @@
 
 use std::path::PathBuf;
 
-use deskr_core::{BoxId, DesktopDocument, DesktopTab, SortMode, TabId, TabSource};
-use deskr_platform::{
-    DirectoryScanner, DropEffect, DropTargetHit, IconProvider, ShellExecutor, ShellFileOps,
+use deskr_core::{
+    BoxId, DesktopDocument, DesktopTab, ItemId, MonitorDescriptor, SortMode, TabId, TabSource,
 };
+use deskr_platform::{
+    DesktopFolders, DirectoryScanner, DropEffect, DropTargetHit, IconProvider, ShellExecutor,
+    ShellFileOps,
+};
+use deskr_platform_windows::desktop_manager::WindowsDesktopManager;
 use deskr_platform_windows::filesystem::WindowsFilesystem;
 use deskr_platform_windows::icon_extract::WindowsIconProvider;
 use deskr_platform_windows::shell_ops::WindowsShellOps;
 
-use crate::host_dnd::ActiveInternalDrag;
+use crate::host_dnd::{ActiveInternalDrag, HostDndCoordinator, PendingDndOp};
+use crate::host_render::HostRenderState;
+use crate::host_unboxed::HostUnboxedState;
+
+/// Summary returned after draining all queued OLE drag-and-drop operations.
+#[derive(Debug, Default)]
+pub(crate) struct DndDrainSummary {
+    pub(crate) doc_changed: bool,
+    pub(crate) positions_changed: bool,
+}
+
+/// Drains and applies all queued OLE drag-and-drop operations across Boxes and Desktop surfaces.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn drain_and_apply_dnd_ops(
+    dnd: &HostDndCoordinator,
+    doc: &mut DesktopDocument,
+    render: &mut HostRenderState,
+    unboxed: &mut HostUnboxedState,
+    manager: &WindowsDesktopManager,
+    monitors: &[MonitorDescriptor],
+    desktop_folders: Option<&DesktopFolders>,
+    now_epoch_secs: u64,
+) -> DndDrainSummary {
+    let mut summary = DndDrainSummary::default();
+    for op in dnd.take_pending_ops() {
+        apply_single_pending_op(
+            op,
+            doc,
+            render,
+            unboxed,
+            manager,
+            monitors,
+            desktop_folders,
+            now_epoch_secs,
+            &mut summary,
+        );
+    }
+    summary
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_single_pending_op(
+    op: PendingDndOp,
+    doc: &mut DesktopDocument,
+    render: &mut HostRenderState,
+    unboxed: &mut HostUnboxedState,
+    manager: &WindowsDesktopManager,
+    monitors: &[MonitorDescriptor],
+    desktop_folders: Option<&DesktopFolders>,
+    now_epoch_secs: u64,
+    summary: &mut DndDrainSummary,
+) {
+    match op {
+        PendingDndOp::HoverTab { box_id, tab_id } => {
+            summary.doc_changed |= doc.set_active_tab(box_id, tab_id).is_ok();
+        }
+        PendingDndOp::DropOnBox {
+            box_id,
+            hit,
+            paths,
+            effect,
+            internal,
+        } => {
+            let out = apply_drop_op(
+                doc,
+                box_id,
+                hit,
+                &paths,
+                effect,
+                internal.as_ref(),
+                now_epoch_secs,
+            );
+            apply_box_drop_selection_cleanup(out, render, unboxed, summary);
+        }
+        PendingDndOp::DropOnDesktop {
+            drop_screen_px,
+            paths,
+            effect,
+            internal,
+        } => {
+            let out = crate::host_dnd::desktop::apply_desktop_drop_op(
+                doc,
+                render,
+                unboxed,
+                manager,
+                monitors,
+                desktop_folders,
+                drop_screen_px,
+                &paths,
+                effect,
+                internal,
+            );
+            summary.doc_changed |= out.doc_changed;
+            summary.positions_changed |= out.positions_changed;
+            if !out.native_targets.is_empty() {
+                unboxed.queue_native_positions(out.native_targets);
+            }
+        }
+    }
+}
+
+fn apply_box_drop_selection_cleanup(
+    out: BoxDropOutcome,
+    render: &mut HostRenderState,
+    unboxed: &mut HostUnboxedState,
+    summary: &mut DndDrainSummary,
+) {
+    if let Some((src_box, ids)) = out.clear_source_box_selection {
+        let inter = render.interactions.entry(src_box).or_default();
+        for id in ids {
+            inter.selected.remove(&id);
+        }
+    }
+    if !out.clear_unboxed_keys.is_empty() {
+        unboxed.remove_selected_keys(&out.clear_unboxed_keys);
+    }
+    summary.doc_changed |= out.doc_changed;
+}
+
+/// Outcome of applying a [`crate::host_dnd::PendingDndOp::DropOnBox`] operation.
+#[derive(Debug, Default)]
+pub(crate) struct BoxDropOutcome {
+    pub(crate) doc_changed: bool,
+    pub(crate) clear_source_box_selection: Option<(BoxId, Vec<ItemId>)>,
+    pub(crate) clear_unboxed_keys: Vec<String>,
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn apply_drop_op(
@@ -22,11 +151,11 @@ pub(crate) fn apply_drop_op(
     effect: DropEffect,
     internal: Option<&ActiveInternalDrag>,
     now_epoch_secs: u64,
-) -> bool {
+) -> BoxDropOutcome {
     match hit {
         DropTargetHit::ExecutableTile { target_path, .. } => {
             let _ = WindowsShellOps.open_with(&target_path, paths);
-            false
+            BoxDropOutcome::default()
         }
         DropTargetHit::BoxInsertion {
             tab_id,
@@ -45,10 +174,13 @@ pub(crate) fn apply_drop_op(
                     now_epoch_secs,
                 )
             } else {
-                apply_portal_drop(doc, tab_id, paths, effect)
+                BoxDropOutcome {
+                    doc_changed: apply_portal_drop(doc, tab_id, paths, effect),
+                    ..Default::default()
+                }
             }
         }
-        DropTargetHit::None => false,
+        DropTargetHit::None => BoxDropOutcome::default(),
     }
 }
 
@@ -60,50 +192,74 @@ fn find_tab_in_doc(doc: &DesktopDocument, tab_id: TabId) -> Option<&DesktopTab> 
         .find(|t| t.id == tab_id)
 }
 
-fn try_apply_internal_drag(
+fn try_apply_internal_box_drag(
     doc: &mut DesktopDocument,
+    target_box: BoxId,
     tab_id: TabId,
     insert_index: Option<usize>,
     drag: &ActiveInternalDrag,
-) -> Option<bool> {
-    if drag.source_tab == tab_id {
-        return Some(
-            insert_index
-                .is_some_and(|idx| doc.reorder_tab_items(tab_id, &drag.item_ids, idx).is_ok()),
-        );
+) -> Option<BoxDropOutcome> {
+    let ActiveInternalDrag::BoxItems {
+        source_box,
+        source_tab,
+        item_ids,
+        ..
+    } = drag
+    else {
+        return None;
+    };
+    if *source_tab == tab_id {
+        let target_idx = insert_index
+            .unwrap_or_else(|| find_tab_in_doc(doc, tab_id).map_or(0, |t| t.item_ids.len()));
+        let changed = doc.reorder_tab_items(tab_id, item_ids, target_idx).is_ok();
+        return Some(BoxDropOutcome {
+            doc_changed: changed,
+            ..Default::default()
+        });
     }
-    if find_tab_in_doc(doc, drag.source_tab).is_some_and(|t| matches!(t.source, TabSource::Manual))
+    if find_tab_in_doc(doc, *source_tab).is_some_and(|t| matches!(t.source, TabSource::Manual))
+        && find_tab_in_doc(doc, tab_id).is_some_and(|t| matches!(t.source, TabSource::Manual))
     {
         let mut moved = false;
-        for &id in &drag.item_ids {
-            if doc.move_item(id, drag.source_tab, tab_id).is_ok() {
+        for &id in item_ids {
+            if doc.move_item(id, *source_tab, tab_id).is_ok() {
                 moved = true;
             }
         }
-        return Some(moved);
+        if moved && let Some(idx) = insert_index {
+            let _ = doc.reorder_tab_items(tab_id, item_ids, idx);
+        }
+        if moved && *source_box != target_box {
+            let _ = doc.set_active_tab(target_box, tab_id);
+        }
+        return Some(BoxDropOutcome {
+            doc_changed: moved,
+            clear_source_box_selection: moved.then(|| (*source_box, item_ids.clone())),
+            ..Default::default()
+        });
     }
     None
 }
 
 fn apply_manual_drop(
     doc: &mut DesktopDocument,
-    _box_id: BoxId,
+    box_id: BoxId,
     tab_id: TabId,
     insert_index: Option<usize>,
     paths: &[PathBuf],
     internal: Option<&ActiveInternalDrag>,
     now_epoch_secs: u64,
-) -> bool {
+) -> BoxDropOutcome {
     if let Some(drag) = internal
-        && let Some(done) = try_apply_internal_drag(doc, tab_id, insert_index, drag)
+        && let Some(done) = try_apply_internal_box_drag(doc, box_id, tab_id, insert_index, drag)
     {
         return done;
     }
     let Some(tab) = find_tab_in_doc(doc, tab_id) else {
-        return false;
+        return BoxDropOutcome::default();
     };
     if !matches!(tab.source, TabSource::Manual) {
-        return false;
+        return BoxDropOutcome::default();
     }
     let is_manual_none = tab.sort.mode == SortMode::None;
     let manual_opts = deskr_platform::ScanOptions {
@@ -129,7 +285,27 @@ fn apply_manual_drop(
     {
         let _ = doc.reorder_tab_items(tab_id, &added_ids, idx);
     }
-    !added_ids.is_empty()
+    let clear_unboxed_keys = if added_ids.is_empty() {
+        Vec::new()
+    } else {
+        unboxed_keys_from_drag(internal)
+    };
+    BoxDropOutcome {
+        doc_changed: !added_ids.is_empty(),
+        clear_source_box_selection: None,
+        clear_unboxed_keys,
+    }
+}
+
+fn unboxed_keys_from_drag(internal: Option<&ActiveInternalDrag>) -> Vec<String> {
+    let Some(ActiveInternalDrag::UnboxedItems { items, .. }) = internal else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter(|i| !i.identity.is_virtual())
+        .map(|i| deskr_features::unboxed_grid::stable_identity_key(&i.identity))
+        .collect()
 }
 
 fn apply_portal_drop(

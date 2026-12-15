@@ -115,6 +115,13 @@ fn handle_overlay_input_event(ev: &HostInputEvent, hctx: &mut HostInputContext<'
         hctx.manager,
         hctx.now_epoch_secs,
     );
+    if let Some((items, paths)) = res.start_ole_drag {
+        let _ = hctx.dnd.start_outbound_drag_detailed(
+            crate::host_dnd::ActiveInternalDrag::UnboxedItems { items, paths },
+        );
+        hctx.unboxed.mark_dirty();
+        return;
+    }
     if res.doc_changed {
         hctx.persistence.mark_dirty(hctx.now_mono);
         *hctx.layout_dirty = true;
@@ -200,12 +207,6 @@ pub(crate) fn create_default_box(hctx: &mut HostInputContext<'_>) {
             if let Some(tray) = hctx.tray.as_deref_mut() {
                 let _ = tray.set_boxes_visible(true);
             }
-        }
-        if !hctx.config.general.hide_desktop_icons
-            && !hctx.config.general.unboxed_icons_stay_visible
-        {
-            hctx.config.general.hide_desktop_icons = true;
-            hctx.config.general.unboxed_icons_stay_visible = true;
         }
         hctx.persistence.mark_dirty(hctx.now_mono);
         *hctx.layout_dirty = true;

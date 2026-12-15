@@ -19,7 +19,7 @@ use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
-use windows::Win32::System::Ole::{CF_HDROP, DROPEFFECT, ReleaseStgMedium};
+use windows::Win32::System::Ole::{CF_HDROP, DROPEFFECT, DROPEFFECT_NONE, ReleaseStgMedium};
 use windows::Win32::UI::Shell::{CFSTR_PREFERREDDROPEFFECT, DROPFILES};
 use windows_core::{BOOL, Error, HRESULT, Ref, Result as CoreResult, implement};
 
@@ -35,15 +35,15 @@ pub(crate) fn preferred_drop_effect_cf() -> u16 {
     })
 }
 
-/// Builds a COM `IDataObject` serving `CF_HDROP` (`fWide = TRUE`) and `CFSTR_PREFERREDDROPEFFECT`.
+/// Builds a COM `IDataObject` serving `CF_HDROP` (`fWide = TRUE`) and optional `CFSTR_PREFERREDDROPEFFECT`.
 pub(crate) fn create_file_drop_data_object(
     paths: &[PathBuf],
     preferred_effect: DROPEFFECT,
 ) -> IDataObject {
-    let formats = vec![
-        make_hglobal_format(CF_HDROP.0),
-        make_hglobal_format(preferred_drop_effect_cf()),
-    ];
+    let mut formats = vec![make_hglobal_format(CF_HDROP.0)];
+    if preferred_effect != DROPEFFECT_NONE {
+        formats.push(make_hglobal_format(preferred_drop_effect_cf()));
+    }
     LIVE_DATA_OBJECT_COUNT.fetch_add(1, Ordering::Relaxed);
     FileDropDataObject {
         formats,
@@ -105,7 +105,8 @@ impl IDataObject_Impl for FileDropDataObject_Impl {
         let fmt = unsafe { &*pformatetcin };
         let hglobal = if fmt.cfFormat == CF_HDROP.0 && (fmt.tymed & TYMED_HGLOBAL.0 as u32) != 0 {
             build_hdrop_hglobal(&self.paths)?
-        } else if fmt.cfFormat == preferred_drop_effect_cf()
+        } else if self.preferred_effect != DROPEFFECT_NONE.0
+            && fmt.cfFormat == preferred_drop_effect_cf()
             && (fmt.tymed & TYMED_HGLOBAL.0 as u32) != 0
         {
             build_bytes_hglobal(&self.preferred_effect.to_le_bytes())?

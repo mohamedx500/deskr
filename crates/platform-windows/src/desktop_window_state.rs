@@ -65,7 +65,6 @@ pub(crate) struct WindowState {
     pub(crate) last_dpi: Cell<u32>,
     pub(crate) taskbar_created_count: Cell<u32>,
     pub(crate) close_requested: Cell<bool>,
-    pub(crate) drag_drop_registered: Cell<bool>,
     pub(crate) pinning_bottom: Cell<bool>,
     pub(crate) last_visible: Cell<Option<bool>>,
     pub(crate) passthrough_outside_hit_rects: Cell<bool>,
@@ -92,7 +91,6 @@ impl WindowState {
             last_dpi: Cell::new(96),
             taskbar_created_count: Cell::new(0),
             close_requested: Cell::new(false),
-            drag_drop_registered: Cell::new(false),
             pinning_bottom: Cell::new(false),
             last_visible: Cell::new(None),
             passthrough_outside_hit_rects: Cell::new(false),
@@ -126,17 +124,6 @@ pub const fn scale_corner_radius_for_dpi(base_96dpi: i32, dpi: u32) -> i32 {
     }
     let eff = if dpi < 48 { 96 } else { dpi as i32 };
     ((base_96dpi * eff) + 48) / 96
-}
-
-pub(crate) fn set_drag_drop_registered(hwnd: HWND, registered: bool) -> bool {
-    // SAFETY: `GWLP_USERDATA` holds either null or a live `Rc<WindowState>` pointer.
-    let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WindowState;
-    // SAFETY: Shared `&WindowState` safely updates `Cell<bool>` on the owning UI thread.
-    if let Some(state) = unsafe { ptr.as_ref() } {
-        state.drag_drop_registered.replace(registered)
-    } else {
-        false
-    }
 }
 
 pub(crate) fn handle_layer_nchittest(hwnd: HWND, lparam: LPARAM, state: &WindowState) -> LRESULT {
@@ -272,9 +259,7 @@ fn handle_state_msg(
             LRESULT(0)
         }
         WM_DESTROY => {
-            if state.drag_drop_registered.replace(false) {
-                crate::ole_drop_target::revoke_drag_drop_raw(hwnd);
-            }
+            crate::ole_drop_target::revoke_drag_drop_if_registered(hwnd);
             // SAFETY: Forward `WM_DESTROY` to default window procedure.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }

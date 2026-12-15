@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use deskr_core::RectI32;
+use deskr_core::{MonitorDescriptor, RectI32};
 
 use crate::unboxed_grid::{DesktopGridSpec, lookup_saved_position, record_saved_position};
 use crate::unboxed_items::UnboxedDesktopEntry;
@@ -152,4 +152,47 @@ pub fn layout_unboxed_entries_with_saved(
     let grid = DesktopGridSpec::for_work_area(work_area_px, dpi);
     let mut scratch = saved_positions.clone();
     reconcile_unboxed_layout(entries, &mut scratch, &grid).0
+}
+
+/// Returns `true` when `pos_px` falls within any monitor's visible bounds (excluding off-screen parked icons).
+#[must_use]
+pub fn is_pos_visible_on_monitors(pos_px: (i32, i32), monitors: &[MonitorDescriptor]) -> bool {
+    if monitors.is_empty() {
+        return true;
+    }
+    let (x, y) = pos_px;
+    monitors.iter().any(|m| {
+        let b = m.bounds_px;
+        let pad = ((m.dpi.max(96) as i32) * 80) / 96;
+        x >= b.x - pad
+            && y >= b.y - pad
+            && x < b.x.saturating_add(b.width)
+            && y < b.y.saturating_add(b.height)
+    })
+}
+
+/// Allocates `count` non-overlapping desktop grid cells starting from `drop_screen_px` without
+/// touching any cell already in `occupied`.
+#[must_use]
+pub fn allocate_non_overlapping_drop_cells(
+    count: usize,
+    drop_screen_px: (i32, i32),
+    occupied: &mut BTreeSet<(usize, usize)>,
+    grid: &DesktopGridSpec,
+) -> Vec<((usize, usize), (i32, i32))> {
+    let mut out = Vec::with_capacity(count);
+    if count == 0 || grid.work_area_px.width <= 0 || grid.work_area_px.height <= 0 {
+        return out;
+    }
+    let (base_c, base_r) = grid.cursor_px_to_cell(drop_screen_px.0, drop_screen_px.1);
+    for idx in 0..count {
+        let pref_r = (base_r + idx) % grid.rows_per_col.max(1);
+        let col_bump = (base_r + idx) / grid.rows_per_col.max(1);
+        let pref_c = (base_c + col_bump).min(grid.max_cols.saturating_sub(1));
+        if let Some((c, r)) = grid.nearest_free_cell(pref_c, pref_r, occupied) {
+            occupied.insert((c, r));
+            out.push(((c, r), grid.cell_screen_origin(c, r)));
+        }
+    }
+    out
 }

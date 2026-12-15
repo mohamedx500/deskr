@@ -275,24 +275,6 @@ pub(crate) fn occupied_cells_from_rects(
     occupied_cells_from_rects_excluding(tile_rects_px, &excluded, grid)
 }
 
-/// Computes the nearest free desktop grid cell under `screen_px` (for single-item / Box drag-out).
-#[must_use]
-pub(crate) fn preview_target_cell(
-    screen_px: (i32, i32),
-    tile_rects_px: &[RectI32],
-    exclude_idx: Option<usize>,
-    grid: &DesktopGridSpec,
-) -> Option<((usize, usize), RectI32, Rect)> {
-    if grid.work_area_px.width <= 0 || grid.work_area_px.height <= 0 {
-        return None;
-    }
-    let occupied = occupied_cells_from_rects(tile_rects_px, exclude_idx, grid);
-    let (pc, pr) = grid.cursor_px_to_cell(screen_px.0, screen_px.1);
-    let (c, r) = grid.nearest_free_cell(pc, pr, &occupied)?;
-    let rect_px = grid.cell_rect(c, r);
-    Some(((c, r), rect_px, rect_px_to_dip(rect_px, grid.dpi)))
-}
-
 /// Computes non-overlapping destination grid cells for all dragged icons preserving relative offsets.
 #[must_use]
 pub(crate) fn preview_multi_drop_cells(

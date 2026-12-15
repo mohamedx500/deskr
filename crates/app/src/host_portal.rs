@@ -8,6 +8,7 @@ use deskr_core::{BoxPlacement, RectDip, SnapConfig, resolve_topology_placements}
 use deskr_features::portal_inbox::PortalInboxCoordinator;
 use deskr_features::watcher_coalescer::CoalescerConfig;
 use deskr_host::{HostLifecycleState, HostRuntimeContext};
+use deskr_platform::DirectoryScanner;
 use deskr_platform_windows::desktop_session::HostWakeupSignal;
 use deskr_platform_windows::{WindowsFileWatcher, WindowsFilesystem};
 
@@ -34,10 +35,14 @@ pub(crate) fn init_windows_portal_coordinator(
         Some(wakeup.notifier()),
     )
     .ok()?;
+    let desktop_folders = WindowsFilesystem.desktop_folders().ok();
     let watch_desktop = !ctx.safe_mode
         && ctx.config.general.hide_desktop_icons
         && ctx.config.general.unboxed_icons_stay_visible
-        && !ctx.doc.state().boxes.is_empty();
+        && crate::host_input_actions::workspace_has_desktop_items(
+            ctx.doc.state(),
+            desktop_folders.as_ref(),
+        );
     if !ctx.doc.state().boxes.is_empty() || ctx.config.general.first_run_completed {
         let _ = coord.sync_watches_with_desktop(&ctx.doc, &ctx.config.boxes, watch_desktop);
         let now_epoch = SystemTime::now()

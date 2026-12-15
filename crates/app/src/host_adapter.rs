@@ -100,11 +100,15 @@ pub(crate) fn create_windows_adapter(
 ) -> WindowsSurfaceAdapter {
     let headless = is_headless_test_desktop();
     let sub = create_adapter_subsystems(ctx, headless, window_events_tx, wakeup);
-    let unboxed_enabled = !headless
-        && ctx.config.general.hide_desktop_icons
-        && ctx.config.general.unboxed_icons_stay_visible
-        && !ctx.safe_mode;
-    let backdrop_enabled = !headless && ctx.config.general.hide_desktop_icons && !ctx.safe_mode;
+    let desktop_folders = WindowsFilesystem.desktop_folders().ok();
+    let has_boxed_desktop = crate::host_input_actions::workspace_has_desktop_items(
+        ctx.doc.state(),
+        desktop_folders.as_ref(),
+    );
+    let active_dedup =
+        !headless && !ctx.safe_mode && ctx.config.general.hide_desktop_icons && has_boxed_desktop;
+    let unboxed_enabled = active_dedup && ctx.config.general.unboxed_icons_stay_visible;
+    let backdrop_enabled = active_dedup;
     let saved_unboxed = ctx
         .store
         .as_ref()
@@ -119,7 +123,7 @@ pub(crate) fn create_windows_adapter(
         safe_mode: ctx.safe_mode,
         unboxed_enabled,
         backdrop_enabled,
-        desktop_folders: WindowsFilesystem.desktop_folders().ok(),
+        desktop_folders,
         unboxed: HostUnboxedState::with_initial_state(saved_unboxed, initial_shell_items.to_vec()),
         render: sub.render,
         dnd: sub.dnd,
@@ -176,6 +180,7 @@ fn create_tray_and_hotkeys(
 impl WindowsSurfaceAdapter {
     /// Stops background live-wallpaper & XAML workers BEFORE tearing down main-thread Win32 surfaces.
     pub(crate) fn shutdown_surfaces(&mut self) {
+        self.dnd.sync_desktop_targets(&[]);
         self.live_wallpaper.stop();
         self.xaml_styler.detach_all();
         self.cursor_overlay = None;
@@ -227,7 +232,19 @@ impl WindowsSurfaceAdapter {
         {
             ov.set_visible(false);
         }
+        self.sync_desktop_drop_targets();
         self.restack_all_surfaces(workspace);
+    }
+
+    pub(crate) fn sync_desktop_drop_targets(&mut self) {
+        let mut hwnds = Vec::with_capacity(2);
+        if let Some(ov) = self.manager.unboxed_overlay() {
+            hwnds.push(ov.raw_hwnd());
+        }
+        if let Some(ref bd) = self.backdrop {
+            hwnds.push(bd.raw_hwnd());
+        }
+        self.dnd.sync_desktop_targets(&hwnds);
     }
 
     pub(crate) fn restack_all_surfaces(&self, workspace: &WorkspaceState) {
@@ -296,7 +313,17 @@ impl WindowsSurfaceAdapter {
 
     pub(crate) fn sync_backdrop(&mut self, desktop_root: isize, monitors: &[MonitorDescriptor]) {
         if !self.backdrop_enabled {
-            self.backdrop = None;
+            if self.backdrop.is_some() {
+                self.dnd.sync_desktop_targets(
+                    &self
+                        .manager
+                        .unboxed_overlay()
+                        .map(|w| w.raw_hwnd())
+                        .into_iter()
+                        .collect::<Vec<_>>(),
+                );
+                self.backdrop = None;
+            }
             return;
         }
         let Some(bounds) = deskr_platform_windows::backdrop_window::virtual_work_area(monitors)

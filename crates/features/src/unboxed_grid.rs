@@ -8,7 +8,10 @@ use deskr_core::{RectI32, ShellItemIdentity, normalize_path_key};
 #[path = "unboxed_grid_layout.rs"]
 mod layout;
 
-pub use layout::{layout_unboxed_entries_with_saved, reconcile_unboxed_layout};
+pub use layout::{
+    allocate_non_overlapping_drop_cells, is_pos_visible_on_monitors,
+    layout_unboxed_entries_with_saved, reconcile_unboxed_layout,
+};
 
 /// DPI-scaled desktop icon grid strictly inside a monitor work area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,8 +250,16 @@ fn infer_axis_grid(
         if diff > 0 {
             all_gcd = gcd_i32(all_gcd, diff);
         }
-        if diff >= min_step && diff <= max_step {
-            *step_counts.entry(diff).or_insert(0) += 1;
+    }
+    for (i, &a) in uniq.iter().enumerate() {
+        for &b in &uniq[i + 1..] {
+            let diff = b - a;
+            if diff > max_step {
+                break;
+            }
+            if diff >= min_step {
+                *step_counts.entry(diff).or_insert(0) += 1;
+            }
         }
     }
     let step = if all_gcd >= min_step && all_gcd <= max_step {

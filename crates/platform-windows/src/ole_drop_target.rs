@@ -1,9 +1,10 @@
 //! Private COM `IDropTarget` wrapper, `CF_HDROP` decoder, and `RevokeDragDrop` guard.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use deskr_platform::{
@@ -11,8 +12,8 @@ use deskr_platform::{
     PlatformError,
 };
 use windows::Win32::Foundation::{
-    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, E_INVALIDARG, HWND, POINT,
-    POINTL, S_OK,
+    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, E_INVALIDARG, HANDLE, HWND,
+    POINT, POINTL, S_OK,
 };
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{
@@ -29,22 +30,28 @@ use windows::Win32::System::SystemServices::{
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{CLSID_DragDropHelper, DragQueryFileW, HDROP, IDropTargetHelper};
-use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+use windows::Win32::UI::WindowsAndMessaging::{IsWindow, RemovePropW, SetPropW};
+use windows::core::w;
 use windows_core::{BOOL, Error, HRESULT, Ref, Result as CoreResult, implement};
-
-use crate::desktop_window_state::set_drag_drop_registered;
 
 pub(crate) static LIVE_DROP_TARGET_COUNT: AtomicUsize = AtomicUsize::new(0);
 pub(crate) static LIVE_DROP_SOURCE_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-pub(crate) fn create_drop_source(cancel_immediately: bool) -> IDropSource {
+pub(crate) fn create_drop_source(cancel_immediately: bool) -> (IDropSource, Rc<Cell<bool>>) {
+    let escaped = Rc::new(Cell::new(false));
     LIVE_DROP_SOURCE_COUNT.fetch_add(1, Ordering::Relaxed);
-    DeskrDropSource { cancel_immediately }.into()
+    let src = DeskrDropSource {
+        cancel_immediately,
+        escaped: Rc::clone(&escaped),
+    }
+    .into();
+    (src, escaped)
 }
 
 #[implement(IDropSource)]
 struct DeskrDropSource {
     cancel_immediately: bool,
+    escaped: Rc<Cell<bool>>,
 }
 
 impl Drop for DeskrDropSource {
@@ -56,6 +63,9 @@ impl Drop for DeskrDropSource {
 impl IDropSource_Impl for DeskrDropSource_Impl {
     fn QueryContinueDrag(&self, fescapepressed: BOOL, grfkeystate: MODIFIERKEYS_FLAGS) -> HRESULT {
         if self.cancel_immediately || fescapepressed.as_bool() {
+            if fescapepressed.as_bool() {
+                self.escaped.set(true);
+            }
             return DRAGDROP_S_CANCEL;
         }
         if (grfkeystate & (MK_LBUTTON | MK_RBUTTON)).0 == 0 {
@@ -105,7 +115,14 @@ impl OleDropTargetGuard {
         // SAFETY: `hwnd` is a valid window on the current OLE STA thread and `target` implements `IDropTarget`.
         unsafe { RegisterDragDrop(hwnd, &target) }
             .map_err(|e| PlatformError::OperationFailed(format!("RegisterDragDrop failed: {e}")))?;
-        let _ = set_drag_drop_registered(hwnd, true);
+        // SAFETY: Stores a type-safe registration sentinel on any HWND without touching `GWLP_USERDATA`.
+        let _ = unsafe {
+            SetPropW(
+                hwnd,
+                w!("DeskrOleDropRegistered"),
+                Some(HANDLE(std::ptr::dangling_mut())),
+            )
+        };
         Ok(Self { hwnd, target })
     }
 
@@ -115,9 +132,8 @@ impl OleDropTargetGuard {
 
     pub(crate) fn revoke(&mut self) {
         // SAFETY: `IsWindow` verifies `hwnd` has not already been destroyed by `WM_CLOSE`.
-        let valid = unsafe { IsWindow(Some(self.hwnd)).as_bool() };
-        if valid && set_drag_drop_registered(self.hwnd, false) {
-            revoke_drag_drop_raw(self.hwnd);
+        if unsafe { IsWindow(Some(self.hwnd)).as_bool() } {
+            revoke_drag_drop_if_registered(self.hwnd);
         }
     }
 }
@@ -128,9 +144,12 @@ impl Drop for OleDropTargetGuard {
     }
 }
 
-pub(crate) fn revoke_drag_drop_raw(hwnd: HWND) {
-    // SAFETY: Called on the owning STA thread while `hwnd` is still valid (`WM_DESTROY` or guard drop).
-    let _ = unsafe { RevokeDragDrop(hwnd) };
+pub(crate) fn revoke_drag_drop_if_registered(hwnd: HWND) {
+    // SAFETY: `RemovePropW` atomically removes our sentinel if this HWND was registered for OLE D&D.
+    if unsafe { RemovePropW(hwnd, w!("DeskrOleDropRegistered")) }.is_ok() {
+        // SAFETY: Called on the owning STA thread while `hwnd` is still valid (`WM_DESTROY` or guard drop).
+        let _ = unsafe { RevokeDragDrop(hwnd) };
+    }
 }
 
 #[implement(IDropTarget)]
@@ -292,7 +311,7 @@ impl IDropTarget_Impl for DeskrDropTarget_Impl {
     }
 }
 
-fn extract_cf_hdrop(obj: &IDataObject) -> CoreResult<DragPayload> {
+pub(crate) fn extract_cf_hdrop(obj: &IDataObject) -> CoreResult<DragPayload> {
     let fmt = FORMATETC {
         cfFormat: CF_HDROP.0,
         ptd: std::ptr::null_mut(),

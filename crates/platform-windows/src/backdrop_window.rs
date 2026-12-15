@@ -15,9 +15,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HWND_BOTTOM, IsWindow, IsWindowVisible, LWA_ALPHA, MA_NOACTIVATE, RegisterClassExW,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
     SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, UnregisterClassW, WINDOWPOS,
-    WM_CONTEXTMENU, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_MOUSEACTIVATE, WM_NCDESTROY,
-    WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    WM_CONTEXTMENU, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_MOUSEACTIVATE,
+    WM_NCDESTROY, WM_PAINT, WM_RBUTTONUP, WM_SETCURSOR, WM_WINDOWPOSCHANGING, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -218,6 +218,9 @@ unsafe extern "system" fn backdrop_wndproc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if msg == WM_DESTROY {
+        crate::ole_drop_target::revoke_drag_drop_if_registered(hwnd);
+    }
     if msg == WM_NCDESTROY {
         // SAFETY: Clears `GWLP_USERDATA` and reclaims `Rc<BackdropState>` once.
         let ptr = unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) } as *const BackdropState;

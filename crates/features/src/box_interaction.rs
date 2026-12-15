@@ -8,7 +8,8 @@ use deskr_ui_kit::{BoxHitMap, BoxHitTarget, Point};
 
 pub use crate::box_interaction_drag::{BoxDragContext, RubberBandState};
 use crate::box_interaction_drag::{
-    BoxDragKind, BoxDragState, build_box_drag, scrub_scrollbar_offset, step_box_drag,
+    BoxDragKind, BoxDragState, ItemDragCandidate, build_box_drag, scrub_scrollbar_offset,
+    step_box_drag,
 };
 pub use crate::box_interaction_keys::TabRenameState;
 
@@ -121,8 +122,12 @@ pub struct BoxInteractionState {
     pub scroll_offset_dip: f32,
     /// Active rubber-band drag rectangle.
     pub rubber_band: Option<RubberBandState>,
-    /// Pending drag-start candidate before `5 DIP` threshold is crossed.
-    drag_candidate: Option<(ItemId, Point)>,
+    /// Pre-marquee selection snapshot for `Ctrl`/`Shift` rubber-band composition.
+    pub(crate) rubber_band_base: BTreeSet<ItemId>,
+    /// Modifiers held when the active rubber-band drag started.
+    pub(crate) rubber_band_mods: KeyModifiers,
+    /// Pending drag-start candidate before `4 DIP` threshold is crossed.
+    pub(crate) drag_candidate: Option<ItemDragCandidate>,
     /// Active box move or resize drag state.
     box_drag: Option<BoxDragState>,
     /// Active scrollbar thumb/track scrub drag.
@@ -254,23 +259,9 @@ impl BoxInteractionState {
                 BoxInteractionAction::None
             }
             BoxHitTarget::ItemTile { item_id, .. } => {
-                self.filter_focused = false;
-                self.apply_item_click_selection(item_id, mods, ordered_items);
-                self.drag_candidate = Some((item_id, Point::new(x_dip, y_dip)));
-                BoxInteractionAction::Redraw
+                self.on_item_tile_mouse_down(item_id, x_dip, y_dip, mods, ordered_items)
             }
-            BoxHitTarget::EmptyContent => {
-                self.filter_focused = false;
-                if !mods.ctrl && !mods.shift {
-                    self.selected.clear();
-                }
-                let pt = Point::new(x_dip, y_dip);
-                self.rubber_band = Some(RubberBandState {
-                    origin: pt,
-                    current: pt,
-                });
-                BoxInteractionAction::Redraw
-            }
+            BoxHitTarget::EmptyContent => self.on_empty_content_mouse_down(x_dip, y_dip, mods),
             BoxHitTarget::ScrollbarTrack => BoxInteractionAction::None,
         }
     }
@@ -297,29 +288,7 @@ impl BoxInteractionState {
             let cur = cursor_mon_dip.unwrap_or_else(|| Point::new(x_dip, y_dip));
             return step_box_drag(box_id, drag, cur);
         }
-        if let Some((_id, start)) = self.drag_candidate {
-            let dx = x_dip - start.x;
-            let dy = y_dip - start.y;
-            if dx * dx + dy * dy >= 16.0 {
-                self.drag_candidate = None;
-                let items: Vec<ItemId> = self.selected.iter().copied().collect();
-                if !items.is_empty() {
-                    return BoxInteractionAction::StartOutboundDrag { box_id, items };
-                }
-            }
-        }
-        if let Some(ref mut rb) = self.rubber_band {
-            rb.current = Point::new(x_dip, y_dip);
-            let rect = rb.rect();
-            self.selected.clear();
-            for &(id, item_rect) in hit_map.item_rects() {
-                if rect.intersect(item_rect).is_some() {
-                    self.selected.insert(id);
-                }
-            }
-            return BoxInteractionAction::Redraw;
-        }
-        BoxInteractionAction::None
+        self.step_item_drag_or_rubber_band(box_id, x_dip, y_dip, hit_map)
     }
 
     /// Completes box drag / rubber-band / drag candidate / menu button on mouse button release.
@@ -327,7 +296,7 @@ impl BoxInteractionState {
         if button != MouseButton::Left {
             return BoxInteractionAction::None;
         }
-        self.drag_candidate = None;
+        let pending_cand = self.drag_candidate.take();
         let finished_drag = self.box_drag.take();
         self.scrollbar_drag = false;
         if let Some(drag) = finished_drag
@@ -346,7 +315,17 @@ impl BoxInteractionState {
                 items: Vec::new(),
             };
         }
+        if let Some(cand) = pending_cand
+            && cand.collapse_on_click_up
+        {
+            self.selected.clear();
+            self.selected.insert(cand.item_id);
+            self.anchor = Some(cand.item_id);
+            self.focused = Some(cand.item_id);
+            return BoxInteractionAction::Redraw;
+        }
         if self.rubber_band.take().is_some() {
+            self.rubber_band_base.clear();
             BoxInteractionAction::Redraw
         } else {
             BoxInteractionAction::None
@@ -390,3 +369,7 @@ impl BoxInteractionState {
 #[cfg(test)]
 #[path = "box_interaction_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "box_interaction_select_tests.rs"]
+mod select_tests;

@@ -20,20 +20,24 @@ use windows::Win32::System::SystemServices::{
     MK_CONTROL, MK_LBUTTON, MK_SHIFT, MODIFIERKEYS_FLAGS,
 };
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Shell::Common::ITEMIDLIST;
-use windows::Win32::UI::Shell::{ILFree, IShellFolder, SHBindToObject, SHParseDisplayName};
+use windows::Win32::UI::Shell::{IShellFolder, SHBindToObject};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumThreadWindows, HTCLIENT, HTTRANSPARENT, PostMessageW, PostThreadMessageW, SendMessageW,
     WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCHITTEST,
 };
-use windows_core::{BOOL, HSTRING};
+use windows_core::BOOL;
 
 use crate::ole_data_object::{
     LIVE_DATA_OBJECT_COUNT, LIVE_FORMAT_ENUM_COUNT, create_file_drop_data_object,
 };
+pub use crate::ole_drag_image::FileDragResult;
+use crate::ole_drag_image::{attach_shell_drag_image, try_create_shell_data_object};
 use crate::ole_drop_target::{
     LIVE_DROP_SOURCE_COUNT, LIVE_DROP_TARGET_COUNT, OleDropTargetGuard, create_drop_source,
-    effect_to_win32, mask_to_win32,
+    mask_to_win32,
+};
+use crate::shell_desktop_view::{
+    cursor_screen_pos_px, is_point_over_native_desktop, release_active_mouse_capture,
 };
 
 /// Live COM object counts tracked by `deskr-platform-windows` for zero-leak verification.
@@ -113,6 +117,16 @@ pub struct WindowsDragDropHost {
 }
 
 impl WindowsDragDropHost {
+    /// Runs native Windows Shell OLE `DoDragDrop` (`SHCreateDataObject` + `IDragSourceHelper`)
+    /// and reports drop effect, Escape status, final screen cursor, and native-desktop hit state.
+    pub fn start_file_drag_detailed(
+        &mut self,
+        paths: &[PathBuf],
+        allowed: DropEffectMask,
+    ) -> Result<FileDragResult, PlatformError> {
+        run_do_drag_drop_inner(paths, allowed, false)
+    }
+
     /// Invokes the registered `IDropTarget` for `hwnd` with a real `CF_HDROP` `IDataObject`.
     pub fn probe_registered_drop_target_roundtrip(
         &self,
@@ -196,7 +210,7 @@ impl DragDropHost for WindowsDragDropHost {
         paths: &[PathBuf],
         allowed: DropEffectMask,
     ) -> Result<DragOutOutcome, PlatformError> {
-        run_do_drag_drop_inner(paths, allowed, false)
+        run_do_drag_drop_inner(paths, allowed, false).map(|r| r.outcome)
     }
 }
 
@@ -205,32 +219,15 @@ pub fn probe_shell_folder_drop_target(
     folder: &Path,
     paths: &[PathBuf],
 ) -> Result<DropEffect, PlatformError> {
-    struct PidlGuard(*mut ITEMIDLIST);
-    impl Drop for PidlGuard {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                // SAFETY: `self.0` was allocated by `SHParseDisplayName` and is freed once here.
-                unsafe { ILFree(Some(self.0)) };
-            }
-        }
-    }
-
-    let folder_w = HSTRING::from(folder.as_os_str());
-    let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
-    // SAFETY: `folder_w` is valid UTF-16 and `pidl` receives the allocated PIDL.
-    unsafe { SHParseDisplayName(&folder_w, None, &raw mut pidl, 0, None) }
-        .map_err(|e| PlatformError::OperationFailed(format!("SHParseDisplayName: {e}")))?;
-    let _pidl_guard = PidlGuard(pidl);
-
+    let pidl = crate::ole_drag_image::parse_pidl_err(folder)?;
     // SAFETY: `pidl` is a valid PIDL bound to `IShellFolder`.
-    let shell_folder: IShellFolder = unsafe { SHBindToObject(None, pidl, None) }
+    let shell_folder: IShellFolder = unsafe { SHBindToObject(None, pidl.0, None) }
         .map_err(|e| PlatformError::OperationFailed(format!("SHBindToObject: {e}")))?;
     // SAFETY: Queries Windows Shell's real `IDropTarget` for `folder`.
     let shell_target: IDropTarget = unsafe { shell_folder.CreateViewObject(HWND::default()) }
         .map_err(|e| {
             PlatformError::OperationFailed(format!("CreateViewObject<IDropTarget>: {e}"))
         })?;
-
     let data_obj = create_file_drop_data_object(paths, DROPEFFECT_COPY);
     let pt = POINTL { x: 100, y: 100 };
     let mut eff = DROPEFFECT(DROPEFFECT_COPY.0 | DROPEFFECT_MOVE.0 | DROPEFFECT_LINK.0);
@@ -288,7 +285,7 @@ pub fn run_self_canceling_do_drag_drop(
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     });
-    let res = run_do_drag_drop_inner(paths, allowed, true);
+    let res = run_do_drag_drop_inner(paths, allowed, true).map(|r| r.outcome);
     finished.store(true, Ordering::Relaxed);
     let _ = waker.join();
     crate::desktop_window_state::pump_pending_messages();
@@ -310,14 +307,22 @@ fn run_do_drag_drop_inner(
     paths: &[PathBuf],
     allowed: DropEffectMask,
     cancel_immediately: bool,
-) -> Result<DragOutOutcome, PlatformError> {
+) -> Result<FileDragResult, PlatformError> {
     if paths.is_empty() {
         return Err(PlatformError::OperationFailed(
             "cannot start file drag with empty path list".into(),
         ));
     }
-    let data_obj = create_file_drop_data_object(paths, effect_to_win32(DropEffect::Copy));
-    let drop_src = create_drop_source(cancel_immediately);
+    release_active_mouse_capture();
+    let data_obj = if !cancel_immediately {
+        let obj = try_create_shell_data_object(paths)
+            .unwrap_or_else(|| create_file_drop_data_object(paths, DROPEFFECT_NONE));
+        attach_shell_drag_image(&obj, paths);
+        obj
+    } else {
+        create_file_drop_data_object(paths, DROPEFFECT_COPY)
+    };
+    let (drop_src, escaped_flag) = create_drop_source(cancel_immediately);
     let mut performed = DROPEFFECT_NONE;
     // SAFETY: `data_obj` and `drop_src` are valid COM objects on the current OLE STA thread.
     let hr = unsafe {
@@ -328,15 +333,23 @@ fn run_do_drag_drop_inner(
             &raw mut performed,
         )
     };
-    if hr == DRAGDROP_S_DROP {
-        Ok(DragOutOutcome::Completed(win32_to_effect(performed)))
+    let outcome = if hr == DRAGDROP_S_DROP {
+        DragOutOutcome::Completed(win32_to_effect(performed))
     } else if hr == DRAGDROP_S_CANCEL {
-        Ok(DragOutOutcome::Cancelled)
+        DragOutOutcome::Cancelled
     } else {
         hr.ok()
             .map_err(|e| PlatformError::OperationFailed(format!("DoDragDrop: {e}")))?;
-        Ok(DragOutOutcome::Cancelled)
-    }
+        DragOutOutcome::Cancelled
+    };
+    let end_screen_px = cursor_screen_pos_px();
+    let ended_over_native_desktop = end_screen_px.is_some_and(is_point_over_native_desktop);
+    Ok(FileDragResult {
+        outcome,
+        escaped: escaped_flag.get(),
+        end_screen_px,
+        ended_over_native_desktop,
+    })
 }
 
 fn modifiers_to_win32(m: DragModifiers) -> MODIFIERKEYS_FLAGS {

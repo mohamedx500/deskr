@@ -108,6 +108,8 @@ mod ole_data_object;
 #[cfg(windows)]
 pub mod ole_drag_drop;
 #[cfg(windows)]
+mod ole_drag_image;
+#[cfg(windows)]
 mod ole_drop_target;
 #[cfg(windows)]
 pub mod package_identity;

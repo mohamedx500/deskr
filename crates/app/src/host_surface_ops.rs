@@ -265,23 +265,35 @@ impl WindowsSurfaceAdapter {
             config,
             persistence,
             layout_dirty,
+            monitors,
             now_mono,
             now_epoch_secs,
         );
         restore_defaults_requested
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn apply_post_input_dnd_updates(
         &mut self,
         doc: &mut DesktopDocument,
         config: &mut Config,
         persistence: &mut DebouncedPersistence,
         layout_dirty: &mut bool,
+        monitors: &[MonitorDescriptor],
         now_mono: Duration,
         now_epoch_secs: u64,
     ) {
-        let (doc_changed, _tab_switched) = self.dnd.drain_and_apply(doc, now_epoch_secs);
-        if doc_changed {
+        let sum = crate::host_dnd_ops::drain_and_apply_dnd_ops(
+            &self.dnd,
+            doc,
+            &mut self.render,
+            &mut self.unboxed,
+            &self.manager,
+            monitors,
+            self.desktop_folders.as_ref(),
+            now_epoch_secs,
+        );
+        if sum.doc_changed {
             crate::host_input_actions::ensure_dedup_on_desktop_drop(
                 doc,
                 config,
@@ -293,7 +305,9 @@ impl WindowsSurfaceAdapter {
             self.render.workspace_changed = true;
             self.render.mark_all_dirty();
             self.unboxed.mark_dirty();
-        } else if self.unboxed.has_dirty_positions() && !persistence.is_dirty() {
+        } else if (sum.positions_changed || self.unboxed.has_dirty_positions())
+            && !persistence.is_dirty()
+        {
             persistence.mark_dirty(now_mono);
         }
     }
@@ -306,7 +320,11 @@ impl WindowsSurfaceAdapter {
         boxes_visible: bool,
         now_mono: Duration,
     ) -> FrameWaitHint {
-        self.sync_config_side_effects(config, boxes_visible, !doc.state().boxes.is_empty());
+        let has_boxed_desktop = crate::host_input_actions::workspace_has_desktop_items(
+            doc.state(),
+            self.desktop_folders.as_ref(),
+        );
+        self.sync_config_side_effects(config, boxes_visible, has_boxed_desktop);
         let placements = if self.cached_placements.is_empty() {
             &doc.state().default_layouts
         } else {

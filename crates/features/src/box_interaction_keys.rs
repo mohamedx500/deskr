@@ -89,8 +89,24 @@ impl BoxInteractionState {
                 self.navigate_grid(key, mods, ordered_items, cols.max(1), rtl);
                 BoxInteractionAction::Redraw
             }
+            VirtualKey::Other(vk)
+                if mods.ctrl && !mods.alt && (vk == u16::from(b'A') || vk == u16::from(b'a')) =>
+            {
+                self.select_all_items(ordered_items)
+            }
             _ => BoxInteractionAction::None,
         }
+    }
+
+    fn select_all_items(&mut self, ordered_items: &[ItemId]) -> BoxInteractionAction {
+        self.selected = ordered_items.iter().copied().collect();
+        if self.anchor.is_none() {
+            self.anchor = ordered_items.first().copied();
+        }
+        if self.focused.is_none() {
+            self.focused = ordered_items.first().copied();
+        }
+        BoxInteractionAction::Redraw
     }
 
     fn handle_escape_key(&mut self) -> BoxInteractionAction {

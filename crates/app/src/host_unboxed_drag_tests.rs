@@ -253,3 +253,95 @@ fn resolve_box_at_screen_px_hits_topmost_visible_box_and_misses_empty_desktop() 
         None
     );
 }
+
+fn mk_scan_entry(id: u128, name: &str) -> deskr_platform::ScannedEntry {
+    deskr_platform::ScannedEntry {
+        source: IconSourceKey::FileId {
+            volume_serial: 1,
+            file_id: id,
+        },
+        path: PathBuf::from(format!(r"C:\Users\u\Desktop\{name}")),
+        file_name: name.into(),
+        extension: "txt".into(),
+        kind: deskr_core::ItemKind::File,
+        metadata: deskr_core::ItemMetadata::default(),
+        is_hidden: false,
+        is_system: false,
+        is_directory: false,
+    }
+}
+
+fn mk_shell_entry(id: u128, name: &str, pos: (i32, i32)) -> deskr_core::JournaledDesktopItem {
+    deskr_core::JournaledDesktopItem {
+        identity: ShellItemIdentity::filesystem(
+            Some(FileObjectId {
+                volume_serial: 1,
+                file_id_128: id,
+            }),
+            &format!(r"C:\Users\u\Desktop\{name}"),
+            false,
+        ),
+        display_name: name.into(),
+        original_pos_px: Some(pos),
+        monitor_id: Some("MON-1".into()),
+        dpi: 96,
+        hidden_in_box: None,
+    }
+}
+
+#[test]
+fn live_shell_activation_suppresses_offscreen_and_hidden_icons_and_beats_stale_saved() {
+    use deskr_features::unboxed_items::compute_unboxed_entries;
+    use deskr_platform::DesktopFolders;
+
+    let mons = vec![MonitorDescriptor {
+        stable_id: "MON-1".into(),
+        bounds_px: RectI32::new(0, 0, 1920, 1080),
+        work_area_px: RectI32::new(0, 0, 1920, 1032),
+        dpi: 96,
+        is_primary: true,
+    }];
+    let scanned = vec![
+        mk_scan_entry(1, "VisibleA.txt"),
+        mk_scan_entry(2, "VisibleB.txt"),
+        mk_scan_entry(3, "ParkedByOtherApp.txt"),
+        mk_scan_entry(4, "HiddenFromExplorer.txt"),
+    ];
+    let live_shell = vec![
+        mk_shell_entry(1, "VisibleA.txt", (14, 2)),
+        mk_shell_entry(2, "VisibleB.txt", (166, 202)),
+        mk_shell_entry(3, "ParkedByOtherApp.txt", (-10_000, -10_000)),
+    ];
+    let doc = DesktopDocument::new(4);
+    let mut saved = BTreeMap::new();
+    saved.insert(stable_identity_key(&live_shell[0].identity), (900, 700));
+    let suppressed = crate::host_unboxed::sync_live::reconcile_live_shell_activation(
+        &scanned,
+        &live_shell,
+        doc.state(),
+        &mons,
+        &mut saved,
+    );
+    let mut entries = compute_unboxed_entries(&scanned, &live_shell, &doc);
+    crate::host_unboxed::sync_live::retain_visible_unboxed_entries(
+        &mut entries,
+        &suppressed,
+        &mons,
+    );
+    let names: Vec<&str> = entries.iter().map(|e| e.display_name.as_str()).collect();
+    assert_eq!(names, vec!["VisibleA.txt", "VisibleB.txt"]);
+
+    let grid = DesktopGridSpec::for_work_area(mons[0].work_area_px, 96);
+    let (placed, _) = reconcile_unboxed_layout(&entries, &mut saved, &grid);
+    assert_eq!((placed[0].1.x, placed[0].1.y), (14, 2));
+    assert_eq!((placed[1].1.x, placed[1].1.y), (166, 202));
+
+    let folders = DesktopFolders {
+        user_desktop: PathBuf::from(r"C:\Users\u\Desktop"),
+        public_desktop: None,
+    };
+    assert!(!crate::host_input_actions::workspace_has_desktop_items(
+        doc.state(),
+        Some(&folders)
+    ));
+}

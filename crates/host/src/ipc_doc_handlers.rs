@@ -79,13 +79,6 @@ pub(crate) fn handle_create_box(
     {
         Ok((box_id, tab_id)) => {
             ctx.boxes_visible = true;
-            if !ctx.config.general.hide_desktop_icons
-                && !ctx.config.general.unboxed_icons_stay_visible
-            {
-                ctx.config.general.hide_desktop_icons = true;
-                ctx.config.general.unboxed_icons_stay_visible = true;
-                let _ = persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
-            }
             ctx.persistence.mark_dirty(now_mono);
             ctx.layout_dirty = true;
             ctx.pending_events.push(IpcEvent::WorkspaceChanged);
@@ -293,8 +286,16 @@ pub(crate) fn handle_set_icons_visible(
             "cannot hide desktop icons while Safe Mode is active",
         );
     }
-    if !visible && (ctx.doc.state().boxes.is_empty() || !ctx.boxes_visible) {
-        return IpcResponse::Ack;
+    if !visible {
+        ctx.config.general.hide_desktop_icons = true;
+        ctx.config.general.unboxed_icons_stay_visible = true;
+        let _ = persist_config_atomic(&ctx.config, &ctx.paths.config_toml);
+        ctx.layout_dirty = true;
+        if !crate::lifecycle_adapter::workspace_has_any_boxed_items(ctx.doc.state())
+            || !ctx.boxes_visible
+        {
+            return IpcResponse::Ack;
+        }
     }
     if let Err(e) = host.set_desktop_icons_visible(visible) {
         return err_resp(IpcErrorCode::Internal, &e.to_string());

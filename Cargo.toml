@@ -20,7 +20,7 @@ members = [
 exclude = ["fuzz", "tests/e2e", "apps/center-ui/src-tauri", "apps/xaml-styler", "apps/shell-menu"]
 
 [workspace.package]
-version = "1.0.2"
+version = "1.0.3"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/mohamedx500/deskr"
@@ -53,19 +53,19 @@ windows = "0.62"
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
-deskr-core = { version = "1.0.2", path = "crates/core" }
-deskr-anim = { version = "1.0.2", path = "crates/anim" }
-deskr-ui-kit = { version = "1.0.2", path = "crates/ui-kit" }
-deskr-platform = { version = "1.0.2", path = "crates/platform" }
-deskr-platform-windows = { version = "1.0.2", path = "crates/platform-windows" }
-deskr-platform-linux = { version = "1.0.2", path = "crates/platform-linux" }
-deskr-render-d2d = { version = "1.0.2", path = "crates/render-d2d" }
-deskr-features = { version = "1.0.2", path = "crates/features" }
-deskr-ipc = { version = "1.0.2", path = "crates/ipc" }
-deskr-host = { version = "1.0.2", path = "crates/host" }
-deskr-center = { version = "1.0.2", path = "crates/center" }
-deskr-guard = { version = "1.0.2", path = "crates/guard" }
-deskr-worker = { version = "1.0.2", path = "crates/worker" }
+deskr-core = { version = "1.0.3", path = "crates/core" }
+deskr-anim = { version = "1.0.3", path = "crates/anim" }
+deskr-ui-kit = { version = "1.0.3", path = "crates/ui-kit" }
+deskr-platform = { version = "1.0.3", path = "crates/platform" }
+deskr-platform-windows = { version = "1.0.3", path = "crates/platform-windows" }
+deskr-platform-linux = { version = "1.0.3", path = "crates/platform-linux" }
+deskr-render-d2d = { version = "1.0.3", path = "crates/render-d2d" }
+deskr-features = { version = "1.0.3", path = "crates/features" }
+deskr-ipc = { version = "1.0.3", path = "crates/ipc" }
+deskr-host = { version = "1.0.3", path = "crates/host" }
+deskr-center = { version = "1.0.3", path = "crates/center" }
+deskr-guard = { version = "1.0.3", path = "crates/guard" }
+deskr-worker = { version = "1.0.3", path = "crates/worker" }
 
 [profile.release]
 opt-level = "s"

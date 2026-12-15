@@ -201,8 +201,27 @@ pub trait LifecycleSurfaceAdapter {
     fn desktop_icon_state(&self) -> Result<deskr_platform::DesktopIconState, PlatformError> {
         Err(PlatformError::Unsupported("desktop_icon_state"))
     }
+    /// Returns `true` only when at least one Box actually contains desktop-managed items
+    /// requiring native desktop deduplication (strictly `false` for empty boxes).
+    fn has_boxed_desktop_items(&self, workspace: &WorkspaceState) -> bool {
+        workspace_has_any_boxed_items(workspace)
+    }
+
+    /// Invoked right after native `SHELLDLL_DefView` visibility is restored to visible.
+    fn on_native_desktop_restored(&mut self) {}
+
     /// Returns the PID of `explorer.exe` currently owning `SHELLDLL_DefView`, if detected.
     fn current_explorer_pid(&self) -> Option<u32> {
         None
     }
+}
+
+/// Returns `true` when at least one box contains at least one item.
+#[must_use]
+pub fn workspace_has_any_boxed_items(workspace: &WorkspaceState) -> bool {
+    !workspace.boxes.is_empty()
+        && workspace
+            .boxes
+            .iter()
+            .any(|b| b.tabs.iter().any(|t| !t.item_ids.is_empty()))
 }

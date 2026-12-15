@@ -1,36 +1,51 @@
-//! OLE drag-and-drop bridge for box windows (`Manual` refs, `FolderPortal`, `ExecutableTile`, reorder).
+//! OLE drag-and-drop bridge for box windows (`Manual` refs, `FolderPortal`, `ExecutableTile`, reorder)
+//! and desktop drop targets (`UnboxedDesktopOverlay` / `DesktopBackdropWindow`).
 #![cfg(windows)]
 
+#[path = "host_dnd_desktop.rs"]
+pub(crate) mod desktop;
+
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use deskr_core::{BoxId, DesktopDocument, ItemId, TabId};
+use deskr_core::{BoxId, ItemId, TabId};
 use deskr_platform::{
-    DragDropHost, DragModifiers, DragOutOutcome, DragPayload, DropEffect, DropEffectMask,
-    DropFeedback, DropTargetHandler, DropTargetHit, negotiate_drop_effect,
+    DragDropHost, DragModifiers, DragPayload, DropEffect, DropEffectMask, DropFeedback,
+    DropTargetHandler, DropTargetHit, negotiate_drop_effect,
 };
-use deskr_platform_windows::ole_drag_drop::WindowsDragDropHost;
+use deskr_platform_windows::ole_drag_drop::{FileDragResult, WindowsDragDropHost};
 use deskr_ui_kit::{BoxHitMap, BoxHitTarget};
 
-use crate::host_dnd_ops::apply_drop_op;
+use crate::host_unboxed_drag::DraggedUnboxedItem;
+use desktop::DesktopDropHandler;
 
 #[derive(Debug, Clone)]
 pub(crate) struct BoxDropSnapshot {
     pub(crate) box_id: BoxId,
     pub(crate) active_tab: TabId,
     pub(crate) is_virtual_box: bool,
+    pub(crate) tab_is_virtual: BTreeMap<TabId, bool>,
     pub(crate) hit_map: BoxHitMap,
     pub(crate) item_paths: BTreeMap<ItemId, PathBuf>,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct ActiveInternalDrag {
-    pub(crate) source_tab: TabId,
-    pub(crate) item_ids: Vec<ItemId>,
+pub(crate) enum ActiveInternalDrag {
+    BoxItems {
+        source_box: BoxId,
+        source_tab: TabId,
+        source_is_manual: bool,
+        item_ids: Vec<ItemId>,
+        paths: Vec<PathBuf>,
+    },
+    UnboxedItems {
+        items: Vec<DraggedUnboxedItem>,
+        paths: Vec<PathBuf>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -39,12 +54,25 @@ pub(crate) enum PendingDndOp {
         box_id: BoxId,
         tab_id: TabId,
     },
-    Drop {
+    DropOnBox {
         box_id: BoxId,
         hit: DropTargetHit,
         paths: Vec<PathBuf>,
         effect: DropEffect,
+        internal: Option<ActiveInternalDrag>,
     },
+    DropOnDesktop {
+        drop_screen_px: (i32, i32),
+        paths: Vec<PathBuf>,
+        effect: DropEffect,
+        internal: Option<ActiveInternalDrag>,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OutboundDragOutcome {
+    pub(crate) result: FileDragResult,
+    pub(crate) consumed_by_deskr_target: bool,
 }
 
 #[derive(Default)]
@@ -54,25 +82,17 @@ pub(crate) struct DndSharedState {
     pub(crate) active_hover_tile: Option<ItemId>,
     pub(crate) tab_hover_since: Option<(BoxId, TabId, Instant)>,
     pub(crate) internal_drag: Option<ActiveInternalDrag>,
+    pub(crate) consumed_by_deskr_target: bool,
     pub(crate) pending_ops: VecDeque<PendingDndOp>,
 }
 
+#[derive(Default)]
 pub(crate) struct HostDndCoordinator {
     pub(crate) ole_host: WindowsDragDropHost,
     pub(crate) shared: Rc<RefCell<DndSharedState>>,
     registered_hwnds: BTreeMap<BoxId, isize>,
+    registered_desktop_hwnds: BTreeSet<isize>,
     wakeup: Option<Arc<dyn Fn() + Send + Sync>>,
-}
-
-impl Default for HostDndCoordinator {
-    fn default() -> Self {
-        Self {
-            ole_host: WindowsDragDropHost::default(),
-            shared: Rc::new(RefCell::new(DndSharedState::default())),
-            registered_hwnds: BTreeMap::new(),
-            wakeup: None,
-        }
-    }
 }
 
 impl HostDndCoordinator {
@@ -107,70 +127,72 @@ impl HostDndCoordinator {
         }
     }
 
+    /// Registers or revokes OLE `IDropTarget` on Deskr's desktop surfaces (`UnboxedOverlay` / `Backdrop`).
+    pub(crate) fn sync_desktop_targets(&mut self, hwnds: &[isize]) {
+        let desired: BTreeSet<isize> = hwnds.iter().copied().filter(|&h| h != 0).collect();
+        let stale: Vec<isize> = self
+            .registered_desktop_hwnds
+            .difference(&desired)
+            .copied()
+            .collect();
+        for hwnd in stale {
+            self.registered_desktop_hwnds.remove(&hwnd);
+            let _ = self.ole_host.revoke_drop_target(hwnd);
+        }
+        for hwnd in desired {
+            if !self.registered_desktop_hwnds.contains(&hwnd) {
+                let handler = Box::new(DesktopDropHandler {
+                    shared: Rc::clone(&self.shared),
+                    wakeup: self.wakeup.clone(),
+                });
+                if self.ole_host.register_drop_target(hwnd, handler).is_ok() {
+                    self.registered_desktop_hwnds.insert(hwnd);
+                }
+            }
+        }
+    }
+
     pub(crate) fn update_snapshot(&self, snap: BoxDropSnapshot) {
         self.shared.borrow_mut().boxes.insert(snap.box_id, snap);
     }
 
-    pub(crate) fn start_outbound_drag(
+    /// Runs a synchronous native Windows Shell OLE `DoDragDrop` session for internal Box or Desktop items.
+    pub(crate) fn start_outbound_drag_detailed(
         &mut self,
-        _source_box: BoxId,
-        source_tab: TabId,
-        item_ids: Vec<ItemId>,
-        paths: Vec<PathBuf>,
-    ) -> Option<DragOutOutcome> {
+        internal: ActiveInternalDrag,
+    ) -> Option<OutboundDragOutcome> {
+        let paths = match &internal {
+            ActiveInternalDrag::BoxItems { paths, .. }
+            | ActiveInternalDrag::UnboxedItems { paths, .. } => paths.clone(),
+        };
         if paths.is_empty() {
             return None;
         }
-        self.shared.borrow_mut().internal_drag = Some(ActiveInternalDrag {
-            source_tab,
-            item_ids,
-        });
+        {
+            let mut st = self.shared.borrow_mut();
+            st.consumed_by_deskr_target = false;
+            st.internal_drag = Some(internal);
+        }
         let res = self
             .ole_host
-            .start_file_drag(&paths, DropEffectMask::ALL)
+            .start_file_drag_detailed(&paths, DropEffectMask::ALL)
             .ok();
-        self.shared.borrow_mut().internal_drag = None;
-        res
+        let consumed = {
+            let mut st = self.shared.borrow_mut();
+            st.internal_drag = None;
+            st.active_hover_box = None;
+            st.active_hover_tile = None;
+            st.tab_hover_since = None;
+            st.consumed_by_deskr_target
+        };
+        res.map(|result| OutboundDragOutcome {
+            result,
+            consumed_by_deskr_target: consumed,
+        })
     }
 
-    pub(crate) fn drain_and_apply(
-        &self,
-        doc: &mut DesktopDocument,
-        now_epoch_secs: u64,
-    ) -> (bool, bool) {
-        let ops: Vec<PendingDndOp> = self.shared.borrow_mut().pending_ops.drain(..).collect();
-        let mut doc_changed = false;
-        let mut tab_switched = false;
-        for op in ops {
-            match op {
-                PendingDndOp::HoverTab { box_id, tab_id } => {
-                    if doc.set_active_tab(box_id, tab_id).is_ok() {
-                        doc_changed = true;
-                        tab_switched = true;
-                    }
-                }
-                PendingDndOp::Drop {
-                    box_id,
-                    hit,
-                    paths,
-                    effect,
-                } => {
-                    let internal = self.shared.borrow_mut().internal_drag.take();
-                    if apply_drop_op(
-                        doc,
-                        box_id,
-                        hit,
-                        &paths,
-                        effect,
-                        internal.as_ref(),
-                        now_epoch_secs,
-                    ) {
-                        doc_changed = true;
-                    }
-                }
-            }
-        }
-        (doc_changed, tab_switched)
+    pub(crate) fn take_pending_ops(&self) -> Vec<PendingDndOp> {
+        self.shared.borrow_mut().pending_ops.drain(..).collect()
     }
 }
 
@@ -255,11 +277,14 @@ impl DropTargetHandler for BoxDropHandler {
         st.tab_hover_since = None;
         let DragPayload::Files(paths) = payload;
         if fb.effect != DropEffect::None {
-            st.pending_ops.push_back(PendingDndOp::Drop {
+            let internal = st.internal_drag.take();
+            st.consumed_by_deskr_target = true;
+            st.pending_ops.push_back(PendingDndOp::DropOnBox {
                 box_id: self.box_id,
                 hit: fb.hit.clone(),
                 paths: paths.clone(),
                 effect: fb.effect,
+                internal,
             });
         }
         drop(st);
@@ -281,23 +306,17 @@ fn evaluate_hover(
     };
     st.active_hover_box = Some(box_id);
     st.active_hover_tile = None;
-    match snap.hit_map.hit_test(x_dip, y_dip) {
-        BoxHitTarget::TabPill(tab_id) if tab_id != snap.active_tab => {
-            let switch = match st.tab_hover_since {
-                Some((b, t, since)) if b == box_id && t == tab_id => {
-                    since.elapsed() >= Duration::from_millis(350)
-                }
-                _ => {
-                    st.tab_hover_since = Some((box_id, tab_id, Instant::now()));
-                    false
-                }
-            };
-            if switch {
-                st.pending_ops
-                    .push_back(PendingDndOp::HoverTab { box_id, tab_id });
-                st.tab_hover_since = None;
+    let hit = match snap.hit_map.hit_test(x_dip, y_dip) {
+        BoxHitTarget::TabPill(tab_id) => {
+            if tab_id != snap.active_tab {
+                track_tab_hover_switch(st, box_id, tab_id);
             }
-            DropFeedback::default()
+            let is_virt = snap
+                .tab_is_virtual
+                .get(&tab_id)
+                .copied()
+                .unwrap_or(snap.is_virtual_box);
+            box_insertion_hit_for_tab(box_id, tab_id, is_virt, None)
         }
         BoxHitTarget::ItemTile {
             item_id,
@@ -307,38 +326,62 @@ fn evaluate_hover(
             st.tab_hover_since = None;
             if is_executable && let Some(path) = snap.item_paths.get(&item_id) {
                 st.active_hover_tile = Some(item_id);
-                let hit = DropTargetHit::ExecutableTile {
+                DropTargetHit::ExecutableTile {
                     box_id,
                     tab_id: snap.active_tab,
                     item_id,
                     target_path: path.clone(),
-                };
-                let effect = negotiate_drop_effect(allowed, modifiers, &hit);
-                return DropFeedback { effect, hit };
+                }
+            } else {
+                box_insertion_hit_for_tab(
+                    box_id,
+                    snap.active_tab,
+                    snap.is_virtual_box,
+                    Some(slot_idx),
+                )
             }
-            let hit = box_insertion_hit(&snap, Some(slot_idx));
-            let effect = negotiate_drop_effect(allowed, modifiers, &hit);
-            DropFeedback { effect, hit }
         }
         _ => {
             st.tab_hover_since = None;
-            let hit = box_insertion_hit(&snap, None);
-            let effect = negotiate_drop_effect(allowed, modifiers, &hit);
-            DropFeedback { effect, hit }
+            box_insertion_hit_for_tab(box_id, snap.active_tab, snap.is_virtual_box, None)
         }
+    };
+    let effect = negotiate_drop_effect(allowed, modifiers, &hit);
+    DropFeedback { effect, hit }
+}
+
+fn track_tab_hover_switch(st: &mut DndSharedState, box_id: BoxId, tab_id: TabId) {
+    let switch = match st.tab_hover_since {
+        Some((b, t, since)) if b == box_id && t == tab_id => {
+            since.elapsed() >= Duration::from_millis(350)
+        }
+        _ => {
+            st.tab_hover_since = Some((box_id, tab_id, Instant::now()));
+            false
+        }
+    };
+    if switch {
+        st.pending_ops
+            .push_back(PendingDndOp::HoverTab { box_id, tab_id });
+        st.tab_hover_since = None;
     }
 }
 
-fn box_insertion_hit(snap: &BoxDropSnapshot, insert_index: Option<usize>) -> DropTargetHit {
+fn box_insertion_hit_for_tab(
+    box_id: BoxId,
+    tab_id: TabId,
+    is_virtual_box: bool,
+    insert_index: Option<usize>,
+) -> DropTargetHit {
     DropTargetHit::BoxInsertion {
-        box_id: snap.box_id,
-        tab_id: snap.active_tab,
+        box_id,
+        tab_id,
         insert_index,
-        preferred_effect: if snap.is_virtual_box {
+        preferred_effect: if is_virtual_box {
             DropEffect::Copy
         } else {
             DropEffect::Move
         },
-        is_virtual_box: snap.is_virtual_box,
+        is_virtual_box,
     }
 }

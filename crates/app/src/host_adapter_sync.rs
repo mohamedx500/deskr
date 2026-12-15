@@ -25,11 +25,11 @@ impl WindowsSurfaceAdapter {
         &mut self,
         config: &Config,
         boxes_visible: bool,
-        has_boxes: bool,
+        has_boxed_desktop: bool,
     ) {
         self.sync_hotkey_locale_and_visibility(config, boxes_visible);
         self.sync_render_and_icon_prefs(config);
-        self.sync_overlay_and_backdrop_flags(config, has_boxes);
+        self.sync_overlay_and_backdrop_flags(config, has_boxed_desktop);
     }
 
     fn sync_hotkey_locale_and_visibility(&mut self, config: &Config, boxes_visible: bool) {
@@ -88,19 +88,30 @@ impl WindowsSurfaceAdapter {
         }
     }
 
-    fn sync_overlay_and_backdrop_flags(&mut self, config: &Config, has_boxes: bool) {
+    fn sync_overlay_and_backdrop_flags(&mut self, config: &Config, has_boxed_desktop: bool) {
         let active_dedup = !is_headless_test_desktop()
             && !self.safe_mode
             && config.general.hide_desktop_icons
-            && has_boxes;
+            && has_boxed_desktop;
         self.backdrop_enabled = active_dedup;
         self.unboxed_enabled = active_dedup && config.general.unboxed_icons_stay_visible;
-        if !self.backdrop_enabled {
+        if !self.backdrop_enabled && self.backdrop.is_some() {
+            self.dnd.sync_desktop_targets(&[]);
             self.backdrop = None;
-        } else if self.backdrop.is_none() && self.last_desktop_root != 0 {
+        } else if self.backdrop_enabled && self.backdrop.is_none() && self.last_desktop_root != 0 {
             let mons = self.cached_monitors.clone();
             self.sync_backdrop(self.last_desktop_root, &mons);
+            self.sync_desktop_drop_targets();
             self.render.visibility_restack_needed = true;
+        }
+        if !self.unboxed_enabled && self.unboxed.is_active() {
+            self.dnd.sync_desktop_targets(&[]);
+            self.unboxed.teardown_now(
+                &mut self.manager,
+                &mut self.renderer,
+                self.last_desktop_root,
+            );
+            self.sync_desktop_drop_targets();
         }
         self.cursor_overlay = sync_cursor_overlay_instance(
             self.cursor_overlay.take(),
@@ -166,10 +177,21 @@ pub(crate) fn sync_focus_and_dnd(
         .iter()
         .map(|it| (it.id, PathBuf::from(&it.path)))
         .collect();
+    let tab_is_virtual: BTreeMap<deskr_core::TabId, bool> = dbox
+        .tabs
+        .iter()
+        .map(|t| {
+            (
+                t.id,
+                matches!(t.source, TabSource::Manual | TabSource::RuleBased { .. }),
+            )
+        })
+        .collect();
     dnd.update_snapshot(BoxDropSnapshot {
         box_id: dbox.id,
         active_tab: tab.id,
         is_virtual_box: matches!(tab.source, TabSource::Manual | TabSource::RuleBased { .. }),
+        tab_is_virtual,
         hit_map: hit_map.clone(),
         item_paths,
     });

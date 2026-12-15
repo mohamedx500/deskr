@@ -51,11 +51,14 @@ pub(crate) fn apply_coordinator_batches(
     Ok(())
 }
 
-fn should_watch_desktop_for_overlay(ctx: &HostRuntimeContext) -> bool {
+fn should_watch_desktop_for_overlay(
+    ctx: &HostRuntimeContext,
+    adapter: &dyn LifecycleSurfaceAdapter,
+) -> bool {
     !ctx.safe_mode
         && ctx.config.general.hide_desktop_icons
         && ctx.config.general.unboxed_icons_stay_visible
-        && !ctx.doc.state().boxes.is_empty()
+        && adapter.has_boxed_desktop_items(ctx.doc.state())
 }
 
 fn rescan_coordinator(
@@ -68,7 +71,7 @@ fn rescan_coordinator(
     if ctx.safe_mode {
         return;
     }
-    let watch_desktop = should_watch_desktop_for_overlay(ctx);
+    let watch_desktop = should_watch_desktop_for_overlay(ctx, adapter);
     let _ = coord.sync_watches_with_desktop(&ctx.doc, &ctx.config.boxes, watch_desktop);
     if let Ok(report) = coord.reconcile_initial(
         &mut ctx.doc,
@@ -114,7 +117,7 @@ pub(crate) fn flush_and_sync_state(
     if ctx.layout_dirty {
         ctx.layout_dirty = false;
         adapter.set_safe_mode(ctx.safe_mode);
-        let watch_desktop = should_watch_desktop_for_overlay(ctx);
+        let watch_desktop = should_watch_desktop_for_overlay(ctx, adapter);
         if !ctx.safe_mode
             && let Some(coord) = coordinator
         {
@@ -256,7 +259,7 @@ fn try_complete_taskbar_recovery(
         return false;
     }
     state.hierarchy = Some(hierarchy.clone());
-    if hide_icons_enabled && !safe_mode {
+    if hide_icons_enabled && !safe_mode && adapter.has_boxed_desktop_items(workspace) {
         if hierarchy.defview_hwnd.is_none() {
             return false;
         }
@@ -286,9 +289,10 @@ pub(crate) fn reconcile_desktop_icon_safety(
     } else {
         adapter.has_valid_quick_hide_backdrop()
     };
+    let has_boxed_desktop = adapter.has_boxed_desktop_items(ctx.doc.state());
     let allow_hide = !ctx.safe_mode
         && ctx.config.general.hide_desktop_icons
-        && !ctx.doc.state().boxes.is_empty()
+        && has_boxed_desktop
         && surfaces_ready;
 
     if allow_hide {
@@ -362,6 +366,7 @@ fn restore_native_icons_if_unmodified(
     };
     if allow_restore {
         let _ = adapter.set_desktop_icons_visible(true);
+        adapter.on_native_desktop_restored();
     }
     if let Some(ref mut d) = journal.desktop_icons {
         d.modified_by_deskr = false;

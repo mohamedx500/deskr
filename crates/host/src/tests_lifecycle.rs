@@ -84,26 +84,37 @@ impl LifecycleSurfaceAdapter for MockSurfaceAdapter {
     }
 }
 
-fn sample_doc_and_adapter() -> (DesktopDocument, MockSurfaceAdapter) {
+fn sample_doc() -> DesktopDocument {
     let mut doc = DesktopDocument::new(8);
-    let _ = doc.create_box(
+    if let Ok((_, tab_id)) = doc.create_box(
         "Main",
         "All",
         BoxPlacement {
             monitor_id: "MON1".into(),
-            rect_dip: RectDip {
-                x: 20.0,
-                y: 20.0,
-                width: 300.0,
-                height: 200.0,
-            },
-            z_order: 0,
-            frozen: false,
-            rolled_up: false,
-            visible: true,
+            rect_dip: RectDip::new(20.0, 20.0, 300.0, 200.0),
             ..BoxPlacement::default()
         },
-    );
+    ) {
+        let _ = doc.add_item(
+            tab_id,
+            deskr_core::ItemObservation {
+                source: deskr_core::IconSourceKey::FileId {
+                    volume_serial: 1,
+                    file_id: 99,
+                },
+                path: r"C:\Users\Test\Desktop\boxed.txt".into(),
+                display_name: "boxed.txt".into(),
+                kind: deskr_core::ItemKind::File,
+                metadata: deskr_core::ItemMetadata::default(),
+            },
+            1,
+        );
+    }
+    doc
+}
+
+fn sample_doc_and_adapter() -> (DesktopDocument, MockSurfaceAdapter) {
+    let doc = sample_doc();
     let adapter = MockSurfaceAdapter {
         hierarchy: DesktopHierarchyInfo {
             topology: DesktopTopology::Win11RaisedProgman,

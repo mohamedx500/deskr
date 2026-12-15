@@ -7,7 +7,7 @@ Unicode True
   !error "OUT_EXE must be defined (pass /DOUT_EXE=...)"
 !endif
 !ifndef APP_VERSION
-  !define APP_VERSION "1.0.2"
+  !define APP_VERSION "1.0.3"
 !endif
 
 !include "MUI2.nsh"
